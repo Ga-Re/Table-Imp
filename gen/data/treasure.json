@@ -1,0 +1,715 @@
+{
+  "_about": "Table Imp treasure tables. OWN tables: the SRD 5.2.1 contains no individual or hoard treasure tables and no gem or art object tables. Design (2026-12, replacing an earlier version whose hoard coin dice and gem/art value steps matched a commercial rulebook): a hoard's coins are worth about one magic item of the tier's signature rarity by the SRD 5.2.1 'Magic Item Rarities and Values' table (t1 uncommon 400 GP -> ~360 GP, t2 rare 4,000 GP -> ~4,000 GP, t3 half a very rare item -> ~23,600 GP, t4 about one legendary item -> ~186,000 GP), split into own dice; individual treasure is roughly 1/60 of that per creature. Gem value steps (15/40/120/400/1,200/4,000 GP) and art object steps (30/150/600/2,000/6,000 GP), their counts and chances, the gem grouping and all art descriptions are original to this app; gem names are real-world mineral names. Coin values: SRD 5.2.1 Coin Values (CC-BY-4.0). Coins: {coin: [dice, multiplier]}.",
+  "version": 1,
+  "coin_cp": {
+    "cp": 1,
+    "sp": 10,
+    "ep": 50,
+    "gp": 100,
+    "pp": 1000
+  },
+  "tiers": [
+    {
+      "key": "t1",
+      "label": [
+        "CR 0–4",
+        "HG 0–4"
+      ],
+      "cr_min": 0,
+      "cr_max": 4,
+      "individual": [
+        {
+          "w": 30,
+          "coins": {
+            "cp": [
+              "4d8",
+              2
+            ],
+            "sp": [
+              "1d6",
+              1
+            ]
+          }
+        },
+        {
+          "w": 35,
+          "coins": {
+            "sp": [
+              "3d10",
+              1
+            ]
+          }
+        },
+        {
+          "w": 25,
+          "coins": {
+            "gp": [
+              "2d8",
+              1
+            ]
+          }
+        },
+        {
+          "w": 10,
+          "coins": {
+            "gp": [
+              "3d10",
+              1
+            ],
+            "sp": [
+              "2d8",
+              1
+            ]
+          }
+        }
+      ],
+      "hoard": {
+        "coins": {
+          "cp": [
+            "4d10",
+            50
+          ],
+          "sp": [
+            "3d10",
+            50
+          ],
+          "gp": [
+            "3d8",
+            20
+          ]
+        },
+        "valuables": {
+          "chance": 55,
+          "count": "1d6+1",
+          "bands": [
+            [
+              15,
+              "gem",
+              4
+            ],
+            [
+              30,
+              "art",
+              3
+            ],
+            [
+              40,
+              "gem",
+              2
+            ]
+          ]
+        },
+        "magic": {
+          "count": "1d4-1",
+          "rarity": {
+            "common": 50,
+            "uncommon": 45,
+            "rare": 5
+          }
+        }
+      }
+    },
+    {
+      "key": "t2",
+      "label": [
+        "CR 5–10",
+        "HG 5–10"
+      ],
+      "cr_min": 5,
+      "cr_max": 10,
+      "individual": [
+        {
+          "w": 30,
+          "coins": {
+            "sp": [
+              "3d8",
+              10
+            ],
+            "gp": [
+              "1d10",
+              1
+            ]
+          }
+        },
+        {
+          "w": 35,
+          "coins": {
+            "gp": [
+              "2d10",
+              5
+            ]
+          }
+        },
+        {
+          "w": 20,
+          "coins": {
+            "ep": [
+              "2d8",
+              10
+            ],
+            "gp": [
+              "3d8",
+              5
+            ]
+          }
+        },
+        {
+          "w": 15,
+          "coins": {
+            "gp": [
+              "2d10",
+              10
+            ],
+            "pp": [
+              "1d4",
+              2
+            ]
+          }
+        }
+      ],
+      "hoard": {
+        "coins": {
+          "sp": [
+            "4d10",
+            200
+          ],
+          "gp": [
+            "4d8",
+            100
+          ],
+          "pp": [
+            "2d8",
+            20
+          ]
+        },
+        "valuables": {
+          "chance": 70,
+          "count": "2d4",
+          "bands": [
+            [
+              40,
+              "gem",
+              3
+            ],
+            [
+              120,
+              "gem",
+              3
+            ],
+            [
+              150,
+              "art",
+              3
+            ]
+          ]
+        },
+        "magic": {
+          "count": "1d4",
+          "rarity": {
+            "common": 20,
+            "uncommon": 50,
+            "rare": 25,
+            "very rare": 5
+          }
+        }
+      }
+    },
+    {
+      "key": "t3",
+      "label": [
+        "CR 11–16",
+        "HG 11–16"
+      ],
+      "cr_min": 11,
+      "cr_max": 16,
+      "individual": [
+        {
+          "w": 30,
+          "coins": {
+            "gp": [
+              "3d10",
+              20
+            ]
+          }
+        },
+        {
+          "w": 40,
+          "coins": {
+            "gp": [
+              "2d8",
+              20
+            ],
+            "pp": [
+              "2d8",
+              3
+            ]
+          }
+        },
+        {
+          "w": 30,
+          "coins": {
+            "pp": [
+              "3d10",
+              3
+            ]
+          }
+        }
+      ],
+      "hoard": {
+        "coins": {
+          "ep": [
+            "2d10",
+            200
+          ],
+          "gp": [
+            "3d10",
+            600
+          ],
+          "pp": [
+            "4d8",
+            70
+          ]
+        },
+        "valuables": {
+          "chance": 80,
+          "count": "2d6+1",
+          "bands": [
+            [
+              150,
+              "art",
+              3
+            ],
+            [
+              400,
+              "gem",
+              3
+            ],
+            [
+              600,
+              "art",
+              2
+            ],
+            [
+              1200,
+              "gem",
+              2
+            ]
+          ]
+        },
+        "magic": {
+          "count": "1d4+1",
+          "rarity": {
+            "uncommon": 15,
+            "rare": 45,
+            "very rare": 35,
+            "legendary": 5
+          }
+        }
+      }
+    },
+    {
+      "key": "t4",
+      "label": [
+        "CR 17+",
+        "HG 17+"
+      ],
+      "cr_min": 17,
+      "cr_max": 99,
+      "individual": [
+        {
+          "w": 40,
+          "coins": {
+            "pp": [
+              "3d8",
+              20
+            ]
+          }
+        },
+        {
+          "w": 35,
+          "coins": {
+            "gp": [
+              "4d10",
+              100
+            ]
+          }
+        },
+        {
+          "w": 25,
+          "coins": {
+            "gp": [
+              "2d10",
+              100
+            ],
+            "pp": [
+              "2d8",
+              20
+            ]
+          }
+        }
+      ],
+      "hoard": {
+        "coins": {
+          "gp": [
+            "6d10",
+            2500
+          ],
+          "pp": [
+            "4d12",
+            400
+          ]
+        },
+        "valuables": {
+          "chance": 90,
+          "count": "1d6+2",
+          "bands": [
+            [
+              1200,
+              "gem",
+              3
+            ],
+            [
+              2000,
+              "art",
+              3
+            ],
+            [
+              4000,
+              "gem",
+              2
+            ],
+            [
+              6000,
+              "art",
+              1
+            ]
+          ]
+        },
+        "magic": {
+          "count": "1d6+1",
+          "rarity": {
+            "rare": 20,
+            "very rare": 50,
+            "legendary": 30
+          }
+        }
+      }
+    }
+  ],
+  "gems": {
+    "15": [
+      [
+        "Agate",
+        "Achat"
+      ],
+      [
+        "Hematite",
+        "Hämatit"
+      ],
+      [
+        "Obsidian",
+        "Obsidian"
+      ],
+      [
+        "Rose quartz",
+        "Rosenquarz"
+      ],
+      [
+        "Smoky quartz",
+        "Rauchquarz"
+      ],
+      [
+        "Fluorite",
+        "Fluorit"
+      ],
+      [
+        "Banded jasper",
+        "Bänderjaspis"
+      ],
+      [
+        "Rock crystal",
+        "Bergkristall"
+      ]
+    ],
+    "40": [
+      [
+        "Carnelian",
+        "Karneol"
+      ],
+      [
+        "Citrine",
+        "Citrin"
+      ],
+      [
+        "Sunstone",
+        "Sonnenstein"
+      ],
+      [
+        "Labradorite",
+        "Labradorit"
+      ],
+      [
+        "Lapis lazuli",
+        "Lapislazuli"
+      ],
+      [
+        "Chrysoprase",
+        "Chrysopras"
+      ],
+      [
+        "Amethyst",
+        "Amethyst"
+      ],
+      [
+        "Red coral",
+        "Rote Koralle"
+      ]
+    ],
+    "120": [
+      [
+        "Moonstone",
+        "Mondstein"
+      ],
+      [
+        "Amber",
+        "Bernstein"
+      ],
+      [
+        "Garnet",
+        "Granat"
+      ],
+      [
+        "Jade",
+        "Jade"
+      ],
+      [
+        "Iolite",
+        "Iolith"
+      ],
+      [
+        "Tourmaline",
+        "Turmalin"
+      ],
+      [
+        "Peridot",
+        "Peridot"
+      ],
+      [
+        "Pearl",
+        "Perle"
+      ]
+    ],
+    "400": [
+      [
+        "Aquamarine",
+        "Aquamarin"
+      ],
+      [
+        "Imperial topaz",
+        "Imperial-Topas"
+      ],
+      [
+        "Spessartite",
+        "Spessartin"
+      ],
+      [
+        "Green tourmaline",
+        "Grüner Turmalin"
+      ],
+      [
+        "Pink sapphire",
+        "Rosa Saphir"
+      ],
+      [
+        "Fire opal",
+        "Feueropal"
+      ]
+    ],
+    "1200": [
+      [
+        "Emerald",
+        "Smaragd"
+      ],
+      [
+        "Blue sapphire",
+        "Blauer Saphir"
+      ],
+      [
+        "Star sapphire",
+        "Sternsaphir"
+      ],
+      [
+        "Black pearl",
+        "Schwarze Perle"
+      ],
+      [
+        "Black opal",
+        "Schwarzer Opal"
+      ]
+    ],
+    "4000": [
+      [
+        "Diamond",
+        "Diamant"
+      ],
+      [
+        "Ruby",
+        "Rubin"
+      ],
+      [
+        "Star ruby",
+        "Sternrubin"
+      ],
+      [
+        "Blue diamond",
+        "Blauer Diamant"
+      ]
+    ]
+  },
+  "gem_forms": [
+    [
+      "rough",
+      "roh"
+    ],
+    [
+      "polished",
+      "poliert"
+    ],
+    [
+      "cabochon",
+      "Cabochon"
+    ],
+    [
+      "faceted",
+      "facettiert"
+    ],
+    [
+      "set in a ring",
+      "in einen Ring gefasst"
+    ],
+    [
+      "on a fine chain",
+      "an einer feinen Kette"
+    ]
+  ],
+  "art": {
+    "30": [
+      [
+        "Pewter tankard with a hunting dog lid",
+        "Zinnkrug mit Jagdhund auf dem Deckel"
+      ],
+      [
+        "Hand-painted deck of fortune cards",
+        "Handbemaltes Kartenspiel zum Wahrsagen"
+      ],
+      [
+        "Brass compass with an engraved rose",
+        "Messingkompass mit eingravierter Rose"
+      ],
+      [
+        "Child's music box shaped like a swan",
+        "Kinderspieldose in Schwanenform"
+      ],
+      [
+        "Copper hair pins with enamel beetles",
+        "Kupferne Haarnadeln mit Emaillekäfern"
+      ],
+      [
+        "Carved wooden chess set",
+        "Geschnitztes Holzschachspiel"
+      ]
+    ],
+    "150": [
+      [
+        "Silver hand mirror framed with tiny bells",
+        "Silberner Handspiegel mit winzigen Glöckchen"
+      ],
+      [
+        "Gilded hourglass filled with blue sand",
+        "Vergoldete Sanduhr mit blauem Sand"
+      ],
+      [
+        "Lacquered box inlaid with mother-of-pearl",
+        "Lackschatulle mit Perlmutteinlagen"
+      ],
+      [
+        "Bronze astrolabe with silver stars",
+        "Bronzenes Astrolabium mit silbernen Sternen"
+      ],
+      [
+        "Velvet cloak clasp shaped like two foxes",
+        "Mantelschließe in Form zweier Füchse"
+      ],
+      [
+        "Illuminated prayer book with a jade clasp",
+        "Illuminiertes Gebetbuch mit Jadeschließe"
+      ]
+    ],
+    "600": [
+      [
+        "Silver tea set for six with amber handles",
+        "Silbernes Teeservice für sechs mit Bernsteingriffen"
+      ],
+      [
+        "Ivory flute banded with gold",
+        "Elfenbeinflöte mit Goldbändern"
+      ],
+      [
+        "Porcelain vase painted with a sea battle",
+        "Porzellanvase mit gemalter Seeschlacht"
+      ],
+      [
+        "Gold-threaded wall hanging of a mountain city",
+        "Goldbestickter Wandbehang mit einer Bergstadt"
+      ],
+      [
+        "Crystal decanter with a stopper shaped like a moon",
+        "Kristallkaraffe mit mondförmigem Stöpsel"
+      ]
+    ],
+    "2000": [
+      [
+        "Gold reliquary with garnet windows",
+        "Goldenes Reliquiar mit Granatfenstern"
+      ],
+      [
+        "Clockwork songbird of silver and opal",
+        "Aufziehbarer Singvogel aus Silber und Opal"
+      ],
+      [
+        "Portrait of a forgotten queen in a gilt frame",
+        "Porträt einer vergessenen Königin in Goldrahmen"
+      ],
+      [
+        "Platinum circlet set with moonstones",
+        "Platinreif mit Mondsteinen"
+      ],
+      [
+        "Jade dragon figurine with ruby eyes",
+        "Jadedrachenfigur mit Rubinaugen"
+      ]
+    ],
+    "6000": [
+      [
+        "Throne-room tapestry woven with gold and pearls",
+        "Thronsaal-Wandteppich aus Gold und Perlen"
+      ],
+      [
+        "Emerald-studded ceremonial sword",
+        "Zeremonienschwert mit Smaragden"
+      ],
+      [
+        "Orrery of gold and platinum with gem planets",
+        "Planetarium aus Gold und Platin mit Edelsteinplaneten"
+      ],
+      [
+        "Diamond-crusted royal seal ring",
+        "Diamantbesetzter Königssiegelring"
+      ],
+      [
+        "Gold funeral mask with sapphire eyes",
+        "Goldene Totenmaske mit Saphiraugen"
+      ]
+    ]
+  }
+}

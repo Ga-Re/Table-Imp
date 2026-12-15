@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="32" viewBox="0 0 48 32">
+  <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f0a648" stop-opacity="0.02"/><stop offset="1" stop-color="#f0a648" stop-opacity="0.2"/></linearGradient></defs>
+  <path d="M0 28V6Q0 0 6 0H42Q48 0 48 6V28Z" fill="url(#g)"/>
+  <path d="M0 28.6H48" fill="none" stroke="#080f11" stroke-width="5" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M0 28.6H48" fill="none" stroke="#b8723e" stroke-width="3" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M0 28H48" fill="none" stroke="#f3bd84" stroke-width="0.8" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M2.9 28.6A2.1 2.1 0 1 1 7.1 28.6A2.1 2.1 0 1 1 2.9 28.6Z" fill="#080f11"/>
+  <path d="M3.7 28.6A1.3 1.3 0 1 1 6.3 28.6A1.3 1.3 0 1 1 3.7 28.6Z" fill="#f3bd84"/>
+  <path d="M4.25 28.08L5.75 29.12" fill="none" stroke="#080f11" stroke-width="0.7" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <g transform="translate(48 0) scale(-1 1)">
+  <path d="M2.9 28.6A2.1 2.1 0 1 1 7.1 28.6A2.1 2.1 0 1 1 2.9 28.6Z" fill="#080f11"/>
+  <path d="M3.7 28.6A1.3 1.3 0 1 1 6.3 28.6A1.3 1.3 0 1 1 3.7 28.6Z" fill="#f3bd84"/>
+  <path d="M4.25 28.08L5.75 29.12" fill="none" stroke="#080f11" stroke-width="0.7" stroke-linejoin="miter" stroke-linecap="butt"/></g>
+</svg>

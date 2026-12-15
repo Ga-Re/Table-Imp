@@ -1,0 +1,75 @@
+{
+	"id": "open5e-srd-2014",
+	"name": "SRD 5.1 (Open5e)",
+	"order": 3,
+	"system": "dnd5e-2014",
+	"language": "en",
+	"version": 1,
+	"description": "The older SRD 5.1 for groups playing by the 2014 5E rules. Content is in English.",
+	"homepage": "https://open5e.com",
+	"license": "CC-BY-4.0",
+	"license_url": "https://creativecommons.org/licenses/by/4.0/legalcode",
+	"attribution": "This work includes material taken from the System Reference Document 5.1 (“SRD 5.1”) by Wizards of the Coast LLC and available at https://dnd.wizards.com/resources/systems-reference-document. The SRD 5.1 is licensed under the Creative Commons Attribution 4.0 International License available at https://creativecommons.org/licenses/by/4.0/legalcode.",
+	"type": "open5e_v2",
+	"base_url": "https://api.open5e.com/v2",
+	"params": {
+		"document__key__in": "srd-2014",
+		"limit": "500"
+	},
+	"rate_limit_rps": 4,
+	"refresh_days": 30,
+	"collections": [
+		{
+			"type": "spell",
+			"endpoint": "/spells/"
+		},
+		{
+			"type": "monster",
+			"endpoint": "/creatures/"
+		},
+		{
+			"type": "species",
+			"endpoint": "/species/"
+		},
+		{
+			"type": "class",
+			"endpoint": "/classes/",
+			"filter": {
+				"subclass_of": null
+			}
+		},
+		{
+			"type": "subclass",
+			"endpoint": "/classes/",
+			"filter_not": {
+				"subclass_of": null
+			}
+		},
+		{
+			"type": "feat",
+			"endpoint": "/feats/"
+		},
+		{
+			"type": "background",
+			"endpoint": "/backgrounds/"
+		},
+		{
+			"type": "item",
+			"endpoint": "/items/"
+		},
+		{
+			"type": "magic_item",
+			"endpoint": "/magicitems/"
+		},
+		{
+			"type": "rule",
+			"endpoint": "/rules/"
+		},
+		{
+			"type": "condition",
+			"adapter": "json_file",
+			"map_preset": "5e_bits",
+			"url": "https://raw.githubusercontent.com/5e-bits/5e-database/main/src/2014/en/5e-SRD-Conditions.json"
+		}
+	]
+}

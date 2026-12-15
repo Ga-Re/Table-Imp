@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="18" viewBox="0 0 96 18">
+  <g transform="translate(40 8) rotate(188)">
+  <path d="M0 0C3.75 -6.3 9.75 -6.3 15 0C9.75 4.41 3.75 4.41 0 0Z" fill="none" stroke="#081312" stroke-width="1.6" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M0 0C3.75 -6.3 9.75 -6.3 15 0C9.75 4.41 3.75 4.41 0 0Z" fill="#647f45"/>
+  <path d="M1.8 0H12" fill="none" stroke="#081312" stroke-width="0.6" stroke-linejoin="miter" stroke-linecap="butt" stroke-opacity="0.6"/></g>
+  <g transform="translate(56 8) rotate(-8)">
+  <path d="M0 0C3.75 -6.3 9.75 -6.3 15 0C9.75 4.41 3.75 4.41 0 0Z" fill="none" stroke="#081312" stroke-width="1.6" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M0 0C3.75 -6.3 9.75 -6.3 15 0C9.75 4.41 3.75 4.41 0 0Z" fill="#647f45"/>
+  <path d="M1.8 0H12" fill="none" stroke="#081312" stroke-width="0.6" stroke-linejoin="miter" stroke-linecap="butt" stroke-opacity="0.6"/></g>
+  <g transform="translate(40 9.4) rotate(168)">
+  <path d="M0 0C3 -5.04 7.8 -5.04 12 0C7.8 3.53 3 3.53 0 0Z" fill="none" stroke="#081312" stroke-width="1.6" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M0 0C3 -5.04 7.8 -5.04 12 0C7.8 3.53 3 3.53 0 0Z" fill="#647f45"/>
+  <path d="M1.44 0H9.6" fill="none" stroke="#081312" stroke-width="0.6" stroke-linejoin="miter" stroke-linecap="butt" stroke-opacity="0.6"/></g>
+  <g transform="translate(56 9.4) rotate(12)">
+  <path d="M0 0C3 -5.04 7.8 -5.04 12 0C7.8 3.53 3 3.53 0 0Z" fill="none" stroke="#081312" stroke-width="1.6" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M0 0C3 -5.04 7.8 -5.04 12 0C7.8 3.53 3 3.53 0 0Z" fill="#647f45"/>
+  <path d="M1.44 0H9.6" fill="none" stroke="#081312" stroke-width="0.6" stroke-linejoin="miter" stroke-linecap="butt" stroke-opacity="0.6"/></g>
+  <path d="M48 0.8L57.4 8.8L48 16.8L38.6 8.8Z" fill="#081312"/>
+  <path d="M48 2.2L55.6 8.8L48 15.4L40.4 8.8Z" fill="#a9ad9c"/>
+  <path d="M48 2.2L55.6 8.8H40.4Z" fill="#eef1e2"/>
+  <path d="M48 4.8L51 8.8L48 12.8L45 8.8Z" fill="#9fdcc8"/>
+</svg>

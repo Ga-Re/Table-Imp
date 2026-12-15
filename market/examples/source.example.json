@@ -1,0 +1,46 @@
+{
+	"dmc_source": 1,
+	"name": "Maras Kartenwerkstatt",
+	"link": "https://example.org/maps/",
+	"description": "Handgezeichnete Karten und passende Texturen.",
+	"author": "Mara Beispiel",
+	"license": "CC BY 4.0",
+	"api_key": false,
+
+	"fetch": {"type": "rss", "url": "https://example.org/maps/feed.xml"},
+
+	"defaults": {"type": "map", "tags": ["handgezeichnet"]},
+	"rules": [
+		{"if": "token", "in": "title", "type": "token"},
+		{"if": "höhle|cave", "biome": "cave"},
+		{"if": "vorschau|draft", "hide": true}
+	],
+	"unpack": [
+		{"files": "Vorschau/*", "as": "skip"},
+		{"files": "Karten/*", "as": "map", "grid_px": 140},
+		{"files": "Texturen/*", "as": "texture"}
+	],
+
+	"entries": [
+		{
+			"title": "Waldwege – 6 Karten",
+			"type": "map",
+			"biome": "forest",
+			"image": "bilder/waldwege.jpg",
+			"link": "https://example.org/maps/waldwege",
+			"download": "pakete/waldwege.zip"
+		},
+		{
+			"title": "Tavernen-Möbel",
+			"type": ["object", "token"],
+			"biome": "interior",
+			"license": "CC0",
+			"price": 0,
+			"download": [
+				{"url": "https://example.org/maps/moebel.zip", "label": "Alle Möbel", "size": 18400000},
+				{"url": "https://example.org/maps/moebel-hd.zip", "label": "Hohe Auflösung", "login_required": true}
+			],
+			"unpack": [{"files": "*_token*", "as": "token"}, {"files": "*", "as": "object"}]
+		}
+	]
+}

@@ -1,0 +1,27 @@
+{
+	"id": "open5e-tob",
+	"name": "Tome of Beasts (Open5e)",
+	"order": 6,
+	"system": "dnd5e-2014",
+	"language": "en",
+	"version": 1,
+	"description": "About 390 additional monsters by Kobold Press for 5E (2014). Open Game Content under the OGL 1.0a only – loaded after you confirm the license notice. Content is in English.",
+	"homepage": "https://koboldpress.com",
+	"license": "OGL-1.0a",
+	"license_url": "https://opengamingfoundation.org/ogl.html",
+	"attribution": "Open Game License v 1.0a Copyright 2000, Wizards of the Coast, Inc. Tome of Beasts. Copyright 2016, Open Design; Authors Chris Harris, Dan Dillon, Rodrigo Garcia Carmona, and Wolfgang Baur.",
+	"type": "open5e_v2",
+	"base_url": "https://api.open5e.com/v2",
+	"params": {
+		"document__key__in": "tob",
+		"limit": "500"
+	},
+	"rate_limit_rps": 4,
+	"refresh_days": 90,
+	"collections": [
+		{
+			"type": "monster",
+			"endpoint": "/creatures/"
+		}
+	]
+}

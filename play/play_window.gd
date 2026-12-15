@@ -1,0 +1,811 @@
+class_name PlayWindow
+extends Window
+## The player display (TV table): a native window showing the live map through its own player
+## viewport (MapView.attach_player_viewport → no GM-only content, opaque fog) plus overlays:
+## weather FX, freeze frame, scene banner, initiative strip, handouts, "Ready" screen, blackout
+## and the calibration screen. Everything sits on a "stage" control that is rotated as a whole
+## (0/90/180/270) so players on any side of the table can read it.
+##
+## Play owns and drives the window; nothing here touches persistence.
+
+class Painter extends Control:
+	var fn: Callable
+	func _init(p_fn: Callable) -> void:
+		fn = p_fn
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+	func _draw() -> void:
+		if fn.is_valid():
+			fn.call(self)
+
+var view: MapView
+var cam: MapCamera
+var fx: PlayFx
+## playint (wave 7): calendar weather of an outdoor level (calendar/ WeatherFx, follows the campaign) and the
+## public dice rolls (dice/ DiceTvOverlay, listens to DiceHub.tv_requested by itself).
+var weather: WeatherFx
+var dice: DiceTvOverlay
+var rotation_deg := 0
+
+var _vp: SubViewport
+var _stage: Control
+var _backdrop: Painter
+var _map_rect: TextureRect
+var _freeze_rect: TextureRect
+var _hud: Painter
+var _handout: Control
+var _handout_img: TextureRect
+var _handout_text: RichTextLabel
+var _handout_card: PanelContainer
+var _handout_caption: Label
+var _handout_frame: Control              # the design's frame around a picture
+var _handout_atlas: AtlasCanvas          # world map with the revealed places (handout {atlas: {campaign_id, map_id, section}})
+var _ready_layer: Painter
+var _blackout: Painter
+var _calib: Painter
+
+var _frozen := false
+var _banner := ""
+var _init_rows: Array = []
+var _init_round := 0
+var _init_visible := false
+var _ready_title := ""
+var _ready_sub := ""
+var _blackout_text := ""
+var _backdrop_title := ""
+var _calib_ppmm := 3.0
+var _calib_cell_mm := 25.4
+var _handout_data: Dictionary = {}
+
+# smooth camera
+var _t_center := Vector2.ZERO
+var _t_zoom := 1.0
+var _cam_anim := false
+
+
+func _init() -> void:
+	title = tr("Table Imp – Player display")
+	transient = false
+	exclusive = false
+	unresizable = false
+	wrap_controls = false
+	transparent_bg = false
+	_vp = SubViewport.new()
+	_vp.disable_3d = true
+	_vp.transparent_bg = false
+	_vp.gui_disable_input = true
+	_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_vp.size = Vector2i(64, 64)
+	add_child(_vp)
+
+	_stage = Control.new()
+	_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_stage)
+	_backdrop = _layer(Painter.new(_draw_backdrop))
+	_map_rect = TextureRect.new()
+	_map_rect.texture = _vp.get_texture()
+	_map_rect.stretch_mode = TextureRect.STRETCH_SCALE
+	_map_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_map_rect.visible = false
+	_layer(_map_rect)
+	fx = PlayFx.new()
+	_layer(fx)
+	weather = WeatherFx.new()
+	weather.name = "Weather"
+	weather.visible = false
+	_layer(weather)
+	_freeze_rect = TextureRect.new()
+	_freeze_rect.stretch_mode = TextureRect.STRETCH_SCALE
+	_freeze_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_freeze_rect.visible = false
+	_layer(_freeze_rect)
+	_hud = _layer(Painter.new(_draw_hud))
+
+	_handout = Control.new()
+	_handout.visible = false
+	_layer(_handout)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.88)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_handout.add_child(dim)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_handout_img = TextureRect.new()
+	_handout_img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_handout_img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_handout_img.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_handout_img.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_handout.add_child(_handout_img)
+	_handout_atlas = AtlasCanvas.new()
+	_handout_atlas.player = true
+	_handout_atlas.visible = false
+	_handout.add_child(_handout_atlas)
+	_handout_frame = Painter.new(_draw_handout_frame)
+	_handout_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_handout.add_child(_handout_frame)
+	_handout_card = PanelContainer.new()
+	_handout_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_handout.add_child(_handout_card)
+	_handout_text = RichTextLabel.new()
+	_handout_text.bbcode_enabled = true
+	_handout_text.scroll_active = false
+	_handout_text.fit_content = false
+	_handout_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_handout_card.add_child(_handout_text)
+	_handout_caption = Label.new()
+	_handout_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_handout_caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_handout.add_child(_handout_caption)
+	# public dice rolls above the map and handouts, below Ready / blackout / calibration
+	dice = DiceTvOverlay.new()
+	dice.name = "DiceTvOverlay"
+	_layer(dice)
+
+	_ready_layer = _layer(Painter.new(_draw_ready))
+	_ready_layer.visible = false
+	_blackout = _layer(Painter.new(_draw_blackout))
+	_blackout.visible = false
+	_calib = _layer(Painter.new(_draw_calibration))
+	_calib.visible = false
+	size_changed.connect(_relayout)
+	set_process(false)
+
+
+func _layer(c: Control) -> Control:
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_stage.add_child(c)
+	return c
+
+
+func _ready() -> void:
+	_relayout()
+
+
+func _exit_tree() -> void:
+	App.set_continuous(_key(), false)
+
+
+## The UI language changed: all overlay texts are translated at draw time, so re-title + redraw.
+func refresh_texts() -> void:
+	title = tr("Table Imp – Player display")
+	for p in [_backdrop, _hud, _ready_layer, _blackout, _calib]:
+		(p as Control).queue_redraw()
+
+
+func _key() -> String:
+	return "playwin_%d" % get_instance_id()
+
+# ================================================================ layout / rotation
+
+## Size of the (rotated) stage = what the players perceive as width × height.
+func logical_size() -> Vector2:
+	var s := Vector2(size)
+	return Vector2(s.y, s.x) if rotation_deg % 180 != 0 else s
+
+
+## UI scale of the stage relative to a 1080p reference.
+func k() -> float:
+	var l := logical_size()
+	return maxf(0.25, minf(l.x / 1920.0, l.y / 1080.0))
+
+
+func set_rotation_deg(deg: int) -> void:
+	rotation_deg = posmod(deg, 360) / 90 * 90
+	_relayout()
+
+
+func _relayout() -> void:
+	if _stage == null:
+		return
+	var s := Vector2(size)
+	var l := logical_size()
+	_stage.size = l
+	_stage.rotation = deg_to_rad(float(rotation_deg))
+	match rotation_deg:
+		90: _stage.position = Vector2(s.x, 0)
+		180: _stage.position = s
+		270: _stage.position = Vector2(0, s.y)
+		_: _stage.position = Vector2.ZERO
+	for c in _stage.get_children():
+		(c as Control).position = Vector2.ZERO
+		(c as Control).size = l
+	var vs := Vector2i(maxi(2, int(l.x)), maxi(2, int(l.y)))
+	if _vp.size != vs:
+		_vp.size = vs
+	_layout_handout()
+	for p in [_backdrop, _hud, _ready_layer, _blackout, _calib]:
+		(p as Control).queue_redraw()
+
+# ================================================================ map
+
+## Attach to the live map (null / no map = "Theater of the mind": backdrop only).
+func attach(p_view: MapView, has_map: bool) -> void:
+	if view != null and is_instance_valid(view) and cam != null:
+		view.detach_player_viewport(_vp)
+		cam = null
+	view = p_view
+	if view != null and has_map:
+		cam = view.attach_player_viewport(_vp)
+		_map_rect.visible = true
+	else:
+		_map_rect.visible = false
+	if cam != null:
+		_t_center = cam.get_center()
+		_t_zoom = cam.get_zoom_factor()
+
+
+func detach() -> void:
+	if view != null and is_instance_valid(view) and cam != null:
+		view.detach_player_viewport(_vp)
+	cam = null
+	view = null
+	_map_rect.visible = false
+
+
+func has_map() -> bool:
+	return cam != null and is_instance_valid(cam)
+
+
+## Visible map rect of the players (Rect2() without a map).
+func view_rect() -> Rect2:
+	if not has_map():
+		return Rect2()
+	var s := logical_size() / _t_zoom
+	return Rect2(_t_center - s * 0.5, s)
+
+
+func set_view(center: Vector2, zoom: float, smooth: bool = false) -> void:
+	if not has_map():
+		return
+	_t_center = center
+	_t_zoom = clampf(zoom, 0.005, 64.0)
+	if smooth and visible and not App.is_headless() and not _frozen:
+		_cam_anim = true
+		_refresh_process()
+	else:
+		_cam_anim = false
+		cam.set_view(_t_center, _t_zoom)
+		_refresh_process()
+
+
+func fit_rect(rect: Rect2, smooth: bool = false) -> void:
+	if not has_map() or rect.size.x <= 0.0 or rect.size.y <= 0.0:
+		return
+	var l := logical_size()
+	set_view(rect.get_center(), minf(l.x / rect.size.x, l.y / rect.size.y), smooth)
+
+
+func get_zoom() -> float:
+	return _t_zoom
+
+
+func get_center() -> Vector2:
+	return _t_center
+
+
+func _refresh_process() -> void:
+	set_process(_cam_anim)
+	App.set_continuous(_key(), _cam_anim)
+
+
+func _process(delta: float) -> void:
+	if not _cam_anim or not has_map():
+		_cam_anim = false
+		_refresh_process()
+		return
+	var w := 1.0 - exp(-delta * 7.0)
+	var c := cam.get_center().lerp(_t_center, w)
+	var z := lerpf(cam.get_zoom_factor(), _t_zoom, w)
+	if c.distance_to(_t_center) * _t_zoom < 0.5 and absf(z - _t_zoom) < _t_zoom * 0.002:
+		c = _t_center
+		z = _t_zoom
+		_cam_anim = false
+	cam.set_view(c, z)
+	if not _cam_anim:
+		_refresh_process()
+
+# ================================================================ freeze / blackout / ready
+
+func set_frozen(on: bool) -> void:
+	if on == _frozen:
+		return
+	_frozen = on
+	if on:
+		var img: Image = null
+		if not App.is_headless() and _map_rect.visible:
+			img = _vp.get_texture().get_image()
+		if img != null and not img.is_empty():
+			_freeze_rect.texture = ImageTexture.create_from_image(img)
+			_freeze_rect.visible = true
+		fx.modulate.a = 0.0
+		weather.visible = false   # playint: no weather animation over a frozen picture (and no redraw cost)
+	else:
+		_freeze_rect.visible = false
+		_freeze_rect.texture = null
+		fx.modulate.a = 1.0
+		_update_weather_visible()
+		if has_map():
+			cam.set_view(_t_center, _t_zoom)
+	_update_vp()
+
+
+func is_frozen() -> bool:
+	return _frozen
+
+# ================================================================ cover (playgap, wave 8)
+#
+# Blackout, the "Ready" screen and the calibration screen are opaque layers ABOVE everything else of the stage
+# (map, weather, banner / initiative strip, handouts, dice; see the layer order in _init). While one of them is up
+# nothing below it may animate or render for nothing: the dice overlay is blocked (a running roll is cleared and
+# DiceHub.tv_visible() says false), the PlayFx weather and the calendar weather stop their continuous redraw and the
+# player viewport stops rendering the map world.
+
+## An opaque screen covers the players' picture (blackout, "Ready" screen or calibration screen).
+func is_covered() -> bool:
+	return _blackout.visible or _ready_layer.visible or _calib.visible
+
+
+## Stage layers from bottom to top (tests: everything the players can see lies below the blackout).
+func layer_order() -> Array[Control]:
+	var out: Array[Control] = []
+	for c in _stage.get_children():
+		out.append(c as Control)
+	return out
+
+
+## The blackout layer itself (tests / drivers).
+func blackout_layer() -> Control:
+	return _blackout
+
+
+func _update_cover() -> void:
+	var covered := is_covered()
+	if dice != null and dice.blocked != covered:
+		dice.set_blocked(covered)
+	if fx != null:
+		fx.set_covered(covered)
+	_update_weather_visible()
+	_update_vp()
+
+
+## The player viewport renders the map world only while somebody can see it (not frozen, not covered).
+func _update_vp() -> void:
+	if _vp == null:
+		return
+	var mode := SubViewport.UPDATE_DISABLED if (_frozen or is_covered()) else SubViewport.UPDATE_ALWAYS
+	if _vp.render_target_update_mode != mode:
+		_vp.render_target_update_mode = mode
+
+
+## The viewport the players' map picture is rendered into (tests: its update mode).
+func player_viewport() -> SubViewport:
+	return _vp
+
+# ================================================================ calendar weather / dice (playint, wave 7)
+
+var _weather_cid := ""
+
+
+## Show the weather of a campaign's calendar ("" = none: the overlay stops and costs nothing).
+func set_weather(campaign_id: String) -> void:
+	_weather_cid = campaign_id
+	if weather.campaign_id != campaign_id:
+		weather.follow(campaign_id)
+	_update_weather_visible()
+
+
+## playint-fix: the weather animates only while it can be seen — not over a frozen picture, the blackout or the
+## "Ready" screen (both opaque): a hidden WeatherFx releases its continuous redraw (App.set_continuous).
+func _update_weather_visible() -> void:
+	if weather != null:
+		weather.visible = not _weather_cid.is_empty() and not _frozen and not is_covered()
+
+
+func weather_campaign() -> String:
+	return _weather_cid
+
+
+## Remove a dice roll that is still on the screen (scene switch).
+func clear_dice() -> void:
+	if dice != null:
+		dice.clear()
+
+
+func set_blackout(on: bool, text: String = "") -> void:
+	_blackout_text = text
+	_blackout.visible = on
+	_blackout.queue_redraw()
+	_update_cover()   # playgap: nothing below the blackout animates (dice, weather, fx) or renders
+
+
+func set_ready_screen(on: bool, title_text: String = "", subtitle: String = "") -> void:
+	_ready_title = title_text
+	_ready_sub = subtitle
+	_ready_layer.visible = on
+	_ready_layer.queue_redraw()
+	_update_cover()   # playgap
+
+
+## Title shown on the backdrop when the scene has no map.
+func set_backdrop_title(text: String) -> void:
+	_backdrop_title = text
+	_backdrop.queue_redraw()
+
+
+func set_banner(text: String) -> void:
+	_banner = text
+	_hud.queue_redraw()
+
+
+## rows: PlayInitiative.public_order(); visible false hides the strip.
+func set_initiative(rows: Array, round_no: int, p_visible: bool) -> void:
+	_init_rows = rows
+	_init_round = round_no
+	_init_visible = p_visible
+	_hud.queue_redraw()
+
+
+func set_calibration(on: bool, px_per_mm: float = 3.0, cell_mm: float = 25.4) -> void:
+	_calib_ppmm = maxf(0.2, px_per_mm)
+	_calib_cell_mm = maxf(5.0, cell_mm)
+	_calib.visible = on
+	_calib.queue_redraw()
+	_update_cover()   # playgap
+
+
+func is_calibrating() -> bool:
+	return _calib.visible
+
+# ================================================================ handouts
+
+## data: {title, caption, texture: Texture2D | null, bbcode: String}
+func show_handout(data: Dictionary) -> void:
+	_handout_data = data
+	var tex: Variant = data.get("texture")
+	_handout_img.texture = tex if tex is Texture2D else null
+	_handout_img.visible = tex is Texture2D
+	var bb := str(data.get("bbcode", ""))
+	var atlas: Variant = data.get("atlas")
+	_handout_atlas.visible = atlas is Dictionary
+	if atlas is Dictionary:
+		var section: Variant = (atlas as Dictionary).get("section")
+		_handout_atlas.focus_rect = section if section is Rect2 else Rect2()
+		_handout_atlas.show_map(str(atlas["campaign_id"]), str(atlas["map_id"]))
+	_handout_card.visible = not (tex is Texture2D) and not _handout_atlas.visible
+	_handout_text.text = _parchment_bbcode(bb)
+	_handout_caption.text = str(data.get("caption", ""))
+	_handout_caption.visible = not _handout_caption.text.is_empty()
+	_handout.visible = true
+	_layout_handout()
+	if not App.is_headless():
+		_handout.modulate.a = 0.0
+		var tw := _handout.create_tween()
+		tw.tween_property(_handout, "modulate:a", 1.0, 0.25)
+
+
+## Markdown BBCode is coloured / sized for the dark app theme: re-ink it for the parchment card
+## and scale heading sizes to the TV text size.
+func _parchment_bbcode(bb: String) -> String:
+	var re := RegEx.new()
+	re.compile("\\[color=[^\\]]*\\]")
+	bb = re.sub(bb, "[color=#%s]" % AppLooks.tv_color("ink_accent").to_html(false), true)
+	re.compile("\\[font_size=(\\d+)\\]")
+	var factor := 32.0 * k() / 15.0
+	var out := ""
+	var last := 0
+	for m in re.search_all(bb):
+		out += bb.substr(last, m.get_start() - last) + "[font_size=%d]" % int(round(float(m.get_string(1)) * factor))
+		last = m.get_end()
+	return out + bb.substr(last)
+
+
+## The world map glides to another section (0..1 of its picture, empty = the whole picture).
+func glide_atlas(section: Rect2) -> void:
+	if _handout_atlas.visible:
+		_handout_atlas.glide(section)
+
+
+## Width / height of the area that shows a world map.
+func atlas_aspect() -> float:
+	var l := logical_size()
+	var m := 96.0 * k()
+	var cap := 60.0 * k()
+	return (l.x - m) / maxf(1.0, l.y - m - cap - (AppDesign.edge_of_window() * _design_k() if AppDesign.rich() else 0.0))
+
+
+func clear_handout() -> void:
+	_handout_data = {}
+	_handout.visible = false
+	_handout_img.texture = null
+
+
+func is_handout_visible() -> bool:
+	return _handout.visible
+
+
+func _layout_handout() -> void:
+	if _handout == null:
+		return
+	var l := logical_size()
+	var kk := k()
+	var m := 48.0 * kk
+	var cap_h := 0.0
+	var font := get_theme_default_font()
+	if _handout_caption.visible:
+		_handout_caption.add_theme_font_size_override("font_size", int(34 * kk))
+		_handout_caption.add_theme_color_override("font_color", Color("#e7e9ee"))
+		cap_h = 60.0 * kk
+		_handout_caption.position = Vector2(m, l.y - m * 0.6 - cap_h)
+		_handout_caption.size = Vector2(l.x - m * 2.0, cap_h)
+	# the design's frame stands in the margin; above a caption it needs its own room
+	var fr := AppDesign.edge_of_window() * _design_k() if AppDesign.rich() else 0.0
+	_handout_img.position = Vector2(m, m)
+	_handout_img.size = Vector2(l.x - m * 2.0, l.y - m * 2.0 - cap_h - (fr if cap_h > 0.0 else 0.0))
+	_handout_atlas.position = _handout_img.position
+	_handout_atlas.size = _handout_img.size
+	_handout_atlas.pin_scale = 1.6 * kk / maxf(0.01, UI.scale)
+	_handout_atlas.queue_redraw()
+	_handout_frame.size = l
+	_handout_frame.queue_redraw()
+	var card_w := minf(l.x - m * 2.0, 1200.0 * kk)
+	if l.y > l.x:
+		card_w = l.x - m * 2.0       # portrait (rotated 90° / 270°): use the full width
+	_handout_card.add_theme_stylebox_override("panel", _paper_style(kk))
+	_handout_card.position = Vector2((l.x - card_w) * 0.5, m)
+	_handout_card.size = Vector2(card_w, l.y - m * 2.0 - cap_h)
+	_handout_text.add_theme_font_size_override("normal_font_size", int(32 * kk))
+	_handout_text.add_theme_font_size_override("bold_font_size", int(32 * kk))
+	_handout_text.add_theme_font_size_override("italics_font_size", int(32 * kk))
+	_handout_text.add_theme_font_size_override("bold_italics_font_size", int(32 * kk))
+	_handout_text.add_theme_font_size_override("mono_font_size", int(28 * kk))
+	_handout_text.add_theme_color_override("default_color", AppLooks.tv_color("ink"))
+	_handout_text.add_theme_constant_override("line_separation", int(8 * kk))
+	if font != null:
+		_handout_text.add_theme_font_override("normal_font", font)
+
+
+## Scale of the design's parts on the player display (in steps: every size is drawn anew).
+func _design_k(factor: float = 1.6) -> float:
+	return maxf(0.5, snappedf(k() * factor, 0.1))
+
+
+## The design's frame around the picture or map of a handout (in the margin, so the picture keeps its size).
+func _draw_handout_frame(ci: Control) -> void:
+	if not AppDesign.rich() or not AppDesign.has("window"):
+		return
+	var r := Rect2(_handout_img.position, _handout_img.size)
+	if _handout_img.visible and _handout_img.texture != null:
+		var t := _handout_img.texture.get_size()
+		var fit := t * minf(r.size.x / maxf(1.0, t.x), r.size.y / maxf(1.0, t.y))
+		r = Rect2(r.get_center() - fit * 0.5, fit)
+	elif not _handout_atlas.visible:
+		return
+	var dk := _design_k()
+	AppDesign.draw_window(ci, r.grow(roundf(AppDesign.edge_of_window() * dk)), dk)
+
+
+func _paper_style(kk: float) -> StyleBox:
+	var part := "card" if AppDesign.rich() else "card.light"
+	if not AppDesign.has(part):
+		return _card_style(kk)
+	var b := AppDesign.box(part, "", null, AppDesign.paper_vars(), _design_k())
+	b.set_content_margin_all(56.0 * kk)
+	return b
+
+
+static func _card_style(kk: float) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = AppLooks.tv_color("paper")
+	sb.border_color = AppLooks.tv_color("paper_border")
+	sb.set_border_width_all(maxi(1, int(3 * kk)))
+	sb.set_corner_radius_all(int(10 * kk))
+	sb.set_content_margin_all(48.0 * kk)
+	sb.shadow_color = Color(0, 0, 0, 0.6)
+	sb.shadow_size = int(24 * kk)
+	return sb
+
+# ================================================================ drawing
+
+func _font() -> Font:
+	var f := get_theme_default_font()
+	return f if f != null else ThemeDB.fallback_font
+
+
+func _text_center(ci: Control, text: String, y: float, px: float, col: Color, max_w: float = -1.0, f: Font = null) -> void:
+	if f == null:
+		f = _font()
+	var fs := maxi(8, int(px))
+	var w := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var lim := max_w if max_w > 0.0 else ci.size.x * 0.9
+	while w > lim and fs > 10:
+		fs = int(fs * 0.9)
+		w = f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	ci.draw_string(f, Vector2((ci.size.x - w) * 0.5, y + f.get_ascent(fs) * 0.5), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+
+
+## Big titles are written in the design's heading face.
+func _title_font() -> Font:
+	return AppDesign.heading_font(_font()) if AppDesign.rich() else null
+
+
+## Distance of the strips at the edge: clear of the window frame while that is drawn (no map).
+func _hud_margin(kk: float) -> float:
+	return 24.0 * kk if _map_rect.visible or not AppDesign.rich() else maxf(24.0 * kk, AppDesign.edge_of_window() * _design_k(1.8) + 12.0 * kk)
+
+
+func _draw_backdrop(ci: Control) -> void:
+	ci.draw_rect(Rect2(Vector2.ZERO, ci.size), AppLooks.tv_color("backdrop"))
+	if _map_rect.visible:
+		return
+	# theater of the mind: quiet vignette + title
+	var kk := k()
+	var c := ci.size * 0.5
+	for i in 6:
+		var r := ci.size.y * (0.75 - i * 0.1)
+		ci.draw_circle(c, r, Color(AppTheme.ACCENT, 0.012 + i * 0.004))
+	AppDesign.draw_window(ci, Rect2(Vector2.ZERO, ci.size), _design_k(1.8))
+	if not _backdrop_title.is_empty():
+		_text_center(ci, _backdrop_title, c.y, 72 * kk, Color(0.91, 0.9, 0.87, 0.9), -1.0, _title_font())
+		_draw_rule(ci, Vector2(c.x, c.y + 71 * kk), 180 * kk, kk)
+
+
+func _draw_ready(ci: Control) -> void:
+	ci.draw_rect(Rect2(Vector2.ZERO, ci.size), AppLooks.tv_color("backdrop"))
+	var kk := k()
+	var c := ci.size * 0.5
+	for i in 6:
+		ci.draw_circle(c, ci.size.y * (0.8 - i * 0.11), Color(AppTheme.ACCENT, 0.014 + i * 0.005))
+	AppDesign.draw_window(ci, Rect2(Vector2.ZERO, ci.size), _design_k(1.8))
+	if not _ready_sub.is_empty():
+		_text_center(ci, _ready_sub.to_upper(), c.y - 110 * kk, 34 * kk, AppTheme.ACCENT)
+	_text_center(ci, _ready_title if not _ready_title.is_empty() else tr("Ready"), c.y, 96 * kk, Color("#f1efe9"), -1.0, _title_font())
+	_draw_rule(ci, Vector2(c.x, c.y + 87 * kk), 220 * kk, kk)
+	_text_center(ci, tr("We'll begin shortly …"), c.y + 150 * kk, 30 * kk, Color(0.6, 0.63, 0.69))
+
+
+## Short line under a title, with the design's gem in its middle.
+func _draw_rule(ci: Control, c: Vector2, w: float, kk: float) -> void:
+	if not AppDesign.rich() or not AppDesign.has("sep_gem"):
+		ci.draw_rect(Rect2(c.x - w * 0.5, c.y - 1.5 * kk, w, maxf(1.0, 3 * kk)), AppTheme.ACCENT)
+		return
+	var gem := AppDesign.tex("sep_gem", "", {}, _design_k(2.2))
+	var s := gem.get_size()
+	for dir: float in [-1.0, 1.0]:
+		ci.draw_line(c + Vector2(dir * s.x * 0.55, 0), c + Vector2(dir * (s.x * 0.55 + w * 0.6), 0), Color(AppDesign.color("line"), 0.8), maxf(1.0, 2 * kk))
+	ci.draw_texture(gem, (c - s * 0.5).round())
+
+
+func _draw_blackout(ci: Control) -> void:
+	ci.draw_rect(Rect2(Vector2.ZERO, ci.size), Color.BLACK)
+	if not _blackout_text.is_empty():
+		_text_center(ci, _blackout_text, ci.size.y * 0.5, 80 * k(), Color(0.86, 0.85, 0.82))
+
+
+func _draw_hud(ci: Control) -> void:
+	var kk := k()
+	var f := _font()
+	var gap := _hud_margin(kk)
+	if not _banner.is_empty():
+		var fs := int(40 * kk)
+		var w := f.get_string_size(_banner, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		var pad := 28.0 * kk
+		var r := Rect2((ci.size.x - w) * 0.5 - pad, gap, w + pad * 2.0, 68 * kk)
+		_pill(ci, r, Color(0.04, 0.045, 0.06, 0.82), Color(AppTheme.ACCENT, 0.9), kk)
+		ci.draw_string(f, Vector2(r.position.x + pad, r.position.y + r.size.y * 0.5 + f.get_ascent(fs) * 0.36), _banner, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color("#f1efe9"))
+	if _init_visible and not _init_rows.is_empty():
+		var fs2 := int(30 * kk)
+		var row_h := 52.0 * kk
+		var w2 := 380.0 * kk
+		var head := 54.0 * kk
+		var rows := mini(_init_rows.size(), int((ci.size.y - 32 * kk - gap * 2.0 - head) / row_h))
+		# keep the current combatant inside the visible window of rows
+		var first := 0
+		for i in _init_rows.size():
+			if bool((_init_rows[i] as Dictionary).get("current", false)):
+				first = clampi(i - 1, 0, maxi(0, _init_rows.size() - rows))
+		var box := Rect2(ci.size.x - w2 - gap, gap, w2, head + rows * row_h + 12 * kk)
+		_pill(ci, box, Color(0.04, 0.045, 0.06, 0.84), Color(1, 1, 1, 0.12), kk)
+		var title_text := tr("Initiative") if _init_round <= 0 else tr("Round %d") % _init_round
+		ci.draw_string(f, box.position + Vector2(20 * kk, head * 0.5 + f.get_ascent(int(24 * kk)) * 0.4), title_text.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, int(24 * kk), AppTheme.ACCENT)
+		for n in rows:
+			var row: Dictionary = _init_rows[first + n]
+			var rr := Rect2(box.position.x + 8 * kk, box.position.y + head + n * row_h, w2 - 16 * kk, row_h - 6 * kk)
+			var cur := bool(row.get("current", false))
+			var dead := bool(row.get("dead", false))
+			if cur:
+				ci.draw_style_box(_flat(Color(AppTheme.ACCENT, 0.95), (8.0 if AppDesign.radius < 0.0 else minf(8.0, AppDesign.radius)) * kk), rr)
+			var col := AppTheme.ON_ACCENT if cur else (Color(1, 1, 1, 0.35) if dead else Color("#e7e9ee"))
+			var dot := Color("#4c9be8") if str(row.get("kind", "")) == "pc" else (Color("#9aa1b0") if str(row.get("kind", "")) == "npc" else Color("#d2524a"))
+			ci.draw_circle(rr.position + Vector2(18 * kk, rr.size.y * 0.5), 7 * kk, Color(dot, 0.4 if dead else 1.0))
+			var hp := str(row.get("hp", ""))
+			var hp_w := f.get_string_size(hp, HORIZONTAL_ALIGNMENT_LEFT, -1, int(22 * kk)).x if not hp.is_empty() else 0.0
+			var name_w := rr.size.x - 48 * kk - hp_w - (12 * kk if hp_w > 0.0 else 0.0)
+			var base_y := rr.position.y + rr.size.y * 0.5 + f.get_ascent(fs2) * 0.36
+			ci.draw_string(f, Vector2(rr.position.x + 36 * kk, base_y), str(row.get("name", "")), HORIZONTAL_ALIGNMENT_LEFT, name_w, fs2, col)
+			if dead:
+				var tw := minf(name_w, f.get_string_size(str(row.get("name", "")), HORIZONTAL_ALIGNMENT_LEFT, -1, fs2).x)
+				ci.draw_line(Vector2(rr.position.x + 36 * kk, rr.position.y + rr.size.y * 0.5), Vector2(rr.position.x + 36 * kk + tw, rr.position.y + rr.size.y * 0.5), col, maxf(1.0, 2 * kk))
+			if hp_w > 0.0:
+				ci.draw_string(f, Vector2(rr.end.x - hp_w - 12 * kk, base_y - 2 * kk), hp, HORIZONTAL_ALIGNMENT_LEFT, -1, int(22 * kk), Color(col, 0.75))
+
+
+func _flat(col: Color, radius: float, border: Color = Color.TRANSPARENT, bw: float = 0.0) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = col
+	sb.set_corner_radius_all(int(radius))
+	if bw > 0.0:
+		sb.border_color = border
+		sb.set_border_width_all(maxi(1, int(bw)))
+	return sb
+
+
+func _pill(ci: Control, r: Rect2, bg: Color, border: Color, kk: float) -> void:
+	if AppDesign.has("popup"):
+		var b := AppDesign.box("popup", "", null, {}, _design_k(1.3))
+		b.modulate_color.a = 0.93
+		ci.draw_style_box(b, r)
+		return
+	ci.draw_style_box(_flat(bg, 14 * kk, border, 2 * kk), r)
+
+
+func _draw_calibration(ci: Control) -> void:
+	var kk := k()
+	var f := _font()
+	ci.draw_rect(Rect2(Vector2.ZERO, ci.size), Color("#101216"))
+	var mm := _calib_ppmm
+	var cell := _calib_cell_mm * mm
+	# grid of physical cells over the whole screen
+	var grid_col := Color(1, 1, 1, 0.13)
+	var x := fmod(ci.size.x * 0.5, cell)
+	while x < ci.size.x:
+		ci.draw_line(Vector2(x, 0), Vector2(x, ci.size.y), grid_col, 1.0)
+		x += cell
+	var y := fmod(ci.size.y * 0.5, cell)
+	while y < ci.size.y:
+		ci.draw_line(Vector2(0, y), Vector2(ci.size.x, y), grid_col, 1.0)
+		y += cell
+	# one highlighted cell in the centre
+	var c := Vector2(ci.size.x * 0.12, ci.size.y * 0.7)
+	var cell_rect := Rect2(c.x, c.y, cell, cell)
+	ci.draw_rect(cell_rect, Color(0.88, 0.66, 0.29, 0.25))
+	ci.draw_rect(cell_rect, AppTheme.ACCENT, false, maxf(2.0, 3 * kk))
+	ci.draw_string(f, cell_rect.position + Vector2(6 * kk, cell + 30 * kk), tr("1 cell = %s mm") % PlayCalibration.fmt(_calib_cell_mm), HORIZONTAL_ALIGNMENT_LEFT, -1, int(24 * kk), AppTheme.ACCENT)
+	# horizontal ruler: as many full 100 mm as fit (max 300)
+	# the test square of PlayCalibrationQuick: 100 × 100 mm, ticks every 10 mm, in the middle of the screen
+	var side := PlayCalibrationQuick.SQUARE_MM * mm
+	var sq := Rect2(ci.size * 0.5 - Vector2(side, side) * 0.5, Vector2(side, side))
+	ci.draw_rect(sq, Color("#101216"))
+	ci.draw_rect(sq, Color("#f1efe9"), false, maxf(2.0, 3.0 * kk))
+	for i in range(1, 10):
+		var t := i * 10.0 * mm
+		var long := (14.0 if i == 5 else 8.0) * kk
+		for e: Array in [[sq.position + Vector2(t, 0), Vector2(0, long)], [sq.position + Vector2(0, t), Vector2(long, 0)], [sq.end - Vector2(t, 0), Vector2(0, -long)], [sq.end - Vector2(0, t), Vector2(-long, 0)]]:
+			ci.draw_line(e[0], (e[0] as Vector2) + (e[1] as Vector2), Color("#f1efe9"), maxf(1.0, 2.0 * kk))
+	_text_center(ci, tr("10 × 10 cm"), sq.get_center().y + 14 * kk, 40 * kk, AppTheme.ACCENT)
+	_text_center(ci, tr("Measure one edge of the square and enter the length in Table Imp."), sq.position.y - 50 * kk, 32 * kk, Color("#f1efe9"))
+
+
+func _ruler(ci: Control, a: Vector2, dir: Vector2, len_mm: float, mm: float, kk: float) -> void:
+	var f := _font()
+	var n := dir.orthogonal()
+	var thick := 26.0 * kk
+	var b := a + dir * len_mm * mm
+	var r := Rect2(a, Vector2.ZERO).expand(b).expand(a - n * thick).expand(b - n * thick)
+	ci.draw_rect(r, Color("#f1efe9"))
+	var i := 0
+	while i <= int(len_mm):
+		var p := a + dir * i * mm
+		var h := thick if i % 10 == 0 else (thick * 0.6 if i % 5 == 0 else thick * 0.35)
+		if i % 5 == 0 or mm >= 3.0:
+			ci.draw_line(p, p - n * h, Color("#101216"), maxf(1.0, kk * (2.0 if i % 10 == 0 else 1.0)))
+		if i % 50 == 0:
+			var tp := p + n * 30 * kk + (Vector2(-14 * kk, 0) if dir.x > 0.5 else Vector2(14 * kk, 34 * kk))
+			if dir.y > 0.5:
+				tp = p + Vector2(14 * kk, 9 * kk)
+			ci.draw_string(f, tp, str(i), HORIZONTAL_ALIGNMENT_LEFT, -1, int(24 * kk), Color("#f1efe9"))
+		i += 1
+
+# ================================================================ input
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	var e := event as InputEventKey
+	if e != null and e.pressed and not e.echo and e.keycode == KEY_ESCAPE:
+		close_requested.emit()

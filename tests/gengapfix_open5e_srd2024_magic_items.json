@@ -1,0 +1,3805 @@
+{
+"_about": "Test fixture (gengap-fix): the 760 magic item names, categories and rarities of the compendium source 'SRD 5.2 (Open5e)' (open5e-srd-2024 index, 2026-12). Names: System Reference Document 5.2.1 by Wizards of the Coast LLC, https://www.dndbeyond.com/srd, licensed under CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/legalcode).",
+"items": [
+[
+"Adamantine Armor (Breastplate)",
+"armor",
+"uncommon"
+],
+[
+"Adamantine Armor (Chain Mail)",
+"armor",
+"uncommon"
+],
+[
+"Adamantine Armor (Chain Shirt)",
+"armor",
+"uncommon"
+],
+[
+"Adamantine Armor (Half Plate)",
+"armor",
+"uncommon"
+],
+[
+"Adamantine Armor (Plate)",
+"armor",
+"uncommon"
+],
+[
+"Adamantine Armor (Ring Mail)",
+"armor",
+"uncommon"
+],
+[
+"Adamantine Armor (Scale Mail)",
+"armor",
+"uncommon"
+],
+[
+"Adamantine Armor (Splint)",
+"armor",
+"uncommon"
+],
+[
+"Ammunition (+1)",
+"weapon",
+"uncommon"
+],
+[
+"Ammunition (+2)",
+"weapon",
+"rare"
+],
+[
+"Ammunition (+3)",
+"weapon",
+"very rare"
+],
+[
+"Ammunition of Aberration Slaying",
+"weapon",
+"very rare"
+],
+[
+"Ammunition of Beast Slaying",
+"weapon",
+"very rare"
+],
+[
+"Ammunition of Celestial Slaying",
+"weapon",
+"very rare"
+],
+[
+"Ammunition of Construct Slaying",
+"weapon",
+"very rare"
+],
+[
+"Ammunition of Dragon Slaying",
+"weapon",
+"very rare"
+],
+[
+"Ammunition of Elemental Slaying",
+"weapon",
+"very rare"
+],
+[
+"Ammunition of Fey Slaying",
+"weapon",
+"very rare"
+],
+[
+"Ammunition of Fiend Slaying",
+"weapon",
+"very rare"
+],
+[
+"Ammunition of Giant Slaying",
+"weapon",
+"very rare"
+],
+[
+"Ammunition of Humanoid Slaying",
+"weapon",
+"very rare"
+],
+[
+"Ammunition of Monstrosity Slaying",
+"weapon",
+"very rare"
+],
+[
+"Ammunition of Ooze Slaying",
+"weapon",
+"very rare"
+],
+[
+"Ammunition of Plant Slaying",
+"weapon",
+"very rare"
+],
+[
+"Ammunition of Undead Slaying",
+"weapon",
+"very rare"
+],
+[
+"Amulet of Health",
+"wondrous item",
+"rare"
+],
+[
+"Amulet of Proof against Detection and Location",
+"wondrous item",
+"uncommon"
+],
+[
+"Amulet of the Planes",
+"wondrous item",
+"very rare"
+],
+[
+"Animated Shield",
+"armor",
+"very rare"
+],
+[
+"Apparatus of the Crab",
+"wondrous item",
+"legendary"
+],
+[
+"Armor of Invulnerability",
+"armor",
+"legendary"
+],
+[
+"Armor of Resistance (Breastplate)",
+"armor",
+"rare"
+],
+[
+"Armor of Resistance (Chain Mail)",
+"armor",
+"rare"
+],
+[
+"Armor of Resistance (Chain Shirt)",
+"armor",
+"rare"
+],
+[
+"Armor of Resistance (Half Plate)",
+"armor",
+"rare"
+],
+[
+"Armor of Resistance (Hide Armor)",
+"armor",
+"rare"
+],
+[
+"Armor of Resistance (Leather Armor)",
+"armor",
+"rare"
+],
+[
+"Armor of Resistance (Padded)",
+"armor",
+"rare"
+],
+[
+"Armor of Resistance (Plate)",
+"armor",
+"rare"
+],
+[
+"Armor of Resistance (Ring Mail)",
+"armor",
+"rare"
+],
+[
+"Armor of Resistance (Scale Mail)",
+"armor",
+"rare"
+],
+[
+"Armor of Resistance (Splint)",
+"armor",
+"rare"
+],
+[
+"Armor of Resistance (Studded Leather)",
+"armor",
+"rare"
+],
+[
+"Armor of Vulnerability (Breastplate)",
+"armor",
+"rare"
+],
+[
+"Armor of Vulnerability (Chain Mail)",
+"armor",
+"rare"
+],
+[
+"Armor of Vulnerability (Chain Shirt)",
+"armor",
+"rare"
+],
+[
+"Armor of Vulnerability (Half Plate Armor)",
+"armor",
+"rare"
+],
+[
+"Armor of Vulnerability (Hide Armor)",
+"armor",
+"rare"
+],
+[
+"Armor of Vulnerability (Leather Armor)",
+"armor",
+"rare"
+],
+[
+"Armor of Vulnerability (Padded Armor)",
+"armor",
+"rare"
+],
+[
+"Armor of Vulnerability (Plate Armor)",
+"armor",
+"rare"
+],
+[
+"Armor of Vulnerability (Ring Mail)",
+"armor",
+"rare"
+],
+[
+"Armor of Vulnerability (Scale Mail)",
+"armor",
+"rare"
+],
+[
+"Armor of Vulnerability (Splint Armor)",
+"armor",
+"rare"
+],
+[
+"Armor of Vulnerability (Studded Leather Armor)",
+"armor",
+"rare"
+],
+[
+"Arrow-Catching Shield",
+"armor",
+"rare"
+],
+[
+"Bag of Beans",
+"wondrous item",
+"rare"
+],
+[
+"Bag of Devouring",
+"wondrous item",
+"very rare"
+],
+[
+"Bag of Holding",
+"wondrous item",
+"uncommon"
+],
+[
+"Bag of Tricks",
+"wondrous item",
+"uncommon"
+],
+[
+"Battleaxe (+1)",
+"weapon",
+"uncommon"
+],
+[
+"Battleaxe (+2)",
+"weapon",
+"rare"
+],
+[
+"Battleaxe (+3)",
+"weapon",
+"very rare"
+],
+[
+"Bead of Force",
+"wondrous item",
+"rare"
+],
+[
+"Belt of Dwarvenkind",
+"wondrous item",
+"rare"
+],
+[
+"Belt of Giant Strength (Cloud)",
+"wondrous item",
+"legendary"
+],
+[
+"Belt of Giant Strength (Fire)",
+"wondrous item",
+"very rare"
+],
+[
+"Belt of Giant Strength (Frost or Stone)",
+"wondrous item",
+"very rare"
+],
+[
+"Belt of Giant Strength (Hill)",
+"wondrous item",
+"rare"
+],
+[
+"Belt of Giant Strength (Storm)",
+"wondrous item",
+"legendary"
+],
+[
+"Berserker Battleaxe",
+"weapon",
+"rare"
+],
+[
+"Berserker Greataxe",
+"weapon",
+"rare"
+],
+[
+"Berserker Halberd",
+"weapon",
+"rare"
+],
+[
+"Blowgun (+1)",
+"weapon",
+"uncommon"
+],
+[
+"Blowgun (+2)",
+"weapon",
+"rare"
+],
+[
+"Blowgun (+3)",
+"weapon",
+"very rare"
+],
+[
+"Boots of Elvenkind",
+"wondrous item",
+"uncommon"
+],
+[
+"Boots of Levitation",
+"wondrous item",
+"rare"
+],
+[
+"Boots of Speed",
+"wondrous item",
+"rare"
+],
+[
+"Boots of Striding and Springing",
+"wondrous item",
+"uncommon"
+],
+[
+"Boots of the Winterlands",
+"wondrous item",
+"uncommon"
+],
+[
+"Bowl of Commanding Water Elementals",
+"wondrous item",
+"rare"
+],
+[
+"Bracers of Archery",
+"wondrous item",
+"uncommon"
+],
+[
+"Bracers of Defense",
+"wondrous item",
+"rare"
+],
+[
+"Brazier of Commanding Fire Elementals",
+"wondrous item",
+"rare"
+],
+[
+"Breastplate (+1)",
+"armor",
+"uncommon"
+],
+[
+"Breastplate (+2)",
+"armor",
+"rare"
+],
+[
+"Breastplate (+3)",
+"armor",
+"very rare"
+],
+[
+"Brooch of Shielding",
+"wondrous item",
+"uncommon"
+],
+[
+"Broom of Flying",
+"wondrous item",
+"uncommon"
+],
+[
+"Candle of Invocation",
+"wondrous item",
+"very rare"
+],
+[
+"Cape of the Mountebank",
+"wondrous item",
+"rare"
+],
+[
+"Carpet of Flying",
+"wondrous item",
+"very rare"
+],
+[
+"Censer of Controlling Air Elementals",
+"wondrous item",
+"rare"
+],
+[
+"Chain Mail (+1)",
+"armor",
+"uncommon"
+],
+[
+"Chain Mail (+2)",
+"armor",
+"rare"
+],
+[
+"Chain Mail (+3)",
+"armor",
+"very rare"
+],
+[
+"Chain Shirt (+1)",
+"armor",
+"uncommon"
+],
+[
+"Chain Shirt (+2)",
+"armor",
+"rare"
+],
+[
+"Chain Shirt (+3)",
+"armor",
+"very rare"
+],
+[
+"Chime of Opening",
+"wondrous item",
+"rare"
+],
+[
+"Circlet of Blasting",
+"wondrous item",
+"uncommon"
+],
+[
+"Cloak of Arachnida",
+"wondrous item",
+"very rare"
+],
+[
+"Cloak of Displacement",
+"wondrous item",
+"rare"
+],
+[
+"Cloak of Elvenkind",
+"wondrous item",
+"uncommon"
+],
+[
+"Cloak of Protection",
+"wondrous item",
+"uncommon"
+],
+[
+"Cloak of the Bat",
+"wondrous item",
+"rare"
+],
+[
+"Cloak of the Manta Ray",
+"wondrous item",
+"uncommon"
+],
+[
+"Club (+1)",
+"weapon",
+"uncommon"
+],
+[
+"Club (+2)",
+"weapon",
+"rare"
+],
+[
+"Club (+3)",
+"weapon",
+"very rare"
+],
+[
+"Crystal Ball",
+"wondrous item",
+"very rare"
+],
+[
+"Crystal Ball of Mind Reading",
+"wondrous item",
+"legendary"
+],
+[
+"Crystal Ball of Telepathy",
+"wondrous item",
+"legendary"
+],
+[
+"Crystal Ball of True Seeing",
+"wondrous item",
+"legendary"
+],
+[
+"Cube of Force",
+"wondrous item",
+"rare"
+],
+[
+"Cubic Gate",
+"wondrous item",
+"legendary"
+],
+[
+"Dagger (+1)",
+"weapon",
+"uncommon"
+],
+[
+"Dagger (+2)",
+"weapon",
+"rare"
+],
+[
+"Dagger (+3)",
+"weapon",
+"very rare"
+],
+[
+"Dagger of Venom",
+"weapon",
+"rare"
+],
+[
+"Dancing Greatsword",
+"weapon",
+"very rare"
+],
+[
+"Dancing Longsword",
+"weapon",
+"very rare"
+],
+[
+"Dancing Rapier",
+"weapon",
+"very rare"
+],
+[
+"Dancing Scimitar",
+"weapon",
+"very rare"
+],
+[
+"Dancing Shortsword",
+"weapon",
+"very rare"
+],
+[
+"Dart (+1)",
+"weapon",
+"uncommon"
+],
+[
+"Dart (+2)",
+"weapon",
+"rare"
+],
+[
+"Dart (+3)",
+"weapon",
+"very rare"
+],
+[
+"Decanter of Endless Water",
+"wondrous item",
+"uncommon"
+],
+[
+"Deck of Illusions",
+"wondrous item",
+"uncommon"
+],
+[
+"Defender",
+"weapon",
+"legendary"
+],
+[
+"Defender (Battleaxe)",
+"weapon",
+"legendary"
+],
+[
+"Defender (Blowgun)",
+"weapon",
+"legendary"
+],
+[
+"Defender (Club)",
+"weapon",
+"legendary"
+],
+[
+"Defender (Dagger)",
+"weapon",
+"legendary"
+],
+[
+"Defender (Dart)",
+"weapon",
+"legendary"
+],
+[
+"Defender (Flail)",
+"weapon",
+"legendary"
+],
+[
+"Defender (Glaive)",
+"weapon",
+"legendary"
+],
+[
+"Defender (Greataxe)",
+"weapon",
+"legendary"
+],
+[
+"Defender (Greatclub)",
+"weapon",
+"legendary"
+],
+[
+"Defender (Greatsword)",
+"weapon",
+"legendary"
+],
+[
+"Defender (Halberd)",
+"weapon",
+"legendary"
+],
+[
+"Defender (Hand Crossbow)",
+"weapon",
+"legendary"
+],
+[
+"Defender (Handaxe)",
+"weapon",
+"legendary"
+],
+[
+"Defender (Heavy Crossbow)",
+"weapon",
+"legendary"
+],
+[
+"Defender (Javelin)",
+"weapon",
+"legendary"
+],
+[
+"Defender (Lance)",
+"weapon",
+"legendary"
+],
+[
+"Defender (Light Crossbow)",
+"weapon",
+"legendary"
+],
+[
+"Defender (Light Hammer)",
+"weapon",
+"legendary"
+],
+[
+"Defender (Longbow)",
+"weapon",
+"legendary"
+],
+[
+"Defender (Longsword)",
+"weapon",
+"legendary"
+],
+[
+"Defender (Mace)",
+"weapon",
+"legendary"
+],
+[
+"Defender (Maul)",
+"weapon",
+"legendary"
+],
+[
+"Defender (Morningstar)",
+"weapon",
+"legendary"
+],
+[
+"Defender (Musket)",
+"weapon",
+"legendary"
+],
+[
+"Defender (Pike)",
+"weapon",
+"legendary"
+],
+[
+"Defender (Pistol)",
+"weapon",
+"legendary"
+],
+[
+"Defender (Quarterstaff)",
+"weapon",
+"legendary"
+],
+[
+"Defender (Rapier)",
+"weapon",
+"legendary"
+],
+[
+"Defender (Scimitar)",
+"weapon",
+"legendary"
+],
+[
+"Defender (Shortbow)",
+"weapon",
+"legendary"
+],
+[
+"Defender (Shortsword)",
+"weapon",
+"legendary"
+],
+[
+"Defender (Sickle)",
+"weapon",
+"legendary"
+],
+[
+"Defender (Sling)",
+"weapon",
+"legendary"
+],
+[
+"Defender (Spear)",
+"weapon",
+"legendary"
+],
+[
+"Defender (Trident)",
+"weapon",
+"legendary"
+],
+[
+"Defender (War Pick)",
+"weapon",
+"legendary"
+],
+[
+"Defender (Warhammer)",
+"weapon",
+"legendary"
+],
+[
+"Defender (Whip)",
+"weapon",
+"legendary"
+],
+[
+"Demon Breastplate",
+"armor",
+"very rare"
+],
+[
+"Demon Chain Mail",
+"armor",
+"very rare"
+],
+[
+"Demon Chain Shirt",
+"armor",
+"very rare"
+],
+[
+"Demon Half Plate Armor",
+"armor",
+"very rare"
+],
+[
+"Demon Hide Armor",
+"armor",
+"very rare"
+],
+[
+"Demon Leather Armor",
+"armor",
+"very rare"
+],
+[
+"Demon Padded Armor",
+"armor",
+"very rare"
+],
+[
+"Demon Plate Armor",
+"armor",
+"very rare"
+],
+[
+"Demon Ring Mail",
+"armor",
+"very rare"
+],
+[
+"Demon Scale Mail",
+"armor",
+"very rare"
+],
+[
+"Demon Splint Armor",
+"armor",
+"very rare"
+],
+[
+"Demon Studded Leather Armor",
+"armor",
+"very rare"
+],
+[
+"Dimensional Shackles",
+"wondrous item",
+"rare"
+],
+[
+"Dragon Orb",
+"wondrous item",
+"artifact"
+],
+[
+"Dragon Scale Mail",
+"armor",
+"very rare"
+],
+[
+"Dragon Slayer",
+"weapon",
+"rare"
+],
+[
+"Dust of Disappearance",
+"wondrous item",
+"uncommon"
+],
+[
+"Dust of Dryness",
+"wondrous item",
+"uncommon"
+],
+[
+"Dust of Sneezing and Choking",
+"wondrous item",
+"uncommon"
+],
+[
+"Dwarven Half Plate",
+"armor",
+"very rare"
+],
+[
+"Dwarven Plate",
+"armor",
+"very rare"
+],
+[
+"Dwarven Thrower",
+"weapon",
+"very rare"
+],
+[
+"Efficient Quiver",
+"wondrous item",
+"uncommon"
+],
+[
+"Efreeti Bottle",
+"wondrous item",
+"very rare"
+],
+[
+"Elemental Gem",
+"wondrous item",
+"uncommon"
+],
+[
+"Elven Chain Mail",
+"armor",
+"rare"
+],
+[
+"Elven Chain Shirt",
+"armor",
+"rare"
+],
+[
+"Eversmoking Bottle",
+"wondrous item",
+"uncommon"
+],
+[
+"Eyes of Charming",
+"wondrous item",
+"uncommon"
+],
+[
+"Eyes of Minute Seeing",
+"wondrous item",
+"uncommon"
+],
+[
+"Eyes of the Eagle",
+"wondrous item",
+"uncommon"
+],
+[
+"Feather Token (Anchor)",
+"wondrous item",
+"uncommon"
+],
+[
+"Feather Token (Bird)",
+"wondrous item",
+"rare"
+],
+[
+"Feather Token (Fan)",
+"wondrous item",
+"uncommon"
+],
+[
+"Feather Token (Swan Boat)",
+"wondrous item",
+"rare"
+],
+[
+"Feather Token (Tree)",
+"wondrous item",
+"uncommon"
+],
+[
+"Feather Token (Whip)",
+"wondrous item",
+"rare"
+],
+[
+"Figurine of Wondrous Power (Bronze Griffon)",
+"wondrous item",
+"rare"
+],
+[
+"Figurine of Wondrous Power (Ebony Fly)",
+"wondrous item",
+"rare"
+],
+[
+"Figurine of Wondrous Power (Golden Lions)",
+"wondrous item",
+"rare"
+],
+[
+"Figurine of Wondrous Power (Ivory Goats)",
+"wondrous item",
+"rare"
+],
+[
+"Figurine of Wondrous Power (Marble Elephant)",
+"wondrous item",
+"rare"
+],
+[
+"Figurine of Wondrous Power (Obsidian Stead)",
+"wondrous item",
+"very rare"
+],
+[
+"Figurine of Wondrous Power (Onyx Dog)",
+"wondrous item",
+"rare"
+],
+[
+"Figurine of Wondrous Power (Serpentine Owl)",
+"wondrous item",
+"rare"
+],
+[
+"Figurine of Wondrous Power (Silver Raven)",
+"wondrous item",
+"uncommon"
+],
+[
+"Flail (+1)",
+"weapon",
+"uncommon"
+],
+[
+"Flail (+2)",
+"weapon",
+"rare"
+],
+[
+"Flail (+3)",
+"weapon",
+"very rare"
+],
+[
+"Flame Tongue Battleaxe",
+"weapon",
+"rare"
+],
+[
+"Flame Tongue Club",
+"weapon",
+"rare"
+],
+[
+"Flame Tongue Dagger",
+"weapon",
+"rare"
+],
+[
+"Flame Tongue Dart",
+"weapon",
+"rare"
+],
+[
+"Flame Tongue Flail",
+"weapon",
+"rare"
+],
+[
+"Flame Tongue Glaive",
+"weapon",
+"rare"
+],
+[
+"Flame Tongue Greataxe",
+"weapon",
+"rare"
+],
+[
+"Flame Tongue Greatclub",
+"weapon",
+"rare"
+],
+[
+"Flame Tongue Greatsword",
+"weapon",
+"rare"
+],
+[
+"Flame Tongue Halberd",
+"weapon",
+"rare"
+],
+[
+"Flame Tongue Handaxe",
+"weapon",
+"rare"
+],
+[
+"Flame Tongue Javelin",
+"weapon",
+"rare"
+],
+[
+"Flame Tongue Lance",
+"weapon",
+"rare"
+],
+[
+"Flame Tongue Light Hammer",
+"weapon",
+"rare"
+],
+[
+"Flame Tongue Longsword",
+"weapon",
+"rare"
+],
+[
+"Flame Tongue Mace",
+"weapon",
+"rare"
+],
+[
+"Flame Tongue Maul",
+"weapon",
+"rare"
+],
+[
+"Flame Tongue Morningstar",
+"weapon",
+"rare"
+],
+[
+"Flame Tongue Pike",
+"weapon",
+"rare"
+],
+[
+"Flame Tongue Quarterstaff",
+"weapon",
+"rare"
+],
+[
+"Flame Tongue Rapier",
+"weapon",
+"rare"
+],
+[
+"Flame Tongue Scimitar",
+"weapon",
+"rare"
+],
+[
+"Flame Tongue Shortsword",
+"weapon",
+"rare"
+],
+[
+"Flame Tongue Sickle",
+"weapon",
+"rare"
+],
+[
+"Flame Tongue Spear",
+"weapon",
+"rare"
+],
+[
+"Flame Tongue Trident",
+"weapon",
+"rare"
+],
+[
+"Flame Tongue War Pick",
+"weapon",
+"rare"
+],
+[
+"Flame Tongue Warhammer",
+"weapon",
+"rare"
+],
+[
+"Flame Tongue Whip",
+"weapon",
+"rare"
+],
+[
+"Folding Boat",
+"wondrous item",
+"rare"
+],
+[
+"Frost Brand (Glaive)",
+"weapon",
+"very rare"
+],
+[
+"Frost Brand (Greatsword)",
+"weapon",
+"very rare"
+],
+[
+"Frost Brand (Longsword)",
+"weapon",
+"very rare"
+],
+[
+"Frost Brand (Rapier)",
+"weapon",
+"very rare"
+],
+[
+"Frost Brand (Scimitar)",
+"weapon",
+"very rare"
+],
+[
+"Frost Brand (Shortsword)",
+"weapon",
+"very rare"
+],
+[
+"Gauntlets of Ogre Power",
+"wondrous item",
+"uncommon"
+],
+[
+"Gem of Brightness",
+"wondrous item",
+"uncommon"
+],
+[
+"Gem of Seeing",
+"wondrous item",
+"rare"
+],
+[
+"Giant Slayer (Battleaxe)",
+"weapon",
+"rare"
+],
+[
+"Giant Slayer (Blowgun)",
+"weapon",
+"rare"
+],
+[
+"Giant Slayer (Club)",
+"weapon",
+"rare"
+],
+[
+"Giant Slayer (Dagger)",
+"weapon",
+"rare"
+],
+[
+"Giant Slayer (Dart)",
+"weapon",
+"rare"
+],
+[
+"Giant Slayer (Flail)",
+"weapon",
+"rare"
+],
+[
+"Giant Slayer (Glaive)",
+"weapon",
+"rare"
+],
+[
+"Giant Slayer (Greataxe)",
+"weapon",
+"rare"
+],
+[
+"Giant Slayer (Greatclub)",
+"weapon",
+"rare"
+],
+[
+"Giant Slayer (Greatsword)",
+"weapon",
+"rare"
+],
+[
+"Giant Slayer (Halberd)",
+"weapon",
+"rare"
+],
+[
+"Giant Slayer (Hand Crossbow)",
+"weapon",
+"rare"
+],
+[
+"Giant Slayer (Handaxe)",
+"weapon",
+"rare"
+],
+[
+"Giant Slayer (Heavy Crossbow)",
+"weapon",
+"rare"
+],
+[
+"Giant Slayer (Javelin)",
+"weapon",
+"rare"
+],
+[
+"Giant Slayer (Lance)",
+"weapon",
+"rare"
+],
+[
+"Giant Slayer (Light Crossbow)",
+"weapon",
+"rare"
+],
+[
+"Giant Slayer (Light Hammer)",
+"weapon",
+"rare"
+],
+[
+"Giant Slayer (Longbow)",
+"weapon",
+"rare"
+],
+[
+"Giant Slayer (Longsword)",
+"weapon",
+"rare"
+],
+[
+"Giant Slayer (Mace)",
+"weapon",
+"rare"
+],
+[
+"Giant Slayer (Maul)",
+"weapon",
+"rare"
+],
+[
+"Giant Slayer (Morningstar)",
+"weapon",
+"rare"
+],
+[
+"Giant Slayer (Musket)",
+"weapon",
+"rare"
+],
+[
+"Giant Slayer (Pike)",
+"weapon",
+"rare"
+],
+[
+"Giant Slayer (Pistol)",
+"weapon",
+"rare"
+],
+[
+"Giant Slayer (Quarterstaff)",
+"weapon",
+"rare"
+],
+[
+"Giant Slayer (Rapier)",
+"weapon",
+"rare"
+],
+[
+"Giant Slayer (Scimitar)",
+"weapon",
+"rare"
+],
+[
+"Giant Slayer (Shortbow)",
+"weapon",
+"rare"
+],
+[
+"Giant Slayer (Shortsword)",
+"weapon",
+"rare"
+],
+[
+"Giant Slayer (Sickle)",
+"weapon",
+"rare"
+],
+[
+"Giant Slayer (Sling)",
+"weapon",
+"rare"
+],
+[
+"Giant Slayer (Spear)",
+"weapon",
+"rare"
+],
+[
+"Giant Slayer (Trident)",
+"weapon",
+"rare"
+],
+[
+"Giant Slayer (War Pick)",
+"weapon",
+"rare"
+],
+[
+"Giant Slayer (Warhammer)",
+"weapon",
+"rare"
+],
+[
+"Giant Slayer (Whip)",
+"weapon",
+"rare"
+],
+[
+"Glaive (+1)",
+"weapon",
+"uncommon"
+],
+[
+"Glaive (+2)",
+"weapon",
+"rare"
+],
+[
+"Glaive (+3)",
+"weapon",
+"very rare"
+],
+[
+"Glaive of Life Stealing",
+"weapon",
+"rare"
+],
+[
+"Glaive of Sharpness",
+"weapon",
+"very rare"
+],
+[
+"Glaive of Wounding",
+"weapon",
+"rare"
+],
+[
+"Glamoured Studded Leather",
+"armor",
+"rare"
+],
+[
+"Gloves of Missile Snaring",
+"wondrous item",
+"uncommon"
+],
+[
+"Gloves of Swimming and Climbing",
+"wondrous item",
+"uncommon"
+],
+[
+"Goggles of Night",
+"wondrous item",
+"uncommon"
+],
+[
+"Greataxe (+1)",
+"weapon",
+"uncommon"
+],
+[
+"Greataxe (+2)",
+"weapon",
+"rare"
+],
+[
+"Greataxe (+3)",
+"weapon",
+"very rare"
+],
+[
+"Greatclub (+1)",
+"weapon",
+"uncommon"
+],
+[
+"Greatclub (+2)",
+"weapon",
+"rare"
+],
+[
+"Greatclub (+3)",
+"weapon",
+"very rare"
+],
+[
+"Greatsword (+1)",
+"weapon",
+"uncommon"
+],
+[
+"Greatsword (+2)",
+"weapon",
+"rare"
+],
+[
+"Greatsword (+3)",
+"weapon",
+"very rare"
+],
+[
+"Greatsword of Life Stealing",
+"weapon",
+"rare"
+],
+[
+"Greatsword of Sharpness",
+"weapon",
+"very rare"
+],
+[
+"Greatsword of Wounding",
+"weapon",
+"rare"
+],
+[
+"Halberd (+1)",
+"weapon",
+"uncommon"
+],
+[
+"Halberd (+2)",
+"weapon",
+"rare"
+],
+[
+"Halberd (+3)",
+"weapon",
+"very rare"
+],
+[
+"Half Plate Armor (+1)",
+"armor",
+"uncommon"
+],
+[
+"Half Plate Armor (+2)",
+"armor",
+"rare"
+],
+[
+"Half Plate Armor (+3)",
+"armor",
+"very rare"
+],
+[
+"Half Plate Armor of Etherealness",
+"armor",
+"legendary"
+],
+[
+"Hammer of Thunderbolts (Maul)",
+"weapon",
+"legendary"
+],
+[
+"Hammer of Thunderbolts (Warhammer)",
+"weapon",
+"legendary"
+],
+[
+"Hand Crossbow (+1)",
+"weapon",
+"uncommon"
+],
+[
+"Hand Crossbow (+2)",
+"weapon",
+"rare"
+],
+[
+"Hand Crossbow (+3)",
+"weapon",
+"very rare"
+],
+[
+"Handaxe (+1)",
+"weapon",
+"uncommon"
+],
+[
+"Handaxe (+2)",
+"weapon",
+"rare"
+],
+[
+"Handaxe (+3)",
+"weapon",
+"very rare"
+],
+[
+"Handy Haversack",
+"wondrous item",
+"rare"
+],
+[
+"Hat of Disguise",
+"wondrous item",
+"uncommon"
+],
+[
+"Headband of Intellect",
+"wondrous item",
+"uncommon"
+],
+[
+"Heavy Crossbow (+1)",
+"weapon",
+"uncommon"
+],
+[
+"Heavy Crossbow (+2)",
+"weapon",
+"rare"
+],
+[
+"Heavy Crossbow (+3)",
+"weapon",
+"very rare"
+],
+[
+"Helm of Brilliance",
+"wondrous item",
+"very rare"
+],
+[
+"Helm of Comprehending Languages",
+"wondrous item",
+"uncommon"
+],
+[
+"Helm of Telepathy",
+"wondrous item",
+"uncommon"
+],
+[
+"Helm of Teleportation",
+"wondrous item",
+"rare"
+],
+[
+"Hide Armor (+1)",
+"armor",
+"uncommon"
+],
+[
+"Hide Armor (+2)",
+"armor",
+"rare"
+],
+[
+"Hide Armor (+3)",
+"armor",
+"very rare"
+],
+[
+"Holy Avenger",
+"weapon",
+"legendary"
+],
+[
+"Holy Avenger (Battleaxe)",
+"weapon",
+"legendary"
+],
+[
+"Holy Avenger (Blowgun)",
+"weapon",
+"legendary"
+],
+[
+"Holy Avenger (Club)",
+"weapon",
+"legendary"
+],
+[
+"Holy Avenger (Dagger)",
+"weapon",
+"legendary"
+],
+[
+"Holy Avenger (Dart)",
+"weapon",
+"legendary"
+],
+[
+"Holy Avenger (Flail)",
+"weapon",
+"legendary"
+],
+[
+"Holy Avenger (Glaive)",
+"weapon",
+"legendary"
+],
+[
+"Holy Avenger (Greataxe)",
+"weapon",
+"legendary"
+],
+[
+"Holy Avenger (Greatclub)",
+"weapon",
+"legendary"
+],
+[
+"Holy Avenger (Greatsword)",
+"weapon",
+"legendary"
+],
+[
+"Holy Avenger (Halberd)",
+"weapon",
+"legendary"
+],
+[
+"Holy Avenger (Hand Crossbow)",
+"weapon",
+"legendary"
+],
+[
+"Holy Avenger (Handaxe)",
+"weapon",
+"legendary"
+],
+[
+"Holy Avenger (Heavy Crossbow)",
+"weapon",
+"legendary"
+],
+[
+"Holy Avenger (Javelin)",
+"weapon",
+"legendary"
+],
+[
+"Holy Avenger (Lance)",
+"weapon",
+"legendary"
+],
+[
+"Holy Avenger (Light Crossbow)",
+"weapon",
+"legendary"
+],
+[
+"Holy Avenger (Light Hammer)",
+"weapon",
+"legendary"
+],
+[
+"Holy Avenger (Longbow)",
+"weapon",
+"legendary"
+],
+[
+"Holy Avenger (Longsword)",
+"weapon",
+"legendary"
+],
+[
+"Holy Avenger (Mace)",
+"weapon",
+"legendary"
+],
+[
+"Holy Avenger (Maul)",
+"weapon",
+"legendary"
+],
+[
+"Holy Avenger (Morningstar)",
+"weapon",
+"legendary"
+],
+[
+"Holy Avenger (Musket)",
+"weapon",
+"legendary"
+],
+[
+"Holy Avenger (Pike)",
+"weapon",
+"legendary"
+],
+[
+"Holy Avenger (Pistol)",
+"weapon",
+"legendary"
+],
+[
+"Holy Avenger (Quarterstaff)",
+"weapon",
+"legendary"
+],
+[
+"Holy Avenger (Rapier)",
+"weapon",
+"legendary"
+],
+[
+"Holy Avenger (Scimitar)",
+"weapon",
+"legendary"
+],
+[
+"Holy Avenger (Shortbow)",
+"weapon",
+"legendary"
+],
+[
+"Holy Avenger (Shortsword)",
+"weapon",
+"legendary"
+],
+[
+"Holy Avenger (Sickle)",
+"weapon",
+"legendary"
+],
+[
+"Holy Avenger (Sling)",
+"weapon",
+"legendary"
+],
+[
+"Holy Avenger (Spear)",
+"weapon",
+"legendary"
+],
+[
+"Holy Avenger (Trident)",
+"weapon",
+"legendary"
+],
+[
+"Holy Avenger (War Pick)",
+"weapon",
+"legendary"
+],
+[
+"Holy Avenger (Warhammer)",
+"weapon",
+"legendary"
+],
+[
+"Holy Avenger (Whip)",
+"weapon",
+"legendary"
+],
+[
+"Horn of Blasting",
+"wondrous item",
+"rare"
+],
+[
+"Horn of Valhalla",
+"wondrous item",
+"legendary"
+],
+[
+"Horseshoes of a Zephyr",
+"wondrous item",
+"very rare"
+],
+[
+"Horseshoes of Speed",
+"wondrous item",
+"rare"
+],
+[
+"Immovable Rod",
+"rod",
+"uncommon"
+],
+[
+"Instant Fortress",
+"wondrous item",
+"rare"
+],
+[
+"Iron Bands",
+"wondrous item",
+"rare"
+],
+[
+"Iron Flask",
+"wondrous item",
+"legendary"
+],
+[
+"Javelin (+1)",
+"weapon",
+"uncommon"
+],
+[
+"Javelin (+2)",
+"weapon",
+"rare"
+],
+[
+"Javelin (+3)",
+"weapon",
+"very rare"
+],
+[
+"Javelin of Lightning",
+"weapon",
+"uncommon"
+],
+[
+"Lance (+1)",
+"weapon",
+"uncommon"
+],
+[
+"Lance (+2)",
+"weapon",
+"rare"
+],
+[
+"Lance (+3)",
+"weapon",
+"very rare"
+],
+[
+"Lantern of Revealing",
+"wondrous item",
+"uncommon"
+],
+[
+"Leather Armor (+1)",
+"armor",
+"uncommon"
+],
+[
+"Leather Armor (+2)",
+"armor",
+"rare"
+],
+[
+"Leather Armor (+3)",
+"armor",
+"very rare"
+],
+[
+"Light Crossbow (+1)",
+"weapon",
+"uncommon"
+],
+[
+"Light Crossbow (+2)",
+"weapon",
+"rare"
+],
+[
+"Light Crossbow (+3)",
+"weapon",
+"very rare"
+],
+[
+"Light Hammer (+1)",
+"weapon",
+"uncommon"
+],
+[
+"Light Hammer (+2)",
+"weapon",
+"rare"
+],
+[
+"Light Hammer (+3)",
+"weapon",
+"very rare"
+],
+[
+"Longbow (+1)",
+"weapon",
+"uncommon"
+],
+[
+"Longbow (+2)",
+"weapon",
+"rare"
+],
+[
+"Longbow (+3)",
+"weapon",
+"very rare"
+],
+[
+"Longsword (+1)",
+"weapon",
+"uncommon"
+],
+[
+"Longsword (+2)",
+"weapon",
+"rare"
+],
+[
+"Longsword (+3)",
+"weapon",
+"very rare"
+],
+[
+"Longsword of Life Stealing",
+"weapon",
+"rare"
+],
+[
+"Longsword of Sharpness",
+"weapon",
+"very rare"
+],
+[
+"Longsword of Wounding",
+"weapon",
+"rare"
+],
+[
+"Luck Blade (Glaive)",
+"weapon",
+"legendary"
+],
+[
+"Luck Blade (Greatsword)",
+"weapon",
+"legendary"
+],
+[
+"Luck Blade (Longsword)",
+"weapon",
+"legendary"
+],
+[
+"Luck Blade (Rapier)",
+"weapon",
+"legendary"
+],
+[
+"Luck Blade (Scimitar)",
+"weapon",
+"legendary"
+],
+[
+"Luck Blade (Shortsword)",
+"weapon",
+"legendary"
+],
+[
+"Luck Blade (Sickle)",
+"weapon",
+"legendary"
+],
+[
+"Mace (+1)",
+"weapon",
+"uncommon"
+],
+[
+"Mace (+2)",
+"weapon",
+"rare"
+],
+[
+"Mace (+3)",
+"weapon",
+"very rare"
+],
+[
+"Mace of Disruption",
+"weapon",
+"rare"
+],
+[
+"Mace of Smiting",
+"weapon",
+"rare"
+],
+[
+"Mace of Terror",
+"weapon",
+"rare"
+],
+[
+"Mantle of Spell Resistance",
+"wondrous item",
+"rare"
+],
+[
+"Manual of Bodily Health",
+"wondrous item",
+"very rare"
+],
+[
+"Manual of Gainful Exercise",
+"wondrous item",
+"very rare"
+],
+[
+"Manual of Golems",
+"wondrous item",
+"very rare"
+],
+[
+"Manual of Quickness of Action",
+"wondrous item",
+"very rare"
+],
+[
+"Marvelous Pigments",
+"wondrous item",
+"very rare"
+],
+[
+"Maul (+1)",
+"weapon",
+"uncommon"
+],
+[
+"Maul (+2)",
+"weapon",
+"rare"
+],
+[
+"Maul (+3)",
+"weapon",
+"very rare"
+],
+[
+"Medallion of Thoughts",
+"wondrous item",
+"uncommon"
+],
+[
+"Mirror of Life Trapping",
+"wondrous item",
+"very rare"
+],
+[
+"Mithral Armor (Breastplate)",
+"armor",
+"uncommon"
+],
+[
+"Mithral Armor (Chain Mail)",
+"armor",
+"uncommon"
+],
+[
+"Mithral Armor (Chain Shirt)",
+"armor",
+"uncommon"
+],
+[
+"Mithral Armor (Half Plate)",
+"armor",
+"uncommon"
+],
+[
+"Mithral Armor (Plate)",
+"armor",
+"uncommon"
+],
+[
+"Mithral Armor (Ring Mail)",
+"armor",
+"uncommon"
+],
+[
+"Mithral Armor (Scale Mail)",
+"armor",
+"uncommon"
+],
+[
+"Mithral Armor (Splint)",
+"armor",
+"uncommon"
+],
+[
+"Morningstar (+1)",
+"weapon",
+"uncommon"
+],
+[
+"Morningstar (+2)",
+"weapon",
+"rare"
+],
+[
+"Morningstar (+3)",
+"weapon",
+"very rare"
+],
+[
+"Musket (+1)",
+"weapon",
+"uncommon"
+],
+[
+"Musket (+2)",
+"weapon",
+"rare"
+],
+[
+"Musket (+3)",
+"weapon",
+"very rare"
+],
+[
+"Mysterious Deck",
+"wondrous item",
+"legendary"
+],
+[
+"Necklace of Adaptation",
+"wondrous item",
+"uncommon"
+],
+[
+"Necklace of Fireballs",
+"wondrous item",
+"rare"
+],
+[
+"Necklace of Prayer Beads",
+"wondrous item",
+"rare"
+],
+[
+"Nine Lives Stealer (Battleaxe)",
+"weapon",
+"very rare"
+],
+[
+"Nine Lives Stealer (Blowgun)",
+"weapon",
+"very rare"
+],
+[
+"Nine Lives Stealer (Club)",
+"weapon",
+"very rare"
+],
+[
+"Nine Lives Stealer (Dagger)",
+"weapon",
+"very rare"
+],
+[
+"Nine Lives Stealer (Dart)",
+"weapon",
+"very rare"
+],
+[
+"Nine Lives Stealer (Flail)",
+"weapon",
+"very rare"
+],
+[
+"Nine Lives Stealer (Glaive)",
+"weapon",
+"very rare"
+],
+[
+"Nine Lives Stealer (Greataxe)",
+"weapon",
+"very rare"
+],
+[
+"Nine Lives Stealer (Greatclub)",
+"weapon",
+"very rare"
+],
+[
+"Nine Lives Stealer (Greatsword)",
+"weapon",
+"very rare"
+],
+[
+"Nine Lives Stealer (Halberd)",
+"weapon",
+"very rare"
+],
+[
+"Nine Lives Stealer (Hand Crossbow)",
+"weapon",
+"very rare"
+],
+[
+"Nine Lives Stealer (Handaxe)",
+"weapon",
+"very rare"
+],
+[
+"Nine Lives Stealer (Heavy Crossbow)",
+"weapon",
+"very rare"
+],
+[
+"Nine Lives Stealer (Javelin)",
+"weapon",
+"very rare"
+],
+[
+"Nine Lives Stealer (Lance)",
+"weapon",
+"very rare"
+],
+[
+"Nine Lives Stealer (Light Crossbow)",
+"weapon",
+"very rare"
+],
+[
+"Nine Lives Stealer (Light Hammer)",
+"weapon",
+"very rare"
+],
+[
+"Nine Lives Stealer (Longbow)",
+"weapon",
+"very rare"
+],
+[
+"Nine Lives Stealer (Longsword)",
+"weapon",
+"very rare"
+],
+[
+"Nine Lives Stealer (Mace)",
+"weapon",
+"very rare"
+],
+[
+"Nine Lives Stealer (Maul)",
+"weapon",
+"very rare"
+],
+[
+"Nine Lives Stealer (Morningstar)",
+"weapon",
+"very rare"
+],
+[
+"Nine Lives Stealer (Musket)",
+"weapon",
+"very rare"
+],
+[
+"Nine Lives Stealer (Pike)",
+"weapon",
+"very rare"
+],
+[
+"Nine Lives Stealer (Pistol)",
+"weapon",
+"very rare"
+],
+[
+"Nine Lives Stealer (Quarterstaff)",
+"weapon",
+"very rare"
+],
+[
+"Nine Lives Stealer (Rapier)",
+"weapon",
+"very rare"
+],
+[
+"Nine Lives Stealer (Scimitar)",
+"weapon",
+"very rare"
+],
+[
+"Nine Lives Stealer (Shortbow)",
+"weapon",
+"very rare"
+],
+[
+"Nine Lives Stealer (Shortsword)",
+"weapon",
+"very rare"
+],
+[
+"Nine Lives Stealer (Sickle)",
+"weapon",
+"very rare"
+],
+[
+"Nine Lives Stealer (Sling)",
+"weapon",
+"very rare"
+],
+[
+"Nine Lives Stealer (Spear)",
+"weapon",
+"very rare"
+],
+[
+"Nine Lives Stealer (Trident)",
+"weapon",
+"very rare"
+],
+[
+"Nine Lives Stealer (War Pick)",
+"weapon",
+"very rare"
+],
+[
+"Nine Lives Stealer (Warhammer)",
+"weapon",
+"very rare"
+],
+[
+"Nine Lives Stealer (Whip)",
+"weapon",
+"very rare"
+],
+[
+"Oathbow (Longbow)",
+"weapon",
+"very rare"
+],
+[
+"Oathbow (Shortbow)",
+"weapon",
+"very rare"
+],
+[
+"Oil of Etherealness",
+"potion",
+"rare"
+],
+[
+"Oil of Sharpness",
+"potion",
+"very rare"
+],
+[
+"Oil of Slipperiness",
+"potion",
+"uncommon"
+],
+[
+"Padded Armor (+1)",
+"armor",
+"uncommon"
+],
+[
+"Padded Armor (+2)",
+"armor",
+"rare"
+],
+[
+"Padded Armor (+3)",
+"armor",
+"very rare"
+],
+[
+"Pearl of Power",
+"wondrous item",
+"uncommon"
+],
+[
+"Periapt of Health",
+"wondrous item",
+"uncommon"
+],
+[
+"Periapt of Proof against Poison",
+"wondrous item",
+"rare"
+],
+[
+"Periapt of Wound Closure",
+"wondrous item",
+"uncommon"
+],
+[
+"Philter of Love",
+"potion",
+"uncommon"
+],
+[
+"Pike (+1)",
+"weapon",
+"uncommon"
+],
+[
+"Pike (+2)",
+"weapon",
+"rare"
+],
+[
+"Pike (+3)",
+"weapon",
+"very rare"
+],
+[
+"Pipes of Haunting",
+"wondrous item",
+"uncommon"
+],
+[
+"Pipes of the Sewers",
+"wondrous item",
+"uncommon"
+],
+[
+"Pistol (+1)",
+"weapon",
+"uncommon"
+],
+[
+"Pistol (+2)",
+"weapon",
+"rare"
+],
+[
+"Pistol (+3)",
+"weapon",
+"very rare"
+],
+[
+"Plate Armor (+1)",
+"armor",
+"uncommon"
+],
+[
+"Plate Armor (+2)",
+"armor",
+"rare"
+],
+[
+"Plate Armor (+3)",
+"armor",
+"very rare"
+],
+[
+"Plate Armor of Etherealness",
+"armor",
+"legendary"
+],
+[
+"Portable Hole",
+"wondrous item",
+"rare"
+],
+[
+"Potion of Animal Friendship",
+"potion",
+"uncommon"
+],
+[
+"Potion of Clairvoyance",
+"potion",
+"rare"
+],
+[
+"Potion of Climbing",
+"potion",
+"common"
+],
+[
+"Potion of Diminution",
+"potion",
+"rare"
+],
+[
+"Potion of Flying",
+"potion",
+"very rare"
+],
+[
+"Potion of Gaseous Form",
+"potion",
+"rare"
+],
+[
+"Potion of Growth",
+"potion",
+"uncommon"
+],
+[
+"Potion of Heroism",
+"potion",
+"rare"
+],
+[
+"Potion of Invisibility",
+"potion",
+"rare"
+],
+[
+"Potion of Mind Reading",
+"potion",
+"rare"
+],
+[
+"Potion of Poison",
+"potion",
+"uncommon"
+],
+[
+"Potion of Resistance",
+"potion",
+"uncommon"
+],
+[
+"Potion of Speed",
+"potion",
+"very rare"
+],
+[
+"Potion of Water Breathing",
+"potion",
+"uncommon"
+],
+[
+"Quarterstaff (+1)",
+"weapon",
+"uncommon"
+],
+[
+"Quarterstaff (+2)",
+"weapon",
+"rare"
+],
+[
+"Quarterstaff (+3)",
+"weapon",
+"very rare"
+],
+[
+"Rapier (+1)",
+"weapon",
+"uncommon"
+],
+[
+"Rapier (+2)",
+"weapon",
+"rare"
+],
+[
+"Rapier (+3)",
+"weapon",
+"very rare"
+],
+[
+"Rapier of Life Stealing",
+"weapon",
+"rare"
+],
+[
+"Rapier of Wounding",
+"weapon",
+"rare"
+],
+[
+"Ring Mail (+1)",
+"armor",
+"uncommon"
+],
+[
+"Ring Mail (+2)",
+"armor",
+"rare"
+],
+[
+"Ring Mail (+3)",
+"armor",
+"very rare"
+],
+[
+"Ring of Animal Influence",
+"ring",
+"rare"
+],
+[
+"Ring of Djinni Summoning",
+"ring",
+"legendary"
+],
+[
+"Ring of Elemental Command",
+"ring",
+"legendary"
+],
+[
+"Ring of Evasion",
+"ring",
+"rare"
+],
+[
+"Ring of Feather Falling",
+"ring",
+"rare"
+],
+[
+"Ring of Free Action",
+"ring",
+"rare"
+],
+[
+"Ring of Invisibility",
+"ring",
+"legendary"
+],
+[
+"Ring of Jumping",
+"ring",
+"uncommon"
+],
+[
+"Ring of Mind Shielding",
+"ring",
+"uncommon"
+],
+[
+"Ring of Protection",
+"ring",
+"rare"
+],
+[
+"Ring of Regeneration",
+"ring",
+"very rare"
+],
+[
+"Ring of Resistance",
+"ring",
+"rare"
+],
+[
+"Ring of Shooting Stars",
+"ring",
+"very rare"
+],
+[
+"Ring of Spell Storing",
+"ring",
+"rare"
+],
+[
+"Ring of Spell Turning",
+"ring",
+"legendary"
+],
+[
+"Ring of Swimming",
+"ring",
+"uncommon"
+],
+[
+"Ring of Telekinesis",
+"ring",
+"very rare"
+],
+[
+"Ring of the Ram",
+"ring",
+"rare"
+],
+[
+"Ring of Three Wishes",
+"ring",
+"legendary"
+],
+[
+"Ring of Warmth",
+"ring",
+"uncommon"
+],
+[
+"Ring of Water Walking",
+"ring",
+"uncommon"
+],
+[
+"Ring of X-ray Vision",
+"ring",
+"rare"
+],
+[
+"Robe of Eyes",
+"wondrous item",
+"rare"
+],
+[
+"Robe of Scintillating Colors",
+"wondrous item",
+"very rare"
+],
+[
+"Robe of Stars",
+"wondrous item",
+"very rare"
+],
+[
+"Robe of the Archmagi",
+"wondrous item",
+"legendary"
+],
+[
+"Robe of Useful Items",
+"wondrous item",
+"uncommon"
+],
+[
+"Rod of Absorption",
+"rod",
+"very rare"
+],
+[
+"Rod of Alertness",
+"rod",
+"very rare"
+],
+[
+"Rod of Lordly Might",
+"rod",
+"legendary"
+],
+[
+"Rod of Rulership",
+"rod",
+"rare"
+],
+[
+"Rod of Security",
+"rod",
+"very rare"
+],
+[
+"Rope of Climbing",
+"wondrous item",
+"uncommon"
+],
+[
+"Rope of Entanglement",
+"wondrous item",
+"rare"
+],
+[
+"Scale Mail (+1)",
+"armor",
+"uncommon"
+],
+[
+"Scale Mail (+2)",
+"armor",
+"rare"
+],
+[
+"Scale Mail (+3)",
+"armor",
+"very rare"
+],
+[
+"Scarab of Protection",
+"wondrous item",
+"legendary"
+],
+[
+"Scimitar (+1)",
+"weapon",
+"uncommon"
+],
+[
+"Scimitar (+2)",
+"weapon",
+"rare"
+],
+[
+"Scimitar (+3)",
+"weapon",
+"very rare"
+],
+[
+"Scimitar of Life Stealing",
+"weapon",
+"rare"
+],
+[
+"Scimitar of Sharpness",
+"weapon",
+"very rare"
+],
+[
+"Scimitar of Speed",
+"weapon",
+"very rare"
+],
+[
+"Scimitar of Wounding",
+"weapon",
+"rare"
+],
+[
+"Shield (+1)",
+"armor",
+"uncommon"
+],
+[
+"Shield (+2)",
+"armor",
+"rare"
+],
+[
+"Shield (+3)",
+"armor",
+"very rare"
+],
+[
+"Shield of Missile Attraction",
+"armor",
+"rare"
+],
+[
+"Shortbow (+1)",
+"weapon",
+"uncommon"
+],
+[
+"Shortbow (+2)",
+"weapon",
+"rare"
+],
+[
+"Shortbow (+3)",
+"weapon",
+"very rare"
+],
+[
+"Shortsword (+1)",
+"weapon",
+"uncommon"
+],
+[
+"Shortsword (+2)",
+"weapon",
+"rare"
+],
+[
+"Shortsword (+3)",
+"weapon",
+"very rare"
+],
+[
+"Shortsword of Life Stealing",
+"weapon",
+"rare"
+],
+[
+"Shortsword of Wounding",
+"weapon",
+"rare"
+],
+[
+"Sickle (+1)",
+"weapon",
+"uncommon"
+],
+[
+"Sickle (+2)",
+"weapon",
+"rare"
+],
+[
+"Sickle (+3)",
+"weapon",
+"very rare"
+],
+[
+"Sling (+1)",
+"weapon",
+"uncommon"
+],
+[
+"Sling (+2)",
+"weapon",
+"rare"
+],
+[
+"Sling (+3)",
+"weapon",
+"very rare"
+],
+[
+"Slippers of Spider Climbing",
+"wondrous item",
+"uncommon"
+],
+[
+"Sovereign Glue",
+"wondrous item",
+"legendary"
+],
+[
+"Spear (+1)",
+"weapon",
+"uncommon"
+],
+[
+"Spear (+2)",
+"weapon",
+"rare"
+],
+[
+"Spear (+3)",
+"weapon",
+"very rare"
+],
+[
+"Spellguard Shield",
+"armor",
+"very rare"
+],
+[
+"Sphere of Annihilation",
+"wondrous item",
+"legendary"
+],
+[
+"Splint Armor (+1)",
+"armor",
+"uncommon"
+],
+[
+"Splint Armor (+2)",
+"armor",
+"rare"
+],
+[
+"Splint Armor (+3)",
+"armor",
+"very rare"
+],
+[
+"Staff of Charming",
+"staff",
+"rare"
+],
+[
+"Staff of Fire",
+"staff",
+"very rare"
+],
+[
+"Staff of Frost",
+"staff",
+"very rare"
+],
+[
+"Staff of Healing",
+"staff",
+"rare"
+],
+[
+"Staff of Power",
+"staff",
+"very rare"
+],
+[
+"Staff of Striking",
+"staff",
+"very rare"
+],
+[
+"Staff of Swarming Insects",
+"staff",
+"rare"
+],
+[
+"Staff of the Magi",
+"staff",
+"legendary"
+],
+[
+"Staff of the Python",
+"staff",
+"uncommon"
+],
+[
+"Staff of the Woodlands",
+"staff",
+"rare"
+],
+[
+"Staff of Thunder and Lightning",
+"staff",
+"very rare"
+],
+[
+"Staff of Withering",
+"staff",
+"rare"
+],
+[
+"Stone of Controlling Earth Elementals",
+"wondrous item",
+"rare"
+],
+[
+"Stone of Good Luck (Luckstone)",
+"wondrous item",
+"uncommon"
+],
+[
+"Studded Leather Armor (+1)",
+"armor",
+"uncommon"
+],
+[
+"Studded Leather Armor (+2)",
+"armor",
+"rare"
+],
+[
+"Studded Leather Armor (+3)",
+"armor",
+"very rare"
+],
+[
+"Sun Blade",
+"weapon",
+"rare"
+],
+[
+"Talisman of Pure Good",
+"wondrous item",
+"legendary"
+],
+[
+"Talisman of the Sphere",
+"wondrous item",
+"legendary"
+],
+[
+"Talisman of Ultimate Evil",
+"wondrous item",
+"legendary"
+],
+[
+"Tome of Clear Thought",
+"wondrous item",
+"very rare"
+],
+[
+"Tome of Leadership and Influence",
+"wondrous item",
+"very rare"
+],
+[
+"Tome of Understanding",
+"wondrous item",
+"very rare"
+],
+[
+"Trident (+1)",
+"weapon",
+"uncommon"
+],
+[
+"Trident (+2)",
+"weapon",
+"rare"
+],
+[
+"Trident (+3)",
+"weapon",
+"very rare"
+],
+[
+"Trident of Fish Command",
+"weapon",
+"uncommon"
+],
+[
+"Universal Solvent",
+"wondrous item",
+"legendary"
+],
+[
+"Vicious Battleaxe",
+"weapon",
+"rare"
+],
+[
+"Vicious Blowgun",
+"weapon",
+"rare"
+],
+[
+"Vicious Club",
+"weapon",
+"rare"
+],
+[
+"Vicious Dagger",
+"weapon",
+"rare"
+],
+[
+"Vicious Dart",
+"weapon",
+"rare"
+],
+[
+"Vicious Flail",
+"weapon",
+"rare"
+],
+[
+"Vicious Glaive",
+"weapon",
+"rare"
+],
+[
+"Vicious Greataxe",
+"weapon",
+"rare"
+],
+[
+"Vicious Greatclub",
+"weapon",
+"rare"
+],
+[
+"Vicious Greatsword",
+"weapon",
+"rare"
+],
+[
+"Vicious Halberd",
+"weapon",
+"rare"
+],
+[
+"Vicious Hand Crossbow",
+"weapon",
+"rare"
+],
+[
+"Vicious Handaxe",
+"weapon",
+"rare"
+],
+[
+"Vicious Heavy Crossbow",
+"weapon",
+"rare"
+],
+[
+"Vicious Javelin",
+"weapon",
+"rare"
+],
+[
+"Vicious Lance",
+"weapon",
+"rare"
+],
+[
+"Vicious Light Crossbow",
+"weapon",
+"rare"
+],
+[
+"Vicious Light Hammer",
+"weapon",
+"rare"
+],
+[
+"Vicious Longbow",
+"weapon",
+"rare"
+],
+[
+"Vicious Longsword",
+"weapon",
+"rare"
+],
+[
+"Vicious Mace",
+"weapon",
+"rare"
+],
+[
+"Vicious Maul",
+"weapon",
+"rare"
+],
+[
+"Vicious Morningstar",
+"weapon",
+"rare"
+],
+[
+"Vicious Musket",
+"weapon",
+"rare"
+],
+[
+"Vicious Pike",
+"weapon",
+"rare"
+],
+[
+"Vicious Pistol",
+"weapon",
+"rare"
+],
+[
+"Vicious Quarterstaff",
+"weapon",
+"rare"
+],
+[
+"Vicious Rapier",
+"weapon",
+"rare"
+],
+[
+"Vicious Scimitar",
+"weapon",
+"rare"
+],
+[
+"Vicious Shortbow",
+"weapon",
+"rare"
+],
+[
+"Vicious Shortsword",
+"weapon",
+"rare"
+],
+[
+"Vicious Sickle",
+"weapon",
+"rare"
+],
+[
+"Vicious Sling",
+"weapon",
+"rare"
+],
+[
+"Vicious Spear",
+"weapon",
+"rare"
+],
+[
+"Vicious Trident",
+"weapon",
+"rare"
+],
+[
+"Vicious War Pick",
+"weapon",
+"rare"
+],
+[
+"Vicious Warhammer",
+"weapon",
+"rare"
+],
+[
+"Vicious Whip",
+"weapon",
+"rare"
+],
+[
+"Vorpal Glaive",
+"weapon",
+"legendary"
+],
+[
+"Vorpal Greatsword",
+"weapon",
+"legendary"
+],
+[
+"Vorpal Longsword",
+"weapon",
+"legendary"
+],
+[
+"Vorpal Scimitar",
+"weapon",
+"legendary"
+],
+[
+"Wand of Binding",
+"wand",
+"rare"
+],
+[
+"Wand of Enemy Detection",
+"wand",
+"rare"
+],
+[
+"Wand of Fear",
+"wand",
+"rare"
+],
+[
+"Wand of Fireballs",
+"wand",
+"rare"
+],
+[
+"Wand of Lightning Bolts",
+"wand",
+"rare"
+],
+[
+"Wand of Magic Detection",
+"wand",
+"uncommon"
+],
+[
+"Wand of Magic Missiles",
+"wand",
+"uncommon"
+],
+[
+"Wand of Paralysis",
+"wand",
+"rare"
+],
+[
+"Wand of Polymorph",
+"wand",
+"very rare"
+],
+[
+"Wand of Secrets",
+"wand",
+"uncommon"
+],
+[
+"Wand of the War Mage +1",
+"wand",
+"uncommon"
+],
+[
+"Wand of the War Mage +2",
+"wand",
+"rare"
+],
+[
+"Wand of the War Mage +3",
+"wand",
+"very rare"
+],
+[
+"Wand of Web",
+"wand",
+"uncommon"
+],
+[
+"Wand of Wonder",
+"wand",
+"rare"
+],
+[
+"War Pick (+1)",
+"weapon",
+"uncommon"
+],
+[
+"War Pick (+2)",
+"weapon",
+"rare"
+],
+[
+"War Pick (+3)",
+"weapon",
+"very rare"
+],
+[
+"Warhammer (+1)",
+"weapon",
+"uncommon"
+],
+[
+"Warhammer (+2)",
+"weapon",
+"rare"
+],
+[
+"Warhammer (+3)",
+"weapon",
+"very rare"
+],
+[
+"Weapon of Warning (Battleaxe)",
+"weapon",
+"uncommon"
+],
+[
+"Weapon of Warning (Blowgun)",
+"weapon",
+"uncommon"
+],
+[
+"Weapon of Warning (Club)",
+"weapon",
+"uncommon"
+],
+[
+"Weapon of Warning (Dagger)",
+"weapon",
+"uncommon"
+],
+[
+"Weapon of Warning (Dart)",
+"weapon",
+"uncommon"
+],
+[
+"Weapon of Warning (Flail)",
+"weapon",
+"uncommon"
+],
+[
+"Weapon of Warning (Glaive)",
+"weapon",
+"uncommon"
+],
+[
+"Weapon of Warning (Greataxe)",
+"weapon",
+"uncommon"
+],
+[
+"Weapon of Warning (Greatclub)",
+"weapon",
+"uncommon"
+],
+[
+"Weapon of Warning (Greatsword)",
+"weapon",
+"uncommon"
+],
+[
+"Weapon of Warning (Halberd)",
+"weapon",
+"uncommon"
+],
+[
+"Weapon of Warning (Hand Crossbow)",
+"weapon",
+"uncommon"
+],
+[
+"Weapon of Warning (Handaxe)",
+"weapon",
+"uncommon"
+],
+[
+"Weapon of Warning (Heavy Crossbow)",
+"weapon",
+"uncommon"
+],
+[
+"Weapon of Warning (Javelin)",
+"weapon",
+"uncommon"
+],
+[
+"Weapon of Warning (Lance)",
+"weapon",
+"uncommon"
+],
+[
+"Weapon of Warning (Light Crossbow)",
+"weapon",
+"uncommon"
+],
+[
+"Weapon of Warning (Light Hammer)",
+"weapon",
+"uncommon"
+],
+[
+"Weapon of Warning (Longbow)",
+"weapon",
+"uncommon"
+],
+[
+"Weapon of Warning (Longsword)",
+"weapon",
+"uncommon"
+],
+[
+"Weapon of Warning (Mace)",
+"weapon",
+"uncommon"
+],
+[
+"Weapon of Warning (Maul)",
+"weapon",
+"uncommon"
+],
+[
+"Weapon of Warning (Morningstar)",
+"weapon",
+"uncommon"
+],
+[
+"Weapon of Warning (Musket)",
+"weapon",
+"uncommon"
+],
+[
+"Weapon of Warning (Pike)",
+"weapon",
+"uncommon"
+],
+[
+"Weapon of Warning (Pistol)",
+"weapon",
+"uncommon"
+],
+[
+"Weapon of Warning (Quarterstaff)",
+"weapon",
+"uncommon"
+],
+[
+"Weapon of Warning (Rapier)",
+"weapon",
+"uncommon"
+],
+[
+"Weapon of Warning (Scimitar)",
+"weapon",
+"uncommon"
+],
+[
+"Weapon of Warning (Shortbow)",
+"weapon",
+"uncommon"
+],
+[
+"Weapon of Warning (Shortsword)",
+"weapon",
+"uncommon"
+],
+[
+"Weapon of Warning (Sickle)",
+"weapon",
+"uncommon"
+],
+[
+"Weapon of Warning (Sling)",
+"weapon",
+"uncommon"
+],
+[
+"Weapon of Warning (Spear)",
+"weapon",
+"uncommon"
+],
+[
+"Weapon of Warning (Trident)",
+"weapon",
+"uncommon"
+],
+[
+"Weapon of Warning (War Pick)",
+"weapon",
+"uncommon"
+],
+[
+"Weapon of Warning (Warhammer)",
+"weapon",
+"uncommon"
+],
+[
+"Weapon of Warning (Whip)",
+"weapon",
+"uncommon"
+],
+[
+"Well of Many Worlds",
+"wondrous item",
+"legendary"
+],
+[
+"Whip (+1)",
+"weapon",
+"uncommon"
+],
+[
+"Whip (+2)",
+"weapon",
+"rare"
+],
+[
+"Whip (+3)",
+"weapon",
+"very rare"
+],
+[
+"Wind Fan",
+"wondrous item",
+"uncommon"
+],
+[
+"Winged Boots",
+"wondrous item",
+"uncommon"
+],
+[
+"Wings of Flying",
+"wondrous item",
+"rare"
+]
+]
+}

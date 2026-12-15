@@ -1,0 +1,109 @@
+class_name AssetPicker
+extends RefCounted
+## Modal "choose a library item" dialog used by every module.
+##
+##   AssetPicker.pick(self, {"kind": "map"}, func(item: Dictionary): ..., tr("Choose map"))
+##
+## Shows the same thumbnail grid as the library (AssetBrowser): search, tag filter, sort, favorites,
+## an "Import …" button, double-click (or "Select") to choose.
+##
+## wave 12 (KEY library): opts.chips = [[English label, filter], …] puts a chip row above the grid (each chip REPLACES
+## the filter; opts.chip = the index shown first). pick_map() = "choose a scene's map": map FILES first, map pictures +
+## video maps under their own chip (N6).
+
+## wave 12 (KEY library, N6): the chips of pick_map — map files | map pictures + video maps.
+const MAP_CHIPS := [["Maps", {"kind": "map"}], ["Map pictures", {"map_picture": true}]]
+
+
+## filter: same keys as Library.query(). cb.call(item) with the chosen library item.
+## title: already translated dialog title (default: "Choose from library").
+## opts (wave 12): chips [[English label, filter], …], chip (int, first shown; default 0).
+static func pick(owner: Node, filter: Dictionary, cb: Callable, title: String = "", opts: Dictionary = {}) -> void:
+	if title.is_empty():
+		title = I18n.t("Choose from library")
+	var browser := AssetBrowser.new()
+	var chips: Array = opts.get("chips", []) if opts.get("chips") is Array else []
+	var first := clampi(Store.i(opts.get("chip", 0)), 0, maxi(0, chips.size() - 1))
+	if not chips.is_empty():
+		filter = (chips[first][1] as Dictionary)
+	browser.filter = filter
+	browser.show_import = true
+	browser.import_opts = _import_opts(filter)
+	browser.icon_size = 88.0
+	browser.custom_minimum_size = UI.sv(760, 500)
+	var content: Control = browser
+	if not chips.is_empty():
+		var row := UI.flow([], 4)
+		row.name = "PickerChips"
+		var group := ButtonGroup.new()
+		for i in chips.size():
+			var f: Dictionary = chips[i][1]
+			var chip := UI.chip("%s  ·  %d" % [I18n.t(str(chips[i][0])), Library.query_ids(f).size()], i == first)
+			chip.button_group = group
+			chip.set_meta("filter", f)
+			chip.pressed.connect(func() -> void:
+				browser.filter = f
+				browser.import_opts = _import_opts(f))
+			row.add_child(chip)
+		var box := UI.vbox([row, browser], 8)
+		box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		content = box
+	var choose := func() -> void:
+		var it := browser.selected_item()
+		if not it.is_empty() and cb.is_valid():
+			cb.call(it)
+	# Not UI.dialog(): the picker is also opened from inside other dialogs, so it must become a
+	# child of the owner's window (an exclusive dialog cannot get an exclusive sibling).
+	var dlg := ConfirmationDialog.new()
+	dlg.title = title
+	dlg.ok_button_text = I18n.t("Select")
+	dlg.cancel_button_text = I18n.t("Cancel")
+	dlg.min_size = Vector2i(UI.s(800), UI.s(580))
+	dlg.add_child(content)
+	dlg.confirmed.connect(choose)
+	dlg.confirmed.connect(dlg.queue_free)
+	dlg.canceled.connect(dlg.queue_free)
+	dlg.close_requested.connect(dlg.queue_free)
+	var host: Node = owner.get_window() if owner.is_inside_tree() else null
+	if host == null:
+		host = (Engine.get_main_loop() as SceneTree).root
+	host.add_child(dlg)
+	dlg.popup_centered()
+	var ok := dlg.get_ok_button()
+	ok.disabled = true
+	browser.selection_changed.connect(func(ids: PackedStringArray) -> void: ok.disabled = ids.size() != 1)
+	# hide BEFORE cb (like "Select": AcceptDialog hides before `confirmed`) — cb may pop its own exclusive dialog
+	# (N7 reuse question), and a window can have only one exclusive child (fix-library)
+	browser.item_activated.connect(func(it: Dictionary) -> void:
+		dlg.hide()
+		if cb.is_valid():
+			cb.call(it)
+		dlg.queue_free())
+	browser.focus_search.call_deferred()
+
+
+## wave 12 (KEY library, N6): "choose a scene's map" — map files first (pictures first only while there is no map file),
+## map pictures + video maps under the second chip. cb.call(item) like pick().
+static func pick_map(owner: Node, cb: Callable, title: String = "") -> void:
+	var first := 0 if not Library.query_ids(MAP_CHIPS[0][1]).is_empty() else 1
+	pick(owner, MAP_CHIPS[0][1], cb, title, {"chips": MAP_CHIPS, "chip": first})
+
+
+## Imports started from the picker should land where the filter can see them.
+static func _import_opts(filter: Dictionary) -> Dictionary:
+	var opts := {}
+	# typed compares: kind may be an Array (editor "Create from image": ["image", "video"]) — Array == String is a
+	# script error in GDScript (library-fix)
+	var k: Variant = filter.get("kind")
+	if typeof(filter.get("map_picture")) == TYPE_BOOL and bool(filter["map_picture"]) or (k is String and k == "map"):
+		opts["category"] = "map_image"      # wave 12: pictures imported while choosing a map are map pictures
+		return opts
+	var kind: Variant = filter.get("kind")
+	if kind is String and (kind == "handout" or kind == "image"):
+		opts["kind"] = kind
+	var cat: Variant = filter.get("category")
+	if cat is String and not (cat as String).is_empty():
+		opts["category"] = cat
+	elif cat is Array and (cat as Array).size() == 1:
+		opts["category"] = str(cat[0])
+	return opts

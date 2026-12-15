@@ -1,0 +1,7 @@
+{
+	"dmc_theme": 1,
+	"name": "Nachtblau",
+	"author": "Mara Beispiel",
+	"colors": {"bg": "#0e1220", "surface": "#151a2b", "surface2": "#1c2338", "surface3": "#27304b", "border": "#384362", "accent": "#8fb4ff", "accent_dim": "#52699a", "on_accent": "#0a1128"},
+	"tv": {"paper": "#e6eaf5", "paper_border": "#8294bd", "ink": "#182038", "ink_accent": "#33487d", "backdrop": "#080b14"}
+}

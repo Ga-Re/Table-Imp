@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="60" height="36" viewBox="0 0 60 36">
+  <path d="M12.38 16.83L14.03 17.02L14.03 18.98L12.38 19.17L11.78 20.62L12.81 21.92L11.42 23.31L10.12 22.28L8.67 22.88L8.48 24.53L6.52 24.53L6.33 22.88L4.88 22.28L3.58 23.31L2.19 21.92L3.22 20.62L2.62 19.17L0.97 18.98L0.97 17.02L2.62 16.83L3.22 15.38L2.19 14.08L3.58 12.69L4.88 13.72L6.33 13.12L6.52 11.47L8.48 11.47L8.67 13.12L10.12 13.72L11.42 12.69L12.81 14.08L11.78 15.38Z" fill="none" stroke="#080f11" stroke-width="2" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M12.38 16.83L14.03 17.02L14.03 18.98L12.38 19.17L11.78 20.62L12.81 21.92L11.42 23.31L10.12 22.28L8.67 22.88L8.48 24.53L6.52 24.53L6.33 22.88L4.88 22.28L3.58 23.31L2.19 21.92L3.22 20.62L2.62 19.17L0.97 18.98L0.97 17.02L2.62 16.83L3.22 15.38L2.19 14.08L3.58 12.69L4.88 13.72L6.33 13.12L6.52 11.47L8.48 11.47L8.67 13.12L10.12 13.72L11.42 12.69L12.81 14.08L11.78 15.38Z" fill="#b8723e"/>
+  <path d="M4.07 18A3.43 3.43 0 1 1 10.93 18A3.43 3.43 0 1 1 4.07 18Z" fill="none" stroke="#080f11" stroke-width="1" stroke-linejoin="miter" stroke-linecap="butt" stroke-opacity="0.7"/>
+  <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1c3438" stop-opacity="1.0"/><stop offset="1" stop-color="#11211f" stop-opacity="1.0"/></linearGradient></defs>
+  <path d="M12.5 2H53A5 5 0 0 1 58 7V29A5 5 0 0 1 53 34H12.5A5 5 0 0 1 7.5 29V7A5 5 0 0 1 12.5 2Z" fill="url(#g)"/>
+  <path d="M12.5 2H53A5 5 0 0 1 58 7V29A5 5 0 0 1 53 34H12.5A5 5 0 0 1 7.5 29V7A5 5 0 0 1 12.5 2Z" fill="none" stroke="#080f11" stroke-width="3.6" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M12.5 2H53A5 5 0 0 1 58 7V29A5 5 0 0 1 53 34H12.5A5 5 0 0 1 7.5 29V7A5 5 0 0 1 12.5 2Z" fill="none" stroke="#b8723e" stroke-width="1.8" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M12.5 2H53A5 5 0 0 1 58 7V29A5 5 0 0 1 53 34H12.5A5 5 0 0 1 7.5 29V7A5 5 0 0 1 12.5 2Z" fill="none" stroke="#f3bd84" stroke-width="0.6" stroke-linejoin="miter" stroke-linecap="butt"/>
+</svg>

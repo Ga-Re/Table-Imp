@@ -1,0 +1,81 @@
+{
+	"id": "open5e-srd-2024",
+	"name": "SRD 5.2 (Open5e)",
+	"order": 1,
+	"recommended": true,
+	"system": "dnd5e-2024",
+	"language": "en",
+	"version": 1,
+	"description": "Recommended foundation for 5E (2024): spells, monsters, species, classes, feats, backgrounds, equipment, magic items and rules from the freely licensed SRD 5.2, loaded through the Open5e API. Conditions come from the 5e-bits dataset of the same SRD. Content is in English.",
+	"homepage": "https://open5e.com",
+	"license": "CC-BY-4.0",
+	"license_url": "https://creativecommons.org/licenses/by/4.0/legalcode",
+	"attribution": "This work includes material from the System Reference Document 5.2.1 (“SRD 5.2.1”) by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.",
+	"type": "open5e_v2",
+	"base_url": "https://api.open5e.com/v2",
+	"params": {
+		"document__key__in": "srd-2024",
+		"limit": "500"
+	},
+	"pagination": {
+		"mode": "next_url",
+		"results_path": "results",
+		"next_path": "next"
+	},
+	"rate_limit_rps": 4,
+	"refresh_days": 30,
+	"collections": [
+		{
+			"type": "spell",
+			"endpoint": "/spells/"
+		},
+		{
+			"type": "monster",
+			"endpoint": "/creatures/"
+		},
+		{
+			"type": "species",
+			"endpoint": "/species/"
+		},
+		{
+			"type": "class",
+			"endpoint": "/classes/",
+			"filter": {
+				"subclass_of": null
+			}
+		},
+		{
+			"type": "subclass",
+			"endpoint": "/classes/",
+			"filter_not": {
+				"subclass_of": null
+			}
+		},
+		{
+			"type": "feat",
+			"endpoint": "/feats/"
+		},
+		{
+			"type": "background",
+			"endpoint": "/backgrounds/"
+		},
+		{
+			"type": "item",
+			"endpoint": "/items/"
+		},
+		{
+			"type": "magic_item",
+			"endpoint": "/magicitems/"
+		},
+		{
+			"type": "rule",
+			"endpoint": "/rules/"
+		},
+		{
+			"type": "condition",
+			"adapter": "json_file",
+			"map_preset": "5e_bits",
+			"url": "https://raw.githubusercontent.com/5e-bits/5e-database/main/src/2024/en/5e-SRD-Conditions.json"
+		}
+	]
+}

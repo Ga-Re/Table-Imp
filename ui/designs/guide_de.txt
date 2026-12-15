@@ -1,0 +1,83 @@
+DEIN EIGENES DESIGN
+===================
+
+Dieser Ordner ist ein fertiges Design. Ändere ihn, wie du magst: Wechselst du danach zurück zu den Einstellungen von
+Table Imp, ist die Änderung zu sehen (sonst: Einstellungen > Design > „Eigene Designs“ > „Neu laden“).
+
+DREI WEGE
+
+1. Nur Farben: In design.json unter "colors" und "inks" die Farben ändern. Alle Bilder färben sich mit.
+2. Zeichnungen ändern: Die .svg-Dateien in einem Zeichenprogramm öffnen (Inkscape, Illustrator, Affinity, Figma) und unter
+   demselben Namen speichern.
+3. Eigene Bilder: Eine PNG-Datei mit demselben Namen danebenlegen, zum Beispiel card.png neben card.svg. Das PNG gewinnt.
+   Es darf größer sein als das Original; am besten zwei- bis dreimal so groß, damit es auf scharfen Bildschirmen gut aussieht.
+
+DIE FARBEN IN DEN ZEICHNUNGEN
+
+Die Farben, die in design.json unter "palette" stehen, sind Platzhalter: Steht dort "#a2abb1": "line", dann wird genau dieses
+Grau überall durch die Farbe "line" ersetzt. So kann ein Knopf beim Darüberfahren heller werden. Benutzt du andere Farben,
+bleiben sie immer gleich. Bei PNG-Bildern wird nichts ersetzt.
+
+WIE EIN RAHMEN AUF JEDE GRÖSSE PASST
+
+Jedes Bild wird in neun Felder zerlegt. Die Ecken bleiben, wie sie sind, die Ränder werden gestreckt, die Mitte wird gefüllt:
+
+    +-----+-----------------+-----+
+    |Ecke |  wird gestreckt | Ecke|
+    +-----+-----------------+-----+
+    |     |      Mitte      |     |
+    +-----+-----------------+-----+
+    |Ecke |                 | Ecke|
+    +-----+-----------------+-----+
+
+In design.json gehört zu jedem Teil eine Zeile:
+
+    "image"   Name der Datei
+    "size"    Größe in der App [Breite, Höhe]; ein PNG wird auf diese Größe gebracht
+    "slice"   wie breit die festen Ränder sind [links, oben, rechts, unten]
+    "pad"     Abstand des Inhalts vom Rand (darf fehlen)
+    "states"  andere Farben beim Darüberfahren ("hover"), Drücken ("pressed"), wenn gesperrt ("disabled")
+
+Für PNG-Bilder gibt es die Zustände als eigene Dateien: button.png, button.hover.png, button.pressed.png, button.disabled.png.
+Fehlt eine, wird das Bild etwas heller, dunkler oder blasser gezeigt.
+
+Wichtig: Zeichne nichts über den Rand des Bildes hinaus. Beim Fensterrahmen ("window") darf nichts weiter nach innen ragen
+als "pad", sonst läuft der Inhalt hinein.
+
+DIE TEILE
+
+    card, card.light     großer Kasten; "light" ist die schlichte Form im Spielmodus und in den Editoren
+    plate                Titelschild auf dem Kasten
+    tile, cell           kleine Kästen und Kacheln; "cell" ohne Eckschmuck (Kalendertage)
+    outline              nur die Linie, liegt über Bildern
+    inset, popup, badge  vertiefte Fläche, Menüs und Hinweise, Etiketten
+    window, window_mid   Rahmen um die Ansicht und das Zierstück in der Mitte jeder Seite (für oben gezeichnet)
+    sidebar              Fläche der Seitenleiste
+    button, primary, danger, tool, nav, chip, tab, input
+                         Knopf, wichtigster Knopf, Löschen, Werkzeug, Seitenleisten-Eintrag, Filter, Reiter, Eingabefeld
+    progress, progress_fill, slider, slider_fill, knob
+                         Balken und Füllung, Regler, Füllung und Griff
+    scroll_v, scroll_h, grabber, grabber_h
+                         Bildlaufleisten (senkrecht, waagrecht) und ihre Griffe
+    check_on, check_off, check_mixed, radio_on, radio_off, arrow
+                         Häkchen, Auswahlpunkte, Pfeil der Auswahlfelder
+    sep, sep_gem, trail  Trennlinie, Zierstück darauf, Linie hinter Überschriften
+    backdrop             Muster im Hintergrund, wird gekachelt
+
+Löschst du ein Teil aus design.json, wird es schlicht gezeichnet.
+
+WEITERES IN design.json
+
+    "name"     Name in der Auswahl
+    "tv"       Farben für Handouts und Wartebildschirm am Fernseher
+    "radius"   Rundung der schlichten Kästen
+    "heading"  Schrift der Überschriften: "fonts" nennt installierte Schriften, die erste vorhandene zählt;
+               "file": "schrift.ttf" benutzt eine Schrift aus diesem Ordner; "uppercase" schreibt groß
+    "tint"     true: Das Design lässt sich mit der Akzentfarbe in den Einstellungen umfärben
+
+Schwer lesbare Farben werden abgelehnt. Was nicht stimmt, steht in den Einstellungen unter dem Design.
+
+WEITERGEBEN
+
+Einstellungen > Design > „Eigene Designs“ > „Als ZIP speichern …“. Andere fügen die ZIP-Datei mit „Design hinzufügen …“ ein.
+Gib nur Bilder und Schriften weiter, die du weitergeben darfst.

@@ -1,0 +1,60 @@
+{
+	"id": "5e-bits-2024",
+	"name": "SRD 5.2 (5e-bits, raw data)",
+	"order": 2,
+	"system": "dnd5e-2024",
+	"language": "en",
+	"version": 1,
+	"description": "The same SRD 5.2 content as a few large JSON files from the 5e-bits project (GitHub). A good alternative if Open5e is unreachable; also provides conditions. No rules chapters. Content is in English.",
+	"homepage": "https://github.com/5e-bits/5e-database",
+	"license": "CC-BY-4.0",
+	"license_url": "https://creativecommons.org/licenses/by/4.0/legalcode",
+	"attribution": "This work includes material from the System Reference Document 5.2.1 (“SRD 5.2.1”) by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.",
+	"type": "json_file",
+	"map_preset": "5e_bits",
+	"base_url": "https://raw.githubusercontent.com/5e-bits/5e-database/main/src/2024/en",
+	"rate_limit_rps": 4,
+	"refresh_days": 30,
+	"collections": [
+		{
+			"type": "spell",
+			"endpoint": "/5e-SRD-Spells.json"
+		},
+		{
+			"type": "monster",
+			"endpoint": "/5e-SRD-Monsters.json"
+		},
+		{
+			"type": "species",
+			"endpoint": "/5e-SRD-Species.json"
+		},
+		{
+			"type": "class",
+			"endpoint": "/5e-SRD-Classes.json"
+		},
+		{
+			"type": "subclass",
+			"endpoint": "/5e-SRD-Subclasses.json"
+		},
+		{
+			"type": "feat",
+			"endpoint": "/5e-SRD-Feats.json"
+		},
+		{
+			"type": "background",
+			"endpoint": "/5e-SRD-Backgrounds.json"
+		},
+		{
+			"type": "item",
+			"endpoint": "/5e-SRD-Equipment.json"
+		},
+		{
+			"type": "magic_item",
+			"endpoint": "/5e-SRD-Magic-Items.json"
+		},
+		{
+			"type": "condition",
+			"endpoint": "/5e-SRD-Conditions.json"
+		}
+	]
+}

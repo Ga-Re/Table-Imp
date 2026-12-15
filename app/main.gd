@@ -1,0 +1,479 @@
+extends Control
+## Application shell: sidebar navigation, lazily created views, toasts, global file drop.
+
+const SIDEBAR_W := 216.0
+const SIDEBAR_W_COLLAPSED := 56.0
+## Below this logical window width the sidebar collapses automatically (animated) so the views get
+## the room they need; it expands again (if the user had it expanded) when the window grows.
+const AUTO_COLLAPSE_W := 1300.0
+## Smallest supported window (logical px). Views must fit it with the sidebar collapsed.
+const MIN_W := 1100
+const MIN_H := 680
+## Global overlay controls (full-rect, above the views, below the toasts). Modules append their script.
+const OVERLAYS := ["res://dice/dice_tray.gd"]
+
+var _views: Dictionary = {}              # id -> Control
+var _nav_buttons: Dictionary = {}        # id -> Button
+var _current := ""
+var _content: Control
+var _toasts: VBoxContainer
+var _sidebar: PanelContainer
+var _title_label: Label
+var _collapse_btn: Button
+var _brand: BoxContainer
+var _brand_margin: MarginContainer
+var _collapsed := false                  # user preference (persisted)
+var _narrow := false                     # window narrower than AUTO_COLLAPSE_W
+var _narrow_override := false            # user expanded the sidebar while the window is narrow
+var _dl_badge: Label
+var _sidebar_tween: Tween
+var _pattern: Control                    # pattern of the design behind the view (null = none)
+var _frame: Control                      # window frame of the design around the view (null = none)
+## Sidebar badges (view id -> text), see set_nav_badge(). Static: survives the rebuild on a language switch.
+static var _badge_texts: Dictionary = {}
+var _nav_badges: Dictionary = {}         # view id -> Label
+
+
+func _enter_tree() -> void:
+	# HiDPI: no viewport stretching — scale the theme instead (keeps map rendering pixel-exact).
+	var k := 1.0
+	if not App.is_headless():
+		k = DisplayServer.screen_get_scale(DisplayServer.window_get_current_screen())
+	UI.scale = clampf(k * float(App.get_setting("ui_scale", 1.0)), 0.75, 4.0)
+	get_tree().root.theme = AppTheme.build()
+
+
+func _ready() -> void:
+	var win := get_window()
+	win.title = "Table Imp"
+	win.min_size = Vector2i(UI.s(MIN_W), UI.s(MIN_H))
+	if not App.is_headless():
+		# integrate (wave 7): deferred — maximizing inside _ready made the engine add a child to the busy root
+		# ("Parent node is busy setting up children" in the exported app's log)
+		win.set_deferred("mode", Window.MODE_MAXIMIZED)
+		win.files_dropped.connect(_on_files_dropped)
+	if not App.configured:
+		_build_welcome()
+		return
+	_collapsed = bool(App.get_setting("sidebar_collapsed", false))
+	WikiMigrate.run()                            # worlds above campaigns (December 2026), once, with a backup
+	App.workspace_changed.connect(func() -> void: WikiMigrate.run())
+	_build()
+	App.navigate_requested.connect(_on_navigate)
+	App.toast_requested.connect(_on_toast)
+	Downloads.job_added.connect(func(_j: Dictionary) -> void: _update_download_badge())
+	Downloads.job_finished.connect(func(_j: Dictionary) -> void: _update_download_badge())
+	get_viewport().size_changed.connect(_on_window_resized)
+	_on_window_resized(false)
+	_on_navigate(str(App.get_setting("last_view", "dashboard")), {})
+
+
+func _build() -> void:
+	var bg := ColorRect.new()
+	bg.color = AppTheme.BG
+	add_child(UI.full_rect(bg))
+	_pattern = AppDesign.backdrop()
+	if _pattern != null:
+		add_child(UI.full_rect(_pattern))
+
+	var root := UI.hbox([], 0)
+	add_child(UI.full_rect(root))
+
+	# ---- sidebar
+	var side := UI.vbox([], 2)
+	var brand := UI.hbox([UI.icon_rect("dices", 22, AppTheme.ACCENT)], 10)
+	_title_label = UI.label("Table Imp", "H3")
+	brand.add_child(_title_label)
+	_brand = brand
+	_brand_margin = UI.margin(brand, 0, 8, 10)
+	side.add_child(_brand_margin)
+
+	var group := ButtonGroup.new()
+	var last_group := 0
+	var bottom: Array[Button] = []
+	for def in Views.LIST:
+		var b := Button.new()
+		b.theme_type_variation = "Nav"
+		var title := I18n.t(def["title"])
+		b.text = title
+		b.icon = UI.icon(def["icon"], 18)
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.toggle_mode = true
+		b.button_group = group
+		b.focus_mode = Control.FOCUS_NONE
+		b.tooltip_text = title
+		b.set_meta("title", title)
+		b.pressed.connect(App.navigate.bind(def["id"], {}))
+		_nav_buttons[def["id"]] = b
+		if int(def["group"]) == 9:
+			bottom.append(b)
+			continue
+		if int(def["group"]) != last_group:
+			last_group = int(def["group"])
+			side.add_child(UI.sep())
+		side.add_child(b)
+	side.add_child(UI.spacer())
+
+	# downloads indicator (jumps to the marketplace downloads tab)
+	_dl_badge = UI.label("", "Small")
+	_dl_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_dl_badge.visible = false
+	side.add_child(_dl_badge)
+	for b in bottom:
+		side.add_child(b)
+	_collapse_btn = UI.icon_button("panel-left", tr("Collapse / expand sidebar"), _toggle_sidebar, 18)
+	_collapse_btn.theme_type_variation = "Nav"         # same inner margins as the entries above it: one column of icons
+	_collapse_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	side.add_child(_collapse_btn)
+
+	_sidebar = UI.panel(side, "Sidebar")
+	root.add_child(_sidebar)
+	var line := ColorRect.new()
+	line.color = AppTheme.BORDER
+	line.custom_minimum_size.x = maxf(1.0, UI.scale * 0.5)
+	root.add_child(line)
+
+	# ---- content
+	_content = Control.new()
+	_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_content.clip_contents = true
+	root.add_child(_content)
+	_frame = AppDesign.window_frame()
+	if _frame != null:
+		_content.add_child(UI.full_rect(_frame))
+
+	# ---- global overlays (generic hook, wave 7): tools above every view that bring their own
+	# shortcut and click-through root (mouse_filter IGNORE), e.g. the dice tray (⌘⇧D).
+	for path: String in OVERLAYS:
+		if ResourceLoader.exists(path):
+			var ov: Variant = (load(path) as GDScript).new()
+			if ov is Control:
+				add_child(UI.full_rect(ov))
+
+	# ---- toasts
+	_toasts = UI.vbox([], 8)
+	_toasts.alignment = BoxContainer.ALIGNMENT_END
+	_toasts.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_toasts.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	_toasts.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_toasts.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_toasts.offset_right = -UI.s(18)
+	_toasts.offset_bottom = -UI.s(18)
+	add_child(_toasts)
+	_sidebar.clip_contents = true
+	_apply_sidebar(false)
+
+
+func _toggle_sidebar() -> void:
+	if _narrow and not _collapsed:
+		# narrow window: the toggle only overrides the automatic collapse for now
+		_narrow_override = not _narrow_override
+	else:
+		_collapsed = not _collapsed
+		_narrow_override = _narrow and not _collapsed
+		App.set_setting("sidebar_collapsed", _collapsed)
+	_apply_sidebar(true)
+
+
+## Effective state: collapsed by the user, or automatically because the window is narrow.
+func is_sidebar_collapsed() -> bool:
+	return _collapsed or (_narrow and not _narrow_override)
+
+
+func _on_window_resized(animate: bool = true) -> void:
+	if _sidebar == null:
+		return
+	var logical_w := float(get_viewport_rect().size.x) / maxf(UI.scale, 0.01)
+	var narrow := logical_w < AUTO_COLLAPSE_W
+	if narrow == _narrow:
+		return
+	var was := is_sidebar_collapsed()
+	_narrow = narrow
+	if not narrow:
+		_narrow_override = false
+	if is_sidebar_collapsed() != was:
+		_apply_sidebar(animate)
+
+
+func _apply_sidebar(animate: bool) -> void:
+	var collapsed := is_sidebar_collapsed()
+	var target := float(UI.s(SIDEBAR_W_COLLAPSED if collapsed else SIDEBAR_W))
+	if _sidebar_tween != null and _sidebar_tween.is_valid():
+		_sidebar_tween.kill()
+	if not animate or App.is_headless():
+		_sidebar.custom_minimum_size.x = target
+		_sidebar_labels(not collapsed)
+		return
+	# Labels are shown while the bar is wide enough: on expand first, on collapse at the end.
+	if not collapsed:
+		_sidebar_labels(true)
+	_sidebar_tween = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_sidebar_tween.tween_property(_sidebar, "custom_minimum_size:x", target, 0.2)
+	if collapsed:
+		_sidebar_tween.tween_callback(_sidebar_labels.bind(false))
+
+
+func _sidebar_labels(show: bool) -> void:
+	_title_label.visible = show
+	for id in _nav_buttons:
+		var b: Button = _nav_buttons[id]
+		b.text = str(b.get_meta("title")) if show else ""
+		b.clip_text = true
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT if show else HORIZONTAL_ALIGNMENT_CENTER
+	_collapse_btn.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT if show else HORIZONTAL_ALIGNMENT_CENTER
+	_brand.alignment = BoxContainer.ALIGNMENT_BEGIN if show else BoxContainer.ALIGNMENT_CENTER
+	_brand_margin.add_theme_constant_override("margin_left", UI.s(8) if show else 0)
+	_brand_margin.add_theme_constant_override("margin_right", UI.s(8) if show else 0)
+	_update_download_badge()
+	for id in _badge_texts:
+		_apply_nav_badge(str(id))
+
+# ---------------------------------------------------------------- first start
+
+## Shown instead of the shell until a workspace folder is confirmed (App.configured == false).
+func _build_welcome() -> void:
+	var bg := ColorRect.new()
+	bg.color = AppTheme.BG
+	add_child(UI.full_rect(bg))
+
+	var suggestion := App.default_workspace()
+	var path_edit := UI.line_edit("", suggestion)
+	path_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var hint := UI.muted("", true)
+	var update_hint := func(_t: String = "") -> void:
+		var p := path_edit.text.strip_edges()
+		hint.remove_theme_color_override("font_color")
+		if p.is_empty() or not p.is_absolute_path():
+			hint.text = tr("Please enter a complete folder path.")
+		elif DirAccess.dir_exists_absolute(p) and not _dir_writable(p):
+			hint.text = tr("This folder is not writable. Please choose another location.")
+			hint.add_theme_color_override("font_color", AppTheme.DANGER)
+		elif FileAccess.file_exists(p.path_join("workspace.json")):
+			hint.text = tr("An existing Table Imp workspace was found in this folder. It will be opened as it is.")
+		elif DirAccess.dir_exists_absolute(p) and not (DirAccess.get_files_at(p).is_empty() and DirAccess.get_directories_at(p).is_empty()):
+			hint.text = tr("This folder already contains files. Table Imp will add its own sub-folders next to them.")
+		elif DirAccess.dir_exists_absolute(p):
+			hint.text = tr("This folder exists and is empty. Table Imp will set up its workspace in it.")
+		else:
+			hint.text = tr("The folder will be created.")
+	path_edit.text_changed.connect(update_hint)
+	update_hint.call()
+
+	var choose := UI.button(tr("Choose folder …"), "folder-open", func() -> void:
+		UI.pick_file(self, func(p: String) -> void:
+			path_edit.text = p
+			update_hint.call(), "dir", [], tr("Choose workspace folder")))
+	var reset := UI.icon_button("rotate-ccw", tr("Use the suggested folder"), func() -> void:
+		path_edit.text = suggestion
+		update_hint.call())
+
+	var lang := UI.option(I18n.LANGUAGES, App.language(), func(v: Variant) -> void: App.set_language(str(v)))
+
+	var start := UI.primary(tr("Get started"), "arrow-right", func() -> void:
+		var p := path_edit.text.strip_edges()
+		if p.is_empty() or not p.is_absolute_path():
+			hint.text = tr("Please enter a complete folder path.")
+			return
+		var existed := DirAccess.dir_exists_absolute(p)
+		Store.ensure_dir(p)
+		if not DirAccess.dir_exists_absolute(p):
+			hint.text = tr("This folder could not be created. Please choose another location.")
+			hint.add_theme_color_override("font_color", AppTheme.DANGER)
+			return
+		if not App.complete_setup(p):
+			hint.text = tr("This folder is not writable. Please choose another location.")
+			hint.add_theme_color_override("font_color", AppTheme.DANGER)
+			if not existed:
+				DirAccess.remove_absolute(p)
+			return
+		get_tree().reload_current_scene.call_deferred())
+
+	var card := UI.panel(UI.margin(UI.vbox([
+		UI.hbox([UI.icon_rect("dices", 34, AppTheme.ACCENT), UI.h1(tr("Welcome to Table Imp"))], 14),
+		UI.muted(tr("Your tool for running in-person games: campaigns, maps, assets, notes and a player display with fog of war."), true),
+		UI.sep(),
+		UI.form_row(tr("Language"), lang, 110),
+		UI.sep(),
+		UI.h3(tr("Where should your workspace folder be?")),
+		UI.muted(tr("All campaigns, maps, assets and notes are stored there as ordinary files (JSON, Markdown, images, audio). You can place the folder in iCloud Drive, Dropbox or similar, and change it later in the settings."), true),
+		UI.hbox([UI.icon_rect("folder", 18, AppTheme.ACCENT), path_edit, reset, choose]),
+		hint,
+		UI.hbox([UI.spacer(), start]),
+	], 14), 14), "Card")
+	card.custom_minimum_size.x = UI.s(680)
+	var center := CenterContainer.new()
+	center.add_child(card)
+	add_child(UI.full_rect(center))
+
+## Write probe for the welcome hint (only for existing folders; never creates one).
+static func _dir_writable(p: String) -> bool:
+	return DirAccess.dir_exists_absolute(p) and Store.probe_writable(p)
+
+# ---------------------------------------------------------------- navigation
+
+func _on_navigate(view_id: String, args: Dictionary) -> void:
+	var def := Views.get_def(view_id)
+	if def.is_empty():
+		push_warning("Unknown view: " + view_id)
+		def = Views.get_def("dashboard")
+		view_id = "dashboard"
+	if not _views.has(view_id):
+		_views[view_id] = _create_view(def)
+	for id in _views:
+		(_views[id] as Control).visible = id == view_id
+	for c: Control in [_frame, _pattern]:
+		if c != null:
+			c.visible = not AppDesign.CALM_VIEWS.has(view_id)      # the map needs the room
+	_current = view_id
+	for id in _nav_buttons:
+		(_nav_buttons[id] as Button).set_pressed_no_signal(id == view_id)
+	App.set_setting("last_view", view_id)
+	var view: Control = _views[view_id]
+	if view.has_method("open"):
+		view.call("open", args)
+
+
+func _create_view(def: Dictionary) -> Control:
+	var view: Control = null
+	var path: String = def["script"]
+	if ResourceLoader.exists(path):
+		var script: Variant = load(path)
+		if script is GDScript and (script as GDScript).can_instantiate():
+			var inst: Variant = (script as GDScript).new()
+			if inst is Control:
+				view = inst
+			else:
+				push_error("View %s does not extend Control" % path)
+		else:
+			push_error("View script failed to load: " + path)
+	if view == null:
+		view = (load("res://app/views/placeholder_view.gd") as GDScript).new()
+		view.set("title", I18n.t(def["title"]))
+	view.name = str(def["id"]).to_pascal_case()
+	if AppDesign.CALM_VIEWS.has(str(def["id"])):
+		view.theme = AppDesign.calm_theme()      # null = the app's theme
+	_content.add_child(view)
+	# the frame has its own margin around the view: nothing scrolls over or under it
+	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 0 if _frame == null or AppDesign.CALM_VIEWS.has(str(def["id"])) else AppDesign.gutter())
+	return view
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not App.configured:
+		return
+	var e := event as InputEventKey
+	if e == null or not e.pressed or e.echo or not UI.cmd_pressed(e) or e.shift_pressed or e.alt_pressed:
+		return
+	var idx := e.keycode - KEY_1
+	if idx >= 0 and idx < 9 and idx < Views.LIST.size():
+		App.navigate(Views.LIST[idx]["id"])
+		accept_event()
+	elif UI.is_cmd_key(e, KEY_COMMA):
+		App.navigate("settings")
+		accept_event()
+
+# ---------------------------------------------------------------- toasts / drops / badges
+
+func _on_toast(text: String, kind: String) -> void:
+	var colors := {"info": AppTheme.INFO, "success": AppTheme.SUCCESS, "warning": AppTheme.WARNING, "error": AppTheme.DANGER}
+	var icons := {"info": "info", "success": "circle-check", "warning": "triangle-alert", "error": "circle-alert"}
+	var l := UI.label(text)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size.x = UI.s(280)
+	var row := UI.hbox([UI.icon_rect(icons.get(kind, "info"), 18, colors.get(kind, AppTheme.INFO)), l], 10)
+	var p := UI.panel(row, "Toast")
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_toasts.add_child(p)
+	while _toasts.get_child_count() > 5:
+		var old := _toasts.get_child(0)
+		_toasts.remove_child(old)
+		old.queue_free()
+	var life := 6.0 if kind == "error" else 3.5
+	var tw := p.create_tween()
+	p.modulate.a = 0.0
+	tw.tween_property(p, "modulate:a", 1.0, 0.15)
+	tw.tween_interval(life)
+	tw.tween_property(p, "modulate:a", 0.0, 0.3)
+	tw.tween_callback(p.queue_free)
+
+
+func _on_files_dropped(files: PackedStringArray) -> void:
+	if not App.configured:
+		return
+	# wiki stage 6: a package (.timp) opens its import preview, wherever it is dropped
+	var packs := Array(files).filter(func(f: String) -> bool: return f.get_extension().to_lower() == DmcPack.EXT)
+	if not packs.is_empty():
+		for f: String in packs:
+			PkgImportDialog.open(self, f)
+		files = PackedStringArray(Array(files).filter(func(f: String) -> bool: return f.get_extension().to_lower() != DmcPack.EXT))
+		if files.is_empty():
+			return
+	# Views may claim drops by implementing `handle_files_dropped(files) -> bool`.
+	var view: Control = _views.get(_current)
+	if view != null and view.has_method("handle_files_dropped") and view.call("handle_files_dropped", files):
+		return
+	Library.import_paths(files, {})
+	App.toast(tr("Importing %d file(s) into the library …") % files.size())
+
+
+func _update_download_badge() -> void:
+	if _dl_badge == null:
+		return
+	var n: int = Downloads.active_count()
+	_dl_badge.visible = n > 0
+	_dl_badge.text = ("↓ %d" % n) if is_sidebar_collapsed() else (tr("%d download(s) active") % n)
+
+
+# ---------------------------------------------------------------- sidebar badges (public)
+
+## Show a small badge (e.g. a count) on the sidebar entry of `view_id`; "" removes it. Any module may call
+## this through `get_tree().current_scene` (check has_method first: the welcome screen has no sidebar).
+## The text is kept across the shell rebuild of a language switch.
+func set_nav_badge(view_id: String, text: String) -> void:
+	if text.is_empty():
+		_badge_texts.erase(view_id)
+	else:
+		_badge_texts[view_id] = text
+	_apply_nav_badge(view_id)
+
+
+func get_nav_badge(view_id: String) -> String:
+	return str(_badge_texts.get(view_id, ""))
+
+
+func _apply_nav_badge(view_id: String) -> void:
+	var b: Button = _nav_buttons.get(view_id)
+	if b == null:
+		return
+	var text := str(_badge_texts.get(view_id, ""))
+	var badge: Label = _nav_badges.get(view_id)
+	if text.is_empty():
+		if badge != null:
+			badge.queue_free()
+			_nav_badges.erase(view_id)
+		return
+	if badge == null:
+		badge = Label.new()
+		badge.theme_type_variation = "Small"
+		badge.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		badge.add_theme_color_override("font_color", Color.WHITE)
+		badge.add_theme_stylebox_override("normal", AppTheme.sb(AppTheme.ACCENT, 9, Color.TRANSPARENT, 0, 6, 0))
+		b.add_child(badge)
+		_nav_badges[view_id] = badge
+	badge.text = text
+	badge.custom_minimum_size = Vector2(UI.s(18), UI.s(18))
+	var collapsed := is_sidebar_collapsed()
+	# expanded: right edge, vertically centred; collapsed: top-right corner of the icon button
+	badge.set_anchors_preset(Control.PRESET_TOP_RIGHT if collapsed else Control.PRESET_CENTER_RIGHT)
+	badge.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	badge.grow_vertical = Control.GROW_DIRECTION_END if collapsed else Control.GROW_DIRECTION_BOTH
+	badge.offset_right = -UI.s(2 if collapsed else 8)
+	badge.offset_left = badge.offset_right
+	badge.offset_top = UI.s(1) if collapsed else 0.0
+	badge.offset_bottom = badge.offset_top
+	badge.reset_size()

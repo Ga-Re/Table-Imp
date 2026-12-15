@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="60" height="16" viewBox="0 0 60 16">
+  <path d="M12 2H48V14H12Z" fill="#100d1d"/>
+  <path d="M14 2H46M14 14H46" fill="none" stroke="#090616" stroke-width="3.4" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M14 2H46M14 14H46" fill="none" stroke="#9c8ad0" stroke-width="1.3" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M3 8A5.4 5.4 0 1 1 13.8 8A5.4 5.4 0 1 1 3 8Z" fill="none" stroke="#090616" stroke-width="3.2" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M3 8A5.4 5.4 0 1 1 13.8 8A5.4 5.4 0 1 1 3 8Z" fill="#140f28"/>
+  <path d="M3 8A5.4 5.4 0 1 1 13.8 8A5.4 5.4 0 1 1 3 8Z" fill="none" stroke="#9c8ad0" stroke-width="1.2" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M8.4 3.8L9.35 7.05L12.6 8L9.35 8.95L8.4 12.2L7.45 8.95L4.2 8L7.45 7.05Z" fill="#e4d9ff"/>
+  <g transform="translate(60 0) scale(-1 1)">
+  <path d="M3 8A5.4 5.4 0 1 1 13.8 8A5.4 5.4 0 1 1 3 8Z" fill="none" stroke="#090616" stroke-width="3.2" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M3 8A5.4 5.4 0 1 1 13.8 8A5.4 5.4 0 1 1 3 8Z" fill="#140f28"/>
+  <path d="M3 8A5.4 5.4 0 1 1 13.8 8A5.4 5.4 0 1 1 3 8Z" fill="none" stroke="#9c8ad0" stroke-width="1.2" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M8.4 3.8L9.35 7.05L12.6 8L9.35 8.95L8.4 12.2L7.45 8.95L4.2 8L7.45 7.05Z" fill="#e4d9ff"/></g>
+</svg>

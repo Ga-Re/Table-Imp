@@ -1,0 +1,69 @@
+{
+	"id": "open5e-black-flag",
+	"name": "Black Flag SRD (Open5e)",
+	"order": 4,
+	"system": "black-flag",
+	"language": "en",
+	"version": 1,
+	"description": "Black Flag Reference Document by Kobold Press (the basis of “Tales of the Valiant”), 5E compatible. Content is in English.",
+	"homepage": "https://koboldpress.com/black-flag-reference-document/",
+	"license": "CC-BY-4.0",
+	"license_url": "https://creativecommons.org/licenses/by/4.0/legalcode",
+	"attribution": "This work includes Kobold Press Open Game Content from the Black Flag Reference Document v0.2, available at https://koboldpress.com/black-flag-reference-document/, © Open Design LLC d/b/a Kobold Press and licensed for use under the Creative Commons Attribution 4.0 International License available at https://creativecommons.org/licenses/by/4.0/legalcode.",
+	"type": "open5e_v2",
+	"base_url": "https://api.open5e.com/v2",
+	"params": {
+		"document__key__in": "bfrd",
+		"limit": "500"
+	},
+	"rate_limit_rps": 4,
+	"refresh_days": 30,
+	"collections": [
+		{
+			"type": "spell",
+			"endpoint": "/spells/"
+		},
+		{
+			"type": "monster",
+			"endpoint": "/creatures/"
+		},
+		{
+			"type": "species",
+			"endpoint": "/species/"
+		},
+		{
+			"type": "class",
+			"endpoint": "/classes/",
+			"filter": {
+				"subclass_of": null
+			}
+		},
+		{
+			"type": "subclass",
+			"endpoint": "/classes/",
+			"filter_not": {
+				"subclass_of": null
+			}
+		},
+		{
+			"type": "feat",
+			"endpoint": "/feats/"
+		},
+		{
+			"type": "background",
+			"endpoint": "/backgrounds/"
+		},
+		{
+			"type": "item",
+			"endpoint": "/items/"
+		},
+		{
+			"type": "magic_item",
+			"endpoint": "/magicitems/"
+		},
+		{
+			"type": "rule",
+			"endpoint": "/rules/"
+		}
+	]
+}

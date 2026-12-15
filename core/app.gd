@@ -1,0 +1,169 @@
+extends Node
+## Autoload `App`: settings, workspace paths, navigation, toasts, redraw policy.
+
+signal navigate_requested(view_id: String, args: Dictionary)
+signal toast_requested(text: String, kind: String)
+signal workspace_changed
+signal setting_changed(key: String)
+## Emitted before the main scene is rebuilt in the new language (close secondary windows here).
+signal language_changed
+
+const VERSION := "0.1.0"
+const SETTINGS_PATH := "user://settings.json"
+
+var settings: Dictionary = {}
+## Absolute path of the workspace folder (all user data lives here as plain files).
+var workspace: String = ""
+
+## False until the user has confirmed a workspace folder on first start. While false, `workspace`
+## points to a throw-away placeholder inside the user data dir and modules must not create
+## user-visible content there (Library skips its starter content).
+var configured := true
+
+var _continuous: Dictionary = {}
+var _settings_path := SETTINGS_PATH
+
+
+func _init() -> void:
+	var ws := OS.get_environment("DMC_WORKSPACE")
+	# Isolated runs (tests, tools) keep their settings inside the given workspace.
+	if not ws.is_empty():
+		_settings_path = ws.path_join("settings.json")
+	var s: Variant = Store.read_json(_settings_path, {})
+	settings = s if s is Dictionary else {}
+	I18n.setup(str(settings.get("language", I18n.DEFAULT)))
+	var forced_first_run := OS.get_environment("DMC_FIRST_RUN") == "1"
+	if ws.is_empty():
+		ws = str(settings.get("workspace", ""))
+		if ws.is_empty() or forced_first_run:
+			configured = false
+			ws = OS.get_user_data_dir().path_join("pending-workspace")
+	elif forced_first_run:
+		configured = false
+		ws = ws.path_join("pending-workspace")
+	_set_workspace_path(ws)
+
+
+func _ready() -> void:
+	AppLooks.apply(str(settings.get("look", "standard")))      # before the main scene builds its theme
+
+
+## Suggested workspace location offered on first start.
+func default_workspace() -> String:
+	return OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS).path_join("Table Imp")
+
+
+## First-run confirmation: make `path` the workspace and mark the app as configured.
+## Returns false (and changes nothing) when the folder cannot be created or written.
+func complete_setup(path: String) -> bool:
+	if not Store.probe_writable(path):
+		return false
+	var placeholder := workspace
+	configured = true
+	_set_workspace_path(path)
+	set_setting("workspace", path)
+	workspace_changed.emit()
+	if placeholder != path and placeholder.get_file() == "pending-workspace":
+		Store.remove_recursive(placeholder)
+	return true
+
+
+## Current UI language code ("en", "de").
+func language() -> String:
+	return I18n.language
+
+
+## Switch the UI language and rebuild the interface (main scene reload).
+func set_language(lang: String) -> void:
+	if lang == I18n.language:
+		return
+	set_setting("language", lang)
+	I18n.setup(lang)
+	language_changed.emit()
+	if is_inside_tree():
+		get_tree().reload_current_scene.call_deferred()
+
+
+func _set_workspace_path(path: String) -> void:
+	workspace = path
+	for sub in ["campaigns", "people/characters", "library", "notes", "compendium", "market", "cache"]:
+		Store.ensure_dir(workspace.path_join(sub))
+	var meta := workspace.path_join("workspace.json")
+	if not FileAccess.file_exists(meta):
+		Store.write_json(meta, {"dmc_workspace": 1, "created": Store.now_iso()})
+
+
+## Switch workspace at runtime. Autoloads listen to `workspace_changed` and reload.
+func set_workspace(path: String) -> void:
+	if path.is_empty() or path == workspace:
+		return
+	_set_workspace_path(path)
+	set_setting("workspace", path)
+	workspace_changed.emit()
+
+
+## Absolute path inside the workspace: App.ws("campaigns", id, "campaign.json")
+func ws(a: String = "", b: String = "", c: String = "", d: String = "", e: String = "") -> String:
+	var p := workspace
+	for part in [a, b, c, d, e]:
+		if not part.is_empty():
+			p = p.path_join(part)
+	return p
+
+
+## Cache dir (thumbnails, downloads in progress, http cache). Safe to delete.
+func cache_dir(sub: String = "") -> String:
+	var p := workspace.path_join("cache")
+	if not sub.is_empty():
+		p = p.path_join(sub)
+	Store.ensure_dir(p)
+	return p
+
+# ---------------------------------------------------------------- settings
+
+func get_setting(key: String, default: Variant = null) -> Variant:
+	return settings.get(key, default)
+
+
+func set_setting(key: String, value: Variant) -> void:
+	settings[key] = value
+	Store.write_json(_settings_path, settings)
+	setting_changed.emit(key)
+
+# ---------------------------------------------------------------- navigation / feedback
+
+## Open a main view. View ids: see app/views.gd. The view's `open(args)` is called if present.
+func navigate(view_id: String, args: Dictionary = {}) -> void:
+	navigate_requested.emit(view_id, args)
+
+
+## kind: "info" | "success" | "warning" | "error"
+func toast(text: String, kind: String = "info") -> void:
+	toast_requested.emit(text, kind)
+	if kind == "error":
+		push_warning("Toast(error): " + text)
+
+# ---------------------------------------------------------------- redraw policy
+
+## The app runs in low-processor mode (redraw only on change) to stay cool while idle.
+## Anything that animates continuously (flicker shaders, particles, video) must call
+## App.set_continuous("my_key", true) while visible and ...false when hidden/freed.
+func set_continuous(key: String, on: bool) -> void:
+	if on:
+		_continuous[key] = true
+	else:
+		_continuous.erase(key)
+	OS.low_processor_usage_mode = _continuous.is_empty()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_PREDELETE:
+		Store.join_tasks()
+
+
+func _exit_tree() -> void:
+	Store.join_tasks()
+
+
+func is_headless() -> bool:
+	return DisplayServer.get_name() == "headless"

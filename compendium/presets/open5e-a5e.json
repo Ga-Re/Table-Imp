@@ -1,0 +1,73 @@
+{
+	"id": "open5e-a5e",
+	"name": "Level Up: Advanced 5E (Open5e)",
+	"order": 5,
+	"system": "a5e",
+	"language": "en",
+	"version": 1,
+	"description": "Level Up: Advanced 5th Edition by EN Publishing – Adventurer’s Guide, Dungeon Delver’s Guide, Gate Pass Gazette and Monstrous Menagerie. Contains Open Game Content (OGL 1.0a) and is only loaded after you confirm the license notice. Content is in English.",
+	"homepage": "https://a5e.tools",
+	"license": "CC-BY-4.0 / OGL-1.0a",
+	"license_url": "https://opengamingfoundation.org/ogl.html",
+	"attribution": "Level Up: Advanced 5th Edition – Adventurer’s Guide, Dungeon Delver’s Guide, Gate Pass Gazette, Monstrous Menagerie. Copyright EN Publishing. Open Game Content used under the Open Game License v1.0a (Copyright 2000, Wizards of the Coast, Inc.) and, where so designated, under the Creative Commons Attribution 4.0 International License.",
+	"type": "open5e_v2",
+	"base_url": "https://api.open5e.com/v2",
+	"params": {
+		"document__key__in": "a5e-ag,a5e-ddg,a5e-gpg,a5e-mm",
+		"limit": "500"
+	},
+	"rate_limit_rps": 4,
+	"refresh_days": 30,
+	"collections": [
+		{
+			"type": "spell",
+			"endpoint": "/spells/"
+		},
+		{
+			"type": "monster",
+			"endpoint": "/creatures/"
+		},
+		{
+			"type": "species",
+			"endpoint": "/species/"
+		},
+		{
+			"type": "class",
+			"endpoint": "/classes/",
+			"filter": {
+				"subclass_of": null
+			}
+		},
+		{
+			"type": "subclass",
+			"endpoint": "/classes/",
+			"filter_not": {
+				"subclass_of": null
+			}
+		},
+		{
+			"type": "feat",
+			"endpoint": "/feats/"
+		},
+		{
+			"type": "background",
+			"endpoint": "/backgrounds/"
+		},
+		{
+			"type": "item",
+			"endpoint": "/items/"
+		},
+		{
+			"type": "magic_item",
+			"endpoint": "/magicitems/"
+		},
+		{
+			"type": "rule",
+			"endpoint": "/rules/"
+		},
+		{
+			"type": "condition",
+			"endpoint": "/conditions/"
+		}
+	]
+}

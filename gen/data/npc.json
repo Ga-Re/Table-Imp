@@ -1,0 +1,120 @@
+{
+  "_about": "Table Imp NPC tables. OWN content. Pairs are [English, German]; occupations [English, German masculine, German feminine, tags]. Species names are the SRD 5.2.1 species (CC-BY-4.0).",
+  "version": 1,
+  "species": [
+    {"key": "human", "en": "Human", "de_m": "Mensch", "de_f": "Mensch", "w": 50, "cultures": ["northern", "highland", "imperial", "southern", "eastern", "desert", "steppe", "islands", "far_east", "riverlands"]},
+    {"key": "dwarf", "en": "Dwarf", "de_m": "Zwerg", "de_f": "Zwergin", "w": 10, "cultures": ["dwarvish"]},
+    {"key": "elf", "en": "Elf", "de_m": "Elf", "de_f": "Elfe", "w": 8, "cultures": ["elvish"]},
+    {"key": "halfling", "en": "Halfling", "de_m": "Halbling", "de_f": "Halbling", "w": 9, "cultures": ["halfling"]},
+    {"key": "gnome", "en": "Gnome", "de_m": "Gnom", "de_f": "Gnomin", "w": 6, "cultures": ["gnomish"]},
+    {"key": "orc", "en": "Orc", "de_m": "Ork", "de_f": "Orkin", "w": 6, "cultures": ["orcish"]},
+    {"key": "dragonborn", "en": "Dragonborn", "de_m": "Drachenblütiger", "de_f": "Drachenblütige", "w": 4, "cultures": ["draconic"]},
+    {"key": "tiefling", "en": "Tiefling", "de_m": "Tiefling", "de_f": "Tiefling", "w": 4, "cultures": ["infernal", "infernal", "northern", "southern", "imperial"]},
+    {"key": "goliath", "en": "Goliath", "de_m": "Goliath", "de_f": "Goliath", "w": 3, "cultures": ["goliath"]}
+  ],
+  "genders": {"f": ["female", "weiblich"], "m": ["male", "männlich"]},
+  "ages": [["young", "jung", 3], ["adult", "erwachsen", 5], ["middle-aged", "mittleren Alters", 4], ["old", "alt", 3], ["very old", "hochbetagt", 1]],
+  "occupations": [
+    ["innkeeper", "Wirt", "Wirtin", "tavern"], ["barmaid or barkeep", "Schankknecht", "Schankmagd", "tavern"], ["cook", "Koch", "Köchin", "tavern"],
+    ["blacksmith", "Schmied", "Schmiedin", "craft"], ["carpenter", "Zimmermann", "Zimmerin", "craft"], ["weaver", "Weber", "Weberin", "craft"],
+    ["tanner", "Gerber", "Gerberin", "craft"], ["potter", "Töpfer", "Töpferin", "craft"], ["cobbler", "Schuster", "Schusterin", "craft"],
+    ["tailor", "Schneider", "Schneiderin", "craft"], ["glassblower", "Glasbläser", "Glasbläserin", "craft"], ["jeweller", "Juwelier", "Juwelierin", "craft"],
+    ["brewer", "Brauer", "Brauerin", "craft"], ["baker", "Bäcker", "Bäckerin", "craft"], ["butcher", "Metzger", "Metzgerin", "craft"],
+    ["miller", "Müller", "Müllerin", "rural"], ["farmer", "Bauer", "Bäuerin", "rural"], ["shepherd", "Schäfer", "Schäferin", "rural"],
+    ["fisher", "Fischer", "Fischerin", "rural"], ["hunter", "Jäger", "Jägerin", "rural"], ["woodcutter", "Holzfäller", "Holzfällerin", "rural"],
+    ["beekeeper", "Imker", "Imkerin", "rural"], ["herbalist", "Kräuterkundiger", "Kräuterkundige", "rural"], ["midwife or healer", "Heiler", "Hebamme", "rural"],
+    ["merchant", "Händler", "Händlerin", "trade"], ["peddler", "Hausierer", "Hausiererin", "trade"], ["moneylender", "Geldverleiher", "Geldverleiherin", "trade"],
+    ["caravan master", "Karawanenführer", "Karawanenführerin", "trade"], ["fence for stolen goods", "Hehler", "Hehlerin", "criminal"], ["smuggler", "Schmuggler", "Schmugglerin", "criminal"],
+    ["pickpocket", "Taschendieb", "Taschendiebin", "criminal"], ["con artist", "Hochstapler", "Hochstaplerin", "criminal"], ["gang enforcer", "Schläger einer Bande", "Schlägerin einer Bande", "criminal"],
+    ["city guard", "Stadtwache", "Stadtwache", "law"], ["guard captain", "Hauptmann der Wache", "Hauptfrau der Wache", "law"], ["magistrate", "Richter", "Richterin", "law"],
+    ["tax collector", "Steuereintreiber", "Steuereintreiberin", "law"], ["jailer", "Kerkermeister", "Kerkermeisterin", "law"], ["bounty hunter", "Kopfgeldjäger", "Kopfgeldjägerin", "law"],
+    ["priest", "Priester", "Priesterin", "faith"], ["acolyte", "Akolyth", "Akolythin", "faith"], ["wandering pilgrim", "Pilger", "Pilgerin", "faith"],
+    ["gravedigger", "Totengräber", "Totengräberin", "faith"], ["monk", "Mönch", "Nonne", "faith"], ["oracle", "Orakel", "Orakel", "faith"],
+    ["scholar", "Gelehrter", "Gelehrte", "learned"], ["scribe", "Schreiber", "Schreiberin", "learned"], ["librarian", "Bibliothekar", "Bibliothekarin", "learned"],
+    ["alchemist", "Alchemist", "Alchemistin", "learned"], ["apprentice wizard", "Zauberlehrling", "Zauberlehrling", "learned"], ["cartographer", "Kartograf", "Kartografin", "learned"],
+    ["astrologer", "Sterndeuter", "Sterndeuterin", "learned"], ["physician", "Arzt", "Ärztin", "learned"],
+    ["noble", "Adliger", "Adlige", "noble"], ["steward of a noble house", "Verwalter eines Adelshauses", "Verwalterin eines Adelshauses", "noble"], ["courtier", "Höfling", "Hofdame", "noble"],
+    ["knight", "Ritter", "Ritterin", "noble"], ["herald", "Herold", "Heroldin", "noble"],
+    ["mercenary", "Söldner", "Söldnerin", "martial"], ["retired soldier", "Veteran", "Veteranin", "martial"], ["sellsword captain", "Söldnerhauptmann", "Söldnerhauptfrau", "martial"],
+    ["bard", "Barde", "Bardin", "entertain"], ["juggler", "Gaukler", "Gauklerin", "entertain"], ["storyteller", "Geschichtenerzähler", "Geschichtenerzählerin", "entertain"],
+    ["fortune teller", "Wahrsager", "Wahrsagerin", "entertain"], ["street musician", "Straßenmusikant", "Straßenmusikantin", "entertain"],
+    ["sailor", "Seemann", "Seefrau", "travel"], ["ferryman", "Fährmann", "Fährfrau", "travel"], ["ship captain", "Kapitän", "Kapitänin", "travel"],
+    ["stablehand", "Stallknecht", "Stallmagd", "travel"], ["courier", "Bote", "Botin", "travel"], ["guide", "Führer", "Führerin", "travel"],
+    ["beggar", "Bettler", "Bettlerin", "poor"], ["rat catcher", "Rattenfänger", "Rattenfängerin", "poor"], ["chimney sweep", "Schornsteinfeger", "Schornsteinfegerin", "poor"],
+    ["lamplighter", "Laternenanzünder", "Laternenanzünderin", "poor"], ["dockworker", "Hafenarbeiter", "Hafenarbeiterin", "poor"], ["washer", "Wäscher", "Wäscherin", "poor"]
+  ],
+  "builds": [
+    ["tall and wiry", "groß und drahtig"], ["short and stocky", "klein und stämmig"], ["broad-shouldered", "breitschultrig"], ["gaunt", "hager"],
+    ["plump and rosy-cheeked", "rundlich und rotwangig"], ["lean and weathered", "schlank und wettergegerbt"], ["heavyset", "massig"], ["slight and nimble", "zierlich und flink"],
+    ["muscular", "muskulös"], ["stooped", "gebeugt"], ["of average build", "von durchschnittlicher Statur"], ["willowy", "gertenschlank"], ["barrel-chested", "mit mächtigem Brustkorb"],
+    ["bony", "knochig"], ["soft-bodied", "weich und rundlich"]
+  ],
+  "features": [
+    ["a crooked nose", "eine schiefe Nase"], ["ink-stained fingers", "tintenverschmierte Finger"], ["a scar across one cheek", "eine Narbe quer über der Wange"], ["mismatched eyes", "verschiedenfarbige Augen"],
+    ["a booming laugh", "ein dröhnendes Lachen"], ["missing front teeth", "fehlende Schneidezähne"], ["elaborate braids", "kunstvolle Zöpfe"], ["a shaved head", "einen kahl rasierten Kopf"],
+    ["freckles everywhere", "Sommersprossen überall"], ["a burn mark on one hand", "eine Brandnarbe an der Hand"], ["piercing grey eyes", "stechend graue Augen"], ["a nervous twitch", "ein nervöses Zucken"],
+    ["calloused hands", "schwielige Hände"], ["a missing finger", "einen fehlenden Finger"], ["a gold tooth", "einen Goldzahn"], ["tattooed forearms", "tätowierte Unterarme"],
+    ["an eye patch", "eine Augenklappe"], ["a limp", "ein Hinken"], ["perfectly groomed hair", "tadellos frisiertes Haar"], ["a wild mane of hair", "eine wilde Haarmähne"],
+    ["bushy eyebrows", "buschige Augenbrauen"], ["a broken ear", "ein eingerissenes Ohr"], ["pale, almost translucent skin", "blasse, fast durchscheinende Haut"], ["a sunburnt face", "ein sonnenverbranntes Gesicht"],
+    ["rings on every finger", "Ringe an jedem Finger"], ["a constant squint", "ständig zusammengekniffene Augen"], ["a long, forked beard", "einen langen, gegabelten Bart"], ["a beauty mark", "einen Schönheitsfleck"],
+    ["a deep, rasping cough", "einen tiefen, rasselnden Husten"], ["flour on their clothes", "Mehlstaub auf der Kleidung"]
+  ],
+  "clothing": [
+    ["wears a patched green cloak", "trägt einen geflickten grünen Umhang"], ["dresses in faded finery", "trägt verblichene Festkleidung"], ["wears a leather apron", "trägt eine Lederschürze"],
+    ["wears far too much perfume", "trägt viel zu viel Parfüm"], ["is dressed in practical travel clothes", "trägt praktische Reisekleidung"], ["wears a hat with a ridiculous feather", "trägt einen Hut mit einer lächerlichen Feder"],
+    ["wears mismatched boots", "trägt zwei verschiedene Stiefel"], ["dresses entirely in black", "kleidet sich ganz in Schwarz"], ["wears a holy symbol on a chain", "trägt ein heiliges Symbol an einer Kette"],
+    ["wears an old army coat", "trägt einen alten Soldatenmantel"], ["is always barefoot", "geht immer barfuß"], ["wears a fur-lined vest", "trägt eine pelzgefütterte Weste"],
+    ["wears spotless white gloves", "trägt makellos weiße Handschuhe"], ["carries a walking stick with a carved head", "hat einen Spazierstock mit geschnitztem Knauf"], ["wears clothes a size too big", "trägt Kleidung, die eine Nummer zu groß ist"],
+    ["wears jingling bracelets", "trägt klimpernde Armreifen"], ["has a scarf wrapped around the face", "hat einen Schal um das Gesicht gewickelt"], ["wears a stained, once-expensive doublet", "trägt ein fleckiges, einst teures Wams"]
+  ],
+  "traits": [
+    ["asks far too many questions", "stellt viel zu viele Fragen"], ["trusts nobody at first", "traut anfangs niemandem"], ["laughs at their own jokes", "lacht über die eigenen Witze"],
+    ["is relentlessly optimistic", "ist unerschütterlich optimistisch"], ["complains about everything", "beschwert sich über alles"], ["is fiercely loyal to friends", "ist Freunden gegenüber bedingungslos loyal"],
+    ["hates being interrupted", "hasst es, unterbrochen zu werden"], ["is easily flattered", "lässt sich leicht schmeicheln"], ["speaks bluntly, no matter the company", "redet unverblümt, egal vor wem"],
+    ["is generous to a fault", "ist großzügig bis zur Selbstaufgabe"], ["counts every copper twice", "dreht jede Kupfermünze zweimal um"], ["loves gossip", "liebt Klatsch und Tratsch"],
+    ["is painfully shy", "ist schrecklich schüchtern"], ["is a terrible liar", "lügt miserabel"], ["is a gifted liar", "lügt meisterhaft"],
+    ["takes offence easily", "ist leicht beleidigt"], ["is curious about everything magical", "ist neugierig auf alles Magische"], ["is deeply superstitious", "ist zutiefst abergläubisch"],
+    ["respects strength above all", "respektiert Stärke über alles"], ["is quietly kind to strangers", "ist still freundlich zu Fremden"], ["is always in a hurry", "ist immer in Eile"],
+    ["has a dry, cutting wit", "hat einen trockenen, scharfen Humor"], ["is overly formal", "ist übertrieben förmlich"], ["is reckless and loves a dare", "ist leichtsinnig und liebt Mutproben"],
+    ["is cautious to the point of paranoia", "ist vorsichtig bis zur Paranoia"], ["is a hopeless romantic", "ist hoffnungslos romantisch"], ["is proud of their family name", "ist stolz auf den eigenen Familiennamen"],
+    ["haggles over everything", "feilscht um alles"], ["is patient and calm", "ist geduldig und ruhig"], ["is quick to anger, quick to forgive", "ist schnell wütend und schnell versöhnt"]
+  ],
+  "quirks": [
+    ["collects buttons", "sammelt Knöpfe"], ["names every animal they meet", "gibt jedem Tier, das er oder sie trifft, einen Namen"], ["hums constantly", "summt ständig vor sich hin"],
+    ["never sits with their back to a door", "sitzt nie mit dem Rücken zur Tür"], ["keeps a pet rat in a pocket", "hat eine zahme Ratte in der Tasche"], ["quotes proverbs that do not exist", "zitiert Sprichwörter, die es nicht gibt"],
+    ["is always eating something", "isst ständig irgendetwas"], ["counts things under their breath", "zählt leise Dinge ab"], ["refuses to say the word 'goodbye'", "weigert sich, „Lebewohl“ zu sagen"],
+    ["writes everything down", "schreibt alles auf"], ["sniffs food before eating it", "schnuppert an jedem Essen"], ["carries a lucky coin and flips it to decide things", "wirft eine Glücksmünze, um Entscheidungen zu treffen"],
+    ["whittles small figures", "schnitzt kleine Figuren"], ["talks to the dead", "redet mit den Toten"], ["is afraid of birds", "hat Angst vor Vögeln"],
+    ["always knows the time without a clock", "weiß immer die Uhrzeit, ganz ohne Uhr"], ["refers to themself in the third person", "spricht von sich selbst in der dritten Person"], ["polishes their boots whenever nervous", "poliert die Stiefel, wenn er oder sie nervös ist"],
+    ["keeps a diary of everyone's debts", "führt ein Tagebuch über die Schulden aller"], ["mispronounces names on purpose", "spricht Namen absichtlich falsch aus"], ["never drinks water, only tea", "trinkt nie Wasser, nur Tee"],
+    ["cracks knuckles before speaking", "lässt vor dem Sprechen die Knöchel knacken"], ["gives everyone a nickname", "gibt allen Spitznamen"], ["is obsessed with the weather", "ist besessen vom Wetter"]
+  ],
+  "voices": [
+    ["speaks in a whisper", "spricht im Flüsterton"], ["booming, theatrical voice", "dröhnende, theatralische Stimme"], ["slow, deliberate drawl", "langsame, gedehnte Sprechweise"],
+    ["talks very fast and skips words", "redet sehr schnell und verschluckt Wörter"], ["high, squeaky voice", "hohe, piepsige Stimme"], ["gravelly and rough", "rau und kratzig"],
+    ["sing-song lilt", "singender Tonfall"], ["clipped military tone", "knapper Befehlston"], ["ends sentences as questions", "betont jeden Satz wie eine Frage"],
+    ["clears throat constantly", "räuspert sich ständig"], ["uses big words incorrectly", "benutzt Fremdwörter falsch"], ["stutters when excited", "stottert, wenn aufgeregt"],
+    ["speaks with exaggerated politeness", "spricht übertrieben höflich"], ["mumbles into their beard or collar", "nuschelt in Bart oder Kragen"], ["laughs nervously between sentences", "lacht nervös zwischen den Sätzen"],
+    ["pauses dramatically", "macht dramatische Pausen"], ["gestures wildly", "gestikuliert wild"], ["never makes eye contact", "vermeidet jeden Blickkontakt"],
+    ["leans in too close", "kommt beim Reden zu nah"], ["taps the table for emphasis", "klopft zur Betonung auf den Tisch"]
+  ],
+  "secrets": [
+    ["owes a large debt to a dangerous gang", "schuldet einer gefährlichen Bande viel Geld"], ["is secretly of noble birth", "ist heimlich von adliger Geburt"], ["once killed someone in self-defence and fled", "hat einst in Notwehr getötet und ist geflohen"],
+    ["is spying for a rival", "spioniert für einen Rivalen"], ["is a former cultist trying to escape", "ist ein ehemaliges Sektenmitglied auf der Flucht"], ["hides a small magical gift", "verbirgt eine kleine magische Begabung"],
+    ["stole their current identity", "hat die eigene Identität gestohlen"], ["is having an affair with a powerful person's spouse", "hat eine Affäre mit dem Ehepartner einer mächtigen Person"], ["knows where a body is buried", "weiß, wo eine Leiche vergraben ist"],
+    ["is terribly ill and tells no one", "ist schwer krank und erzählt es niemandem"], ["is a smuggler on the side", "schmuggelt nebenbei"], ["forged the deed to their own house", "hat die Besitzurkunde des eigenen Hauses gefälscht"],
+    ["has a sibling who is a wanted criminal", "hat ein Geschwister, das gesucht wird"], ["can read minds a little, and hates it", "kann ein wenig Gedanken lesen und hasst es"], ["is cursed and slowly changing", "ist verflucht und verändert sich langsam"],
+    ["buried treasure nearby and forgot exactly where", "hat in der Nähe einen Schatz vergraben und weiß nicht mehr genau, wo"], ["was saved by a monster and protects it", "wurde von einem Ungeheuer gerettet und beschützt es nun"], ["sold out a friend years ago", "hat vor Jahren einen Freund verraten"],
+    ["is not who they claim to be at all", "ist ganz und gar nicht, wer er oder sie zu sein vorgibt"], ["keeps a stolen relic under the floorboards", "versteckt eine gestohlene Reliquie unter den Dielen"], ["is in love with someone in the party's circle", "ist in jemanden aus dem Umfeld der Gruppe verliebt"],
+    ["is being blackmailed", "wird erpresst"], ["poisoned a rival once", "hat einmal einen Rivalen vergiftet"], ["has no secret at all, which is suspicious", "hat überhaupt kein Geheimnis, was verdächtig ist"]
+  ],
+  "motivations": [
+    ["wants to pay off a family debt", "möchte die Schulden der Familie begleichen"], ["wants to see the world beyond the next hill", "möchte die Welt hinter dem nächsten Hügel sehen"], ["seeks revenge on a former partner", "sinnt auf Rache an einem früheren Partner"],
+    ["wants respect from their peers", "möchte Anerkennung bei Seinesgleichen"], ["needs money for a sick relative", "braucht Geld für einen kranken Angehörigen"], ["wants to protect their home at any cost", "möchte das eigene Zuhause um jeden Preis beschützen"],
+    ["dreams of becoming an adventurer", "träumt davon, Abenteurer zu werden"], ["wants to find a missing child", "sucht ein verschwundenes Kind"], ["wants to rise in society", "möchte gesellschaftlich aufsteigen"],
+    ["wants to be left alone", "möchte einfach in Ruhe gelassen werden"], ["seeks forgiveness for an old wrong", "sucht Vergebung für ein altes Unrecht"], ["hunts for a legendary recipe", "jagt einem legendären Rezept hinterher"],
+    ["wants to expose a corrupt official", "möchte einen korrupten Beamten entlarven"], ["wants to win back a lost love", "möchte eine verlorene Liebe zurückgewinnen"], ["is searching for the truth about their parents", "sucht die Wahrheit über die eigenen Eltern"],
+    ["wants to keep a dangerous secret buried", "möchte ein gefährliches Geheimnis begraben halten"], ["wants to open their own business", "möchte ein eigenes Geschäft eröffnen"], ["seeks knowledge, whatever the price", "sucht Wissen, koste es, was es wolle"],
+    ["wants to escape an arranged marriage", "möchte einer arrangierten Ehe entkommen"], ["wants to prove a rival wrong", "möchte einem Rivalen das Gegenteil beweisen"]
+  ]
+}

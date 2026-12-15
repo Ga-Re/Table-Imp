@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="56" height="16" viewBox="0 0 56 16">
+  <g transform="translate(25 8) rotate(180)">
+  <path d="M0 0C3.25 -5.46 8.45 -5.46 13 0C8.45 3.82 3.25 3.82 0 0Z" fill="none" stroke="#081312" stroke-width="1.6" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M0 0C3.25 -5.46 8.45 -5.46 13 0C8.45 3.82 3.25 3.82 0 0Z" fill="#647f45"/>
+  <path d="M1.56 0H10.4" fill="none" stroke="#081312" stroke-width="0.6" stroke-linejoin="miter" stroke-linecap="butt" stroke-opacity="0.6"/></g>
+  <g transform="translate(31 8)">
+  <path d="M0 0C3.25 -5.46 8.45 -5.46 13 0C8.45 3.82 3.25 3.82 0 0Z" fill="none" stroke="#081312" stroke-width="1.6" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M0 0C3.25 -5.46 8.45 -5.46 13 0C8.45 3.82 3.25 3.82 0 0Z" fill="#647f45"/>
+  <path d="M1.56 0H10.4" fill="none" stroke="#081312" stroke-width="0.6" stroke-linejoin="miter" stroke-linecap="butt" stroke-opacity="0.6"/></g>
+  <path d="M3 8C8 4 12 4 18 8M53 8C48 4 44 4 38 8" fill="none" stroke="#081312" stroke-width="3.3" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M3 8C8 4 12 4 18 8M53 8C48 4 44 4 38 8" fill="none" stroke="#a9ad9c" stroke-width="1.1" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M28 1L29.78 6.22L35 8L29.78 9.78L28 15L26.22 9.78L21 8L26.22 6.22Z" fill="none" stroke="#081312" stroke-width="2" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M28 1L29.78 6.22L35 8L29.78 9.78L28 15L26.22 9.78L21 8L26.22 6.22Z" fill="#a9ad9c"/>
+  <path d="M28 2.4L28.87 7.13L33.6 8L28.87 8.87L28 13.6L27.13 8.87L22.4 8L27.13 7.13Z" fill="#eef1e2"/>
+</svg>

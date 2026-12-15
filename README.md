@@ -1,0 +1,95 @@
+# Table Imp
+
+A desktop tool for Game Masters who run **in-person** tabletop games with a TV or monitor lying on the table.
+Prepare worlds, campaigns, sessions and scenes, draw battle maps with walls, doors, lights and sounds, and show them to
+your players on the TV with fog of war – while you keep the full picture on your laptop.
+
+Made with Godot 4.7.2 (GDScript), macOS first. The interface is available in English and German
+(Settings → Language). Table Imp is an unofficial, 5E-compatible tool and is not affiliated with Wizards of the Coast.
+
+![A wiki page with its info box and the pages around it](docs/screenshots/wiki-page.png)
+
+## Features
+
+| Area | What it does |
+|---|---|
+| Worlds & campaigns | A world holds its wiki, world maps, NPCs, calendar, currency and units; several campaigns can play in one world. Campaign → session → scene planning, handouts, encounters, a session log and an end-of-session summary. |
+| Wiki | Places, NPCs, quests, factions, items, events, deities and your own kinds of pages – with fields, typed connections, sections only for the GM, templates, pictures, "Mentioned in", and a relationship graph. What the players of each campaign know is kept per campaign. |
+| Play | Runs a scene: GM view plus a player display on the TV (fog of war, vision, lights, initiative, audio mixer, weather and time of day), floating wiki cards, ⌘K search, and questions when the players might have discovered something. |
+| World maps | Travel maps with places, regions and routes, a veil over the unknown, journeys day by day and travel encounters. |
+| Map editor | Battle maps with rooms, walls, doors, terrain, caves, paths, lights and sounds, several levels per map, square / hex / isometric grids; Universal VTT import and export. |
+| Library | Your images, maps, video maps, sounds, tokens and creatures; imports folders, archives, Dungeondraft packs and Universal VTT maps. |
+| Players & characters | Your group, characters, NPCs with portraits, stat blocks and actions, and your bestiary. |
+| Generators | NPCs, names, taverns, rumours, treasure, shops, your own roll tables and random encounters. |
+| Notes | Markdown notes with a rich-text editor, tables, pictures and links; sync with a cloud folder or Obsidian vault, WebDAV, a GitHub repository, Notion or Joplin. |
+| Phones | Player phones and a GM tablet over the local network (QR code, no account): character sheet, handouts, initiative, dice, world maps and "What we know". |
+| Packages | Share monsters, NPCs, characters, tables, worlds, adventures, designs and calendars as `.timp` files – with licences, credits and updates. |
+| Designs | Several built-in designs and accent colours; make your own design from a template. |
+
+| | |
+|---|---|
+| ![The relationship graph of a world](docs/screenshots/wiki-graph.png) | ![Wiki cards and discovery questions in Play](docs/screenshots/play-wiki-cards.png) |
+| ![A world map in a campaign](docs/screenshots/world-map.png) | ![“What we know” on a player's phone](docs/screenshots/phone-what-we-know.png) |
+
+## Getting started
+
+1. Download the latest `Table Imp.dmg` from [Releases](https://github.com/Ga-Re/Table-Imp/releases) and drag the app into
+   *Applications*.
+2. The app is not notarized by Apple. On the first start macOS may refuse to open it: right-click the app → *Open*, or
+   allow it in *System Settings → Privacy & Security*.
+3. On the first start the app asks where your **workspace folder** should be (default `~/Documents/Table Imp`).
+
+To run it from source instead, install [Godot 4.7.2](https://godotengine.org) and open this folder, or:
+
+```sh
+/Applications/Godot.app/Contents/MacOS/Godot --path /path/to/Table-Imp
+```
+
+## Where your data lives
+
+* **Workspace folder** (chosen on first start, changeable in Settings): everything you create, as ordinary files –
+  worlds and campaigns (JSON), notes and wiki pages (Markdown with YAML frontmatter), maps and library files (images, audio,
+  video). `cache/` inside it can be deleted at any time.
+* **App settings** (language, window, last view): `~/Library/Application Support/TableImp/settings.json`
+  (Windows: `%APPDATA%\TableImp`, Linux: `~/.local/share/TableImp`).
+* **Passwords and tokens** of sync targets and the codes of phones: the macOS keychain (service "Table Imp"), never in the
+  workspace.
+* **Backup:** copy the workspace folder or use *Settings → Back up now*. Files that cannot be read are never overwritten
+  silently; a copy named `<file>.corrupt-<date>` is kept next to them.
+
+## Video maps and ffmpeg (optional)
+
+Animated battle maps (MP4, WebM, MOV …) are converted once on import with **ffmpeg**, which is not part of Table Imp.
+Install it with Homebrew (`brew install ffmpeg`) or choose the program in *Settings → Video maps*. Everything else works
+without it.
+
+## Building the Mac app
+
+1. In Godot: *Editor → Manage Export Templates → Download and Install* (templates for 4.7.2).
+2. `tools/export.sh` builds `build/Table Imp.app`, `tools/export.sh dmg` a `.dmg` (universal binary, ad-hoc signed).
+   Or use *Project → Export… → macOS* in the editor.
+
+The app icon is `icon.svg`; after editing it run `tools/godot.sh -s res://tools/make_icon.gd` and the `iconutil` line
+documented in `tools/make_icon.gd`.
+
+## For developers
+
+* `docs/ARCHITECTURE.md` – module layout, data model, UI and performance rules. Every module has a `README.md` with its
+  public API.
+* Checks run headless in an isolated temporary workspace:
+  ```sh
+  tools/check.sh                       # compile every script
+  tools/check.sh "notes/" notes        # compile a folder + smoke-test a view
+  tools/godot.sh -s res://tools/test.gd -- res://tests/wiki_test.gd   # one test file
+  python3 tools/i18n_scan.py wiki      # missing German translations of a module
+  tools/shot.sh settings /tmp/settings.png  # screenshot of a view
+  ```
+* Contributions are welcome. Please keep user-visible strings in English and add the German translation to the module's
+  `i18n_de.gd`.
+
+## Licence
+
+Table Imp is free software under the [GNU General Public License v3.0](LICENSE). Third-party material (Godot Engine,
+Lucide icons, SRD 5.2.1 item names, libarchive test files) is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Rules content is loaded at runtime from the sources you enable and keeps its own licence. Assets from the marketplace
+keep the licences of their creators; the origin is stored with every library entry.

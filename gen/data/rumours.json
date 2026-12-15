@@ -1,0 +1,53 @@
+{
+  "_about": "Table Imp rumour and plot hook tables. OWN content. Pairs are [English, German]. A rumour = opener({x}) with x = subject + ' ' + event (German events are written verb-final for the 'dass' clause). Hooks may use {npc}, {place} and {reward}.",
+  "version": 1,
+  "openers": [
+    ["They say {x}.", "Man sagt, dass {x}."], ["I heard {x}.", "Ich habe gehört, dass {x}."], ["Word is {x}.", "Es heißt, dass {x}."],
+    ["Don't tell anyone, but {x}.", "Sag es niemandem, aber es heißt, dass {x}."], ["My cousin swears {x}.", "Mein Vetter schwört, dass {x}."], ["You didn't hear it from me, but {x}.", "Du hast es nicht von mir, aber ich weiß, dass {x}."]
+  ],
+  "subjects": [
+    ["the old lighthouse keeper", "der alte Leuchtturmwärter"], ["the miller's daughter", "die Tochter des Müllers"], ["the mayor", "der Bürgermeister"],
+    ["a stranger in a grey cloak", "ein Fremder in einem grauen Umhang"], ["the high priest", "die Hohepriesterin"], ["the blacksmith's apprentice", "der Lehrling des Schmieds"],
+    ["the widow on the hill", "die Witwe auf dem Hügel"], ["the captain of the guard", "der Hauptmann der Wache"], ["a travelling merchant", "ein fahrender Händler"],
+    ["the gravedigger", "der Totengräber"], ["the baron's youngest son", "der jüngste Sohn des Barons"], ["the herbalist at the edge of the woods", "die Kräuterfrau am Waldrand"],
+    ["a band of dwarven prospectors", "eine Gruppe zwergischer Schürfer"], ["the ferryman", "der Fährmann"], ["the innkeeper", "die Wirtin"], ["a wandering knight", "ein fahrender Ritter"]
+  ],
+  "events": [
+    ["has not been seen for three days", "seit drei Tagen nicht mehr gesehen wurde"], ["was seen digging in the graveyard at midnight", "um Mitternacht auf dem Friedhof beim Graben gesehen wurde"],
+    ["paid for a round of drinks with ancient gold coins", "eine Runde mit uralten Goldmünzen bezahlt hat"], ["is planning to leave town in a hurry", "die Stadt überstürzt verlassen will"],
+    ["talks to someone in the cellar every night", "jede Nacht im Keller mit jemandem spricht"], ["found a map in an old book", "in einem alten Buch eine Karte gefunden hat"],
+    ["owes money to the wrong people", "den falschen Leuten Geld schuldet"], ["was cursed by a witch", "von einer Hexe verflucht wurde"], ["keeps a wolf as a pet", "einen Wolf als Haustier hält"],
+    ["is secretly buying up all the land by the river", "heimlich das ganze Land am Fluss aufkauft"], ["came back from the dead", "von den Toten zurückgekehrt ist"], ["hired mercenaries last week", "letzte Woche Söldner angeheuert hat"],
+    ["can't cast a shadow anymore", "keinen Schatten mehr wirft"], ["was seen meeting with goblins", "bei einem Treffen mit Goblins gesehen wurde"], ["is hiding a fugitive", "einen Flüchtigen versteckt"],
+    ["poisoned the well", "den Brunnen vergiftet hat"], ["knows the way into the old ruins", "den Weg in die alten Ruinen kennt"], ["won a cursed ring at cards", "beim Kartenspiel einen verfluchten Ring gewonnen hat"],
+    ["is living under a false name", "unter falschem Namen lebt"], ["heard singing from under the lake", "Gesang unter dem See gehört hat"]
+  ],
+  "sources": [
+    ["a drunk sailor", "ein betrunkener Seemann"], ["the innkeeper", "die Wirtin"], ["a gossiping washerwoman", "eine tratschende Wäscherin"], ["a nervous merchant", "ein nervöser Händler"],
+    ["a child playing in the street", "ein Kind, das auf der Straße spielt"], ["an off-duty guard", "eine Wache außer Dienst"], ["a beggar by the well", "ein Bettler am Brunnen"],
+    ["a travelling bard", "ein reisender Barde"], ["an overheard conversation", "ein belauschtes Gespräch"], ["a note slipped under the door", "ein Zettel, der unter der Tür durchgeschoben wurde"]
+  ],
+  "truth": [["true", "wahr", 4], ["false", "falsch", 3], ["partly true", "teilweise wahr", 3]],
+  "hooks": [
+    ["{npc} offers {reward} to anyone who recovers a stolen family heirloom from bandits near {place}.", "{npc} bietet {reward} für jeden, der ein gestohlenes Familienerbstück von Banditen bei {place} zurückholt."],
+    ["The caravan from {place} is three days late. {npc} fears the worst and will pay {reward} for news.", "Die Karawane aus {place} ist drei Tage überfällig. {npc} befürchtet das Schlimmste und zahlt {reward} für Nachricht."],
+    ["Livestock in {place} is found drained of blood each morning. {npc} begs for help.", "In {place} wird jeden Morgen blutleeres Vieh gefunden. {npc} bittet um Hilfe."],
+    ["{npc} needs bodyguards for a secret meeting at {place}. Pay: {reward}, no questions asked.", "{npc} braucht Leibwächter für ein geheimes Treffen in {place}. Lohn: {reward}, keine Fragen."],
+    ["A sinkhole opened near {place}, revealing stone stairs leading down.", "Bei {place} hat sich ein Erdloch geöffnet, in dem steinerne Stufen in die Tiefe führen."],
+    ["{npc} claims a ghost haunts the old mill at {place} and offers {reward} to lay it to rest.", "{npc} behauptet, in der alten Mühle von {place} spuke es, und bietet {reward}, um den Geist zur Ruhe zu bringen."],
+    ["Someone is buying every rope and lantern in town. {npc} wants to know why.", "Jemand kauft alle Seile und Laternen der Stadt auf. {npc} will wissen, warum."],
+    ["The bridge to {place} collapsed overnight; {npc} says it was sabotage.", "Die Brücke nach {place} ist über Nacht eingestürzt; {npc} spricht von Sabotage."],
+    ["{npc} lost a bet and must deliver a sealed box to {place} by the next full moon, but is too scared to go.", "{npc} hat eine Wette verloren und muss bis zum nächsten Vollmond eine versiegelte Kiste nach {place} bringen, traut sich aber nicht."],
+    ["A wanted poster offers {reward} for a thief who looks exactly like one of the characters.", "Ein Steckbrief bietet {reward} für einen Dieb, der genau wie eine der Spielfiguren aussieht."],
+    ["Strange lights dance over the marsh near {place}. {npc} followed them once and came back changed.", "Über dem Moor bei {place} tanzen seltsame Lichter. {npc} ist ihnen einmal gefolgt und kam verändert zurück."],
+    ["{npc} needs a rare herb that only grows at {place} to cure a fever spreading through town. Reward: {reward}.", "{npc} braucht ein seltenes Kraut, das nur bei {place} wächst, gegen ein Fieber in der Stadt. Belohnung: {reward}."],
+    ["The well in {place} has started to whisper names at night.", "Der Brunnen in {place} flüstert nachts Namen."],
+    ["{npc} inherited a manor at {place} and wants it cleared of 'squatters' before moving in. Pay: {reward}.", "{npc} hat ein Herrenhaus in {place} geerbt und will es vor dem Einzug von „Hausbesetzern“ befreien lassen. Lohn: {reward}."],
+    ["Every child in {place} had the same dream last night.", "Alle Kinder in {place} hatten letzte Nacht denselben Traum."],
+    ["{npc} is looking for escorts to cross the mountains to {place} before the first snow. Pay: {reward}.", "{npc} sucht Begleitschutz über die Berge nach {place}, bevor der erste Schnee fällt. Lohn: {reward}."],
+    ["A merchant ship from {place} ran aground with no crew aboard.", "Ein Handelsschiff aus {place} ist ohne Besatzung auf Grund gelaufen."],
+    ["{npc} challenges the party to a contest; the prize is a key to a vault in {place}.", "{npc} fordert die Gruppe zu einem Wettstreit heraus; der Preis ist ein Schlüssel zu einem Gewölbe in {place}."],
+    ["Tax collectors stopped returning from {place}. {npc} offers {reward} to find out what happened.", "Die Steuereintreiber kehren nicht mehr aus {place} zurück. {npc} bietet {reward}, um herauszufinden, was geschehen ist."],
+    ["{npc} found a talking skull and wants it gone, quietly.", "{npc} hat einen sprechenden Schädel gefunden und will ihn loswerden, ganz diskret."]
+  ]
+}

@@ -1,0 +1,136 @@
+{
+  "dmc_index": 1,
+  "name": "Beispiel-Paketindex",
+  "homepage": "https://example.org/dmc/",
+  "updated": "2026-12-07T10:00:00Z",
+  "next": "page2.json",
+  "packages": [
+    {
+      "id": "forest-roads",
+      "title": "Waldwege – 6 Battlemaps",
+      "author": "Mara Beispiel",
+      "description": "Sechs Waldkarten (30x40 Felder, 140 ppi) bei Tag und Nacht, ohne Raster.",
+      "version": "1.2.0",
+      "updated": "2026-11-30T18:00:00Z",
+      "thumbnail_url": "thumbs/forest-roads.webp",
+      "preview_urls": [
+        "previews/forest-roads-1.webp",
+        "previews/forest-roads-2.webp"
+      ],
+      "page_url": "https://example.org/dmc/forest-roads",
+      "license": {
+        "spdx": "CC-BY-4.0",
+        "name": "CC BY 4.0",
+        "url": "https://creativecommons.org/licenses/by/4.0/",
+        "attribution": "„Waldwege“ von Mara Beispiel (https://example.org/dmc/forest-roads) – CC BY 4.0"
+      },
+      "tags": [
+        "Wald",
+        "Straße",
+        "Tag",
+        "Nacht"
+      ],
+      "content_types": [
+        "map",
+        "pack"
+      ],
+      "downloads": [
+        {
+          "url": "files/forest-roads-1.2.0.zip",
+          "filename": "forest-roads-1.2.0.zip",
+          "size": 48211457,
+          "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+          "format": "zip",
+          "label": "Komplettpaket",
+          "description": "Alle sechs Karten in allen Varianten"
+        },
+        {
+          "url": "files/forest-roads-day.jpg",
+          "filename": "forest-roads-day.jpg",
+          "size": 9400000,
+          "label": "Tag",
+          "description": "30x40 Felder, 140 ppi, mit Raster",
+          "type": "image"
+        },
+        {
+          "url": "files/forest-roads-night.jpg",
+          "filename": "forest-roads-night.jpg",
+          "size": 9100000,
+          "label": "Nacht",
+          "description": "Mondlicht, mit Raster"
+        },
+        {
+          "url": "files/forest-roads-gridless.webp",
+          "filename": "forest-roads-gridless.webp",
+          "size": 7300000,
+          "label": "Ohne Raster"
+        },
+        {
+          "url": "files/forest-roads-guide.pdf",
+          "filename": "forest-roads-guide.pdf",
+          "size": 820000,
+          "label": "Kartenbeschreibung (PDF)"
+        }
+      ],
+      "manifest": "packages/forest-roads.json"
+    },
+    {
+      "id": "tavern-ambience",
+      "title": "Tavernen-Ambiente",
+      "author": "Jonas Muster",
+      "description": "Drei nahtlose Schleifen: volle Schänke, ruhiger Abend, Kaminfeuer.",
+      "version": "1.0.0",
+      "thumbnail_url": "https://example.org/dmc/thumbs/tavern.webp",
+      "license": {
+        "spdx": "CC0-1.0"
+      },
+      "tags": [
+        "Taverne",
+        "Schleife"
+      ],
+      "content_types": [
+        "sound"
+      ],
+      "downloads": [
+        {
+          "url": "https://example.org/dmc/files/tavern-full.ogg",
+          "size": 5120000,
+          "label": "Volle Schänke",
+          "description": "Viele Stimmen, Krüge, Musik im Hintergrund"
+        },
+        {
+          "url": "https://example.org/dmc/files/tavern-quiet.ogg",
+          "size": 4810000,
+          "label": "Ruhiger Abend",
+          "description": "Wenige Gäste, knisterndes Feuer"
+        }
+      ]
+    },
+    {
+      "id": "dungeon-props",
+      "title": "Dungeon-Requisiten (Dungeondraft)",
+      "author": "Mara Beispiel",
+      "version": "2.0.1",
+      "price": {
+        "amount": 4.99,
+        "currency": "EUR"
+      },
+      "page_url": "https://example.org/shop/dungeon-props",
+      "license": {
+        "name": "Eigene Lizenz – nur private Nutzung",
+        "url": "https://example.org/lizenz"
+      },
+      "content_types": [
+        "object",
+        "pack"
+      ],
+      "downloads": [
+        {
+          "url": "https://example.org/shop/files/dungeon-props.dungeondraft_pack",
+          "format": "dungeondraft_pack",
+          "requires_login": true
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,462 @@
+{
+ "_about": "Table Imp travel encounters. OWN content. Pairs are [English, German]. mood friendly | neutral | hostile; npc = occupation tag of npc.json ('' = nobody to talk to); shop = kind of shop.json; envs = EnemyDB.ENVIRONMENTS keys (missing = anywhere); water = only on ships. Texts may use {npc}, {place}, {n} and {rumour}.",
+ "version": 1,
+ "entries": [
+  {
+   "mood": "friendly",
+   "npc": "trade",
+   "title": [
+    "Travelling merchant",
+    "Reisender Händler"
+   ],
+   "text": [
+    "{npc} sits on a wagon with a squeaking wheel and waves from afar. The goods are for sale, and for company on the road there is a discount.",
+    "{npc} sitzt auf einem Wagen mit quietschendem Rad und winkt schon von Weitem. Die Waren sind zu haben, und wer ein Stück mitreist, bekommt Rabatt."
+   ],
+   "shop": "general"
+  },
+  {
+   "mood": "friendly",
+   "npc": "trade",
+   "title": [
+    "Pedlar of remedies",
+    "Kräuterhändler"
+   ],
+   "text": [
+    "{npc} carries a cupboard full of little drawers on the back and swears by every single remedy. Some of them even work.",
+    "{npc} trägt einen Schrank voller kleiner Schubladen auf dem Rücken und schwört auf jedes einzelne Mittel. Manche wirken sogar."
+   ],
+   "shop": "alchemist"
+  },
+  {
+   "mood": "friendly",
+   "npc": "craft",
+   "title": [
+    "Smith on the road",
+    "Wanderschmied"
+   ],
+   "text": [
+    "{npc} has set up a small forge by the wayside. Blades are sharpened for a story, and a few good pieces are for sale.",
+    "{npc} hat am Wegrand eine kleine Esse aufgebaut. Klingen werden gegen eine Geschichte geschärft, und ein paar gute Stücke stehen zum Verkauf."
+   ],
+   "shop": "weapons"
+  },
+  {
+   "mood": "friendly",
+   "npc": "entertain",
+   "title": [
+    "Travelling folk",
+    "Fahrendes Volk"
+   ],
+   "text": [
+    "Painted wagons stand in a circle, somebody is tuning a fiddle. {npc} leads the troupe of {n} and invites the party to the fire: food for a tale or a song.",
+    "Bemalte Wagen stehen im Kreis, jemand stimmt eine Fiedel. {npc} führt die Truppe von {n} Leuten an und lädt ans Feuer ein: Essen gegen eine Geschichte oder ein Lied."
+   ]
+  },
+  {
+   "mood": "friendly",
+   "npc": "faith",
+   "title": [
+    "Pilgrims",
+    "Pilger"
+   ],
+   "text": [
+    "{n} pilgrims are on their way to {place}, led by {npc}. They share bread and ask for nothing but news of the road ahead.",
+    "{n} Pilger sind unterwegs nach {place}, angeführt von {npc}. Sie teilen ihr Brot und wollen nur wissen, wie der Weg vor ihnen aussieht."
+   ]
+  },
+  {
+   "mood": "friendly",
+   "npc": "rural",
+   "title": [
+    "Family on the move",
+    "Familie auf der Reise"
+   ],
+   "text": [
+    "{npc} is moving to {place} with the whole family, {n} goats and everything they own. They would feel safer in good company.",
+    "{npc} zieht mit der ganzen Familie, {n} Ziegen und allem Hab und Gut nach {place}. In guter Gesellschaft würden sie sich sicherer fühlen."
+   ]
+  },
+  {
+   "mood": "friendly",
+   "npc": "learned",
+   "title": [
+    "Scholar with a map",
+    "Gelehrter mit Karte"
+   ],
+   "text": [
+    "{npc} is drawing a map and has got three things wrong. Whoever helps may copy it, and it shows a short cut.",
+    "{npc} zeichnet eine Karte und hat drei Dinge falsch eingetragen. Wer hilft, darf sie abzeichnen, und sie zeigt eine Abkürzung."
+   ]
+  },
+  {
+   "mood": "friendly",
+   "npc": "travel",
+   "title": [
+    "Messenger at rest",
+    "Bote bei der Rast"
+   ],
+   "text": [
+    "{npc} has ridden through the night and shares the fire gladly. The news: {rumour}",
+    "{npc} ist die Nacht durchgeritten und teilt gern das Feuer. Die Neuigkeit: {rumour}"
+   ]
+  },
+  {
+   "mood": "friendly",
+   "npc": "martial",
+   "title": [
+    "Friendly patrol",
+    "Freundliche Patrouille"
+   ],
+   "text": [
+    "{n} guards under {npc} ride the road. They warn of a bad stretch ahead and offer to take letters along.",
+    "{n} Wachen unter {npc} reiten die Straße ab. Sie warnen vor einem üblen Wegstück und nehmen auf Wunsch Briefe mit."
+   ]
+  },
+  {
+   "mood": "friendly",
+   "npc": "rural",
+   "title": [
+    "Shepherd in the hills",
+    "Schäferei in den Hügeln"
+   ],
+   "text": [
+    "{npc} offers a dry hut for the night and cheese as hard as stone. The dog does not leave the side of the kindest of the party.",
+    "{npc} bietet eine trockene Hütte für die Nacht und steinharten Käse an. Der Hund weicht der freundlichsten Person der Gruppe nicht mehr von der Seite."
+   ],
+   "envs": [
+    "hill",
+    "grassland",
+    "mountain"
+   ]
+  },
+  {
+   "mood": "friendly",
+   "npc": "rural",
+   "title": [
+    "Forester's fire",
+    "Feuer im Wald"
+   ],
+   "text": [
+    "{npc} knows every path here and roasts mushrooms. For help with a fallen tree there is a safe way through the wood.",
+    "{npc} kennt hier jeden Pfad und röstet Pilze. Wer bei einem umgestürzten Baum hilft, bekommt einen sicheren Weg durch den Wald gezeigt."
+   ],
+   "envs": [
+    "forest"
+   ]
+  },
+  {
+   "mood": "friendly",
+   "npc": "trade",
+   "title": [
+    "Caravan at the well",
+    "Karawane am Brunnen"
+   ],
+   "text": [
+    "A caravan of {n} animals rests in the shade. {npc} pours tea for strangers: whoever drinks is a guest until the next morning.",
+    "Eine Karawane mit {n} Tieren rastet im Schatten. {npc} schenkt Fremden Tee ein: Wer trinkt, ist Gast bis zum nächsten Morgen."
+   ],
+   "envs": [
+    "desert"
+   ],
+   "shop": "general"
+  },
+  {
+   "mood": "friendly",
+   "npc": "trade",
+   "title": [
+    "Fishing boat",
+    "Fischerboot"
+   ],
+   "text": [
+    "{npc} comes alongside and trades the catch for news. The nets hold more than fish today.",
+    "{npc} geht längsseits und tauscht den Fang gegen Neuigkeiten. In den Netzen ist heute mehr als nur Fisch."
+   ],
+   "water": true
+  },
+  {
+   "mood": "friendly",
+   "npc": "trade",
+   "title": [
+    "Trading ship",
+    "Handelsschiff"
+   ],
+   "text": [
+    "A fat-bellied ship sets its flag in greeting. {npc} is willing to trade on the open water.",
+    "Ein bauchiges Schiff setzt die Flagge zum Gruß. {npc} ist bereit, auf offenem Wasser zu handeln."
+   ],
+   "water": true,
+   "shop": "general"
+  },
+  {
+   "mood": "neutral",
+   "npc": "rural",
+   "title": [
+    "Broken wagon",
+    "Wagen mit Achsbruch"
+   ],
+   "text": [
+    "A wagon with a broken axle blocks the way. {npc} is cursing, the load must get to {place} before dark.",
+    "Ein Wagen mit gebrochener Achse versperrt den Weg. {npc} flucht, die Ladung muss vor Einbruch der Dunkelheit nach {place}."
+   ]
+  },
+  {
+   "mood": "neutral",
+   "npc": "law",
+   "title": [
+    "Toll",
+    "Wegzoll"
+   ],
+   "text": [
+    "A pole lies across the road. {npc} demands a toll and has a document with a seal. It looks almost genuine.",
+    "Ein Balken liegt über der Straße. {npc} verlangt Wegzoll und hat eine Urkunde mit Siegel. Sie sieht fast echt aus."
+   ]
+  },
+  {
+   "mood": "neutral",
+   "npc": "poor",
+   "title": [
+    "Beggar at the crossroads",
+    "Bettelei am Scheideweg"
+   ],
+   "text": [
+    "{npc} sits where the ways part and asks for a coin. Whoever gives gets advice, whoever does not gets it as well, only later.",
+    "{npc} sitzt dort, wo sich die Wege trennen, und bittet um eine Münze. Wer gibt, bekommt einen Rat. Wer nicht gibt, bekommt ihn auch, nur später."
+   ]
+  },
+  {
+   "mood": "neutral",
+   "npc": "faith",
+   "title": [
+    "Funeral procession",
+    "Trauerzug"
+   ],
+   "text": [
+    "{n} people in grey carry a coffin. {npc} asks for silence and six more hands: one of the bearers has run away.",
+    "{n} Menschen in Grau tragen einen Sarg. {npc} bittet um Stille und um eine helfende Hand: Einer der Träger ist davongelaufen."
+   ]
+  },
+  {
+   "mood": "neutral",
+   "npc": "noble",
+   "title": [
+    "Coach with drawn curtains",
+    "Kutsche mit zugezogenen Vorhängen"
+   ],
+   "text": [
+    "A coach without a coat of arms overtakes the party and stops. From inside {npc} asks whether anybody has been seen on the road, and pays for a no.",
+    "Eine Kutsche ohne Wappen überholt die Gruppe und hält. Von drinnen fragt {npc}, ob jemand auf der Straße gesehen wurde, und bezahlt für ein Nein."
+   ]
+  },
+  {
+   "mood": "neutral",
+   "npc": "rural",
+   "title": [
+    "Stray animal",
+    "Entlaufenes Tier"
+   ],
+   "text": [
+    "A saddled horse stands by the way, the saddlebag is full. Two hours later {npc} comes running, out of breath.",
+    "Ein gesatteltes Pferd steht am Weg, die Satteltasche ist voll. Zwei Stunden später kommt {npc} außer Atem angelaufen."
+   ]
+  },
+  {
+   "mood": "neutral",
+   "npc": "",
+   "title": [
+    "Washed-out way",
+    "Unterspülter Weg"
+   ],
+   "text": [
+    "The water has taken the way along. There is a detour, a rope and a bold idea.",
+    "Das Wasser hat den Weg mitgenommen. Es gibt einen Umweg, ein Seil und eine kühne Idee."
+   ],
+   "envs": [
+    "forest",
+    "swamp",
+    "hill",
+    "mountain",
+    "coastal",
+    "grassland"
+   ]
+  },
+  {
+   "mood": "neutral",
+   "npc": "",
+   "title": [
+    "Old stones",
+    "Alte Steine"
+   ],
+   "text": [
+    "{n} standing stones that are on no map. One of them is warm, and at its foot lie fresh flowers.",
+    "{n} stehende Steine, die auf keiner Karte verzeichnet sind. Einer ist warm, und an seinem Fuß liegen frische Blumen."
+   ],
+   "envs": [
+    "hill",
+    "grassland",
+    "forest",
+    "arctic"
+   ]
+  },
+  {
+   "mood": "neutral",
+   "npc": "criminal",
+   "title": [
+    "Night camp with a secret",
+    "Nachtlager mit Geheimnis"
+   ],
+   "text": [
+    "A fire, {n} blankets and only {npc} beside it. The others, so the story goes, will be back soon. The crates have marks on them that somebody has tried to scratch off.",
+    "Ein Feuer, {n} Decken und nur {npc} daneben. Die anderen kämen gleich zurück, heißt es. An den Kisten hat jemand versucht, die Zeichen abzukratzen."
+   ]
+  },
+  {
+   "mood": "neutral",
+   "npc": "",
+   "title": [
+    "Snowdrift",
+    "Schneeverwehung"
+   ],
+   "text": [
+    "The path lies under snow as high as a man. Under it something taps, three times, then a pause.",
+    "Der Pfad liegt unter mannshohem Schnee. Darunter klopft etwas, dreimal, dann Pause."
+   ],
+   "envs": [
+    "arctic",
+    "mountain"
+   ]
+  },
+  {
+   "mood": "neutral",
+   "npc": "",
+   "title": [
+    "Mirage",
+    "Luftspiegelung"
+   ],
+   "text": [
+    "A town on the horizon that gets no nearer. At noon bells can be heard.",
+    "Eine Stadt am Horizont, die nicht näher kommt. Am Mittag sind Glocken zu hören."
+   ],
+   "envs": [
+    "desert"
+   ]
+  },
+  {
+   "mood": "neutral",
+   "npc": "",
+   "title": [
+    "Driftwood and a chest",
+    "Treibgut mit Truhe"
+   ],
+   "text": [
+    "Planks, barrels and a locked chest float by. On the largest plank sits a cat.",
+    "Planken, Fässer und eine verschlossene Truhe treiben vorbei. Auf der größten Planke sitzt eine Katze."
+   ],
+   "water": true
+  },
+  {
+   "mood": "neutral",
+   "npc": "",
+   "title": [
+    "Calm",
+    "Flaute"
+   ],
+   "text": [
+    "The wind dies. {n} hours on a sea like glass, and below the keel something large draws slow circles.",
+    "Der Wind schläft ein. {n} Stunden auf einem Meer wie Glas, und unter dem Kiel zieht etwas Großes langsame Kreise."
+   ],
+   "water": true
+  },
+  {
+   "mood": "hostile",
+   "npc": "",
+   "title": [
+    "Ambush",
+    "Hinterhalt"
+   ],
+   "text": [
+    "A tree lies across the way, and it did not fall by itself. The attackers wait until the party begins to clear it.",
+    "Ein Baum liegt über dem Weg, und er ist nicht von selbst gefallen. Die Angreifer warten, bis die Gruppe ihn wegräumt."
+   ]
+  },
+  {
+   "mood": "hostile",
+   "npc": "",
+   "title": [
+    "Tracks around the camp",
+    "Spuren um das Lager"
+   ],
+   "text": [
+    "In the morning there are tracks all around the camp. In the evening their owners are back.",
+    "Am Morgen führen Spuren rund um das Lager. Am Abend sind ihre Verursacher wieder da."
+   ]
+  },
+  {
+   "mood": "hostile",
+   "npc": "",
+   "title": [
+    "Hungry",
+    "Hunger"
+   ],
+   "text": [
+    "They have been following the smell of the provisions for hours. Whoever leaves food behind gains time.",
+    "Seit Stunden folgen sie dem Geruch des Proviants. Wer Essen zurücklässt, gewinnt Zeit."
+   ]
+  },
+  {
+   "mood": "hostile",
+   "npc": "",
+   "title": [
+    "Disturbed",
+    "Aufgeschreckt"
+   ],
+   "text": [
+    "The way leads straight through their territory. They would rather be left alone, but they do not give way.",
+    "Der Weg führt mitten durch ihr Revier. Sie wollen eigentlich ihre Ruhe, aber sie weichen nicht."
+   ]
+  },
+  {
+   "mood": "hostile",
+   "npc": "",
+   "title": [
+    "A cry for help",
+    "Ein Hilferuf"
+   ],
+   "text": [
+    "Somebody is calling for help. The call comes from the wrong side, and it always sounds the same.",
+    "Jemand ruft um Hilfe. Der Ruf kommt aus der falschen Richtung, und er klingt jedes Mal genau gleich."
+   ]
+  },
+  {
+   "mood": "hostile",
+   "npc": "",
+   "title": [
+    "At the ford",
+    "An der Furt"
+   ],
+   "text": [
+    "Halfway through the water they come out of the reeds. The bank behind the party is suddenly occupied as well.",
+    "Auf halbem Weg durchs Wasser kommen sie aus dem Schilf. Auch das Ufer hinter der Gruppe ist plötzlich besetzt."
+   ],
+   "envs": [
+    "swamp",
+    "coastal",
+    "grassland",
+    "forest"
+   ]
+  },
+  {
+   "mood": "hostile",
+   "npc": "",
+   "title": [
+    "Boarded",
+    "Geentert"
+   ],
+   "text": [
+    "Hooks fly over the rail before anybody has seen a light. The attackers come out of the fog.",
+    "Haken fliegen über die Reling, bevor jemand ein Licht gesehen hat. Die Angreifer kommen aus dem Nebel."
+   ],
+   "water": true
+  }
+ ]
+}

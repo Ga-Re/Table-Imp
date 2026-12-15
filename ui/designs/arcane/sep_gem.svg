@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="56" height="16" viewBox="0 0 56 16">
+  <path d="M15 3A5 5 0 1 0 15 13A6.25 6.25 0 0 1 15 3Z" fill="none" stroke="#090616" stroke-width="1.6" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M15 3A5 5 0 1 0 15 13A6.25 6.25 0 0 1 15 3Z" fill="#9c8ad0"/>
+  <path d="M41 3A5 5 0 1 1 41 13A6.25 6.25 0 0 0 41 3Z" fill="none" stroke="#090616" stroke-width="1.6" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M41 3A5 5 0 1 1 41 13A6.25 6.25 0 0 0 41 3Z" fill="#9c8ad0"/>
+  <path d="M21.8 8A6.2 6.2 0 1 1 34.2 8A6.2 6.2 0 1 1 21.8 8Z" fill="none" stroke="#090616" stroke-width="3" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M21.8 8A6.2 6.2 0 1 1 34.2 8A6.2 6.2 0 1 1 21.8 8Z" fill="#140f28"/>
+  <path d="M21.8 8A6.2 6.2 0 1 1 34.2 8A6.2 6.2 0 1 1 21.8 8Z" fill="none" stroke="#9c8ad0" stroke-width="1.2" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M28 2.4L29.19 6.81L33.6 8L29.19 9.19L28 13.6L26.81 9.19L22.4 8L26.81 6.81Z" fill="#e4d9ff"/>
+  <path d="M2.8 8A1.2 1.2 0 1 1 5.2 8A1.2 1.2 0 1 1 2.8 8Z" fill="#9c8ad0" fill-opacity="0.7"/>
+  <path d="M50.8 8A1.2 1.2 0 1 1 53.2 8A1.2 1.2 0 1 1 50.8 8Z" fill="#9c8ad0" fill-opacity="0.7"/>
+</svg>

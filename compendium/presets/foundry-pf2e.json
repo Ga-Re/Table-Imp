@@ -1,0 +1,37 @@
+{
+	"id": "foundry-pf2e",
+	"name": "PF2E Monster Core (Foundry, experimental)",
+	"order": 7,
+	"experimental": true,
+	"system": "pf2e",
+	"language": "en",
+	"version": 1,
+	"description": "Experimental proof that the compendium is not tied to one rules system: creatures (Monster Core) and conditions of the PF2E Remaster from the data packs of the Foundry system. Every entry is a separate file – the first sync needs about 540 requests and a few minutes; later ones only load what changed. More packs can be added in the manifest. Content is in English.",
+	"homepage": "https://github.com/foundryvtt/pf2e",
+	"license": "ORC",
+	"license_url": "https://paizo.com/orclicense",
+	"attribution": "This product is licensed under the ORC License. Pathfinder Monster Core and Pathfinder Player Core © Paizo Inc. Data files from the Pathfinder Second Edition system for Foundry VTT (https://github.com/foundryvtt/pf2e, code under Apache-2.0).",
+	"type": "json_index",
+	"map_preset": "pf2e_foundry",
+	"index_path": "tree",
+	"index_name": "path",
+	"match": ".json",
+	"rate_limit_rps": 4,
+	"refresh_days": 60,
+	"collections": [
+		{
+			"type": "monster",
+			"index_url": "https://api.github.com/repos/foundryvtt/pf2e/git/trees/v14-dev:packs/pf2e/pathfinder-monster-core?recursive=1",
+			"entry_url": "https://raw.githubusercontent.com/foundryvtt/pf2e/v14-dev/packs/pf2e/pathfinder-monster-core/{path}",
+			"web_base": "https://github.com/foundryvtt/pf2e/blob/v14-dev/packs/pf2e/pathfinder-monster-core/",
+			"max_entries": 1000
+		},
+		{
+			"type": "condition",
+			"index_url": "https://api.github.com/repos/foundryvtt/pf2e/git/trees/v14-dev:packs/pf2e/conditions?recursive=1",
+			"entry_url": "https://raw.githubusercontent.com/foundryvtt/pf2e/v14-dev/packs/pf2e/conditions/{path}",
+			"web_base": "https://github.com/foundryvtt/pf2e/blob/v14-dev/packs/pf2e/conditions/",
+			"max_entries": 200
+		}
+	]
+}

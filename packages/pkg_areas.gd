@@ -1,0 +1,513 @@
+class_name PkgAreas
+extends RefCounted
+## What a package can hold, one adapter per area (wiki stage 6): own monsters (library creatures), NPCs, pregenerated
+## characters, roll tables, encounter tables, travel encounters. Each area can list its items, export one entry (pictures
+## go to media/, ids that point to other entries are kept and remapped on import) and import one entry with NEW ids.
+## Every imported thing remembers where it came from: "package": {id, entry, title, version} (library items: source.package).
+
+## [key, English label, icon]
+const AREAS := [
+	["monsters", "Monsters##package", "skull"],
+	["npcs", "NPCs##package", "drama"],
+	["characters", "Pregenerated characters", "user"],
+	["roll_tables", "Roll tables", "table"],
+	["encounter_tables", "Encounter tables", "swords"],
+	["travel", "Travel encounters", "footprints"],
+	# wiki stage 7
+	["world", "Worlds (whole)", "globe"],
+	["pages", "Wiki pages", "book"],
+	["maps", "Battle maps", "map"],
+	["campaign", "Adventures (campaigns)", "scroll"],
+	["designs", "Designs", "palette"],
+	["calendars", "Calendars", "calendar"],
+]
+## Areas that come along with others but are not picked on their own.
+const HIDDEN_AREAS := [["world_maps", "World maps", "map"], ["notes", "Notes", "notebook-pen"]]
+const WORLD_AREAS := ["world", "pages", "world_maps", "maps", "campaign", "notes", "designs", "calendars"]
+## Action kinds of an NPC that make sense in another workspace (the others point at places, scenes and notes of this one).
+const PORTABLE_ACTIONS := ["quest", "give", "handout"]
+
+
+static func label(area: String) -> String:
+	for a: Array in AREAS + HIDDEN_AREAS:
+		if str(a[0]) == area:
+			return I18n.t(str(a[1]))
+	return area
+
+
+static func icon(area: String) -> String:
+	for a: Array in AREAS + HIDDEN_AREAS:
+		if str(a[0]) == area:
+			return str(a[2])
+	return "package"
+
+
+## What the export collects: pictures and the entries other entries need (an encounter table's own monsters …).
+class Export extends RefCounted:
+	var media: Dictionary = {}           # absolute file -> "media/<file>"
+	var media_info: Dictionary = {}      # "media/<file>" -> {name, kind}
+	var refs: Dictionary = {}            # "ref/<id>" -> {name, kind, category} (foreign: only named, wiki stage 7)
+	var foreign: Dictionary = {}         # asset id -> {name, source} not put in
+	var foreign_maps: Dictionary = {}    # map id -> name: uses foreign pictures (gets a rendered picture)
+	var renders: Dictionary = {}         # map id -> Image (rendered by the build dialog)
+	var overrides: Dictionary = {}       # asset id -> bool (the GM decided: may go / may not)
+	var extra_files: Dictionary = {}     # more package files (masks, renders, designs): rel -> bytes
+	var wanted: Array = []               # [[area, id]] still to add (dependencies)
+
+	## A library picture / sound as a package file ("media/…"), a doc item (map, composite) as an entry ("doc/…"), a foreign
+	## one as a named reference ("ref/…"); "" = none.
+	func asset(asset_id: String) -> String:
+		if asset_id.is_empty():
+			return ""
+		var it := Library.get_item(asset_id)
+		if it.is_empty():
+			return ""
+		if PkgWorld.DOC_KINDS.has(str(it.get("kind", ""))):
+			need("maps", asset_id)
+			return "doc/" + asset_id
+		if not PkgWorld.shareable(asset_id, overrides):
+			var src: Dictionary = it.get("source", {}) if it.get("source") is Dictionary else {}
+			foreign[asset_id] = {"name": str(it.get("name", "")), "source": str(src.get("author", src.get("source_id", ""))), "kind": str(it.get("kind", ""))}
+			var key := "ref/" + asset_id.left(32)
+			refs[key] = {"name": str(it.get("name", "")), "kind": str(it.get("kind", "")), "category": str(it.get("category", ""))}
+			return key
+		var path := Library.file_path(asset_id)
+		if path.is_empty() or not FileAccess.file_exists(path):
+			return ""
+		if not media.has(path):
+			var rel := "media/%s.%s" % [asset_id.left(24), path.get_extension().to_lower()]
+			media[path] = rel
+			media_info[rel] = {"name": str(it.get("name", path.get_file().get_basename())), "kind": str(it.get("kind", "image")), "category": str(it.get("category", ""))}
+		return media[path]
+
+	## Any file (a note's picture) as a package file.
+	func file(path: String) -> String:
+		if path.is_empty() or not FileAccess.file_exists(path):
+			return ""
+		if not media.has(path):
+			var rel := "media/f-%s.%s" % [FileAccess.get_md5(path).left(16), path.get_extension().to_lower()]
+			media[path] = rel
+			media_info[rel] = {"name": path.get_file().get_basename(), "kind": "image", "category": ""}
+		return media[path]
+
+	func need(area: String, id: String) -> void:
+		wanted.append([area, id])
+
+
+## What the import knows: the files of the package, the pictures already imported, ids already given, the target.
+class Import extends RefCounted:
+	var files: Dictionary = {}
+	var manifest: Dictionary = {}
+	var world_id := ""
+	var campaign_id := ""
+	var assets: Dictionary = {}          # "media/…" -> new library id
+	var remap: Dictionary = {}           # "lib:<old>" -> "lib:<new>"
+	var tmp_dir := ""
+
+	func prov(entry_id: String) -> Dictionary:
+		return {"id": str(manifest.get("id", "")), "entry": entry_id, "title": str(manifest.get("title", "")), "version": str(manifest.get("version", ""))}
+
+	## The library picture of a package file (imported once); "" = none. "ref/…": a foreign picture the recipient may have
+	## (same name and kind in the library); "doc/…": a map / composite of the package.
+	func asset(rel: String) -> String:
+		if rel.begins_with("doc/"):
+			return str(remap.get("doc:" + rel.trim_prefix("doc/"), ""))
+		if rel.begins_with("ref/"):
+			var info: Dictionary = (manifest.get("refs", {}) as Dictionary).get(rel, {}) if manifest.get("refs") is Dictionary else {}
+			for it: Dictionary in Library.all_items():
+				if str(it.get("name", "")) == str(info.get("name", "-")) and str(it.get("kind", "")) == str(info.get("kind", "")):
+					return str(it["id"])
+			return ""
+		if rel.is_empty() or not files.has(rel):
+			return ""
+		if assets.has(rel):
+			return str(assets[rel])
+		var info: Dictionary = (manifest.get("media", {}) as Dictionary).get(rel, {}) if manifest.get("media") is Dictionary else {}
+		var name := Store.safe_filename(str(info.get("name", rel.get_file().get_basename())))
+		if name.is_empty():
+			name = "picture"
+		Store.ensure_dir(tmp_dir)
+		var path := tmp_dir.path_join(name + "." + rel.get_extension())
+		var f := FileAccess.open(path, FileAccess.WRITE)
+		if f == null:
+			return ""
+		f.store_buffer(files[rel])
+		f.close()
+		var lic: Dictionary = manifest.get("license", {}) if manifest.get("license") is Dictionary else {}
+		var src := {"author": str(manifest.get("author", "")), "license": str(lic.get("spdx", lic.get("name", ""))),
+			"attribution": str(manifest.get("attribution", "")), "package": prov(rel)}
+		var it := Library.import_file(path, {"source": src, "category": str(info.get("category", ""))})
+		DirAccess.remove_absolute(path)
+		assets[rel] = str(it.get("id", ""))
+		return str(assets[rel])
+
+	func ref(r: String) -> String:
+		return str(remap.get(r, r)) if r.begins_with("lib:") and remap.has(r) else ("" if r.begins_with("lib:") else r)
+
+# ================================================================ listing
+
+## [{id, title, sub}] of an area, for building a package.
+static func items(area: String) -> Array:
+	if WORLD_AREAS.has(area):
+		var w := PkgWorld.items(area)
+		w.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a["title"]).naturalnocasecmp_to(str(b["title"])) < 0)
+		return w
+	var out: Array = []
+	match area:
+		"monsters":
+			for it: Dictionary in Library.all_items():
+				if str(it.get("kind", "")) == "creature":
+					out.append({"id": str(it["id"]), "title": str(it["name"]), "sub": "CR %s" % str((it.get("meta", {}) as Dictionary).get("cr", "?"))})
+		"npcs":
+			for n: Dictionary in NpcStore.list():
+				out.append({"id": str(n["id"]), "title": str(n["name"]), "sub": str(n.get("occupation", ""))})
+		"characters":
+			for c: Dictionary in Campaigns.list_characters():
+				out.append({"id": str(c["id"]), "title": str(c["name"]), "sub": ("%s %s" % [c.get("class_name", ""), c.get("level", "")]).strip_edges()})
+		"roll_tables":
+			for t: Dictionary in GenTables.list():
+				out.append({"id": str(t["id"]), "title": str(t["name"]), "sub": str(t.get("category", ""))})
+		"encounter_tables":
+			for t: Dictionary in EncounterTables.list():
+				out.append({"id": str(t["id"]), "title": str(t["name"]), "sub": str(t.get("region", ""))})
+		"travel":
+			for c: Dictionary in Campaigns.list_campaigns():
+				for e: Dictionary in AtlasMeet.list(str(c["id"])):
+					out.append({"id": "%s/%s" % [c["id"], e["id"]], "title": str(e["title"]), "sub": str(c["name"])})
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a["title"]).naturalnocasecmp_to(str(b["title"])) < 0)
+	return out
+
+# ================================================================ export
+
+## One entry {area, id, title, data} ({} = gone).
+static func export_entry(area: String, id: String, ex: Export) -> Dictionary:
+	if WORLD_AREAS.has(area):
+		return PkgWorld.export_entry(area, id, ex)
+	var title := ""
+	var data := {}
+	match area:
+		"monsters":
+			var it := Library.get_item(id)
+			if it.is_empty() or str(it["kind"]) != "creature":
+				return {}
+			var doc := Library.load_doc(id).duplicate(true)
+			for k: String in ["token_asset", "portrait_asset"]:
+				doc[k] = ex.asset(str(doc.get(k, "")))
+			title = str(it["name"])
+			data = {"doc": doc, "tags": (it.get("tags", []) as Array).duplicate(), "category": str(it.get("category", ""))}
+		"npcs":
+			var n := NpcStore.get_npc(id)
+			if n.is_empty():
+				return {}
+			title = str(n["name"])
+			for k: String in ["name", "species", "gender", "age", "occupation", "location", "faction", "attitude", "status", "appearance", "personality",
+					"voice", "quirk", "motivation", "secret", "notes", "tags"]:
+				data[k] = n.get(k, "")
+			data["portrait_asset"] = ex.asset(str(n.get("portrait_asset", "")))
+			var sb: Dictionary = (n.get("statblock", {}) as Dictionary).duplicate()
+			if str(sb.get("ref", "")).begins_with("lib:"):
+				ex.need("monsters", str(sb["ref"]).trim_prefix("lib:"))
+			data["statblock"] = sb
+			var acts: Array = []
+			for a: Variant in n.get("actions", []):
+				if a is Dictionary and PORTABLE_ACTIONS.has(str(a.get("kind", ""))):
+					var c := (a as Dictionary).duplicate(true)
+					if str(c["kind"]) == "handout":
+						if str(c.get("asset_id", "")).is_empty():
+							continue                 # a note handout stays in this workspace
+						c["asset_id"] = ex.asset(str(c["asset_id"]))
+					c["used"] = 0
+					acts.append(c)
+			data["actions"] = acts
+		"characters":
+			var c := Campaigns.get_character(id)
+			if c.is_empty():
+				return {}
+			title = str(c["name"])
+			data = c.duplicate(true)
+			for k: String in ["id", "player_id", "purses", "created", "updated", "package"]:
+				data.erase(k)
+			data["conditions"] = []
+			data["hp"] = data.get("hp_max", data.get("hp", 10))
+			data["hp_temp"] = 0
+			for k: String in ["portrait_asset", "token_asset"]:
+				data[k] = ex.asset(str(c.get(k, "")))
+		"roll_tables":
+			var t := GenTables.get_table(id)
+			if t.is_empty():
+				return {}
+			title = str(t["name"])
+			data = {"name": t["name"], "category": t.get("category", ""), "notes": t.get("notes", ""), "rows": (t["rows"] as Array).duplicate(true)}
+		"encounter_tables":
+			var t := EncounterTables.get_table(id)
+			if t.is_empty():
+				return {}
+			title = str(t["name"])
+			data = {"name": t["name"], "region": t.get("region", ""), "description": t.get("description", ""), "rows": (t["rows"] as Array).duplicate(true)}
+			for r: Dictionary in data["rows"]:
+				for e: Dictionary in r.get("enemies", []):
+					if str(e.get("ref", "")).begins_with("lib:"):
+						ex.need("monsters", str(e["ref"]).trim_prefix("lib:"))
+		"travel":
+			var e := AtlasMeet.get_one(id.get_slice("/", 0), id.get_slice("/", 1))
+			if e.is_empty():
+				return {}
+			title = str(e["title"])
+			data = {"title": e["title"], "mood": e.get("mood", "neutral"), "text": e.get("text", ""), "repeat": bool(e.get("repeat", false)),
+				"where": str(e.get("where", "")) if str(e.get("where", "")) in ["", "route", "open"] else ""}
+	if title.is_empty() and data.is_empty():
+		return {}
+	return {"area": area, "id": id.replace("/", "-"), "title": title, "data": data}
+
+# ================================================================ import
+
+## The local id of what an earlier import of the same package made from this entry ("" = none).
+static func existing(area: String, pkg_id: String, entry_id: String) -> String:
+	if WORLD_AREAS.has(area):
+		return PkgWorld.existing(area, pkg_id, entry_id) if not area in ["designs", "calendars"] else ""
+	var same := func(p: Variant) -> bool: return p is Dictionary and str((p as Dictionary).get("id", "")) == pkg_id and str((p as Dictionary).get("entry", "")) == entry_id
+	match area:
+		"monsters":
+			for it: Dictionary in Library.all_items():
+				if str(it.get("kind", "")) == "creature" and same.call((it.get("source", {}) as Dictionary).get("package")):
+					return str(it["id"])
+		"npcs":
+			for n: Dictionary in NpcStore.list():
+				if same.call(n.get("package")):
+					return str(n["id"])
+		"characters":
+			for c: Dictionary in Campaigns.list_characters():
+				if same.call(c.get("package")):
+					return str(c["id"])
+		"roll_tables":
+			for t: Dictionary in GenTables.list():
+				if same.call(t.get("package")):
+					return str(t["id"])
+		"encounter_tables":
+			for t: Dictionary in EncounterTables.list():
+				if same.call(t.get("package")):
+					return str(t["id"])
+		"travel":
+			for c: Dictionary in Campaigns.list_campaigns():
+				for e: Dictionary in AtlasMeet.list(str(c["id"])):
+					if same.call(e.get("package")):
+						return "%s/%s" % [c["id"], e["id"]]
+	return ""
+
+
+## Make the entry here, with new ids. -> the new local id ("" = could not).
+static func import_entry(entry: Dictionary, im: Import) -> String:
+	var area := str(entry.get("area", ""))
+	var eid := str(entry.get("id", ""))
+	var d: Dictionary = entry.get("data", {}) if entry.get("data") is Dictionary else {}
+	if WORLD_AREAS.has(area):
+		return PkgWorld.import_entry(area, eid, d, im)
+	match area:
+		"monsters":
+			var doc: Dictionary = (d.get("doc", {}) as Dictionary).duplicate(true) if d.get("doc") is Dictionary else {}
+			if doc.is_empty():
+				return ""
+			Model.fill(doc, Model.creature(str(doc.get("name", ""))))
+			for k: String in ["token_asset", "portrait_asset"]:
+				doc[k] = im.asset(str(doc.get(k, "")))
+			var lic: Dictionary = im.manifest.get("license", {}) if im.manifest.get("license") is Dictionary else {}
+			var it := Library.create_item("creature", str(doc["name"]), {"doc": doc, "tags": d.get("tags", []), "category": str(d.get("category", "")),
+				"source": {"author": str(im.manifest.get("author", "")), "license": str(lic.get("spdx", lic.get("name", ""))),
+					"attribution": str(im.manifest.get("attribution", "")), "package": im.prov(eid)}})
+			im.remap["lib:" + eid] = "lib:" + str(it["id"])
+			return str(it["id"])
+		"npcs":
+			var fields := {}
+			for k: String in d:
+				fields[k] = d[k]
+			fields["portrait_asset"] = im.asset(str(d.get("portrait_asset", "")))
+			var sb: Dictionary = (d.get("statblock", {}) as Dictionary).duplicate() if d.get("statblock") is Dictionary else {"ref": "", "name": ""}
+			sb["ref"] = im.ref(str(sb.get("ref", "")))
+			fields["statblock"] = sb
+			var acts: Array = []
+			for a: Variant in d.get("actions", []):
+				if a is Dictionary and PORTABLE_ACTIONS.has(str(a.get("kind", ""))):
+					var c := (a as Dictionary).duplicate(true)
+					c["id"] = Store.new_id()
+					if str(c["kind"]) == "handout":
+						c["asset_id"] = im.asset(str(c.get("asset_id", "")))
+					acts.append(c)
+			fields["actions"] = acts
+			fields["world_id"] = PkgWorld._world(im) if im.world_id.is_empty() or im.world_id == "new" else im.world_id
+			fields["campaign_ids"] = [im.campaign_id] if not im.campaign_id.is_empty() else []
+			fields["package"] = im.prov(eid)
+			var npc := NpcStore.create(str(d.get("name", "")), fields)
+			return str(npc.get("id", ""))
+		"characters":
+			var c := Model.character(str(d.get("name", "")))
+			for k: String in d:
+				if c.has(k) and not k in ["id", "player_id", "purses", "created", "updated"]:
+					c[k] = d[k]
+			for k: String in ["portrait_asset", "token_asset"]:
+				c[k] = im.asset(str(d.get(k, "")))
+			c["package"] = im.prov(eid)
+			Campaigns.save_character(c)
+			return str(c["id"])
+		"roll_tables":
+			var t := GenTables.create(str(d.get("name", "")), d.get("rows", []) if d.get("rows") is Array else [])
+			t["category"] = str(d.get("category", ""))
+			t["notes"] = str(d.get("notes", ""))
+			t["package"] = im.prov(eid)
+			GenTables.save(t)
+			return str(t["id"])
+		"encounter_tables":
+			var t := EncounterTables.create(str(d.get("name", "")), str(d.get("region", "")))
+			t["description"] = str(d.get("description", ""))
+			var rows: Array = []
+			for r: Variant in d.get("rows", []):
+				if not (r is Dictionary):
+					continue
+				var row := (r as Dictionary).duplicate(true)
+				row["id"] = Store.new_id()
+				for e: Variant in row.get("enemies", []):
+					if e is Dictionary:
+						e["ref"] = im.ref(str((e as Dictionary).get("ref", "")))
+				rows.append(row)
+			t["rows"] = rows
+			t["package"] = im.prov(eid)
+			EncounterTables.save(t)
+			return str(t["id"])
+		"travel":
+			if im.campaign_id.is_empty():
+				return ""
+			var e := AtlasMeet.prepare(im.campaign_id, {"title": str(d.get("title", "")), "mood": str(d.get("mood", "neutral")), "text": str(d.get("text", "")),
+				"repeat": bool(d.get("repeat", false)), "where": str(d.get("where", "")), "package": im.prov(eid)})
+			return "%s/%s" % [im.campaign_id, e["id"]]
+	return ""
+
+# ================================================================ updates (wiki stage 8)
+
+## What a local thing is now, as a short hash (its export, its pictures and files) – "" = it is gone. Compared with the hash
+## right after the import, it tells whether the GM changed it.
+static func fingerprint(area: String, local_id: String) -> String:
+	if local_id.is_empty():
+		return ""
+	var ex := Export.new()
+	var e := export_entry(area, local_id, ex)
+	if e.is_empty():
+		return ""
+	var parts := PackedStringArray([JSON.stringify(e.get("data", {}), "", true)])
+	var files: Array = ex.media.keys()
+	files.sort()
+	for f: String in files:
+		parts.append(FileAccess.get_md5(f))
+	var extra: Array = ex.extra_files.keys()
+	extra.sort()
+	for k: String in extra:
+		var b: Variant = ex.extra_files[k]
+		parts.append((b as PackedByteArray).hex_encode().md5_text() if b is PackedByteArray else str(b).md5_text())
+	return "|".join(parts).md5_text()
+
+
+## Put the package's new version of an entry into the local thing, keeping its id (others point at it). -> false when the
+## area cannot be updated in place (an adventure, the world maps: they are only taken as a copy).
+static func update_entry(entry: Dictionary, im: Import, local_id: String) -> bool:
+	var area := str(entry.get("area", ""))
+	var eid := str(entry.get("id", ""))
+	var d: Dictionary = entry.get("data", {}) if entry.get("data") is Dictionary else {}
+	if WORLD_AREAS.has(area):
+		return PkgWorld.update_entry(area, eid, d, im, local_id)
+	match area:
+		"monsters":
+			var it := Library.get_item(local_id)
+			var doc: Dictionary = (d.get("doc", {}) as Dictionary).duplicate(true) if d.get("doc") is Dictionary else {}
+			if it.is_empty() or doc.is_empty():
+				return false
+			Model.fill(doc, Model.creature(str(doc.get("name", ""))))
+			for k: String in ["token_asset", "portrait_asset"]:
+				doc[k] = im.asset(str(doc.get(k, "")))
+			Library.save_doc(local_id, doc)
+			it = Library.get_item(local_id)
+			it["name"] = str(doc["name"])
+			it["tags"] = d.get("tags", it.get("tags", []))
+			Library.save_item(it)
+			im.remap["lib:" + eid] = "lib:" + local_id
+			return true
+		"npcs":
+			var n := NpcStore.get_npc(local_id)
+			if n.is_empty():
+				return false
+			for k: String in d:
+				if not k in ["id", "page_id", "campaign_ids", "package", "note_ids"]:
+					n[k] = d[k]
+			n["portrait_asset"] = im.asset(str(d.get("portrait_asset", "")))
+			var sb: Dictionary = (d.get("statblock", {}) as Dictionary).duplicate() if d.get("statblock") is Dictionary else {"ref": "", "name": ""}
+			sb["ref"] = im.ref(str(sb.get("ref", "")))
+			n["statblock"] = sb
+			var acts: Array = []
+			for a: Variant in d.get("actions", []):
+				if a is Dictionary and PORTABLE_ACTIONS.has(str(a.get("kind", ""))):
+					var c := (a as Dictionary).duplicate(true)
+					c["id"] = Store.new_id()
+					if str(c["kind"]) == "handout":
+						c["asset_id"] = im.asset(str(c.get("asset_id", "")))
+					acts.append(c)
+			n["actions"] = acts
+			NpcStore.save(n)
+			return true
+		"characters":
+			var c := Campaigns.get_character(local_id)
+			if c.is_empty():
+				return false
+			for k: String in d:
+				if c.has(k) and not k in ["id", "player_id", "purses", "created", "updated", "package", "conditions", "hp", "hp_temp"]:
+					c[k] = d[k]
+			for k: String in ["portrait_asset", "token_asset"]:
+				c[k] = im.asset(str(d.get(k, "")))
+			Campaigns.save_character(c)
+			return true
+		"roll_tables":
+			var t := GenTables.get_table(local_id)
+			if t.is_empty():
+				return false
+			for k: String in ["name", "category", "notes", "rows"]:
+				if d.has(k):
+					t[k] = d[k]
+			GenTables.save(t)
+			return true
+		"encounter_tables":
+			var t := EncounterTables.get_table(local_id)
+			if t.is_empty():
+				return false
+			for k: String in ["name", "region", "description"]:
+				t[k] = str(d.get(k, t.get(k, "")))
+			var rows: Array = []
+			for r: Variant in d.get("rows", []):
+				if r is Dictionary:
+					var row := (r as Dictionary).duplicate(true)
+					row["id"] = Store.new_id()
+					for e: Variant in row.get("enemies", []):
+						if e is Dictionary:
+							e["ref"] = im.ref(str((e as Dictionary).get("ref", "")))
+					rows.append(row)
+			t["rows"] = rows
+			EncounterTables.save(t)
+			return true
+		"travel":
+			var cid := local_id.get_slice("/", 0)
+			var e := AtlasMeet.get_one(cid, local_id.get_slice("/", 1))
+			if e.is_empty():
+				return false
+			for k: String in ["title", "mood", "text", "repeat", "where"]:
+				if d.has(k):
+					e[k] = d[k]
+			Atlas.save(cid)
+			return true
+	return false
+
+
+## The entry made as a copy beside the GM's own ("… (version 1.1)").
+static func import_copy(entry: Dictionary, im: Import, suffix: String) -> String:
+	var e := entry.duplicate(true)
+	var d: Dictionary = e.get("data", {})
+	for k: String in ["name", "title"]:
+		if d.has(k) and d[k] is String:
+			d[k] = "%s (%s)" % [d[k], suffix]
+	if d.get("doc") is Dictionary and (d["doc"] as Dictionary).has("name"):
+		d["doc"]["name"] = "%s (%s)" % [d["doc"]["name"], suffix]
+	return import_entry(e, im)

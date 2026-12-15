@@ -1,0 +1,479 @@
+{
+ "_about": "This app's own German wording for magic item names that compendium sources spell differently from the bundled SRD 5.2.1 list (e.g. SRD 5.1 / 2014 names), plus the word lists used to translate variant suffixes and the per-weapon / per-armour spellings of compendium sources (\"Longsword (+1)\", \"Vicious Rapier\", \"Defender (Glaive)\", \"Longsword of Wounding\", \"Ammunition of Dragon Slaying\"; bases = German name and grammatical gender of each SRD weapon and armour, the same wording as shop.json) such as \"Armor of Resistance (Fire)\" or \"Dragon Scale Mail (Red)\". Not taken from any published German translation. Item names: SRD 5.1 / 5.2.1 by Wizards of the Coast LLC, CC-BY-4.0.",
+ "names": {
+  "Potion of Greater Healing": "Heiltrank (stark)",
+  "Potion of Superior Healing": "Heiltrank (sehr stark)",
+  "Potion of Supreme Healing": "Heiltrank (meisterlich)",
+  "Potion of Healing (Greater)": "Heiltrank (stark)",
+  "Potion of Healing (Superior)": "Heiltrank (sehr stark)",
+  "Potion of Healing (Supreme)": "Heiltrank (meisterlich)",
+  "Potion of Giant Strength": "Trank der Riesenstärke",
+  "Potion of Hill Giant Strength": "Trank der Riesenstärke (Hügelriese)",
+  "Potion of Stone Giant Strength": "Trank der Riesenstärke (Steinriese)",
+  "Potion of Frost Giant Strength": "Trank der Riesenstärke (Frostriese)",
+  "Potion of Fire Giant Strength": "Trank der Riesenstärke (Feuerriese)",
+  "Potion of Cloud Giant Strength": "Trank der Riesenstärke (Wolkenriese)",
+  "Potion of Storm Giant Strength": "Trank der Riesenstärke (Sturmriese)",
+  "Potion of Fire Breath": "Feueratemtrank",
+  "Belt of Giant Strength": "Gürtel der Riesenstärke",
+  "Belt of Hill Giant Strength": "Gürtel der Riesenstärke (Hügelriese)",
+  "Belt of Stone Giant Strength": "Gürtel der Riesenstärke (Steinriese)",
+  "Belt of Frost Giant Strength": "Gürtel der Riesenstärke (Frostriese)",
+  "Belt of Fire Giant Strength": "Gürtel der Riesenstärke (Feuerriese)",
+  "Belt of Cloud Giant Strength": "Gürtel der Riesenstärke (Wolkenriese)",
+  "Belt of Storm Giant Strength": "Gürtel der Riesenstärke (Sturmriese)",
+  "Deck of Many Things": "Kartenspiel der vielen Dinge",
+  "Stone of Good Luck": "Glücksstein",
+  "Luckstone": "Glücksstein",
+  "Spell Scroll": "Zauberschriftrolle",
+  "Figurine of Wondrous Power": "Figur der wundersamen Kraft",
+  "Ioun Stone": "Ioun-Stein",
+  "Instrument of the Bards": "Instrument der Barden",
+  "Horn of Valhalla": "Horn von Walhall",
+  "Bag of Tricks": "Trickbeutel",
+  "Elemental Gem": "Elementarjuwel",
+  "Dragon Scale Mail": "Drachenschuppenpanzer",
+  "Armor of Resistance": "Rüstung des Widerstands",
+  "Ring of Resistance": "Ring des Widerstands",
+  "Potion of Resistance": "Widerstandstrank",
+  "Ammunition of Slaying": "Tödliche Munition",
+  "Carpet of Flying": "Fliegender Teppich",
+  "Crystal Ball": "Kristallkugel",
+  "Feather Token": "Federmarke",
+  "Cloak of the Manta Ray": "Mantarochenmantel",
+  "Robe of the Archmagi": "Robe der Erzmagier",
+  "Arrow of Slaying": "Tödlicher Pfeil",
+  "Ring of Elemental Command": "Ring der Elementarherrschaft",
+  "Nolzur's Marvelous Pigments": "Wundersame Farben",
+  "Heward's Handy Haversack": "Handlicher Tornister",
+  "Quaal's Feather Token": "Federmarke",
+  "Boots of Speed": "Eilstiefel",
+  "Wand of the War Mage": "Zauberstab des Kriegsmagiers",
+  "Weapon": "Waffe",
+  "Armor": "Rüstung",
+  "Shield": "Schild",
+  "Ammunition": "Munition",
+  "Dragon Orb": "Drachenkugel"
+ },
+ "variants": {
+  "acid": "Säure",
+  "cold": "Kälte",
+  "fire": "Feuer",
+  "force": "Energie",
+  "lightning": "Blitz",
+  "necrotic": "Nekrotisch",
+  "poison": "Gift",
+  "psychic": "Psychisch",
+  "radiant": "Gleißend",
+  "thunder": "Donner",
+  "red": "Rot",
+  "blue": "Blau",
+  "green": "Grün",
+  "black": "Schwarz",
+  "white": "Weiß",
+  "brass": "Messing",
+  "bronze": "Bronze",
+  "copper": "Kupfer",
+  "gold": "Gold",
+  "silver": "Silber",
+  "iron": "Eisen",
+  "gray": "Grau",
+  "grey": "Grau",
+  "rust": "Rostbraun",
+  "tan": "Hellbraun",
+  "hill": "Hügelriese",
+  "stone": "Steinriese",
+  "frost": "Frostriese",
+  "cloud": "Wolkenriese",
+  "storm": "Sturmriese",
+  "blue sapphire": "Blauer Saphir",
+  "yellow diamond": "Gelber Diamant",
+  "red corundum": "Roter Korund",
+  "emerald": "Smaragd",
+  "greater": "stark",
+  "superior": "sehr stark",
+  "supreme": "meisterlich",
+  "cantrip": "Zaubertrick",
+  "aberrations": "Aberrationen",
+  "beasts": "Tiere",
+  "celestials": "Himmlische",
+  "constructs": "Konstrukte",
+  "dragons": "Drachen",
+  "elementals": "Elementare",
+  "fey": "Feenwesen",
+  "fiends": "Unholde",
+  "giants": "Riesen",
+  "humanoids": "Humanoide",
+  "monstrosities": "Monstrositäten",
+  "oozes": "Schleime",
+  "plants": "Pflanzen",
+  "undead": "Untote",
+  "air": "Luft",
+  "earth": "Erde",
+  "water": "Wasser",
+  "bronze griffon": "Bronzegreif",
+  "ebony fly": "Ebenholzfliege",
+  "golden lions": "Goldene Löwen",
+  "ivory goats": "Elfenbeinziegen",
+  "marble elephant": "Marmorelefant",
+  "obsidian steed": "Obsidianross",
+  "onyx dog": "Onyxhund",
+  "serpentine owl": "Serpentineule",
+  "silver raven": "Silberrabe",
+  "absorption": "Absorption",
+  "agility": "Gewandtheit",
+  "awareness": "Achtsamkeit",
+  "fortitude": "Zähigkeit",
+  "greater absorption": "große Absorption",
+  "insight": "Einsicht",
+  "intellect": "Scharfsinn",
+  "leadership": "Führung",
+  "mastery": "Meisterschaft",
+  "protection": "Schutz",
+  "regeneration": "Regeneration",
+  "reserve": "Reserve",
+  "strength": "Stärke",
+  "sustenance": "Nahrung",
+  "anchor": "Anker",
+  "bird": "Vogel",
+  "fan": "Fächer",
+  "swan boat": "Schwanenboot",
+  "tree": "Baum",
+  "whip": "Peitsche",
+  "armor": "Rüstung",
+  "weapon": "Waffe",
+  "shield": "Schild",
+  "any": "beliebig",
+  "obsidian stead": "Obsidianross"
+ },
+ "bases": {
+  "Club": [
+   "Knüppel",
+   "m"
+  ],
+  "Dagger": [
+   "Dolch",
+   "m"
+  ],
+  "Greatclub": [
+   "Zweihandknüppel",
+   "m"
+  ],
+  "Handaxe": [
+   "Handaxt",
+   "f"
+  ],
+  "Javelin": [
+   "Wurfspeer",
+   "m"
+  ],
+  "Light Hammer": [
+   "Leichter Hammer",
+   "m"
+  ],
+  "Mace": [
+   "Streitkolben",
+   "m"
+  ],
+  "Quarterstaff": [
+   "Kampfstab",
+   "m"
+  ],
+  "Sickle": [
+   "Sichel",
+   "f"
+  ],
+  "Spear": [
+   "Speer",
+   "m"
+  ],
+  "Dart": [
+   "Wurfpfeil",
+   "m"
+  ],
+  "Light Crossbow": [
+   "Leichte Armbrust",
+   "f"
+  ],
+  "Shortbow": [
+   "Kurzbogen",
+   "m"
+  ],
+  "Sling": [
+   "Schleuder",
+   "f"
+  ],
+  "Battleaxe": [
+   "Streitaxt",
+   "f"
+  ],
+  "Flail": [
+   "Flegel",
+   "m"
+  ],
+  "Glaive": [
+   "Glefe",
+   "f"
+  ],
+  "Greataxe": [
+   "Zweihandaxt",
+   "f"
+  ],
+  "Greatsword": [
+   "Zweihandschwert",
+   "n"
+  ],
+  "Halberd": [
+   "Hellebarde",
+   "f"
+  ],
+  "Lance": [
+   "Lanze",
+   "f"
+  ],
+  "Longsword": [
+   "Langschwert",
+   "n"
+  ],
+  "Maul": [
+   "Zweihandhammer",
+   "m"
+  ],
+  "Morningstar": [
+   "Morgenstern",
+   "m"
+  ],
+  "Pike": [
+   "Pike",
+   "f"
+  ],
+  "Rapier": [
+   "Rapier",
+   "n"
+  ],
+  "Scimitar": [
+   "Krummsäbel",
+   "m"
+  ],
+  "Shortsword": [
+   "Kurzschwert",
+   "n"
+  ],
+  "Trident": [
+   "Dreizack",
+   "m"
+  ],
+  "Warhammer": [
+   "Kriegshammer",
+   "m"
+  ],
+  "War Pick": [
+   "Kriegspicke",
+   "f"
+  ],
+  "Whip": [
+   "Peitsche",
+   "f"
+  ],
+  "Blowgun": [
+   "Blasrohr",
+   "n"
+  ],
+  "Hand Crossbow": [
+   "Handarmbrust",
+   "f"
+  ],
+  "Heavy Crossbow": [
+   "Schwere Armbrust",
+   "f"
+  ],
+  "Longbow": [
+   "Langbogen",
+   "m"
+  ],
+  "Musket": [
+   "Muskete",
+   "f"
+  ],
+  "Pistol": [
+   "Pistole",
+   "f"
+  ],
+  "Padded Armor": [
+   "Gepolsterte Rüstung",
+   "f"
+  ],
+  "Padded": [
+   "Gepolsterte Rüstung",
+   "f"
+  ],
+  "Leather Armor": [
+   "Lederrüstung",
+   "f"
+  ],
+  "Leather": [
+   "Lederrüstung",
+   "f"
+  ],
+  "Studded Leather Armor": [
+   "Beschlagene Lederrüstung",
+   "f"
+  ],
+  "Studded Leather": [
+   "Beschlagene Lederrüstung",
+   "f"
+  ],
+  "Hide Armor": [
+   "Fellrüstung",
+   "f"
+  ],
+  "Hide": [
+   "Fellrüstung",
+   "f"
+  ],
+  "Chain Shirt": [
+   "Kettenhemd",
+   "n"
+  ],
+  "Scale Mail": [
+   "Schuppenpanzer",
+   "m"
+  ],
+  "Breastplate": [
+   "Brustplatte",
+   "f"
+  ],
+  "Half Plate Armor": [
+   "Halbplattenrüstung",
+   "f"
+  ],
+  "Half Plate": [
+   "Halbplattenrüstung",
+   "f"
+  ],
+  "Ring Mail": [
+   "Ringpanzer",
+   "m"
+  ],
+  "Chain Mail": [
+   "Kettenpanzer",
+   "m"
+  ],
+  "Splint Armor": [
+   "Schienenpanzer",
+   "m"
+  ],
+  "Splint": [
+   "Schienenpanzer",
+   "m"
+  ],
+  "Plate Armor": [
+   "Plattenrüstung",
+   "f"
+  ],
+  "Plate": [
+   "Plattenrüstung",
+   "f"
+  ],
+  "Shield": [
+   "Schild",
+   "m"
+  ],
+  "Arrow": [
+   "Pfeil",
+   "m"
+  ],
+  "Arrows": [
+   "Pfeile",
+   "pl"
+  ],
+  "Bolt": [
+   "Bolzen",
+   "m"
+  ],
+  "Bolts": [
+   "Bolzen",
+   "pl"
+  ],
+  "Sling Bullet": [
+   "Schleuderkugel",
+   "f"
+  ],
+  "Sling Bullets": [
+   "Schleuderkugeln",
+   "pl"
+  ],
+  "Needle": [
+   "Blasrohrnadel",
+   "f"
+  ],
+  "Needles": [
+   "Blasrohrnadeln",
+   "pl"
+  ]
+ },
+ "prefixes": {
+  "vicious": {
+   "adj": "Grausam"
+  },
+  "dancing": {
+   "adj": "Tanzend"
+  },
+  "elven": {
+   "adj": "Elfisch"
+  },
+  "dwarven": {
+   "adj": "Zwergisch"
+  },
+  "vorpal": {
+   "compound": "Vorpal"
+  },
+  "berserker": {
+   "compound": "Berserker"
+  },
+  "demon": {
+   "compound": "Dämonen"
+  },
+  "adamantine": {
+   "compound": "Adamant"
+  },
+  "mithral": {
+   "compound": "Mithral"
+  }
+ },
+ "of_suffixes": {
+  "wounding": "des Verwundens",
+  "sharpness": "der Schärfe",
+  "life stealing": "des Lebensraubs",
+  "etherealness": "der Körperlosigkeit",
+  "warning": "der Warnung",
+  "speed": "der Schnelligkeit",
+  "resistance": "des Widerstands",
+  "vulnerability": "der Verwundbarkeit",
+  "invulnerability": "der Unverwundbarkeit"
+ },
+ "creature_types": {
+  "aberration": "Aberrationen",
+  "beast": "Tiere",
+  "celestial": "Himmlische",
+  "construct": "Konstrukte",
+  "dragon": "Drachen",
+  "elemental": "Elementare",
+  "fey": "Feenwesen",
+  "fiend": "Unholde",
+  "giant": "Riesen",
+  "humanoid": "Humanoide",
+  "monstrosity": "Monstrositäten",
+  "ooze": "Schleime",
+  "plant": "Pflanzen",
+  "undead": "Untote"
+ },
+ "giant_variants": {
+  "hill": "Hügelriese",
+  "stone": "Steinriese",
+  "frost": "Frostriese",
+  "fire": "Feuerriese",
+  "cloud": "Wolkenriese",
+  "storm": "Sturmriese"
+ }
+}

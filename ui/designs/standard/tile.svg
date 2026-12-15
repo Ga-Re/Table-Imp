@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 44 44">
+  <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1e2932" stop-opacity="1.0"/><stop offset="1" stop-color="#161e25" stop-opacity="1.0"/></linearGradient></defs>
+  <path d="M1.6 1.6H42.4V42.4H1.6Z" fill="url(#g)"/>
+  <path d="M1.6 1.6H42.4V42.4H1.6Z" fill="none" stroke="#0d1318" stroke-width="3" stroke-linejoin="miter" stroke-linecap="butt" stroke-opacity="0.8"/>
+  <path d="M1.6 1.6H42.4V42.4H1.6Z" fill="none" stroke="#a2abb1" stroke-width="1.1" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M5 12V5H12" fill="none" stroke="#a2abb1" stroke-width="1" stroke-linejoin="miter" stroke-linecap="butt" stroke-opacity="0.75"/>
+  <g transform="translate(44 0) scale(-1 1)">
+  <path d="M5 12V5H12" fill="none" stroke="#a2abb1" stroke-width="1" stroke-linejoin="miter" stroke-linecap="butt" stroke-opacity="0.75"/></g>
+  <g transform="translate(0 44) scale(1 -1)">
+  <path d="M5 12V5H12" fill="none" stroke="#a2abb1" stroke-width="1" stroke-linejoin="miter" stroke-linecap="butt" stroke-opacity="0.75"/></g>
+  <g transform="translate(44 44) scale(-1 -1)">
+  <path d="M5 12V5H12" fill="none" stroke="#a2abb1" stroke-width="1" stroke-linejoin="miter" stroke-linecap="butt" stroke-opacity="0.75"/></g>
+</svg>

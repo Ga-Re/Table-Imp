@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <path d="M8.4 2.4H39.6A6 6 0 0 1 45.6 8.4V39.6A6 6 0 0 1 39.6 45.6H8.4A6 6 0 0 1 2.4 39.6V8.4A6 6 0 0 1 8.4 2.4Z" fill="#15272b"/>
+  <path d="M8.4 2.4H39.6A6 6 0 0 1 45.6 8.4V39.6A6 6 0 0 1 39.6 45.6H8.4A6 6 0 0 1 2.4 39.6V8.4A6 6 0 0 1 8.4 2.4Z" fill="none" stroke="#080f11" stroke-width="4.3" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M8.4 2.4H39.6A6 6 0 0 1 45.6 8.4V39.6A6 6 0 0 1 39.6 45.6H8.4A6 6 0 0 1 2.4 39.6V8.4A6 6 0 0 1 8.4 2.4Z" fill="none" stroke="#b8723e" stroke-width="1.9" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M8.4 2.4H39.6A6 6 0 0 1 45.6 8.4V39.6A6 6 0 0 1 39.6 45.6H8.4A6 6 0 0 1 2.4 39.6V8.4A6 6 0 0 1 8.4 2.4Z" fill="none" stroke="#f3bd84" stroke-width="0.68" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M5.3 7.6A2.3 2.3 0 1 1 9.9 7.6A2.3 2.3 0 1 1 5.3 7.6Z" fill="#080f11"/>
+  <path d="M6.1 7.6A1.5 1.5 0 1 1 9.1 7.6A1.5 1.5 0 1 1 6.1 7.6Z" fill="#f3bd84"/>
+  <path d="M6.74 7L8.46 8.2" fill="none" stroke="#080f11" stroke-width="0.7" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <g transform="translate(48 0) scale(-1 1)">
+  <path d="M5.3 7.6A2.3 2.3 0 1 1 9.9 7.6A2.3 2.3 0 1 1 5.3 7.6Z" fill="#080f11"/>
+  <path d="M6.1 7.6A1.5 1.5 0 1 1 9.1 7.6A1.5 1.5 0 1 1 6.1 7.6Z" fill="#f3bd84"/>
+  <path d="M6.74 7L8.46 8.2" fill="none" stroke="#080f11" stroke-width="0.7" stroke-linejoin="miter" stroke-linecap="butt"/></g>
+  <g transform="translate(0 48) scale(1 -1)">
+  <path d="M5.3 7.6A2.3 2.3 0 1 1 9.9 7.6A2.3 2.3 0 1 1 5.3 7.6Z" fill="#080f11"/>
+  <path d="M6.1 7.6A1.5 1.5 0 1 1 9.1 7.6A1.5 1.5 0 1 1 6.1 7.6Z" fill="#f3bd84"/>
+  <path d="M6.74 7L8.46 8.2" fill="none" stroke="#080f11" stroke-width="0.7" stroke-linejoin="miter" stroke-linecap="butt"/></g>
+  <g transform="translate(48 48) scale(-1 -1)">
+  <path d="M5.3 7.6A2.3 2.3 0 1 1 9.9 7.6A2.3 2.3 0 1 1 5.3 7.6Z" fill="#080f11"/>
+  <path d="M6.1 7.6A1.5 1.5 0 1 1 9.1 7.6A1.5 1.5 0 1 1 6.1 7.6Z" fill="#f3bd84"/>
+  <path d="M6.74 7L8.46 8.2" fill="none" stroke="#080f11" stroke-width="0.7" stroke-linejoin="miter" stroke-linecap="butt"/></g>
+</svg>

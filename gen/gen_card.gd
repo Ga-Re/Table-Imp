@@ -1,0 +1,103 @@
+class_name GenCard
+extends PanelContainer
+## Shows a GenEngine result: title, one row per field (label · value / list · lock · re-roll) and the
+## attribution line. Emits signals; the owner changes the result and calls show_result() again.
+## compact = true: smaller paddings, no per-field buttons (quick popup).
+
+signal reroll_field(key: String)
+signal lock_changed(key: String, on: bool)
+
+var compact := false
+var result: Dictionary = {}
+var _box: VBoxContainer
+
+
+func _init() -> void:
+	theme_type_variation = "Card"
+	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_box = UI.vbox([], 8)
+	add_child(_box)
+
+
+func show_result(r: Dictionary) -> void:
+	result = r
+	UI.clear(_box)
+	if r.is_empty():
+		return
+	var kind_label := UI.label(I18n.t(str(GenEngine.KIND_LABELS.get(str(r.get("kind", "")), ""))).to_upper(), "Small")
+	var title := UI.label(str(r.get("title", "")), "H3" if compact else "H2")
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	title.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	title.custom_minimum_size.x = UI.s(120)
+	_box.add_child(UI.vbox([kind_label, title], 2))
+	var warn := str(r.get("warning", ""))
+	if not warn.is_empty():
+		var w := UI.label(warn, "Small")
+		w.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		w.custom_minimum_size.x = UI.s(120)
+		w.modulate = Color(AppTheme.WARNING, 1.0)
+		_box.add_child(w)
+	_box.add_child(UI.sep())
+	var buttons := not compact and str(r.get("kind", "")) != "table"
+	for f: Dictionary in r.get("fields", []):
+		_box.add_child(_row(f, buttons))
+	var attr := str(r.get("attribution", ""))
+	if not attr.is_empty() and not compact:
+		var a := UI.label(attr, "Small")
+		a.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		a.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		a.custom_minimum_size.x = UI.s(120)
+		_box.add_child(UI.sep())
+		_box.add_child(a)
+
+
+func _row(f: Dictionary, buttons: bool) -> Control:
+	var key := str(f.get("key", ""))
+	var lab := UI.label(I18n.t(str(f.get("label", key))), "Muted")
+	lab.custom_minimum_size.x = UI.s(96 if compact else 150)
+	lab.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lab.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	var val := UI.vbox([], 2)
+	val.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var text := str(f.get("text", ""))
+	if not text.is_empty():
+		val.add_child(_value_label(text))
+	for it: Variant in f.get("items", []):
+		val.add_child(_value_label("• " + str(it)))
+	var row := UI.hbox([lab, val], 10)
+	if not buttons or bool(f.get("derived", false)):
+		if bool(f.get("derived", false)) and buttons:
+			var pad := Control.new()
+			pad.custom_minimum_size.x = UI.s(66)
+			row.add_child(pad)
+		return row
+	var locked := bool(f.get("locked", false))
+	var lock_btn := UI.icon_button("lock" if locked else "lock-open", I18n.t("Unlock") if locked else I18n.t("Keep this value when re-rolling"), func() -> void:
+		lock_changed.emit(key, not locked), 16)
+	lock_btn.modulate = AppTheme.ACCENT if locked else Color(1, 1, 1, 0.55)
+	var kind := str(result.get("kind", ""))
+	var tip := I18n.t("Re-roll only this")
+	if not GenEngine.dependants(kind, key).is_empty():
+		tip = I18n.t("Re-roll this and the fields that depend on it")
+	var blocker := GenEngine.reroll_blocker(result, key)
+	if not blocker.is_empty():
+		var bf := GenEngine.get_field(result, blocker)
+		tip = I18n.t("Unlock “%s” first: it depends on this field.") % I18n.t(str(bf.get("label", blocker)))
+	var can := not locked and blocker.is_empty()
+	var re := UI.icon_button("dices", tip, func() -> void: reroll_field.emit(key), 16)
+	re.disabled = not can
+	re.modulate = Color(1, 1, 1, 0.3) if not can else Color(1, 1, 1, 0.75)
+	for b: Button in [lock_btn, re]:
+		b.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	row.add_child(lock_btn)
+	row.add_child(re)
+	return row
+
+
+func _value_label(t: String) -> Label:
+	var l := UI.label(t)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	l.custom_minimum_size.x = UI.s(80)
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return l

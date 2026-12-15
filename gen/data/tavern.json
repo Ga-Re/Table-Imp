@@ -1,0 +1,94 @@
+{
+  "_about": "Table Imp tavern tables. OWN content; prices of meals, lodging, ale, bread, cheese and wine are from SRD 5.2.1 'Food, Drink, and Lodging' (CC-BY-4.0). Prices in copper pieces (cp). Nouns: [English, German nominative, German dative, gender m/f/n]. Adjectives: [English, German weak dative].",
+  "version": 1,
+  "adjectives": [
+    ["Laughing", "Lachenden"], ["Golden", "Goldenen"], ["Drunken", "Betrunkenen"], ["Rusty", "Rostigen"], ["Silver", "Silbernen"], ["Sleeping", "Schlafenden"],
+    ["Crooked", "Schiefen"], ["Jolly", "Fröhlichen"], ["One-Eyed", "Einäugigen"], ["Wandering", "Wandernden"], ["Gilded", "Vergoldeten"], ["Broken", "Zerbrochenen"],
+    ["Singing", "Singenden"], ["Salty", "Salzigen"], ["Lucky", "Glücklichen"], ["Black", "Schwarzen"], ["Red", "Roten"], ["Green", "Grünen"], ["Hungry", "Hungrigen"],
+    ["Howling", "Heulenden"], ["Merry", "Lustigen"], ["Lazy", "Faulen"], ["Fat", "Dicken"], ["Weary", "Müden"], ["Blind", "Blinden"], ["Hidden", "Verborgenen"],
+    ["Copper", "Kupfernen"], ["Thirsty", "Durstigen"], ["Dancing", "Tanzenden"], ["Grinning", "Grinsenden"], ["Bearded", "Bärtigen"], ["Wooden", "Hölzernen"]
+  ],
+  "nouns": [
+    ["Dragon", "Drache", "Drachen", "m"], ["Goat", "Ziege", "Ziege", "f"], ["Stag", "Hirsch", "Hirsch", "m"], ["Boar", "Eber", "Eber", "m"], ["Fox", "Fuchs", "Fuchs", "m"],
+    ["Raven", "Rabe", "Raben", "m"], ["Anchor", "Anker", "Anker", "m"], ["Barrel", "Fass", "Fass", "n"], ["Lantern", "Laterne", "Laterne", "f"], ["Crown", "Krone", "Krone", "f"],
+    ["Kettle", "Kessel", "Kessel", "m"], ["Mermaid", "Meerjungfrau", "Meerjungfrau", "f"], ["Griffin", "Greif", "Greifen", "m"], ["Owl", "Eule", "Eule", "f"], ["Horse", "Pferd", "Pferd", "n"],
+    ["Wheel", "Rad", "Rad", "n"], ["Sword", "Schwert", "Schwert", "n"], ["Moon", "Mond", "Mond", "m"], ["Star", "Stern", "Stern", "m"], ["Fiddle", "Fiedel", "Fiedel", "f"],
+    ["Bear", "Bär", "Bären", "m"], ["Pig", "Schwein", "Schwein", "n"], ["Rooster", "Hahn", "Hahn", "m"], ["Goose", "Gans", "Gans", "f"], ["Wizard", "Zauberer", "Zauberer", "m"],
+    ["Tankard", "Krug", "Krug", "m"], ["Oak", "Eiche", "Eiche", "f"], ["Rose", "Rose", "Rose", "f"], ["Hound", "Hund", "Hund", "m"], ["Troll", "Troll", "Troll", "m"],
+    ["Kraken", "Krake", "Kraken", "m"], ["Harp", "Harfe", "Harfe", "f"], ["Compass", "Kompass", "Kompass", "m"], ["Bell", "Glocke", "Glocke", "f"], ["Shield", "Schild", "Schild", "m"],
+    ["Toad", "Kröte", "Kröte", "f"], ["Unicorn", "Einhorn", "Einhorn", "n"], ["Candle", "Kerze", "Kerze", "f"], ["Ladle", "Kelle", "Kelle", "f"], ["Badger", "Dachs", "Dachs", "m"]
+  ],
+  "places": [["Rest", "Rast"], ["Hall", "Halle"], ["Taproom", "Schankstube"], ["Inn", "Gasthaus"], ["Cellar", "Keller"], ["Hearth", "Herdfeuer"], ["Refuge", "Zuflucht"], ["Corner", "Eck"], ["Den", "Höhle"], ["Brewhouse", "Brauhaus"], ["Lodge", "Herberge"]],
+  "tiers": [
+    {"key": "squalid", "label": ["Squalid", "Elend"], "meal": 1, "room": 7, "w": 1},
+    {"key": "poor", "label": ["Poor", "Ärmlich"], "meal": 2, "room": 10, "w": 3},
+    {"key": "modest", "label": ["Modest", "Bescheiden"], "meal": 10, "room": 50, "w": 5},
+    {"key": "comfortable", "label": ["Comfortable", "Komfortabel"], "meal": 20, "room": 80, "w": 3},
+    {"key": "wealthy", "label": ["Wealthy", "Wohlhabend"], "meal": 30, "room": 200, "w": 1},
+    {"key": "aristocratic", "label": ["Aristocratic", "Aristokratisch"], "meal": 60, "room": 400, "w": 1}
+  ],
+  "srd_items": [
+    {"name": ["Ale (mug)", "Ale (Krug)"], "cp": 4, "min": 0, "max": 5},
+    {"name": ["Bread (loaf)", "Brot (Laib)"], "cp": 2, "min": 0, "max": 3},
+    {"name": ["Cheese (wedge)", "Käse (Ecke)"], "cp": 10, "min": 0, "max": 5},
+    {"name": ["Wine, common (bottle)", "Wein, einfach (Flasche)"], "cp": 20, "min": 1, "max": 5},
+    {"name": ["Wine, fine (bottle)", "Wein, edel (Flasche)"], "cp": 1000, "min": 3, "max": 5}
+  ],
+  "dishes": {
+    "low": [
+      ["Thin barley gruel", "Dünne Graupensuppe"], ["Yesterday's stew, reheated", "Eintopf von gestern, aufgewärmt"], ["Boiled turnips with lard", "Gekochte Rüben mit Schmalz"],
+      ["Fried river fish, mostly bones", "Gebratener Flussfisch, vor allem Gräten"], ["Pease porridge", "Erbsenbrei"], ["Black bread and onion soup", "Schwarzbrot mit Zwiebelsuppe"],
+      ["Sausage of uncertain origin", "Wurst unbekannter Herkunft"], ["Cabbage and bacon hash", "Kohl mit Speckresten"]
+    ],
+    "mid": [
+      ["Mutton stew with dumplings", "Hammeleintopf mit Klößen"], ["Roast chicken with herbs", "Brathähnchen mit Kräutern"], ["Pork pie with mustard", "Schweinepastete mit Senf"],
+      ["Trout fried in butter", "In Butter gebratene Forelle"], ["Mushroom and leek pie", "Pilz-Lauch-Pastete"], ["Beef and ale stew", "Rindfleisch in Biersoße"],
+      ["Smoked sausages with sauerkraut", "Räucherwürste mit Sauerkraut"], ["Lentil soup with fresh bread", "Linsensuppe mit frischem Brot"], ["Apple cake with cream", "Apfelkuchen mit Sahne"]
+    ],
+    "high": [
+      ["Roast pheasant with cranberries", "Fasanenbraten mit Preiselbeeren"], ["Venison in red wine sauce", "Hirschbraten in Rotweinsoße"], ["Honey-glazed ham", "Honigglasierter Schinken"],
+      ["Saffron rice with spiced lamb", "Safranreis mit gewürztem Lamm"], ["Oysters on crushed ice", "Austern auf gestoßenem Eis"], ["Stuffed quail with chestnuts", "Gefüllte Wachtel mit Maronen"],
+      ["Candied pears and almond tart", "Kandierte Birnen und Mandeltarte"], ["Salmon baked in salt crust", "Lachs in Salzkruste"]
+    ]
+  },
+  "drinks": {
+    "low": [["Watered-down cider", "Verdünnter Apfelwein"], ["Home-brewed rotgut", "Selbstgebrannter Fusel"], ["Small beer", "Dünnbier"]],
+    "mid": [["House dark ale", "Dunkles Hausbier"], ["Spiced mead", "Gewürzmet"], ["Pear cider", "Birnenmost"], ["Mulled wine", "Glühwein"]],
+    "high": [["Ice-cold sparkling wine", "Eiskalter Schaumwein"], ["Aged plum brandy", "Gereifter Pflaumenbrand"], ["Imported spiced liqueur", "Importierter Gewürzlikör"], ["Honey wine from the south", "Honigwein aus dem Süden"]]
+  },
+  "light": [
+    ["Smoky lanterns hang from low beams", "Rußige Laternen hängen von niedrigen Balken"], ["A roaring fireplace fills the room with warm light", "Ein prasselndes Kaminfeuer taucht den Raum in warmes Licht"],
+    ["Candles stuck in empty bottles flicker on every table", "Kerzen in leeren Flaschen flackern auf jedem Tisch"], ["Bright sunlight falls through stained-glass windows", "Helles Licht fällt durch bunte Bleiglasfenster"],
+    ["It is so dark that faces are hard to make out", "Es ist so dunkel, dass man kaum Gesichter erkennt"], ["Glowing mushrooms in jars give off a pale light", "Leuchtpilze in Gläsern verbreiten ein fahles Licht"],
+    ["A huge iron chandelier creaks overhead", "Ein riesiger eiserner Kronleuchter knarrt über den Köpfen"], ["Oil lamps cast long shadows across the walls", "Öllampen werfen lange Schatten an die Wände"]
+  ],
+  "smell": [
+    ["spilled beer and wet dogs", "verschüttetem Bier und nassem Hund"], ["fresh bread and woodsmoke", "frischem Brot und Holzrauch"], ["roasting meat", "Bratenfleisch"],
+    ["pipe smoke and old leather", "Pfeifenrauch und altem Leder"], ["herbs hung to dry from the rafters", "Kräutern, die zum Trocknen an den Balken hängen"], ["salt, tar and fish", "Salz, Teer und Fisch"],
+    ["cheap perfume", "billigem Parfüm"], ["something burnt in the kitchen", "etwas Angebranntem aus der Küche"], ["cinnamon and mulled wine", "Zimt und Glühwein"], ["damp straw", "feuchtem Stroh"]
+  ],
+  "sound": [
+    ["A fiddler plays a frantic jig in the corner", "In der Ecke spielt ein Fiedler eine wilde Gigue"], ["Dice clatter and someone curses loudly", "Würfel klappern und jemand flucht laut"],
+    ["The room is oddly quiet; people speak in whispers", "Es ist seltsam still; die Leute flüstern"], ["A drunken choir sings a song about a lost sheep", "Ein betrunkener Chor singt ein Lied über ein verlorenes Schaf"],
+    ["The fire crackles and a cat purrs on the bar", "Das Feuer knistert und auf dem Tresen schnurrt eine Katze"], ["An argument about politics is getting louder", "Ein Streit über Politik wird immer lauter"],
+    ["A bard is tuning a lute, badly", "Ein Barde stimmt eine Laute, schlecht"], ["Rain drums on the roof and the shutters rattle", "Regen trommelt aufs Dach und die Fensterläden klappern"]
+  ],
+  "crowd": [
+    ["Mostly local farmers after a long day", "Vor allem Bauern aus der Gegend nach einem langen Tag"], ["Sailors and dockworkers crowd the long tables", "Seeleute und Hafenarbeiter drängen sich an den langen Tischen"],
+    ["A handful of travellers keep to themselves", "Eine Handvoll Reisender bleibt unter sich"], ["Off-duty guards play cards by the fire", "Wachen außer Dienst spielen am Feuer Karten"],
+    ["Well-dressed merchants talk business in low voices", "Gut gekleidete Händler besprechen leise Geschäfte"], ["The place is nearly empty except for one hooded figure", "Bis auf eine Gestalt mit Kapuze ist es fast leer"],
+    ["Students and young scholars argue over cheap wine", "Studenten und junge Gelehrte streiten bei billigem Wein"], ["A wedding party has taken over half the room", "Eine Hochzeitsgesellschaft hat den halben Raum eingenommen"]
+  ],
+  "features": [
+    ["A notice board covered in job offers", "Ein Anschlagbrett voller Arbeitsangebote"], ["A fighting pit in the cellar", "Eine Kampfgrube im Keller"], ["A huge fireplace with a whole pig on the spit", "Ein riesiger Kamin mit einem ganzen Schwein am Spieß"],
+    ["A stuffed giant fish above the bar", "Ein ausgestopfter Riesenfisch über dem Tresen"], ["Private booths behind heavy curtains", "Separees hinter schweren Vorhängen"], ["A small stage for performers", "Eine kleine Bühne für Auftritte"],
+    ["A bath house in the back", "Ein Badehaus im Hinterhof"], ["A wall of carved names of former guests", "Eine Wand mit eingeritzten Namen früherer Gäste"], ["A friendly, very large dog", "Ein freundlicher, sehr großer Hund"],
+    ["A betting board for the next horse race", "Eine Wetttafel für das nächste Pferderennen"], ["Stables with fresh horses for hire", "Ställe mit frischen Mietpferden"], ["A trapdoor nobody is supposed to know about", "Eine Falltür, von der niemand wissen soll"]
+  ],
+  "patron_doing": [
+    ["is arm-wrestling all comers", "fordert jeden zum Armdrücken heraus"], ["sits alone, staring at the door", "sitzt allein und starrt auf die Tür"], ["is loudly telling a tall tale", "erzählt lautstark eine haarsträubende Geschichte"],
+    ["is losing at cards and getting angry", "verliert beim Kartenspiel und wird wütend"], ["is drawing a map on a napkin", "zeichnet eine Karte auf eine Serviette"], ["is trying to sell a 'magic' trinket", "versucht, ein „magisches“ Schmuckstück zu verkaufen"],
+    ["is asleep, face down in a bowl of stew", "schläft mit dem Gesicht in einer Schüssel Eintopf"], ["is quietly watching the party", "beobachtet die Gruppe unauffällig"], ["is recruiting for a dangerous job", "sucht Leute für einen gefährlichen Auftrag"],
+    ["is celebrating a birthday nobody else knows about", "feiert einen Geburtstag, von dem niemand weiß"], ["is writing a letter and crying", "schreibt weinend einen Brief"], ["is buying drinks for everyone", "gibt eine Runde nach der anderen aus"]
+  ]
+}

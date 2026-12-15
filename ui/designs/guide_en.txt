@@ -1,0 +1,83 @@
+YOUR OWN DESIGN
+===============
+
+This folder is a complete design. Change it as you like: when you switch back to the settings of Table Imp, the change shows
+(otherwise: Settings > Design > "Own designs" > "Reload").
+
+THREE WAYS
+
+1. Colours only: change the colours under "colors" and "inks" in design.json. All pictures follow.
+2. Change the drawings: open the .svg files in a drawing program (Inkscape, Illustrator, Affinity, Figma) and save them under the
+   same name.
+3. Your own pictures: put a PNG file of the same name beside it, for example card.png beside card.svg. The PNG wins. It may be
+   larger than the original; two or three times the size looks best on sharp screens.
+
+THE COLOURS IN THE DRAWINGS
+
+The colours listed under "palette" in design.json are placeholders: with "#a2abb1": "line", exactly this grey is replaced by the
+colour "line" everywhere. That is how a button gets lighter under the pointer. Other colours always stay as they are. Nothing is
+replaced in PNG pictures.
+
+HOW A FRAME FITS ANY SIZE
+
+Every picture is cut into nine fields. The corners stay as they are, the edges are stretched, the middle is filled:
+
+    +------+----------------+------+
+    |corner|   stretched    |corner|
+    +------+----------------+------+
+    |      |     middle     |      |
+    +------+----------------+------+
+    |corner|                |corner|
+    +------+----------------+------+
+
+Every part has one line in design.json:
+
+    "image"   name of the file
+    "size"    size in the app [width, height]; a PNG is brought to this size
+    "slice"   width of the fixed edges [left, top, right, bottom]
+    "pad"     distance of the content from the edge (may be missing)
+    "states"  other colours under the pointer ("hover"), pressed ("pressed"), when not available ("disabled")
+
+For PNG pictures the states are files of their own: button.png, button.hover.png, button.pressed.png, button.disabled.png. If one
+is missing, the picture is shown a little lighter, darker or paler.
+
+Important: draw nothing beyond the edge of the picture. In the window frame ("window") nothing may reach further inwards than
+"pad", or the content runs into it.
+
+THE PARTS
+
+    card, card.light     large box; "light" is the plain form in Play and the editors
+    plate                title plate on the box
+    tile, cell           small boxes and tiles; "cell" without ornament in the corners (calendar days)
+    outline              only the line, lies above pictures
+    inset, popup, badge  sunken area, menus and hints, labels
+    window, window_mid   frame around the view and the ornament in the middle of each side (drawn for the top)
+    sidebar              area of the sidebar
+    button, primary, danger, tool, nav, chip, tab, input
+                         button, main button, delete, tool, sidebar entry, filter, tab, input field
+    progress, progress_fill, slider, slider_fill, knob
+                         bar and filling, slider, filling and knob
+    scroll_v, scroll_h, grabber, grabber_h
+                         scroll bars (vertical, horizontal) and their grabbers
+    check_on, check_off, check_mixed, radio_on, radio_off, arrow
+                         check marks, radio marks, arrow of the selection fields
+    sep, sep_gem, trail  separator, ornament on it, line behind headings
+    backdrop             pattern in the background, tiled
+
+If you delete a part from design.json, it is drawn plainly.
+
+MORE IN design.json
+
+    "name"     name in the selection
+    "tv"       colours for handouts and the waiting screen on the TV
+    "radius"   rounding of the plain boxes
+    "heading"  font of the headings: "fonts" names installed fonts, the first one found counts; "file": "font.ttf" uses a font
+               from this folder; "uppercase" writes in capitals
+    "tint"     true: the design can be recoloured with the accent colour in the settings
+
+Colours that are hard to read are refused. What is wrong is shown in the settings below the design.
+
+PASSING IT ON
+
+Settings > Design > "Own designs" > "Save as ZIP …". Others add the ZIP file with "Add design …". Only pass on pictures and fonts
+you are allowed to pass on.

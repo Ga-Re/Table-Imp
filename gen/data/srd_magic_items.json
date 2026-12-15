@@ -1,0 +1,1752 @@
+{
+ "_about": "Magic item names, categories and rarities from the System Reference Document 5.2.1 (SRD 5.2.1) by Wizards of the Coast LLC, https://www.dndbeyond.com/srd, licensed under CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/legalcode). Only names/rarities are used (offline fallback when no compendium magic items are installed). Values: SRD 5.2.1 'Magic Item Rarities and Values'; consumables (except Spell Scrolls) are halved; value_gp overrides (Spell Scroll = 2 x scribing cost).",
+ "_about_de": "German names (\"de\") are this app's own wording of the SRD 5.2.1 item names (not taken from any published German translation).",
+ "license": "CC-BY-4.0",
+ "attribution": "This work includes material from the System Reference Document 5.2.1 (“SRD 5.2.1”) by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.",
+ "rarity_values_gp": {
+  "common": 100,
+  "uncommon": 400,
+  "rare": 4000,
+  "very rare": 40000,
+  "legendary": 200000
+ },
+ "items": [
+  {
+   "name": "Adamantine Armor",
+   "category": "armor",
+   "rarity": "uncommon",
+   "de": "Adamantrüstung"
+  },
+  {
+   "name": "Ammunition of Slaying",
+   "category": "weapon",
+   "rarity": "very rare",
+   "consumable": true,
+   "de": "Tödliche Munition"
+  },
+  {
+   "name": "Ammunition, +1",
+   "category": "weapon",
+   "rarity": "uncommon",
+   "consumable": true,
+   "de": "Munition, +1"
+  },
+  {
+   "name": "Ammunition, +2",
+   "category": "weapon",
+   "rarity": "rare",
+   "consumable": true,
+   "de": "Munition, +2"
+  },
+  {
+   "name": "Ammunition, +3",
+   "category": "weapon",
+   "rarity": "very rare",
+   "consumable": true,
+   "de": "Munition, +3"
+  },
+  {
+   "name": "Amulet of Health",
+   "category": "wondrous",
+   "rarity": "rare",
+   "de": "Amulett der Lebenskraft"
+  },
+  {
+   "name": "Amulet of Proof against Detection and Location",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Amulett gegen Aufspüren und Orten"
+  },
+  {
+   "name": "Amulet of the Planes",
+   "category": "wondrous",
+   "rarity": "very rare",
+   "de": "Amulett der Daseinsebenen"
+  },
+  {
+   "name": "Animated Shield",
+   "category": "armor",
+   "rarity": "very rare",
+   "de": "Belebter Schild"
+  },
+  {
+   "name": "Apparatus of the Crab",
+   "category": "wondrous",
+   "rarity": "legendary",
+   "de": "Krabbenapparat"
+  },
+  {
+   "name": "Armor of Invulnerability",
+   "category": "armor",
+   "rarity": "legendary",
+   "de": "Rüstung der Unverwundbarkeit"
+  },
+  {
+   "name": "Armor of Resistance",
+   "category": "armor",
+   "rarity": "rare",
+   "de": "Rüstung des Widerstands"
+  },
+  {
+   "name": "Armor of Vulnerability",
+   "category": "armor",
+   "rarity": "rare",
+   "de": "Rüstung der Verwundbarkeit"
+  },
+  {
+   "name": "Armor, +1",
+   "category": "armor",
+   "rarity": "rare",
+   "de": "Rüstung, +1"
+  },
+  {
+   "name": "Armor, +2",
+   "category": "armor",
+   "rarity": "very rare",
+   "de": "Rüstung, +2"
+  },
+  {
+   "name": "Armor, +3",
+   "category": "armor",
+   "rarity": "legendary",
+   "de": "Rüstung, +3"
+  },
+  {
+   "name": "Arrow-Catching Shield",
+   "category": "armor",
+   "rarity": "rare",
+   "de": "Pfeilfangender Schild"
+  },
+  {
+   "name": "Bag of Beans",
+   "category": "wondrous",
+   "rarity": "rare",
+   "consumable": true,
+   "de": "Bohnenbeutel"
+  },
+  {
+   "name": "Bag of Devouring",
+   "category": "wondrous",
+   "rarity": "very rare",
+   "de": "Verschlingender Beutel"
+  },
+  {
+   "name": "Bag of Holding",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Beutel des Fassens"
+  },
+  {
+   "name": "Bag of Tricks",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Trickbeutel"
+  },
+  {
+   "name": "Bead of Force",
+   "category": "wondrous",
+   "rarity": "rare",
+   "consumable": true,
+   "de": "Kraftperle"
+  },
+  {
+   "name": "Bead of Nourishment",
+   "category": "wondrous",
+   "rarity": "common",
+   "consumable": true,
+   "de": "Nährperle"
+  },
+  {
+   "name": "Belt of Dwarvenkind",
+   "category": "wondrous",
+   "rarity": "rare",
+   "de": "Gürtel des Zwergenvolks"
+  },
+  {
+   "name": "Berserker Axe",
+   "category": "weapon",
+   "rarity": "rare",
+   "de": "Berserkeraxt"
+  },
+  {
+   "name": "Boots of Elvenkind",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Stiefel des Elfenvolks"
+  },
+  {
+   "name": "Boots of Levitation",
+   "category": "wondrous",
+   "rarity": "rare",
+   "de": "Schwebestiefel"
+  },
+  {
+   "name": "Boots of Speed",
+   "category": "wondrous",
+   "rarity": "rare",
+   "de": "Eilstiefel"
+  },
+  {
+   "name": "Boots of Striding and Springing",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Stiefel des Schreitens und Springens"
+  },
+  {
+   "name": "Boots of the Winterlands",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Stiefel der Winterlande"
+  },
+  {
+   "name": "Bowl of Commanding Water Elementals",
+   "category": "wondrous",
+   "rarity": "rare",
+   "de": "Schale zum Befehligen von Wasserelementaren"
+  },
+  {
+   "name": "Bracers of Archery",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Armschienen des Bogenschützen"
+  },
+  {
+   "name": "Bracers of Defense",
+   "category": "wondrous",
+   "rarity": "rare",
+   "de": "Armschienen der Abwehr"
+  },
+  {
+   "name": "Brazier of Commanding Fire Elementals",
+   "category": "wondrous",
+   "rarity": "rare",
+   "de": "Feuerbecken zum Befehligen von Feuerelementaren"
+  },
+  {
+   "name": "Brooch of Shielding",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Schirmbrosche"
+  },
+  {
+   "name": "Broom of Flying",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Flugbesen"
+  },
+  {
+   "name": "Candle of Invocation",
+   "category": "wondrous",
+   "rarity": "very rare",
+   "de": "Kerze der Anrufung"
+  },
+  {
+   "name": "Cape of the Mountebank",
+   "category": "wondrous",
+   "rarity": "rare",
+   "de": "Umhang des Gauklers"
+  },
+  {
+   "name": "Carpet of Flying",
+   "category": "wondrous",
+   "rarity": "very rare",
+   "de": "Fliegender Teppich"
+  },
+  {
+   "name": "Censer of Controlling Air Elementals",
+   "category": "wondrous",
+   "rarity": "rare",
+   "de": "Räuchergefäß zum Lenken von Luftelementaren"
+  },
+  {
+   "name": "Chime of Opening",
+   "category": "wondrous",
+   "rarity": "rare",
+   "de": "Glockenspiel des Öffnens"
+  },
+  {
+   "name": "Circlet of Blasting",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Stirnreif der Sprengkraft"
+  },
+  {
+   "name": "Cloak of Arachnida",
+   "category": "wondrous",
+   "rarity": "very rare",
+   "de": "Spinnenmantel"
+  },
+  {
+   "name": "Cloak of Displacement",
+   "category": "wondrous",
+   "rarity": "rare",
+   "de": "Mantel der Verschiebung"
+  },
+  {
+   "name": "Cloak of Elvenkind",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Mantel des Elfenvolks"
+  },
+  {
+   "name": "Cloak of Invisibility",
+   "category": "wondrous",
+   "rarity": "legendary",
+   "de": "Mantel der Unsichtbarkeit"
+  },
+  {
+   "name": "Cloak of Protection",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Schutzmantel"
+  },
+  {
+   "name": "Cloak of the Bat",
+   "category": "wondrous",
+   "rarity": "rare",
+   "de": "Fledermausmantel"
+  },
+  {
+   "name": "Cloak of the Manta Ray",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Mantarochenmantel"
+  },
+  {
+   "name": "Crystal Ball",
+   "category": "wondrous",
+   "rarity": "very rare",
+   "de": "Kristallkugel"
+  },
+  {
+   "name": "Crystal Ball of Mind Reading",
+   "category": "wondrous",
+   "rarity": "legendary",
+   "de": "Kristallkugel des Gedankenlesens"
+  },
+  {
+   "name": "Crystal Ball of Telepathy",
+   "category": "wondrous",
+   "rarity": "legendary",
+   "de": "Kristallkugel der Telepathie"
+  },
+  {
+   "name": "Crystal Ball of True Seeing",
+   "category": "wondrous",
+   "rarity": "legendary",
+   "de": "Kristallkugel des wahren Blicks"
+  },
+  {
+   "name": "Cube of Force",
+   "category": "wondrous",
+   "rarity": "rare",
+   "de": "Kraftfeldwürfel"
+  },
+  {
+   "name": "Cubic Gate",
+   "category": "wondrous",
+   "rarity": "legendary",
+   "de": "Kubisches Tor"
+  },
+  {
+   "name": "Dagger of Venom",
+   "category": "weapon",
+   "rarity": "rare",
+   "de": "Giftdolch"
+  },
+  {
+   "name": "Dancing Sword",
+   "category": "weapon",
+   "rarity": "very rare",
+   "de": "Tanzendes Schwert"
+  },
+  {
+   "name": "Decanter of Endless Water",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Karaffe des endlosen Wassers"
+  },
+  {
+   "name": "Deck of Illusions",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Kartenspiel der Trugbilder"
+  },
+  {
+   "name": "Defender",
+   "category": "weapon",
+   "rarity": "legendary",
+   "de": "Verteidiger"
+  },
+  {
+   "name": "Demon Armor",
+   "category": "armor",
+   "rarity": "very rare",
+   "de": "Dämonenrüstung"
+  },
+  {
+   "name": "Dimensional Shackles",
+   "category": "wondrous",
+   "rarity": "rare",
+   "de": "Dimensionsfesseln"
+  },
+  {
+   "name": "Dragon Scale Mail",
+   "category": "armor",
+   "rarity": "very rare",
+   "de": "Drachenschuppenpanzer"
+  },
+  {
+   "name": "Dragon Slayer",
+   "category": "weapon",
+   "rarity": "rare",
+   "de": "Drachentöter"
+  },
+  {
+   "name": "Dust of Disappearance",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "consumable": true,
+   "de": "Staub des Verschwindens"
+  },
+  {
+   "name": "Dust of Dryness",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "consumable": true,
+   "de": "Staub der Trockenheit"
+  },
+  {
+   "name": "Dust of Sneezing and Choking",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "consumable": true,
+   "de": "Staub des Niesens und Würgens"
+  },
+  {
+   "name": "Dwarven Plate",
+   "category": "armor",
+   "rarity": "very rare",
+   "de": "Zwergische Plattenrüstung"
+  },
+  {
+   "name": "Dwarven Thrower",
+   "category": "weapon",
+   "rarity": "very rare",
+   "de": "Zwergischer Werfer"
+  },
+  {
+   "name": "Efficient Quiver",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Praktischer Köcher"
+  },
+  {
+   "name": "Efreeti Bottle",
+   "category": "wondrous",
+   "rarity": "very rare",
+   "de": "Efritflasche"
+  },
+  {
+   "name": "Elemental Gem",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "consumable": true,
+   "de": "Elementarjuwel"
+  },
+  {
+   "name": "Elixir of Health",
+   "category": "potion",
+   "rarity": "rare",
+   "consumable": true,
+   "de": "Elixier der Gesundheit"
+  },
+  {
+   "name": "Elven Chain",
+   "category": "armor",
+   "rarity": "rare",
+   "de": "Elfisches Kettenhemd"
+  },
+  {
+   "name": "Energy Bow",
+   "category": "weapon",
+   "rarity": "very rare",
+   "de": "Energiebogen"
+  },
+  {
+   "name": "Eversmoking Bottle",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Immerrauchende Flasche"
+  },
+  {
+   "name": "Eyes of Charming",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Augen des Bezauberns"
+  },
+  {
+   "name": "Eyes of Minute Seeing",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Augen der Feinsicht"
+  },
+  {
+   "name": "Eyes of the Eagle",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Adleraugen"
+  },
+  {
+   "name": "Flame Tongue",
+   "category": "weapon",
+   "rarity": "rare",
+   "de": "Flammenzunge"
+  },
+  {
+   "name": "Folding Boat",
+   "category": "wondrous",
+   "rarity": "rare",
+   "de": "Faltboot"
+  },
+  {
+   "name": "Frost Brand",
+   "category": "weapon",
+   "rarity": "very rare",
+   "de": "Frostklinge"
+  },
+  {
+   "name": "Gauntlets of Ogre Power",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Panzerhandschuhe der Ogerkraft"
+  },
+  {
+   "name": "Gem of Brightness",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Juwel der Helligkeit"
+  },
+  {
+   "name": "Gem of Seeing",
+   "category": "wondrous",
+   "rarity": "rare",
+   "de": "Juwel des Sehens"
+  },
+  {
+   "name": "Giant Slayer",
+   "category": "weapon",
+   "rarity": "rare",
+   "de": "Riesentöter"
+  },
+  {
+   "name": "Glamoured Studded Leather",
+   "category": "armor",
+   "rarity": "rare",
+   "de": "Verzaubertes beschlagenes Leder"
+  },
+  {
+   "name": "Gloves of Missile Snaring",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Handschuhe des Geschossfangens"
+  },
+  {
+   "name": "Gloves of Swimming and Climbing",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Handschuhe des Schwimmens und Kletterns"
+  },
+  {
+   "name": "Gloves of Thievery",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Diebeshandschuhe"
+  },
+  {
+   "name": "Goggles of Night",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Nachtbrille"
+  },
+  {
+   "name": "Hammer of Thunderbolts",
+   "category": "weapon",
+   "rarity": "legendary",
+   "de": "Donnerkeilhammer"
+  },
+  {
+   "name": "Handy Haversack",
+   "category": "wondrous",
+   "rarity": "rare",
+   "de": "Handlicher Tornister"
+  },
+  {
+   "name": "Hat of Disguise",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Hut der Verkleidung"
+  },
+  {
+   "name": "Hat of Many Spells",
+   "category": "wondrous",
+   "rarity": "very rare",
+   "de": "Hut der vielen Zauber"
+  },
+  {
+   "name": "Headband of Intellect",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Stirnband des Scharfsinns"
+  },
+  {
+   "name": "Helm of Brilliance",
+   "category": "wondrous",
+   "rarity": "very rare",
+   "de": "Helm des Glanzes"
+  },
+  {
+   "name": "Helm of Comprehending Languages",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Helm des Sprachverstehens"
+  },
+  {
+   "name": "Helm of Telepathy",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Helm der Telepathie"
+  },
+  {
+   "name": "Helm of Teleportation",
+   "category": "wondrous",
+   "rarity": "rare",
+   "de": "Helm der Teleportation"
+  },
+  {
+   "name": "Holy Avenger",
+   "category": "weapon",
+   "rarity": "legendary",
+   "de": "Heiliger Rächer"
+  },
+  {
+   "name": "Horn of Blasting",
+   "category": "wondrous",
+   "rarity": "rare",
+   "de": "Sprenghorn"
+  },
+  {
+   "name": "Horn of Valhalla",
+   "category": "wondrous",
+   "rarity": "rare",
+   "de": "Horn von Walhall"
+  },
+  {
+   "name": "Horseshoes of Speed",
+   "category": "wondrous",
+   "rarity": "rare",
+   "de": "Hufeisen der Schnelligkeit"
+  },
+  {
+   "name": "Horseshoes of a Zephyr",
+   "category": "wondrous",
+   "rarity": "very rare",
+   "de": "Hufeisen des Westwinds"
+  },
+  {
+   "name": "Immovable Rod",
+   "category": "rod",
+   "rarity": "uncommon",
+   "de": "Unverrückbares Zepter"
+  },
+  {
+   "name": "Instant Fortress",
+   "category": "wondrous",
+   "rarity": "rare",
+   "de": "Sofortfestung"
+  },
+  {
+   "name": "Iron Bands",
+   "category": "wondrous",
+   "rarity": "rare",
+   "de": "Eiserne Bänder"
+  },
+  {
+   "name": "Iron Flask",
+   "category": "wondrous",
+   "rarity": "legendary",
+   "de": "Eiserne Flasche"
+  },
+  {
+   "name": "Javelin of Lightning",
+   "category": "weapon",
+   "rarity": "uncommon",
+   "de": "Blitzwurfspeer"
+  },
+  {
+   "name": "Lantern of Revealing",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Laterne der Enthüllung"
+  },
+  {
+   "name": "Luck Blade",
+   "category": "weapon",
+   "rarity": "legendary",
+   "de": "Glücksklinge"
+  },
+  {
+   "name": "Mace of Disruption",
+   "category": "weapon",
+   "rarity": "rare",
+   "de": "Streitkolben der Zerrüttung"
+  },
+  {
+   "name": "Mace of Smiting",
+   "category": "weapon",
+   "rarity": "rare",
+   "de": "Streitkolben des Schmetterns"
+  },
+  {
+   "name": "Mace of Terror",
+   "category": "weapon",
+   "rarity": "rare",
+   "de": "Streitkolben des Schreckens"
+  },
+  {
+   "name": "Mantle of Spell Resistance",
+   "category": "wondrous",
+   "rarity": "rare",
+   "de": "Überwurf der Zauberabwehr"
+  },
+  {
+   "name": "Manual of Bodily Health",
+   "category": "wondrous",
+   "rarity": "very rare",
+   "de": "Handbuch der körperlichen Gesundheit"
+  },
+  {
+   "name": "Manual of Gainful Exercise",
+   "category": "wondrous",
+   "rarity": "very rare",
+   "de": "Handbuch der nützlichen Leibesübungen"
+  },
+  {
+   "name": "Manual of Golems",
+   "category": "wondrous",
+   "rarity": "very rare",
+   "de": "Golemhandbuch"
+  },
+  {
+   "name": "Manual of Quickness of Action",
+   "category": "wondrous",
+   "rarity": "very rare",
+   "de": "Handbuch der flinken Tat"
+  },
+  {
+   "name": "Marvelous Pigments",
+   "category": "wondrous",
+   "rarity": "very rare",
+   "consumable": true,
+   "de": "Wundersame Farben"
+  },
+  {
+   "name": "Medallion of Thoughts",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Gedankenmedaillon"
+  },
+  {
+   "name": "Mirror of Life Trapping",
+   "category": "wondrous",
+   "rarity": "very rare",
+   "de": "Spiegel des Lebensbannens"
+  },
+  {
+   "name": "Mithral Armor",
+   "category": "armor",
+   "rarity": "uncommon",
+   "de": "Mithralrüstung"
+  },
+  {
+   "name": "Mysterious Deck",
+   "category": "wondrous",
+   "rarity": "legendary",
+   "de": "Geheimnisvolles Kartenspiel"
+  },
+  {
+   "name": "Necklace of Adaptation",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Halskette der Anpassung"
+  },
+  {
+   "name": "Necklace of Fireballs",
+   "category": "wondrous",
+   "rarity": "rare",
+   "consumable": true,
+   "de": "Feuerballkette"
+  },
+  {
+   "name": "Necklace of Prayer Beads",
+   "category": "wondrous",
+   "rarity": "rare",
+   "de": "Gebetsperlenkette"
+  },
+  {
+   "name": "Nine Lives Stealer",
+   "category": "weapon",
+   "rarity": "very rare",
+   "de": "Neunlebenräuber"
+  },
+  {
+   "name": "Oathbow",
+   "category": "weapon",
+   "rarity": "very rare",
+   "de": "Schwurbogen"
+  },
+  {
+   "name": "Oil of Etherealness",
+   "category": "potion",
+   "rarity": "rare",
+   "consumable": true,
+   "de": "Öl der Körperlosigkeit"
+  },
+  {
+   "name": "Oil of Sharpness",
+   "category": "potion",
+   "rarity": "very rare",
+   "consumable": true,
+   "de": "Schärfeöl"
+  },
+  {
+   "name": "Oil of Slipperiness",
+   "category": "potion",
+   "rarity": "uncommon",
+   "consumable": true,
+   "de": "Gleitöl"
+  },
+  {
+   "name": "Pearl of Power",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Perle der Macht"
+  },
+  {
+   "name": "Periapt of Health",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Anhänger der Gesundheit"
+  },
+  {
+   "name": "Periapt of Proof against Poison",
+   "category": "wondrous",
+   "rarity": "rare",
+   "de": "Anhänger gegen Gift"
+  },
+  {
+   "name": "Periapt of Wound Closure",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Anhänger des Wundverschlusses"
+  },
+  {
+   "name": "Philter of Love",
+   "category": "potion",
+   "rarity": "uncommon",
+   "consumable": true,
+   "de": "Liebestrank"
+  },
+  {
+   "name": "Pipes of Haunting",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Spukflöte"
+  },
+  {
+   "name": "Pipes of the Sewers",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Kanalflöte"
+  },
+  {
+   "name": "Plate Armor of Etherealness",
+   "category": "armor",
+   "rarity": "legendary",
+   "de": "Plattenrüstung der Körperlosigkeit"
+  },
+  {
+   "name": "Portable Hole",
+   "category": "wondrous",
+   "rarity": "rare",
+   "de": "Tragbares Loch"
+  },
+  {
+   "name": "Potion of Animal Friendship",
+   "category": "potion",
+   "rarity": "uncommon",
+   "consumable": true,
+   "de": "Trank der Tierfreundschaft"
+  },
+  {
+   "name": "Potion of Clairvoyance",
+   "category": "potion",
+   "rarity": "rare",
+   "consumable": true,
+   "de": "Trank des Hellsehens"
+  },
+  {
+   "name": "Potion of Climbing",
+   "category": "potion",
+   "rarity": "common",
+   "consumable": true,
+   "de": "Klettertrank"
+  },
+  {
+   "name": "Potion of Diminution",
+   "category": "potion",
+   "rarity": "rare",
+   "consumable": true,
+   "de": "Schrumpftrank"
+  },
+  {
+   "name": "Potion of Flying",
+   "category": "potion",
+   "rarity": "very rare",
+   "consumable": true,
+   "de": "Flugtrank"
+  },
+  {
+   "name": "Potion of Gaseous Form",
+   "category": "potion",
+   "rarity": "rare",
+   "consumable": true,
+   "de": "Trank der Gasgestalt"
+  },
+  {
+   "name": "Potion of Giant Strength (cloud)",
+   "category": "potion",
+   "rarity": "very rare",
+   "consumable": true,
+   "de": "Trank der Riesenstärke (Wolkenriese)"
+  },
+  {
+   "name": "Potion of Giant Strength (fire)",
+   "category": "potion",
+   "rarity": "rare",
+   "consumable": true,
+   "de": "Trank der Riesenstärke (Feuerriese)"
+  },
+  {
+   "name": "Potion of Giant Strength (frost)",
+   "category": "potion",
+   "rarity": "rare",
+   "consumable": true,
+   "de": "Trank der Riesenstärke (Frostriese)"
+  },
+  {
+   "name": "Potion of Giant Strength (hill)",
+   "category": "potion",
+   "rarity": "uncommon",
+   "consumable": true,
+   "de": "Trank der Riesenstärke (Hügelriese)"
+  },
+  {
+   "name": "Potion of Giant Strength (stone)",
+   "category": "potion",
+   "rarity": "rare",
+   "consumable": true,
+   "de": "Trank der Riesenstärke (Steinriese)"
+  },
+  {
+   "name": "Potion of Giant Strength (storm)",
+   "category": "potion",
+   "rarity": "legendary",
+   "consumable": true,
+   "de": "Trank der Riesenstärke (Sturmriese)"
+  },
+  {
+   "name": "Potion of Growth",
+   "category": "potion",
+   "rarity": "uncommon",
+   "consumable": true,
+   "de": "Wachstumstrank"
+  },
+  {
+   "name": "Potion of Healing",
+   "category": "potion",
+   "rarity": "common",
+   "consumable": true,
+   "de": "Heiltrank"
+  },
+  {
+   "name": "Potion of Healing (greater)",
+   "category": "potion",
+   "rarity": "uncommon",
+   "consumable": true,
+   "de": "Heiltrank (stark)"
+  },
+  {
+   "name": "Potion of Healing (superior)",
+   "category": "potion",
+   "rarity": "rare",
+   "consumable": true,
+   "de": "Heiltrank (sehr stark)"
+  },
+  {
+   "name": "Potion of Healing (supreme)",
+   "category": "potion",
+   "rarity": "very rare",
+   "consumable": true,
+   "de": "Heiltrank (meisterlich)"
+  },
+  {
+   "name": "Potion of Heroism",
+   "category": "potion",
+   "rarity": "rare",
+   "consumable": true,
+   "de": "Heldentrank"
+  },
+  {
+   "name": "Potion of Invisibility",
+   "category": "potion",
+   "rarity": "rare",
+   "consumable": true,
+   "de": "Unsichtbarkeitstrank"
+  },
+  {
+   "name": "Potion of Invulnerability",
+   "category": "potion",
+   "rarity": "rare",
+   "consumable": true,
+   "de": "Trank der Unverwundbarkeit"
+  },
+  {
+   "name": "Potion of Longevity",
+   "category": "potion",
+   "rarity": "very rare",
+   "consumable": true,
+   "de": "Trank der Langlebigkeit"
+  },
+  {
+   "name": "Potion of Mind Reading",
+   "category": "potion",
+   "rarity": "rare",
+   "consumable": true,
+   "de": "Trank des Gedankenlesens"
+  },
+  {
+   "name": "Potion of Poison",
+   "category": "potion",
+   "rarity": "uncommon",
+   "consumable": true,
+   "de": "Gifttrank"
+  },
+  {
+   "name": "Potion of Resistance",
+   "category": "potion",
+   "rarity": "uncommon",
+   "consumable": true,
+   "de": "Widerstandstrank"
+  },
+  {
+   "name": "Potion of Speed",
+   "category": "potion",
+   "rarity": "very rare",
+   "consumable": true,
+   "de": "Eiltrank"
+  },
+  {
+   "name": "Potion of Vitality",
+   "category": "potion",
+   "rarity": "very rare",
+   "consumable": true,
+   "de": "Vitalitätstrank"
+  },
+  {
+   "name": "Potion of Water Breathing",
+   "category": "potion",
+   "rarity": "uncommon",
+   "consumable": true,
+   "de": "Trank der Wasseratmung"
+  },
+  {
+   "name": "Quarterstaff of the Acrobat",
+   "category": "weapon",
+   "rarity": "very rare",
+   "de": "Kampfstab des Akrobaten"
+  },
+  {
+   "name": "Ring of Animal Influence",
+   "category": "ring",
+   "rarity": "rare",
+   "de": "Ring der Tierlenkung"
+  },
+  {
+   "name": "Ring of Djinni Summoning",
+   "category": "ring",
+   "rarity": "legendary",
+   "de": "Ring der Dschinnbeschwörung"
+  },
+  {
+   "name": "Ring of Elemental Command",
+   "category": "ring",
+   "rarity": "legendary",
+   "de": "Ring der Elementarherrschaft"
+  },
+  {
+   "name": "Ring of Evasion",
+   "category": "ring",
+   "rarity": "rare",
+   "de": "Ring des Ausweichens"
+  },
+  {
+   "name": "Ring of Feather Falling",
+   "category": "ring",
+   "rarity": "rare",
+   "de": "Ring des Federfalls"
+  },
+  {
+   "name": "Ring of Free Action",
+   "category": "ring",
+   "rarity": "rare",
+   "de": "Ring der Bewegungsfreiheit"
+  },
+  {
+   "name": "Ring of Invisibility",
+   "category": "ring",
+   "rarity": "legendary",
+   "de": "Ring der Unsichtbarkeit"
+  },
+  {
+   "name": "Ring of Jumping",
+   "category": "ring",
+   "rarity": "uncommon",
+   "de": "Sprungring"
+  },
+  {
+   "name": "Ring of Mind Shielding",
+   "category": "ring",
+   "rarity": "uncommon",
+   "de": "Ring des Gedankenschutzes"
+  },
+  {
+   "name": "Ring of Protection",
+   "category": "ring",
+   "rarity": "rare",
+   "de": "Schutzring"
+  },
+  {
+   "name": "Ring of Regeneration",
+   "category": "ring",
+   "rarity": "very rare",
+   "de": "Ring der Regeneration"
+  },
+  {
+   "name": "Ring of Resistance",
+   "category": "ring",
+   "rarity": "rare",
+   "de": "Ring des Widerstands"
+  },
+  {
+   "name": "Ring of Shooting Stars",
+   "category": "ring",
+   "rarity": "very rare",
+   "de": "Ring der Sternschnuppen"
+  },
+  {
+   "name": "Ring of Spell Storing",
+   "category": "ring",
+   "rarity": "rare",
+   "de": "Ring der Zauberspeicherung"
+  },
+  {
+   "name": "Ring of Spell Turning",
+   "category": "ring",
+   "rarity": "legendary",
+   "de": "Ring der Zauberumkehr"
+  },
+  {
+   "name": "Ring of Swimming",
+   "category": "ring",
+   "rarity": "uncommon",
+   "de": "Schwimmring"
+  },
+  {
+   "name": "Ring of Telekinesis",
+   "category": "ring",
+   "rarity": "very rare",
+   "de": "Ring der Telekinese"
+  },
+  {
+   "name": "Ring of Three Wishes",
+   "category": "ring",
+   "rarity": "legendary",
+   "de": "Ring der drei Wünsche"
+  },
+  {
+   "name": "Ring of Warmth",
+   "category": "ring",
+   "rarity": "uncommon",
+   "de": "Ring der Wärme"
+  },
+  {
+   "name": "Ring of Water Walking",
+   "category": "ring",
+   "rarity": "uncommon",
+   "de": "Ring des Wasserwandelns"
+  },
+  {
+   "name": "Ring of X-ray Vision",
+   "category": "ring",
+   "rarity": "rare",
+   "de": "Ring des Röntgenblicks"
+  },
+  {
+   "name": "Ring of the Ram",
+   "category": "ring",
+   "rarity": "rare",
+   "de": "Widderring"
+  },
+  {
+   "name": "Robe of Eyes",
+   "category": "wondrous",
+   "rarity": "rare",
+   "de": "Robe der Augen"
+  },
+  {
+   "name": "Robe of Scintillating Colors",
+   "category": "wondrous",
+   "rarity": "very rare",
+   "de": "Robe der schillernden Farben"
+  },
+  {
+   "name": "Robe of Stars",
+   "category": "wondrous",
+   "rarity": "very rare",
+   "de": "Sternenrobe"
+  },
+  {
+   "name": "Robe of Useful Items",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Robe der nützlichen Dinge"
+  },
+  {
+   "name": "Robe of the Archmagi",
+   "category": "wondrous",
+   "rarity": "legendary",
+   "de": "Robe der Erzmagier"
+  },
+  {
+   "name": "Rod of Absorption",
+   "category": "rod",
+   "rarity": "very rare",
+   "de": "Zepter der Absorption"
+  },
+  {
+   "name": "Rod of Alertness",
+   "category": "rod",
+   "rarity": "very rare",
+   "de": "Zepter der Wachsamkeit"
+  },
+  {
+   "name": "Rod of Lordly Might",
+   "category": "rod",
+   "rarity": "legendary",
+   "de": "Zepter der Herrschermacht"
+  },
+  {
+   "name": "Rod of Resurrection",
+   "category": "rod",
+   "rarity": "legendary",
+   "de": "Zepter der Auferstehung"
+  },
+  {
+   "name": "Rod of Rulership",
+   "category": "rod",
+   "rarity": "rare",
+   "de": "Zepter der Herrschaft"
+  },
+  {
+   "name": "Rod of Security",
+   "category": "rod",
+   "rarity": "very rare",
+   "de": "Zepter der Zuflucht"
+  },
+  {
+   "name": "Rope of Climbing",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Kletterseil"
+  },
+  {
+   "name": "Rope of Entanglement",
+   "category": "wondrous",
+   "rarity": "rare",
+   "de": "Fesselseil"
+  },
+  {
+   "name": "Scarab of Protection",
+   "category": "wondrous",
+   "rarity": "legendary",
+   "de": "Schutzskarabäus"
+  },
+  {
+   "name": "Scimitar of Speed",
+   "category": "weapon",
+   "rarity": "very rare",
+   "de": "Krummsäbel der Schnelligkeit"
+  },
+  {
+   "name": "Sending Stones",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Botensteine"
+  },
+  {
+   "name": "Sentinel Shield",
+   "category": "armor",
+   "rarity": "uncommon",
+   "de": "Wächterschild"
+  },
+  {
+   "name": "Shield of Missile Attraction",
+   "category": "armor",
+   "rarity": "rare",
+   "de": "Schild der Geschossanziehung"
+  },
+  {
+   "name": "Shield of the Cavalier",
+   "category": "armor",
+   "rarity": "very rare",
+   "de": "Schild des Ritters"
+  },
+  {
+   "name": "Shield, +1",
+   "category": "armor",
+   "rarity": "uncommon",
+   "de": "Schild, +1"
+  },
+  {
+   "name": "Shield, +2",
+   "category": "armor",
+   "rarity": "rare",
+   "de": "Schild, +2"
+  },
+  {
+   "name": "Shield, +3",
+   "category": "armor",
+   "rarity": "very rare",
+   "de": "Schild, +3"
+  },
+  {
+   "name": "Slippers of Spider Climbing",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Pantoffeln des Spinnenkletterns"
+  },
+  {
+   "name": "Sovereign Glue",
+   "category": "wondrous",
+   "rarity": "legendary",
+   "consumable": true,
+   "de": "Unlösbarer Leim"
+  },
+  {
+   "name": "Spell Scroll (Cantrip)",
+   "category": "scroll",
+   "rarity": "common",
+   "value_gp": 30,
+   "de": "Zauberschriftrolle (Zaubertrick)"
+  },
+  {
+   "name": "Spell Scroll (Level 1)",
+   "category": "scroll",
+   "rarity": "common",
+   "value_gp": 50,
+   "de": "Zauberschriftrolle (Grad 1)"
+  },
+  {
+   "name": "Spell Scroll (Level 2)",
+   "category": "scroll",
+   "rarity": "uncommon",
+   "value_gp": 200,
+   "de": "Zauberschriftrolle (Grad 2)"
+  },
+  {
+   "name": "Spell Scroll (Level 3)",
+   "category": "scroll",
+   "rarity": "uncommon",
+   "value_gp": 300,
+   "de": "Zauberschriftrolle (Grad 3)"
+  },
+  {
+   "name": "Spell Scroll (Level 4)",
+   "category": "scroll",
+   "rarity": "rare",
+   "value_gp": 2000,
+   "de": "Zauberschriftrolle (Grad 4)"
+  },
+  {
+   "name": "Spell Scroll (Level 5)",
+   "category": "scroll",
+   "rarity": "rare",
+   "value_gp": 3000,
+   "de": "Zauberschriftrolle (Grad 5)"
+  },
+  {
+   "name": "Spell Scroll (Level 6)",
+   "category": "scroll",
+   "rarity": "very rare",
+   "value_gp": 20000,
+   "de": "Zauberschriftrolle (Grad 6)"
+  },
+  {
+   "name": "Spell Scroll (Level 7)",
+   "category": "scroll",
+   "rarity": "very rare",
+   "value_gp": 25000,
+   "de": "Zauberschriftrolle (Grad 7)"
+  },
+  {
+   "name": "Spell Scroll (Level 8)",
+   "category": "scroll",
+   "rarity": "very rare",
+   "value_gp": 30000,
+   "de": "Zauberschriftrolle (Grad 8)"
+  },
+  {
+   "name": "Spell Scroll (Level 9)",
+   "category": "scroll",
+   "rarity": "legendary",
+   "value_gp": 100000,
+   "de": "Zauberschriftrolle (Grad 9)"
+  },
+  {
+   "name": "Spellguard Shield",
+   "category": "armor",
+   "rarity": "very rare",
+   "de": "Zauberwehrschild"
+  },
+  {
+   "name": "Sphere of Annihilation",
+   "category": "wondrous",
+   "rarity": "legendary",
+   "de": "Sphäre der Vernichtung"
+  },
+  {
+   "name": "Staff of Charming",
+   "category": "staff",
+   "rarity": "rare",
+   "de": "Stab des Bezauberns"
+  },
+  {
+   "name": "Staff of Fire",
+   "category": "staff",
+   "rarity": "very rare",
+   "de": "Feuerstab"
+  },
+  {
+   "name": "Staff of Frost",
+   "category": "staff",
+   "rarity": "very rare",
+   "de": "Froststab"
+  },
+  {
+   "name": "Staff of Healing",
+   "category": "staff",
+   "rarity": "rare",
+   "de": "Heilstab"
+  },
+  {
+   "name": "Staff of Power",
+   "category": "staff",
+   "rarity": "very rare",
+   "de": "Stab der Macht"
+  },
+  {
+   "name": "Staff of Striking",
+   "category": "staff",
+   "rarity": "very rare",
+   "de": "Stab des Schlagens"
+  },
+  {
+   "name": "Staff of Swarming Insects",
+   "category": "staff",
+   "rarity": "rare",
+   "de": "Stab der Insektenschwärme"
+  },
+  {
+   "name": "Staff of Thunder and Lightning",
+   "category": "staff",
+   "rarity": "very rare",
+   "de": "Stab von Donner und Blitz"
+  },
+  {
+   "name": "Staff of Withering",
+   "category": "staff",
+   "rarity": "rare",
+   "de": "Stab des Verdorrens"
+  },
+  {
+   "name": "Staff of the Magi",
+   "category": "staff",
+   "rarity": "legendary",
+   "de": "Stab der Magier"
+  },
+  {
+   "name": "Staff of the Python",
+   "category": "staff",
+   "rarity": "uncommon",
+   "de": "Pythonstab"
+  },
+  {
+   "name": "Staff of the Woodlands",
+   "category": "staff",
+   "rarity": "rare",
+   "de": "Stab der Wälder"
+  },
+  {
+   "name": "Stone of Controlling Earth Elementals",
+   "category": "wondrous",
+   "rarity": "rare",
+   "de": "Stein zum Lenken von Erdelementaren"
+  },
+  {
+   "name": "Stone of Good Luck (Luckstone)",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Glücksstein"
+  },
+  {
+   "name": "Sun Blade",
+   "category": "weapon",
+   "rarity": "rare",
+   "de": "Sonnenklinge"
+  },
+  {
+   "name": "Sword of Life Stealing",
+   "category": "weapon",
+   "rarity": "rare",
+   "de": "Schwert des Lebensraubs"
+  },
+  {
+   "name": "Sword of Sharpness",
+   "category": "weapon",
+   "rarity": "very rare",
+   "de": "Schwert der Schärfe"
+  },
+  {
+   "name": "Sword of Wounding",
+   "category": "weapon",
+   "rarity": "rare",
+   "de": "Schwert des Verwundens"
+  },
+  {
+   "name": "Talisman of Pure Good",
+   "category": "wondrous",
+   "rarity": "legendary",
+   "de": "Talisman des reinen Guten"
+  },
+  {
+   "name": "Talisman of Ultimate Evil",
+   "category": "wondrous",
+   "rarity": "legendary",
+   "de": "Talisman des äußersten Bösen"
+  },
+  {
+   "name": "Talisman of the Sphere",
+   "category": "wondrous",
+   "rarity": "legendary",
+   "de": "Talisman der Sphäre"
+  },
+  {
+   "name": "Thunderous Greatclub",
+   "category": "weapon",
+   "rarity": "very rare",
+   "de": "Donnernde Zweihandkeule"
+  },
+  {
+   "name": "Tome of Clear Thought",
+   "category": "wondrous",
+   "rarity": "very rare",
+   "de": "Foliant des klaren Denkens"
+  },
+  {
+   "name": "Tome of Leadership and Influence",
+   "category": "wondrous",
+   "rarity": "very rare",
+   "de": "Foliant der Führung und des Einflusses"
+  },
+  {
+   "name": "Tome of Understanding",
+   "category": "wondrous",
+   "rarity": "very rare",
+   "de": "Foliant des Verstehens"
+  },
+  {
+   "name": "Trident of Fish Command",
+   "category": "weapon",
+   "rarity": "uncommon",
+   "de": "Dreizack der Fischherrschaft"
+  },
+  {
+   "name": "Universal Solvent",
+   "category": "wondrous",
+   "rarity": "legendary",
+   "consumable": true,
+   "de": "Universallösungsmittel"
+  },
+  {
+   "name": "Vicious Weapon",
+   "category": "weapon",
+   "rarity": "rare",
+   "de": "Grausame Waffe"
+  },
+  {
+   "name": "Vorpal Sword",
+   "category": "weapon",
+   "rarity": "legendary",
+   "de": "Vorpalschwert"
+  },
+  {
+   "name": "Wand of Binding",
+   "category": "wand",
+   "rarity": "rare",
+   "de": "Zauberstab des Bindens"
+  },
+  {
+   "name": "Wand of Enemy Detection",
+   "category": "wand",
+   "rarity": "rare",
+   "de": "Zauberstab des Feindaufspürens"
+  },
+  {
+   "name": "Wand of Fear",
+   "category": "wand",
+   "rarity": "rare",
+   "de": "Zauberstab der Furcht"
+  },
+  {
+   "name": "Wand of Fireballs",
+   "category": "wand",
+   "rarity": "rare",
+   "de": "Feuerballzauberstab"
+  },
+  {
+   "name": "Wand of Lightning Bolts",
+   "category": "wand",
+   "rarity": "rare",
+   "de": "Blitzzauberstab"
+  },
+  {
+   "name": "Wand of Magic Detection",
+   "category": "wand",
+   "rarity": "uncommon",
+   "de": "Zauberstab des Magieaufspürens"
+  },
+  {
+   "name": "Wand of Magic Missiles",
+   "category": "wand",
+   "rarity": "uncommon",
+   "de": "Zauberstab der magischen Geschosse"
+  },
+  {
+   "name": "Wand of Paralysis",
+   "category": "wand",
+   "rarity": "rare",
+   "de": "Lähmungszauberstab"
+  },
+  {
+   "name": "Wand of Polymorph",
+   "category": "wand",
+   "rarity": "very rare",
+   "de": "Zauberstab der Verwandlung"
+  },
+  {
+   "name": "Wand of Secrets",
+   "category": "wand",
+   "rarity": "uncommon",
+   "de": "Zauberstab der Geheimnisse"
+  },
+  {
+   "name": "Wand of Web",
+   "category": "wand",
+   "rarity": "uncommon",
+   "de": "Netzzauberstab"
+  },
+  {
+   "name": "Wand of Wonder",
+   "category": "wand",
+   "rarity": "rare",
+   "de": "Zauberstab der Wunder"
+  },
+  {
+   "name": "Wand of the War Mage +1",
+   "category": "wand",
+   "rarity": "uncommon",
+   "de": "Zauberstab des Kriegsmagiers +1"
+  },
+  {
+   "name": "Wand of the War Mage +2",
+   "category": "wand",
+   "rarity": "rare",
+   "de": "Zauberstab des Kriegsmagiers +2"
+  },
+  {
+   "name": "Wand of the War Mage +3",
+   "category": "wand",
+   "rarity": "very rare",
+   "de": "Zauberstab des Kriegsmagiers +3"
+  },
+  {
+   "name": "Weapon of Warning",
+   "category": "weapon",
+   "rarity": "uncommon",
+   "de": "Waffe der Warnung"
+  },
+  {
+   "name": "Weapon, +1",
+   "category": "weapon",
+   "rarity": "uncommon",
+   "de": "Waffe, +1"
+  },
+  {
+   "name": "Weapon, +2",
+   "category": "weapon",
+   "rarity": "rare",
+   "de": "Waffe, +2"
+  },
+  {
+   "name": "Weapon, +3",
+   "category": "weapon",
+   "rarity": "very rare",
+   "de": "Waffe, +3"
+  },
+  {
+   "name": "Well of Many Worlds",
+   "category": "wondrous",
+   "rarity": "legendary",
+   "de": "Brunnen der vielen Welten"
+  },
+  {
+   "name": "Wind Fan",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Windfächer"
+  },
+  {
+   "name": "Winged Boots",
+   "category": "wondrous",
+   "rarity": "uncommon",
+   "de": "Geflügelte Stiefel"
+  },
+  {
+   "name": "Wings of Flying",
+   "category": "wondrous",
+   "rarity": "rare",
+   "de": "Flugschwingen"
+  }
+ ]
+}

@@ -1,0 +1,9 @@
+{
+	"dmc_source": 1,
+	"name": "Table Imp – official packages",
+	"link": "https://github.com/Ga-Re/Table-Imp/tree/main/official-packages",
+	"description": "Packages offered by Table Imp itself.",
+	"author": "Table Imp",
+	"free": true,
+	"entries": []
+}

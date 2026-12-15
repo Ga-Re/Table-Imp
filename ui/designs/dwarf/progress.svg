@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="60" height="16" viewBox="0 0 60 16">
+  <path d="M14 2H46L53 8L46 14H14L7 8Z" fill="#131619"/>
+  <path d="M14 2H46M14 14H46" fill="none" stroke="#0a0c0e" stroke-width="3.8" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M14 2H46M14 14H46" fill="none" stroke="#b07c40" stroke-width="1.7" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M15 2L4 8L15 14" fill="none" stroke="#0a0c0e" stroke-width="4" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M15 2L4 8L15 14" fill="none" stroke="#b07c40" stroke-width="1.6" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M15 2L4 8L15 14" fill="none" stroke="#f0c684" stroke-width="0.58" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <g transform="translate(60 0) scale(-1 1)">
+  <path d="M15 2L4 8L15 14" fill="none" stroke="#0a0c0e" stroke-width="4" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M15 2L4 8L15 14" fill="none" stroke="#b07c40" stroke-width="1.6" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M15 2L4 8L15 14" fill="none" stroke="#f0c684" stroke-width="0.58" stroke-linejoin="miter" stroke-linecap="butt"/></g>
+</svg>

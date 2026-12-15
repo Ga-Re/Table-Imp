@@ -1,0 +1,182 @@
+class_name GenNames
+extends RefCounted
+## Name generation from the OWN syllable tables in res://gen/data/names.json (no copied name lists).
+## A given name = start + mid × k + end (k weighted by the culture's "len"), gendered endings.
+## Surname rules per culture (weighted list): patronym | prefix | syllable | compound | epithet |
+## template | none. Compound / epithet / template parts are [English, German] pairs, so a surname is
+## built in the language active at generation time. All functions are deterministic for a given rng.
+## Also: GenNames.markov(samples, rng) — letter-pattern names learned from the user's own example names.
+
+const MAX_TRIES := 24
+
+
+static func data() -> Dictionary:
+	return GenEngine.data("names")
+
+
+static func culture(key: String) -> Dictionary:
+	var c: Variant = (data().get("cultures", {}) as Dictionary).get(key)
+	return c if c is Dictionary else {}
+
+
+## [{key, label (translated for the active language), group ("human" | "species")}] in file order.
+static func cultures() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var all: Dictionary = data().get("cultures", {})
+	for k: String in all:
+		var c: Dictionary = all[k]
+		out.append({"key": k, "label": GenEngine.loc(c.get("label", k)), "group": str(c.get("group", "human"))})
+	return out
+
+
+## Full name. gender "f" | "m" | "" (random). surname: also build a family name / epithet.
+static func full(culture_key: String, gender: String, rng: RandomNumberGenerator, lang: String = "", surname: bool = true) -> String:
+	var c := culture(culture_key)
+	if c.is_empty():
+		c = culture("northern")
+	if gender != "f" and gender != "m":
+		gender = "f" if rng.randf() < 0.5 else "m"
+	var given := given_name(c, gender, rng, lang)
+	if not surname:
+		return given
+	var sur := family_name(c, gender, rng, lang)
+	if sur.is_empty():
+		return given
+	if sur.begins_with(" "):
+		return given + sur
+	return given + " " + sur
+
+
+static func given_name(c: Dictionary, gender: String, rng: RandomNumberGenerator, lang: String = "") -> String:
+	if c.has("virtue") and rng.randf() < float(c.get("virtue_chance", 0.0)):
+		return GenEngine.loc(GenEngine.pick(c["virtue"], rng), lang)
+	var ends: Array = c.get("end_f" if gender == "f" else "end_m", [])
+	for _i in MAX_TRIES:
+		var n := _syllables(c.get("start", []), c.get("mid", []), ends, c.get("len", [1]), rng)
+		if acceptable(n):
+			return n
+	return _syllables(c.get("start", []), [], ends, [1], rng)
+
+
+static func family_name(c: Dictionary, gender: String, rng: RandomNumberGenerator, lang: String = "") -> String:
+	var rules: Array = c.get("surname", [])
+	if rules.is_empty():
+		return ""
+	var rule: Dictionary = GenEngine.pick_weighted(rules, rng)
+	var de := GenEngine.lang_of(lang) == "de"
+	match str(rule.get("type", "none")):
+		"patronym":
+			var father := given_name(c, "m", rng, lang)
+			return father + str(rule.get("f" if gender == "f" else "m", "son"))
+		"prefix":
+			var pre: Array = rule.get("f" if gender == "f" else "m", [""])
+			return str(GenEngine.pick(pre, rng)) + given_name(c, "m", rng, lang)
+		"syllable":
+			var ends: Array = rule.get("end_f", rule.get("end", [])) if gender == "f" else rule.get("end", [])
+			for _i in MAX_TRIES:
+				var s := _syllables(rule.get("start", []), rule.get("mid", []), ends, rule.get("len", [1]), rng)
+				if acceptable(s):
+					return str(rule.get("prefix", "")) + s
+			return ""
+		"compound":
+			var a := GenEngine.loc(GenEngine.pick(rule.get("a", []), rng), lang)
+			var b := GenEngine.loc(GenEngine.pick(rule.get("b", []), rng), lang)
+			if a.to_lower() == b.to_lower():
+				b = GenEngine.loc(GenEngine.pick(rule.get("b", []), rng), lang)
+			return a + b.to_lower()
+		"epithet":
+			var ep := GenEngine.loc(GenEngine.pick(rule.get("list", []), rng), lang)
+			if de:
+				return ("die " if gender == "f" else "der ") + ep  # i18n-ok (German article of a generated epithet)
+			return "the " + ep
+		"template":
+			var s2 := _syllables(rule.get("start", []), rule.get("mid", []), rule.get("end", []), rule.get("len", [1]), rng)
+			return str(rule.get("de" if de else "en", "{s}")).replace("{s}", s2)
+	return ""
+
+
+## Place name (village, town) from the compound tables: "Brackenford" / "Farnfurt".
+static func place(rng: RandomNumberGenerator, lang: String = "") -> String:
+	var p: Dictionary = data().get("places", {})
+	var a := GenEngine.loc(GenEngine.pick(p.get("a", []), rng), lang)
+	var b := GenEngine.loc(GenEngine.pick(p.get("b", []), rng), lang)
+	return a + b
+
+
+## Letter-pattern (order-2 Markov) names learned from example names. Needs ≥ 5 samples.
+static func markov(samples: PackedStringArray, rng: RandomNumberGenerator, min_len: int = 3, max_len: int = 10) -> String:
+	var chain := {}
+	var starts: Array[String] = []
+	var known := {}
+	for s0 in samples:
+		var s := s0.strip_edges().to_lower()
+		if s.length() < 2:
+			continue
+		known[s] = true
+		var w := "^^" + s + "$"
+		starts.append(w.substr(0, 2))
+		for i in range(0, w.length() - 2):
+			var k := w.substr(i, 2)
+			if not chain.has(k):
+				chain[k] = []
+			(chain[k] as Array).append(w[i + 2])
+	if chain.is_empty():
+		return ""
+	for _try in MAX_TRIES * 2:
+		var cur := "^^"
+		var out := ""
+		while out.length() <= max_len + 1:
+			var opts: Array = chain.get(cur, [])
+			if opts.is_empty():
+				break
+			var ch: String = opts[rng.randi_range(0, opts.size() - 1)]
+			if ch == "$":
+				break
+			out += ch
+			cur = cur[1] + ch
+		if out.length() >= min_len and out.length() <= max_len and not known.has(out) and acceptable(out):
+			return cap_words(out)
+	return ""
+
+
+## "mary anne" → "Mary Anne", "jo-beth" → "Jo-Beth" (first letter of every word; "ka'thar" stays "Ka'thar").
+static func cap_words(s: String) -> String:
+	var out := ""
+	var up := true
+	for i in s.length():
+		var ch := s[i]
+		out += ch.to_upper() if up else ch
+		up = ch == " " or ch == "-"
+	return out
+
+
+## Rejects unpronounceable / offensive / too short or long results.
+static func acceptable(n: String) -> bool:
+	var l := n.to_lower()
+	if l.length() < 3 or l.length() > 14:
+		return false
+	for i in range(0, l.length() - 2):
+		if l[i] == l[i + 1] and l[i] == l[i + 2]:
+			return false
+	for bad: Variant in data().get("bad", []):
+		if l.contains(str(bad)):
+			return false
+	return true
+
+
+static func _syllables(start: Array, mid: Array, ends: Array, len_w: Array, rng: RandomNumberGenerator) -> String:
+	if start.is_empty():
+		return ""
+	var k := 0
+	if not mid.is_empty() and len_w.size() > 1:
+		k = GenEngine.weighted_index(len_w, rng)
+	var s: String = str(GenEngine.pick(start, rng))
+	for _i in k:
+		s += str(GenEngine.pick(mid, rng))
+	if not ends.is_empty():
+		var e: String = str(GenEngine.pick(ends, rng))
+		# avoid doubled vowels / letters at the seam ("Kaa", "Mirr r")
+		if not s.is_empty() and not e.is_empty() and s[s.length() - 1].to_lower() == e[0].to_lower() and "aeiouy".contains(e[0].to_lower()):
+			e = e.substr(1)
+		s += e
+	return s.substr(0, 1).to_upper() + s.substr(1)

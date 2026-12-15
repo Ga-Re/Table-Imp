@@ -1,0 +1,187 @@
+{
+  "_about": "Table Imp name tables. OWN content (invented syllables and word parts, no copied name lists). Text pairs are [English, German]. A name = start + mid*k + end (k weighted by 'len'); surname rules see gen/gen_names.gd.",
+  "version": 1,
+  "bad": ["nig", "fag", "rape", "cum", "shit", "fuck", "cock", "dick", "nazi", "hitler", "piss", "slut", "kkk", "fick", "arsch", "hure", "kack", "scheis", "fotz", "wichs", "anal", "porn", "tits", "jew", "negr", "spast", "kunt", "cunt", "whore", "pussy"],
+  "cultures": {
+    "northern": {
+      "label": ["Northern (Nordic style)", "Nordisch"], "group": "human",
+      "start": ["Bjor", "Ast", "Hal", "Sig", "Ulf", "Ein", "Rag", "Grim", "Hro", "Ing", "Sven", "Ar", "Gud", "Kol", "Leif", "Fro", "Tor", "Vig", "Ey", "Sol", "Bryn", "Hild", "As", "Dag", "Sto", "Ket", "Orm", "Ran", "Yng", "Alf"],
+      "mid": ["mun", "va", "gi", "ri", "dal", "bra", "ul", "ar", "hel", "ste"],
+      "end_m": ["ar", "ulf", "mund", "bjorn", "ir", "grim", "vald", "stein", "leif", "olf", "geir", "rik", "ald", "var"],
+      "end_f": ["a", "hild", "dis", "run", "frid", "ny", "veig", "gerd", "laug", "borg", "rid", "ey"],
+      "len": [6, 3, 0],
+      "surname": [{"type": "patronym", "m": "sson", "f": "sdottir", "w": 1}]
+    },
+    "highland": {
+      "label": ["Highland (Celtic style)", "Hochland (keltisch)"], "group": "human",
+      "start": ["Aed", "Bran", "Cal", "Dun", "Fer", "Gor", "Mor", "Rua", "Sel", "Tal", "Eil", "Fio", "Mai", "Brig", "Cor", "Dei", "Ewa", "Iol", "Lach", "Ner", "Ois", "Cai", "Sio", "Ath"],
+      "mid": ["an", "ar", "ol", "ei", "ra", "dh", "ga"],
+      "end_m": ["an", "ach", "ric", "dan", "as", "gal", "er", "och", "en", "ain", "ec"],
+      "end_f": ["a", "wen", "eth", "ith", "ra", "nait", "ne", "isa", "ach", "ghan"],
+      "len": [6, 3, 0],
+      "surname": [{"type": "prefix", "m": ["Mac"], "f": ["Nic"], "w": 3}, {"type": "syllable", "start": ["Dun", "Kel", "Mor", "Bal", "Glen", "Kin", "Strath", "Inver", "Car"], "mid": ["ra", "na", "ar"], "end": ["och", "ain", "more", "ray", "ross", "lie", "dair"], "len": [4, 1, 0], "w": 2}]
+    },
+    "imperial": {
+      "label": ["Imperial (Latin style)", "Imperial (lateinisch)"], "group": "human",
+      "start": ["Aur", "Cass", "Dec", "Fab", "Gai", "Hon", "Jul", "Luc", "Mar", "Oct", "Quin", "Sev", "Tib", "Val", "Vib", "Corn", "Fla", "Max", "Ser", "Pom", "Aem", "Cel", "Dru", "Nerv"],
+      "mid": ["i", "e", "or", "an", "ent", "in", "ul"],
+      "end_m": ["ius", "us", "o", "ian", "ilius", "enius", "inus", "ex", "ianus"],
+      "end_f": ["ia", "a", "ina", "illa", "essa", "iana", "ella", "ilia"],
+      "len": [5, 4, 1],
+      "surname": [{"type": "syllable", "start": ["Aem", "Cal", "Fur", "Lic", "Pet", "Sul", "Ter", "Vol", "Cor", "Hor", "Dom", "Lab", "Gal", "Pis", "Ruf"], "mid": ["il", "on", "ar", "ic"], "end": ["ianus", "ius", "ellus", "o", "inus", "atus", "enna", "ax"], "len": [5, 2, 0], "w": 1}]
+    },
+    "southern": {
+      "label": ["Southern (Mediterranean style)", "Südlich (mediterran)"], "group": "human",
+      "start": ["Al", "Bel", "Car", "Dom", "Est", "Fel", "Gil", "Ign", "Lor", "Mar", "Nic", "Ram", "Ros", "Sal", "Tom", "Ven", "Pal", "Ser", "Ama", "Lu", "Cat", "Ren"],
+      "mid": ["en", "ar", "ol", "er", "in", "ad", "ec"],
+      "end_m": ["o", "ez", "ando", "ino", "io", "ar", "al", "ero", "iano", "ardo"],
+      "end_f": ["a", "ela", "ina", "ita", "ena", "ia", "ara", "isa", "etta"],
+      "len": [6, 4, 0],
+      "surname": [{"type": "syllable", "start": ["Alva", "Bel", "Cor", "Dur", "Esp", "Mont", "Rov", "Sant", "Vel", "Var", "Cas", "Mor", "Fer", "Leo"], "mid": ["an", "er", "il"], "end": ["ez", "era", "ado", "ino", "ello", "osa", "ales", "eda", "oni"], "len": [5, 2, 0], "w": 1}]
+    },
+    "eastern": {
+      "label": ["Eastern (Slavic style)", "Östlich (slawisch)"], "group": "human",
+      "start": ["Bog", "Bor", "Dra", "Mir", "Rad", "Stan", "Vel", "Vla", "Zor", "Lud", "Jar", "Mil", "Ves", "Dob", "Svet", "Kaz", "Ost", "Pre", "Ole", "Tat", "Zla", "Liu"],
+      "mid": ["o", "i", "e", "os", "an", "ob"],
+      "end_m": ["dan", "mir", "slav", "ko", "an", "ek", "vik", "or", "ich", "ush", "omir"],
+      "end_f": ["a", "ka", "na", "ina", "ava", "mila", "ena", "slava", "ia", "enka"],
+      "len": [6, 3, 0],
+      "surname": [{"type": "syllable", "start": ["Vol", "Kras", "Bel", "Cher", "Dub", "Mor", "Pet", "Sok", "Zel", "Gor", "Lis", "Ryb", "Kow", "Nov"], "mid": ["ol", "an", "ar"], "end": ["ov", "in", "sky", "enko", "ich", "ak", "ek"], "end_f": ["ova", "ina", "ska", "enko", "ich", "ak", "ek"], "len": [5, 2, 0], "w": 1}]
+    },
+    "desert": {
+      "label": ["Desert (Arabic & Persian style)", "Wüste (arabisch & persisch)"], "group": "human",
+      "start": ["Am", "Ash", "Bad", "Dar", "Fa", "Ha", "Ja", "Kha", "Ma", "Na", "Qa", "Ra", "Sa", "Ta", "Ya", "Za", "Zu", "Is", "Ka", "Sel", "Ro", "Shi"],
+      "mid": ["mi", "ri", "ru", "di", "la", "si", "hi"],
+      "end_m": ["ir", "im", "an", "id", "ar", "ud", "ash", "ah", "em", "us", "ad"],
+      "end_f": ["a", "ira", "ina", "ah", "ia", "ya", "ima", "ara", "ana"],
+      "len": [5, 4, 1],
+      "surname": [{"type": "syllable", "prefix": "al-", "start": ["Kha", "Ra", "Na", "Za", "Ma", "Ha", "Sa", "Ba", "Qa", "Fa"], "mid": ["ri", "ha", "si"], "end": ["rim", "sir", "hid", "mar", "rad", "dun", "jir", "zan", "mun"], "len": [5, 2, 0], "w": 1}]
+    },
+    "steppe": {
+      "label": ["Steppe (Turkic & Mongolic style)", "Steppe (turkisch & mongolisch)"], "group": "human",
+      "start": ["Ar", "Bat", "Bor", "Cha", "Dor", "Er", "Ga", "Khu", "Mun", "Ol", "Sar", "Tem", "To", "Ul", "Yes", "Ze", "Al", "Ak", "Kur", "Tu"],
+      "mid": ["ga", "be", "ji", "an", "ul", "ke", "to"],
+      "end_m": ["an", "ai", "ur", "tai", "bek", "ar", "dei", "gen", "sun", "luk"],
+      "end_f": ["a", "ai", "ana", "ul", "gul", "ma", "sun", "ei", "aya"],
+      "len": [5, 4, 1],
+      "surname": [{"type": "template", "en": "of the {s} clan", "de": "vom Clan der {s}", "start": ["Bor", "Kha", "Tur", "Ol", "Sar", "Jal", "Ken", "Ug"], "mid": ["gai", "ta", "ri"], "end": ["chin", "gai", "dar", "kut", "mai", "ruk"], "len": [4, 2, 0], "w": 1}]
+    },
+    "islands": {
+      "label": ["Islands (Polynesian style)", "Inseln (polynesisch)"], "group": "human",
+      "start": ["Ka", "Ma", "Na", "Ta", "Le", "Hi", "Ko", "Ke", "Lo", "Pa", "Ri", "Te", "Wai", "Ho", "Ai", "Ki", "Mo", "Nu", "Ra", "Ma"],
+      "mid": ["la", "ni", "ka", "no", "ha", "ri", "ma", "lu", "po"],
+      "end_m": ["ko", "nui", "ta", "ka", "ro", "pa", "no", "ku", "ne"],
+      "end_f": ["ni", "la", "ia", "lani", "na", "mea", "lei", "ra"],
+      "len": [2, 5, 3],
+      "surname": [{"type": "none", "w": 1}]
+    },
+    "far_east": {
+      "label": ["Far East (Japanese style)", "Ferner Osten (japanisch)"], "group": "human",
+      "start": ["Ha", "Ka", "Ke", "Ki", "Ko", "Ma", "Mi", "Na", "No", "Ri", "Sa", "Shi", "Ta", "To", "Yu", "Yo", "Ai", "Ro", "Su", "Hi"],
+      "mid": ["ra", "shi", "ka", "ze", "no", "mi", "ku", "ta"],
+      "end_m": ["ro", "to", "shi", "ki", "ru", "ji", "ma", "ya", "ta"],
+      "end_f": ["ko", "mi", "ne", "ka", "ri", "na", "e", "yo", "ho"],
+      "len": [4, 5, 1],
+      "surname": [{"type": "syllable", "start": ["Ta", "Mo", "Ha", "Ku", "Ka", "Yo", "Shi", "Mi", "Ni", "Fu", "O", "I"], "mid": ["ka", "ri", "shi", "ma", "no", "ji"], "end": ["mura", "yama", "kawa", "da", "ta", "moto", "shima", "no", "zawa"], "len": [6, 2, 0], "w": 1}]
+    },
+    "riverlands": {
+      "label": ["River kingdoms (Egyptian style)", "Flussreiche (ägyptisch)"], "group": "human",
+      "start": ["Amen", "Ankh", "Hat", "Ka", "Mer", "Neb", "Nef", "Pa", "Ra", "Seb", "Set", "Ta", "Ip", "Kha", "Sen", "Ah", "Tiy"],
+      "mid": ["em", "ne", "ta", "hu", "ka"],
+      "end_m": ["hotep", "mose", "kare", "ankh", "et", "eb", "ut", "ef", "amun"],
+      "end_f": ["et", "ari", "ira", "isi", "nefer", "ta", "aten"],
+      "len": [6, 3, 0],
+      "surname": [{"type": "none", "w": 1}]
+    },
+    "elvish": {
+      "label": ["Elvish", "Elfisch"], "group": "species",
+      "start": ["Ael", "Ari", "Cael", "Ela", "Fae", "Gal", "Ith", "Lae", "Lor", "Mae", "Nae", "Rho", "Sae", "Syl", "Tha", "Vae", "Yl", "Eir", "Ilu", "Ny", "Aer", "Shae"],
+      "mid": ["ra", "le", "thi", "va", "ri", "lan", "sae", "ny", "ae"],
+      "end_m": ["ndil", "thas", "rion", "ion", "dor", "lith", "ven", "ael", "oril", "anis"],
+      "end_f": ["wyn", "riel", "thiel", "lia", "nya", "ra", "ssa", "wen", "ndra", "ali"],
+      "len": [3, 5, 2],
+      "surname": [
+        {"type": "compound", "a": [["Moon", "Mond"], ["Star", "Stern"], ["Silver", "Silber"], ["Dawn", "Morgen"], ["Leaf", "Laub"], ["Mist", "Nebel"], ["Wind", "Wind"], ["Night", "Nacht"], ["Sun", "Sonnen"], ["River", "Fluss"], ["Gold", "Gold"], ["Willow", "Weiden"]], "b": [["song", "lied"], ["bough", "ast"], ["brook", "bach"], ["shadow", "schatten"], ["bloom", "blüte"], ["glade", "lichtung"], ["veil", "schleier"], ["light", "licht"], ["breeze", "hauch"], ["whisper", "flüstern"]], "w": 2},
+        {"type": "syllable", "start": ["Ama", "Gala", "Ilph", "Lia", "Mela", "Nai", "Sia", "Xil", "Ora"], "mid": ["na", "the", "ri"], "end": ["kiir", "nodel", "lath", "thyr", "rae", "nor", "vael"], "len": [3, 3, 0], "w": 1}
+      ]
+    },
+    "dwarvish": {
+      "label": ["Dwarvish", "Zwergisch"], "group": "species",
+      "start": ["Bar", "Bru", "Dag", "Dol", "Dur", "Grun", "Har", "Kil", "Mor", "Nor", "Rur", "Thar", "Ulf", "Vond", "Bel", "Ebb", "Gar", "Hal", "Os", "Tor", "Brok", "Hed"],
+      "mid": ["in", "ar", "om", "ur", "ek", "ol"],
+      "end_m": ["in", "ek", "grim", "dur", "ok", "rak", "ar", "bur", "um", "nar"],
+      "end_f": ["a", "ra", "hild", "dis", "wyn", "una", "ga", "ris", "dra"],
+      "len": [6, 3, 0],
+      "surname": [{"type": "compound", "a": [["Iron", "Eisen"], ["Stone", "Stein"], ["Gold", "Gold"], ["Fire", "Feuer"], ["Deep", "Tief"], ["Copper", "Kupfer"], ["Granite", "Granit"], ["Hammer", "Hammer"], ["Anvil", "Amboss"], ["Ember", "Glut"], ["Black", "Schwarz"], ["Bright", "Hell"], ["Grey", "Grau"], ["Ash", "Asch"]], "b": [["forge", "schmied"], ["beard", "bart"], ["hammer", "hammer"], ["fist", "faust"], ["shield", "schild"], ["helm", "helm"], ["axe", "axt"], ["vein", "ader"], ["mantle", "mantel"], ["brow", "braue"], ["mug", "krug"], ["heart", "herz"]], "w": 1}]
+    },
+    "halfling": {
+      "label": ["Halfling", "Halblinge"], "group": "species",
+      "start": ["Al", "Bel", "Cor", "Dun", "Ed", "Fen", "Gar", "Lin", "Mer", "Mil", "Ros", "Tam", "Wil", "Ner", "Pol", "Rob", "Cam", "Lil", "Dap", "Wen"],
+      "mid": ["ri", "an", "bo", "li", "ma", "er"],
+      "end_m": ["o", "in", "ric", "by", "bert", "ard", "wick", "en", "ias"],
+      "end_f": ["a", "ie", "ly", "ella", "etta", "ina", "rose", "my", "ra"],
+      "len": [6, 4, 0],
+      "surname": [{"type": "compound", "a": [["Good", "Gut"], ["Brush", "Busch"], ["Green", "Grün"], ["Hill", "Hügel"], ["Honey", "Honig"], ["Apple", "Apfel"], ["Under", "Unter"], ["Warm", "Warm"], ["Barley", "Gersten"], ["Thistle", "Distel"], ["Tea", "Tee"], ["Quick", "Flink"]], "b": [["barrel", "fass"], ["bottom", "grund"], ["foot", "fuß"], ["leaf", "blatt"], ["kettle", "kessel"], ["hearth", "herd"], ["meadow", "wiese"], ["bloom", "blüte"], ["pot", "topf"], ["water", "wasser"], ["field", "feld"]], "w": 1}]
+    },
+    "gnomish": {
+      "label": ["Gnomish", "Gnomisch"], "group": "species",
+      "start": ["Al", "Bim", "Dim", "Fen", "Jeb", "Kel", "Nim", "Orl", "Quil", "Sni", "Wiz", "Zook", "Fiz", "Pel", "Bod", "Ner", "Rop", "Lop", "Wen", "Zan", "Dab"],
+      "mid": ["bel", "dle", "mo", "ni", "ri", "wi", "zi", "ble"],
+      "end_m": ["bo", "bin", "dle", "ock", "nik", "wick", "ple", "zle", "o"],
+      "end_f": ["a", "ella", "ina", "bi", "li", "wyn", "ra", "ny", "bee"],
+      "len": [3, 5, 3],
+      "surname": [{"type": "compound", "a": [["Spark", "Funken"], ["Gear", "Zahnrad"], ["Nimble", "Flink"], ["Copper", "Kupfer"], ["Fizz", "Sprudel"], ["Twist", "Dreh"], ["Glitter", "Glitzer"], ["Whistle", "Pfeif"], ["Puzzle", "Rätsel"], ["Brass", "Messing"]], "b": [["wick", "docht"], ["bottle", "flasche"], ["spring", "feder"], ["pocket", "tasche"], ["wheel", "rad"], ["nose", "nase"], ["button", "knopf"], ["kettle", "kessel"], ["cap", "mütze"], ["bolt", "bolzen"]], "w": 1}]
+    },
+    "orcish": {
+      "label": ["Orcish", "Orkisch"], "group": "species",
+      "start": ["Gro", "Kru", "Mak", "Thrak", "Ug", "Gar", "Dur", "Bru", "Rok", "Shag", "Vor", "Zug", "Ghor", "Hra", "Ush", "Kar", "Mog", "Nar", "Ruk", "Sha"],
+      "mid": ["ra", "ka", "gu", "za", "ro"],
+      "end_m": ["ash", "ak", "gar", "nak", "ug", "rok", "dush", "um", "ok", "th"],
+      "end_f": ["a", "ka", "sha", "ra", "gra", "ash", "ya", "ruk", "ga"],
+      "len": [6, 3, 0],
+      "surname": [{"type": "epithet", "list": [["Grim", "Grimmige"], ["Scarred", "Vernarbte"], ["Bold", "Kühne"], ["Unbroken", "Ungebrochene"], ["Red", "Rote"], ["One-Eyed", "Einäugige"], ["Swift", "Schnelle"], ["Loud", "Laute"], ["Patient", "Geduldige"], ["Wise", "Weise"], ["Tall", "Lange"], ["Silent", "Schweigsame"], ["Wild", "Wilde"], ["Old", "Alte"], ["Fearless", "Furchtlose"]], "w": 1}]
+    },
+    "draconic": {
+      "label": ["Draconic", "Drakonisch"], "group": "species",
+      "start": ["Ar", "Bal", "Dra", "Ghe", "Kri", "Med", "Nad", "Pan", "Rho", "Sha", "Tor", "Ves", "Zor", "Ka", "Ish", "Mar", "Sor", "Tha", "Ul", "Yr"],
+      "mid": ["ra", "jh", "ax", "ri", "dar", "esh", "ka"],
+      "end_m": ["ash", "ax", "ar", "esh", "ith", "or", "ian", "asar", "inn"],
+      "end_f": ["a", "ra", "ith", "is", "inn", "ara", "esh", "yx"],
+      "len": [4, 5, 1],
+      "surname": [{"type": "syllable", "start": ["Ash", "Dur", "Hesk", "Irr", "Kav", "Mor", "Ozz", "Quor", "Saz", "Thul", "Vrek", "Zan"], "mid": ["mir", "ra", "ka", "hi"], "end": ["ath", "ix", "ar", "dra", "esh", "inn", "ian"], "len": [3, 4, 0], "w": 1}]
+    },
+    "infernal": {
+      "label": ["Infernal", "Infernalisch"], "group": "species",
+      "start": ["Ak", "Ba", "Dam", "Ek", "Ia", "Ka", "Lev", "Mor", "Ne", "Ori", "Sko", "Ze", "Am", "Ri", "Va", "Az", "Ny", "Xa"],
+      "mid": ["ra", "ki", "mo", "the", "ri", "za"],
+      "end_m": ["kos", "ai", "mon", "ros", "ius", "eth", "on", "as", "ex"],
+      "end_f": ["a", "is", "ira", "ith", "ea", "ka", "ys", "eth"],
+      "len": [4, 5, 1],
+      "virtue_chance": 0.3,
+      "virtue": [["Hope", "Hoffnung"], ["Silence", "Stille"], ["Ember", "Glut"], ["Patience", "Geduld"], ["Riddle", "Rätsel"], ["Grace", "Anmut"], ["Ash", "Asche"], ["Vigil", "Wacht"], ["Thorn", "Dorn"], ["Mercy", "Gnade"], ["Dusk", "Dämmerung"], ["Echo", "Echo"], ["Wish", "Wunsch"], ["Candle", "Kerze"]],
+      "surname": [{"type": "none", "w": 1}]
+    },
+    "goliath": {
+      "label": ["Goliath", "Goliath"], "group": "species",
+      "start": ["Au", "Ea", "Gae", "Ila", "Kav", "Lo", "Mau", "Na", "Pa", "Tha", "Uth", "Ke", "Ga", "Vau"],
+      "mid": ["la", "ga", "ri", "tha", "no", "ma"],
+      "end_m": ["kal", "nal", "thak", "rak", "gath", "an", "ul", "ok"],
+      "end_f": ["a", "ea", "ila", "ga", "eth", "ina", "ani"],
+      "len": [3, 5, 2],
+      "surname": [{"type": "template", "en": "of the {s} clan", "de": "vom Clan der {s}", "start": ["Ora", "Tuma", "Kesha", "Vala", "Mau", "Ruga", "Sorra", "Elo"], "mid": ["ka", "la", "ti", "ma", "no"], "end": ["thi", "nai", "ano", "ari", "umi", "eko"], "len": [2, 4, 1], "w": 1}]
+    },
+    "fey": {
+      "label": ["Fey (sylvan)", "Feenwesen (sylvanisch)"], "group": "species",
+      "start": ["Aeri", "Bry", "Cel", "Fen", "Lir", "Mira", "Nim", "Quil", "Sel", "Tyl", "Wil", "Yva", "Zep", "Lumi", "Ory", "Pip"],
+      "mid": ["la", "ri", "wy", "li", "ne"],
+      "end_m": ["is", "an", "wick", "o", "ell", "ith"],
+      "end_f": ["a", "elle", "ia", "wyn", "ine", "ys"],
+      "len": [4, 4, 1],
+      "surname": [{"type": "compound", "a": [["Thistle", "Distel"], ["Dew", "Tau"], ["Moss", "Moos"], ["Moth", "Motten"], ["Bramble", "Brombeer"], ["Mushroom", "Pilz"], ["Twilight", "Zwielicht"], ["Clover", "Klee"], ["Briar", "Dornen"], ["Acorn", "Eichel"]], "b": [["down", "flaum"], ["whisk", "wisch"], ["wing", "flügel"], ["crown", "krone"], ["dance", "tanz"], ["glow", "schein"], ["drop", "tropfen"], ["cap", "hut"]], "w": 1}]
+    }
+  },
+  "places": {
+    "a": [["Bracken", "Farn"], ["Ash", "Eschen"], ["Raven", "Raben"], ["Stone", "Stein"], ["Mill", "Mühl"], ["Oak", "Eich"], ["Salt", "Salz"], ["Thorn", "Dorn"], ["Wolf", "Wolfs"], ["Cold", "Kalt"], ["Elder", "Holler"], ["Fox", "Fuchs"], ["Black", "Schwarz"], ["Red", "Rot"], ["Gold", "Gold"], ["Hawk", "Falken"], ["Marsh", "Bruch"], ["Pine", "Kiefern"], ["Iron", "Eisen"], ["White", "Weiß"], ["Willow", "Weiden"], ["Crow", "Krähen"]],
+    "b": [["ford", "furt"], ["bury", "burg"], ["wick", "dorf"], ["dale", "tal"], ["moor", "moor"], ["haven", "hafen"], ["holm", "heim"], ["stead", "stedt"], ["gate", "tor"], ["mere", "see"], ["field", "feld"], ["bridge", "brück"], ["hollow", "grund"], ["watch", "wacht"]]
+  }
+}

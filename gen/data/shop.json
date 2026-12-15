@@ -1,0 +1,52 @@
+{
+  "_about": "Table Imp shop tables. Item names and prices (cp) from SRD 5.2.1 'Equipment' (Adventuring Gear, Weapons, Armor; CC-BY-4.0, Wizards of the Coast LLC); German names are own translations. Rows: [English, German, price in cp, tag]. Shop kinds, stock rules and price moods are OWN content.",
+  "version": 1,
+  "kinds": [
+    {"key": "general", "label": ["General store", "Gemischtwarenladen"], "tags": ["gear"], "count": [8, 14]},
+    {"key": "weapons", "label": ["Weaponsmith", "Waffenschmied"], "tags": ["weapon", "ammo"], "count": [6, 12]},
+    {"key": "armor", "label": ["Armourer", "Rüstungsschmied"], "tags": ["armor"], "count": [4, 9]},
+    {"key": "alchemist", "label": ["Alchemist", "Alchemist"], "tags": ["alchemy"], "count": [4, 8], "magic": ["potion"]},
+    {"key": "magic", "label": ["Curiosity & magic shop", "Kuriositäten- und Zauberladen"], "tags": [], "count": [0, 0], "magic": ["any"]}
+  ],
+  "settlements": [
+    {"key": "village", "label": ["Village", "Dorf"], "stock": 0.6, "magic": {"common": [0, 1]}},
+    {"key": "town", "label": ["Town", "Stadt"], "stock": 0.8, "magic": {"common": [1, 4], "uncommon": [0, 2]}},
+    {"key": "city", "label": ["City", "Großstadt"], "stock": 1.0, "magic": {"common": [2, 6], "uncommon": [1, 4], "rare": [0, 2]}}
+  ],
+  "moods": [
+    {"label": ["fair prices", "faire Preise"], "factor": 1.0, "w": 5},
+    {"label": ["steep prices (+20 %)", "gesalzene Preise (+20 %)"], "factor": 1.2, "w": 2},
+    {"label": ["bargains today (−10 %)", "heute Schnäppchen (−10 %)"], "factor": 0.9, "w": 2},
+    {"label": ["haggles happily", "feilscht mit Freude"], "factor": 1.1, "w": 2}
+  ],
+  "items": [
+    ["Acid (vial)", "Säure (Phiole)", 2500, "alchemy"], ["Alchemist's Fire (flask)", "Alchemistenfeuer (Flasche)", 5000, "alchemy"], ["Antitoxin (vial)", "Gegengift (Phiole)", 5000, "alchemy"],
+    ["Holy Water (flask)", "Weihwasser (Flasche)", 2500, "alchemy"], ["Poison, Basic (vial)", "Gift, einfach (Phiole)", 10000, "alchemy"], ["Potion of Healing", "Heiltrank", 5000, "alchemy"],
+    ["Perfume (vial)", "Parfüm (Phiole)", 500, "alchemy"], ["Oil (flask)", "Öl (Flasche)", 10, "alchemy"], ["Healer's Kit", "Heilerausrüstung", 500, "alchemy"], ["Vial", "Phiole", 100, "alchemy"],
+    ["Backpack", "Rucksack", 200, "gear"], ["Ball Bearings", "Kugellager", 100, "gear"], ["Basket", "Korb", 40, "gear"], ["Bedroll", "Schlafsack", 100, "gear"], ["Bell", "Glocke", 100, "gear"],
+    ["Blanket", "Decke", 50, "gear"], ["Block and Tackle", "Flaschenzug", 100, "gear"], ["Book", "Buch", 2500, "gear"], ["Bottle, Glass", "Glasflasche", 200, "gear"], ["Bucket", "Eimer", 5, "gear"],
+    ["Caltrops", "Krähenfüße", 100, "gear"], ["Candle", "Kerze", 1, "gear"], ["Case, Map or Scroll", "Karten- oder Schriftrollenköcher", 100, "gear"], ["Chain (10 ft)", "Kette (3 m)", 500, "gear"],
+    ["Chest", "Truhe", 500, "gear"], ["Climber's Kit", "Kletterausrüstung", 2500, "gear"], ["Clothes, Fine", "Kleidung, edel", 1500, "gear"], ["Clothes, Traveler's", "Reisekleidung", 200, "gear"],
+    ["Costume", "Kostüm", 500, "gear"], ["Crowbar", "Brecheisen", 200, "gear"], ["Flask", "Flasche", 2, "gear"], ["Grappling Hook", "Enterhaken", 200, "gear"], ["Hunting Trap", "Tierfalle", 500, "gear"],
+    ["Ink (bottle)", "Tinte (Fässchen)", 1000, "gear"], ["Ink Pen", "Schreibfeder", 2, "gear"], ["Jug", "Krug", 2, "gear"], ["Ladder", "Leiter", 10, "gear"], ["Lamp", "Lampe", 50, "gear"],
+    ["Lantern, Bullseye", "Blendlaterne", 1000, "gear"], ["Lantern, Hooded", "Kapuzenlaterne", 500, "gear"], ["Lock", "Schloss", 1000, "gear"], ["Magnifying Glass", "Vergrößerungsglas", 10000, "gear"],
+    ["Manacles", "Handschellen", 200, "gear"], ["Map", "Landkarte", 100, "gear"], ["Mirror", "Spiegel", 500, "gear"], ["Net", "Netz", 100, "gear"], ["Paper (sheet)", "Papier (Blatt)", 20, "gear"],
+    ["Parchment (sheet)", "Pergament (Blatt)", 10, "gear"], ["Pole", "Stange", 5, "gear"], ["Pot, Iron", "Eisentopf", 200, "gear"], ["Pouch", "Beutel", 50, "gear"], ["Quiver", "Köcher", 100, "gear"],
+    ["Ram, Portable", "Tragbarer Rammbock", 400, "gear"], ["Rations (1 day)", "Rationen (1 Tag)", 50, "gear"], ["Robe", "Robe", 100, "gear"], ["Rope (50 ft)", "Seil (15 m)", 100, "gear"],
+    ["Sack", "Sack", 1, "gear"], ["Shovel", "Schaufel", 200, "gear"], ["Signal Whistle", "Signalpfeife", 5, "gear"], ["Spikes, Iron", "Eisenhaken", 100, "gear"], ["Spyglass", "Fernrohr", 100000, "gear"],
+    ["String", "Schnur", 10, "gear"], ["Tent", "Zelt", 200, "gear"], ["Tinderbox", "Zunderkästchen", 50, "gear"], ["Torch", "Fackel", 1, "gear"], ["Waterskin", "Wasserschlauch", 20, "gear"],
+    ["Explorer's Pack", "Entdeckerausrüstung", 1000, "gear"], ["Dungeoneer's Pack", "Gewölbeforscherausrüstung", 1200, "gear"], ["Priest's Pack", "Priesterausrüstung", 3300, "gear"], ["Scholar's Pack", "Gelehrtenausrüstung", 4000, "gear"],
+    ["Club", "Knüppel", 10, "weapon"], ["Dagger", "Dolch", 200, "weapon"], ["Greatclub", "Zweihandknüppel", 20, "weapon"], ["Handaxe", "Handaxt", 500, "weapon"], ["Javelin", "Wurfspeer", 50, "weapon"],
+    ["Light Hammer", "Leichter Hammer", 200, "weapon"], ["Mace", "Streitkolben", 500, "weapon"], ["Quarterstaff", "Kampfstab", 20, "weapon"], ["Sickle", "Sichel", 100, "weapon"], ["Spear", "Speer", 100, "weapon"],
+    ["Dart", "Wurfpfeil", 5, "weapon"], ["Light Crossbow", "Leichte Armbrust", 2500, "weapon"], ["Shortbow", "Kurzbogen", 2500, "weapon"], ["Sling", "Schleuder", 10, "weapon"],
+    ["Battleaxe", "Streitaxt", 1000, "weapon"], ["Flail", "Flegel", 1000, "weapon"], ["Glaive", "Glefe", 2000, "weapon"], ["Greataxe", "Zweihandaxt", 3000, "weapon"], ["Greatsword", "Zweihandschwert", 5000, "weapon"],
+    ["Halberd", "Hellebarde", 2000, "weapon"], ["Lance", "Lanze", 1000, "weapon"], ["Longsword", "Langschwert", 1500, "weapon"], ["Maul", "Zweihandhammer", 1000, "weapon"], ["Morningstar", "Morgenstern", 1500, "weapon"],
+    ["Pike", "Pike", 500, "weapon"], ["Rapier", "Rapier", 2500, "weapon"], ["Scimitar", "Krummsäbel", 2500, "weapon"], ["Shortsword", "Kurzschwert", 1000, "weapon"], ["Trident", "Dreizack", 500, "weapon"],
+    ["Warhammer", "Kriegshammer", 1500, "weapon"], ["War Pick", "Kriegspicke", 500, "weapon"], ["Whip", "Peitsche", 200, "weapon"], ["Blowgun", "Blasrohr", 1000, "weapon"], ["Hand Crossbow", "Handarmbrust", 7500, "weapon"],
+    ["Heavy Crossbow", "Schwere Armbrust", 5000, "weapon"], ["Longbow", "Langbogen", 5000, "weapon"],
+    ["Arrows (20)", "Pfeile (20)", 100, "ammo"], ["Bolts (20)", "Bolzen (20)", 100, "ammo"], ["Sling Bullets (20)", "Schleudermunition (20)", 4, "ammo"], ["Blowgun Needles (50)", "Blasrohrnadeln (50)", 100, "ammo"],
+    ["Padded Armor", "Gepolsterte Rüstung", 500, "armor"], ["Leather Armor", "Lederrüstung", 1000, "armor"], ["Studded Leather Armor", "Beschlagene Lederrüstung", 4500, "armor"], ["Hide Armor", "Fellrüstung", 1000, "armor"],
+    ["Chain Shirt", "Kettenhemd", 5000, "armor"], ["Scale Mail", "Schuppenpanzer", 5000, "armor"], ["Breastplate", "Brustplatte", 40000, "armor"], ["Half Plate Armor", "Halbplattenrüstung", 75000, "armor"],
+    ["Ring Mail", "Ringpanzer", 3000, "armor"], ["Chain Mail", "Kettenpanzer", 7500, "armor"], ["Splint Armor", "Schienenpanzer", 20000, "armor"], ["Plate Armor", "Plattenrüstung", 150000, "armor"], ["Shield", "Schild", 1000, "armor"]
+  ]
+}

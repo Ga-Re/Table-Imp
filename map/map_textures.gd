@@ -1,0 +1,497 @@
+class_name MapTextures
+extends RefCounted
+## Texture source of the drawn map content (terrain, pattern shapes, paths, roofs, cave).
+##
+## * `MapTextures.request(src, target, method)` resolves `src.asset_id` through the Library (via
+##   MapAssets) and falls back to the built-in procedural texture `src.builtin`.
+## * Built-in textures are generated on a worker thread the first time they are used; the returned
+##   ImageTexture shows a flat colour until then and is updated in place.
+## * `tile_cells()` / `path_width()` resolve the size metadata (item.meta.tile_cells /
+##   meta.path_width_cells, built-in defaults).
+##
+## Built-in keys: see BUILTIN (category terrain | pattern | path | wall | roof). Labels are English
+## and translated at display time with I18n.t(MapTextures.label(key)).
+
+const BUILTIN := {
+	# ---- terrain (seamless ground, soft)
+	"grass": {"label": "Grass", "category": "terrain", "gen": "ramp", "tile_cells": 5.0, "colors": ["#2f5320", "#47702b", "#5f8a35", "#86a64a"], "f1": 0.006, "f2": 0.05, "mix": 0.45, "seed": 11},
+	"dirt": {"label": "Dirt", "category": "terrain", "gen": "ramp", "tile_cells": 5.0, "colors": ["#4a3524", "#67492f", "#80603f", "#99794f"], "f1": 0.008, "f2": 0.06, "mix": 0.4, "seed": 23},
+	"stone": {"label": "Rocky ground", "category": "terrain", "gen": "ramp", "tile_cells": 5.0, "colors": ["#4b4d50", "#63666a", "#7d8084", "#9a9c9d"], "f1": 0.01, "f2": 0.07, "mix": 0.4, "cracks": 0.22, "cell": 0.012, "seed": 37},
+	"sand": {"label": "Sand", "category": "terrain", "gen": "ramp", "tile_cells": 5.0, "colors": ["#b89b62", "#cdb078", "#dcc28c", "#e9d5a5"], "f1": 0.005, "f2": 0.12, "mix": 0.3, "seed": 41},
+	"snow": {"label": "Snow", "category": "terrain", "gen": "ramp", "tile_cells": 5.0, "colors": ["#b9c9d8", "#d6e1ea", "#eaf1f6", "#fbfdff"], "f1": 0.005, "f2": 0.04, "mix": 0.3, "seed": 53},
+	"mud": {"label": "Mud", "category": "terrain", "gen": "ramp", "tile_cells": 5.0, "colors": ["#2c2219", "#3d2f22", "#4f3f2d", "#5e4d38"], "f1": 0.009, "f2": 0.03, "mix": 0.5, "seed": 67},
+	"cave_floor": {"label": "Cave floor", "category": "terrain", "gen": "ramp", "tile_cells": 5.0, "colors": ["#3b3631", "#4f4841", "#655c52", "#7a7064"], "f1": 0.008, "f2": 0.06, "mix": 0.4, "cracks": 0.3, "cell": 0.03, "seed": 71},
+	"rock": {"label": "Rock", "category": "terrain", "gen": "ramp", "tile_cells": 5.0, "colors": ["#131214", "#1e1c1f", "#2a282b", "#383538"], "f1": 0.012, "f2": 0.08, "mix": 0.4, "cracks": 0.5, "cell": 0.02, "seed": 83},
+	# ---- patterns (floors; one tile = `tile_cells` cells)
+	"stone_tiles": {"label": "Stone tiles", "category": "pattern", "gen": "tiles", "tile_cells": 4.0, "colors": ["#5a5750", "#726e65", "#8a857a", "#9e998c"], "seed": 101},
+	"wood_planks": {"label": "Wood planks", "category": "pattern", "gen": "planks", "tile_cells": 4.0, "colors": ["#4a2f1a", "#6a4526", "#855a33", "#9c6e42"], "seed": 113},
+	"cobblestone": {"label": "Cobblestone", "category": "pattern", "gen": "cobble", "tile_cells": 4.0, "colors": ["#4a4a48", "#62625f", "#7c7b76", "#96948d"], "seed": 127},
+	"bricks": {"label": "Bricks", "category": "pattern", "gen": "bricks", "tile_cells": 4.0, "colors": ["#6e3324", "#8a412d", "#a35038", "#b96347"], "seed": 131},
+	"marble": {"label": "Marble", "category": "pattern", "gen": "tiles", "tile_cells": 4.0, "colors": ["#b7b4ad", "#cfccc5", "#e2e0da", "#f3f1ec"], "tiles": 2, "seed": 137},
+	# ---- path strips (U along the path, V across; soft or framed edges)
+	"dirt_road": {"label": "Dirt road", "category": "path", "gen": "strip", "w": 512, "h": 128, "path_width": 1.5, "inner": "ramp", "colors": ["#5a4129", "#73552f", "#8c6c42", "#a58556"], "f1": 0.008, "f2": 0.06, "mix": 0.45, "soft": 0.38, "rag": 0.5, "seed": 149},
+	"cobble_road": {"label": "Cobbled road", "category": "path", "gen": "strip", "w": 512, "h": 128, "path_width": 1.5, "inner": "cobble", "colors": ["#4a4a48", "#62625f", "#7c7b76", "#96948d"], "soft": 0.14, "rag": 0.5, "seed": 151},
+	"gravel_path": {"label": "Gravel path", "category": "path", "gen": "strip", "w": 512, "h": 128, "path_width": 1.0, "inner": "ramp", "colors": ["#6f6a60", "#8a8478", "#a39d90", "#bdb7a9"], "f1": 0.02, "f2": 0.2, "mix": 0.6, "soft": 0.3, "rag": 0.6, "seed": 157},
+	"hedge": {"label": "Hedge", "category": "path", "gen": "strip", "w": 512, "h": 128, "path_width": 0.6, "inner": "cobble", "colors": ["#16300f", "#234a18", "#2f6320", "#3f7d2a"], "soft": 0.12, "rag": 0.9, "seed": 163},
+	# ---- visible walls (opaque strips with a dark outline)
+	"stone_wall": {"label": "Stone wall", "category": "wall", "gen": "wall", "w": 512, "h": 64, "path_width": 0.3, "colors": ["#3c3a37", "#55524d", "#6e6a63", "#858076"], "blocks": 6, "seed": 173},
+	"wood_wall": {"label": "Wooden wall", "category": "wall", "gen": "wall", "w": 512, "h": 64, "path_width": 0.2, "colors": ["#3a2414", "#54361d", "#6d4828", "#835a35"], "blocks": 3, "seed": 179},
+	"dark_wall": {"label": "Dark wall", "category": "wall", "gen": "wall", "w": 512, "h": 64, "path_width": 0.25, "colors": ["#0d0c0d", "#161516", "#1f1e20", "#29282a"], "blocks": 4, "seed": 181},
+	# ---- roofs
+	"roof_shingles": {"label": "Clay shingles", "category": "roof", "gen": "shingles", "tile_cells": 4.0, "colors": ["#5c2a1c", "#7c3a25", "#96492e", "#ad5a3a"], "seed": 191},
+	"roof_slate": {"label": "Slate roof", "category": "roof", "gen": "shingles", "tile_cells": 4.0, "colors": ["#2c333b", "#3d4650", "#4f5a66", "#63707d"], "seed": 193},
+	"roof_thatch": {"label": "Thatched roof", "category": "roof", "gen": "thatch", "tile_cells": 4.0, "colors": ["#6b5424", "#8a6d30", "#a8873f", "#c2a155"], "seed": 197},
+	"roof_wood": {"label": "Wooden roof", "category": "roof", "gen": "planks", "tile_cells": 4.0, "colors": ["#3a2616", "#523720", "#69472b", "#7d5837"], "seed": 199},
+	# ---- fallback
+	"blank": {"label": "Plain", "category": "other", "gen": "ramp", "tile_cells": 4.0, "colors": ["#77777a", "#808084", "#88888c", "#909094"], "f1": 0.01, "f2": 0.08, "mix": 0.3, "seed": 5},
+}
+
+static var _cache: Dictionary = {}       # key -> ImageTexture
+static var _noise_tex: ImageTexture
+static var _pending: Dictionary = {}     # key -> true while a worker generates it
+## Generate built-in textures synchronously on first use (tests / export tools).
+static var synchronous := false
+
+
+## All built-in keys of a category (terrain | pattern | path | wall | roof), in declaration order.
+static func keys(category: String = "") -> PackedStringArray:
+	var out := PackedStringArray()
+	for k: String in BUILTIN:
+		if k != "blank" and (category.is_empty() or str(BUILTIN[k]["category"]) == category):
+			out.append(k)
+	return out
+
+
+static func has_builtin(key: String) -> bool:
+	return BUILTIN.has(key)
+
+
+## English label of a built-in texture (translate with I18n.t()).
+static func label(key: String) -> String:
+	return str((BUILTIN.get(key, {}) as Dictionary).get("label", key))
+
+
+## Average colour of a built-in texture (palette swatches, placeholders).
+static func color(key: String) -> Color:
+	var def: Dictionary = BUILTIN.get(key, BUILTIN["blank"])
+	var cols: Array = def["colors"]
+	return Color(str(cols[1])).lerp(Color(str(cols[2])), 0.5)
+
+
+## The built-in texture (seamless, mipmapped). Returned immediately; its pixels arrive a moment
+## later when it is used for the first time.
+static func builtin(key: String) -> Texture2D:
+	if not BUILTIN.has(key):
+		key = "blank"
+	if _cache.has(key):
+		return _cache[key]
+	var def: Dictionary = BUILTIN[key]
+	var w := int(def.get("w", 512))
+	var h := int(def.get("h", 512))
+	var headless := DisplayServer.get_name() == "headless"
+	var tex: ImageTexture
+	if synchronous and not headless:
+		var img := generate(key)
+		img.generate_mipmaps()
+		tex = ImageTexture.create_from_image(img)
+	else:
+		var ph := Image.create(8 if headless else w, 8 if headless else h, false, Image.FORMAT_RGBA8)
+		var c := color(key)
+		if str(def["gen"]) == "strip":
+			c.a = 0.0 if not headless else 1.0
+		ph.fill(c)
+		if not headless:
+			ph.generate_mipmaps()
+		tex = ImageTexture.create_from_image(ph)
+		if not headless:
+			_pending[key] = true
+			MapTasks.spawn(_generate_task.bind(key), "MapTextures " + key)
+	_cache[key] = tex
+	return tex
+
+
+## True while a built-in texture is still being generated.
+static func is_pending() -> bool:
+	return not _pending.is_empty()
+
+
+static func _generate_task(key: String) -> void:
+	var img := generate(key)
+	img.generate_mipmaps()
+	_apply.call_deferred(key, img)
+
+
+static func _apply(key: String, img: Image) -> void:
+	_pending.erase(key)
+	var tex: ImageTexture = _cache.get(key)
+	if tex != null:
+		tex.update(img)
+
+
+## Thumbnail-sized image of a built-in texture (generated synchronously, small).
+static func preview(key: String, size: int = 64) -> Image:
+	var img := generate(key)
+	var def: Dictionary = BUILTIN.get(key, BUILTIN["blank"])
+	var w := int(def.get("w", 512))
+	var h := int(def.get("h", 512))
+	var side := mini(w, h)
+	img = img.get_region(Rect2i(0, 0, side, side))
+	img.resize(size, size, Image.INTERPOLATE_LANCZOS)
+	return img
+
+
+## Resolve the texture of a dictionary with `asset_id` / `builtin` (terrain slot, path, shape, roof).
+## Calls `target.<method>(texture, asset_id)`: immediately with the built-in texture when there is
+## no usable library image, otherwise when the library delivered it (texture may be null if the
+## file is missing — fall back with MapTextures.builtin(src.builtin)).
+static func request(src: Dictionary, target: Object, method: StringName) -> void:
+	var id := str(src.get("asset_id", ""))
+	if not id.is_empty() and MapAssets.kind(id) == "image":
+		MapAssets.request_texture(id, target, method, true)
+		return
+	target.call(method, builtin(str(src.get("builtin", "blank"))) if has_source(src) else null, "")
+
+
+## False if neither a library image nor a built-in key is set (= "nothing", e.g. a transparent
+## terrain base).
+static func has_source(src: Dictionary) -> bool:
+	var id := str(src.get("asset_id", ""))
+	if not id.is_empty() and MapAssets.kind(id) == "image":
+		return true
+	return BUILTIN.has(str(src.get("builtin", "")))
+
+
+static func _meta(id: String) -> Dictionary:
+	if id.is_empty():
+		return {}
+	var m: Variant = Library.get_item(id).get("meta", {})
+	return m if m is Dictionary else {}
+
+
+## Size of one texture tile in cells: src.tile_cells, else item.meta.tile_cells, else the image
+## width at its ppc, else the built-in default.
+static func tile_cells(src: Dictionary, fallback: float = 4.0) -> float:
+	var v := Store.f(src.get("tile_cells", 0.0))
+	if v > 0.0:
+		return v
+	var id := str(src.get("asset_id", ""))
+	if not id.is_empty() and MapAssets.kind(id) == "image":
+		v = Store.f(_meta(id).get("tile_cells", 0.0))
+		if v > 0.0:
+			return v
+		var size := MapAssets.image_size(id)
+		if size.x > 0.0:
+			return maxf(0.25, size.x / MapAssets.ppc(id))
+		return fallback
+	var def: Dictionary = BUILTIN.get(str(src.get("builtin", "")), {})
+	return Store.f(def.get("tile_cells", fallback), fallback)
+
+
+## Width of a path in cells: src.width, else item.meta.path_width_cells, else the built-in default.
+static func path_width(src: Dictionary, fallback: float = 1.0) -> float:
+	var v := Store.f(src.get("width", 0.0))
+	if v > 0.0:
+		return v
+	var id := str(src.get("asset_id", ""))
+	if not id.is_empty() and MapAssets.kind(id) == "image":
+		v = Store.f(_meta(id).get("path_width_cells", 0.0))
+		return v if v > 0.0 else fallback
+	var def: Dictionary = BUILTIN.get(str(src.get("builtin", "")), {})
+	return Store.f(def.get("path_width", fallback), fallback)
+
+
+## Seamless grey noise (RGB = three independent octaves) used by the terrain / cave / water shaders.
+static func noise_texture() -> Texture2D:
+	if _noise_tex == null:
+		var size := 8 if DisplayServer.get_name() == "headless" else 256
+		var chans: Array[PackedByteArray] = []
+		for i in 3:
+			chans.append(_noise(900 + i * 17, size, size, [0.02, 0.045, 0.09][i], FastNoiseLite.TYPE_SIMPLEX_SMOOTH, 3))
+		var data := PackedByteArray()
+		data.resize(size * size * 4)
+		for i in size * size:
+			data[i * 4] = chans[0][i]
+			data[i * 4 + 1] = chans[1][i]
+			data[i * 4 + 2] = chans[2][i]
+			data[i * 4 + 3] = 255
+		var img := Image.create_from_data(size, size, false, Image.FORMAT_RGBA8, data)
+		img.generate_mipmaps()
+		_noise_tex = ImageTexture.create_from_image(img)
+	return _noise_tex
+
+# ================================================================ generators (pure, thread-safe)
+
+## Generate the image of a built-in texture (RGBA8, no mipmaps). Pure and deterministic.
+static func generate(key: String) -> Image:
+	var def: Dictionary = BUILTIN.get(key, BUILTIN["blank"])
+	var w := int(def.get("w", 512))
+	var h := int(def.get("h", 512))
+	var out := PackedByteArray()
+	out.resize(w * h * 4)
+	var lut := _lut(def["colors"])
+	match str(def["gen"]):
+		"tiles":
+			_gen_tiles(out, w, h, def, lut)
+		"planks":
+			_gen_planks(out, w, h, def, lut)
+		"cobble":
+			_gen_cobble(out, w, h, def, lut)
+		"bricks":
+			_gen_bricks(out, w, h, def, lut)
+		"shingles":
+			_gen_shingles(out, w, h, def, lut)
+		"thatch":
+			_gen_thatch(out, w, h, def, lut)
+		"wall":
+			_gen_wall(out, w, h, def, lut)
+		"strip":
+			if str(def.get("inner", "ramp")) == "cobble":
+				_gen_cobble(out, w, h, def, lut)
+			else:
+				_gen_ramp(out, w, h, def, lut)
+			_strip_alpha(out, w, h, def)
+		_:
+			_gen_ramp(out, w, h, def, lut)
+	return Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, out)
+
+
+static func _noise(seed: int, w: int, h: int, freq: float, type: int = FastNoiseLite.TYPE_SIMPLEX_SMOOTH, octaves: int = 3, cell_return: int = -1) -> PackedByteArray:
+	var n := FastNoiseLite.new()
+	n.seed = seed
+	n.noise_type = type as FastNoiseLite.NoiseType
+	n.frequency = freq
+	n.fractal_octaves = octaves
+	if type == FastNoiseLite.TYPE_CELLULAR:
+		n.fractal_type = FastNoiseLite.FRACTAL_NONE
+		n.cellular_jitter = 1.0
+		if cell_return >= 0:
+			n.cellular_return_type = cell_return as FastNoiseLite.CellularReturnType
+	var img := n.get_seamless_image(w, h, false, false, 0.2)
+	if img.get_format() != Image.FORMAT_L8:
+		img.convert(Image.FORMAT_L8)
+	return img.get_data()
+
+
+# 256-entry colour ramp as bytes (r, g, b per entry)
+static func _lut(cols: Array) -> PackedByteArray:
+	var out := PackedByteArray()
+	out.resize(768)
+	var n := cols.size()
+	for i in 256:
+		var t := float(i) / 255.0 * float(n - 1)
+		var k := mini(int(t), n - 2)
+		var c := Color(str(cols[k])).lerp(Color(str(cols[k + 1])), t - float(k))
+		out[i * 3] = int(c.r * 255.0)
+		out[i * 3 + 1] = int(c.g * 255.0)
+		out[i * 3 + 2] = int(c.b * 255.0)
+	return out
+
+
+static func _hash(a: int, b: int = 0) -> int:
+	var x := (a * 374761393 + b * 668265263 + 1274126177) & 0x7fffffff
+	x = ((x ^ (x >> 13)) * 1274126177) & 0x7fffffff
+	return (x ^ (x >> 16)) & 0xff
+
+
+static func _put(out: PackedByteArray, o: int, lut: PackedByteArray, v: int, mul: int = 256) -> void:
+	v = clampi(v, 0, 255) * 3
+	out[o] = mini(255, (lut[v] * mul) >> 8)
+	out[o + 1] = mini(255, (lut[v + 1] * mul) >> 8)
+	out[o + 2] = mini(255, (lut[v + 2] * mul) >> 8)
+	out[o + 3] = 255
+
+
+static func _gen_ramp(out: PackedByteArray, w: int, h: int, def: Dictionary, lut: PackedByteArray) -> void:
+	var seed := int(def.get("seed", 1))
+	var a := _noise(seed, w, h, float(def.get("f1", 0.008)), FastNoiseLite.TYPE_SIMPLEX_SMOOTH, 4)
+	var b := _noise(seed + 1, w, h, float(def.get("f2", 0.06)), FastNoiseLite.TYPE_SIMPLEX, 2)
+	var mix := int(clampf(float(def.get("mix", 0.4)), 0.0, 1.0) * 256.0)
+	var cracks := float(def.get("cracks", 0.0))
+	var c := PackedByteArray()
+	if cracks > 0.0:
+		c = _noise(seed + 2, w, h, float(def.get("cell", 0.02)), FastNoiseLite.TYPE_CELLULAR, 1, FastNoiseLite.RETURN_DISTANCE2_SUB)
+	var ck := int(cracks * 256.0)
+	for i in w * h:
+		var v := (a[i] * (256 - mix) + b[i] * mix) >> 8
+		var mul := 256
+		if ck > 0:
+			# cell borders (distance2 - distance ~ 0) become dark cracks
+			var e := mini(255, c[i] * 5)
+			mul = 256 - ((255 - e) * ck >> 8)
+		_put(out, i * 4, lut, v, mul)
+
+
+static func _gen_tiles(out: PackedByteArray, w: int, h: int, def: Dictionary, lut: PackedByteArray) -> void:
+	var seed := int(def.get("seed", 1))
+	var n := int(def.get("tiles", 4))
+	var ts := w / n
+	var grout := maxi(2, ts / 40)
+	var a := _noise(seed, w, h, 0.012, FastNoiseLite.TYPE_SIMPLEX_SMOOTH, 3)
+	var b := _noise(seed + 1, w, h, 0.09, FastNoiseLite.TYPE_SIMPLEX, 2)
+	for y in h:
+		var ty := y % ts
+		var row := y / ts
+		for x in w:
+			var tx := x % ts
+			var d := mini(mini(tx, ty), mini(ts - 1 - tx, ts - 1 - ty))
+			var i := y * w + x
+			var shade := _hash(x / ts + seed, row) - 128
+			var v := 128 + (a[i] - 128) / 2 + (b[i] - 128) / 3 + shade / 3
+			var mul := 256
+			if d < grout:
+				mul = 90
+			elif d < grout * 2:
+				# bevel: light from the top-left
+				mul = 300 if (tx < ty and tx == d) or (ty <= tx and ty == d) else 200
+			_put(out, i * 4, lut, v, mul)
+
+
+static func _gen_planks(out: PackedByteArray, w: int, h: int, def: Dictionary, lut: PackedByteArray) -> void:
+	var seed := int(def.get("seed", 1))
+	var rows := 8
+	var ph := h / rows
+	var grain := _noise(seed, w / 4, h, 0.05, FastNoiseLite.TYPE_SIMPLEX, 3)    # stretched along x
+	var gw := w / 4
+	var tone := _noise(seed + 1, w, h, 0.006, FastNoiseLite.TYPE_SIMPLEX_SMOOTH, 2)
+	for y in h:
+		var row := y / ph
+		var py := y % ph
+		var off := _hash(row, seed) * w / 256
+		for x in w:
+			var i := y * w + x
+			var lx := (x + off) % (w / 2)                  # two planks per row
+			var plank := (x + off) / (w / 2) + row * 7
+			var shade := _hash(plank, seed + 3) - 128
+			var v := 128 + (grain[y * gw + (x / 4)] - 128) * 2 / 3 + (tone[i] - 128) / 3 + shade / 3
+			var mul := 256
+			if py < 2 or lx < 2:
+				mul = 80
+			elif py < 4:
+				mul = 290
+			elif py > ph - 3:
+				mul = 190
+			_put(out, i * 4, lut, v, mul)
+
+
+static func _gen_cobble(out: PackedByteArray, w: int, h: int, def: Dictionary, lut: PackedByteArray) -> void:
+	var seed := int(def.get("seed", 1))
+	var freq := 12.0 / float(w)
+	var edge := _noise(seed, w, h, freq, FastNoiseLite.TYPE_CELLULAR, 1, FastNoiseLite.RETURN_DISTANCE2_SUB)
+	var cellv := _noise(seed, w, h, freq, FastNoiseLite.TYPE_CELLULAR, 1, FastNoiseLite.RETURN_CELL_VALUE)
+	var b := _noise(seed + 1, w, h, 0.1, FastNoiseLite.TYPE_SIMPLEX, 2)
+	for i in w * h:
+		var e := edge[i]
+		var v := 128 + (cellv[i] - 128) / 2 + (b[i] - 128) / 4
+		var mul := 256
+		if e < 26:
+			mul = 70 + e * 4
+		elif e < 70:
+			mul = 180 + (e - 26) * 2
+		else:
+			mul = 268 + mini(40, (e - 70) / 3)
+		_put(out, i * 4, lut, v, mul)
+
+
+static func _gen_bricks(out: PackedByteArray, w: int, h: int, def: Dictionary, lut: PackedByteArray) -> void:
+	var seed := int(def.get("seed", 1))
+	var rows := 8
+	var bh := h / rows
+	var bw := w / 4
+	var b := _noise(seed + 1, w, h, 0.08, FastNoiseLite.TYPE_SIMPLEX, 2)
+	for y in h:
+		var row := y / bh
+		var py := y % bh
+		var off := (bw / 2) if row % 2 == 1 else 0
+		for x in w:
+			var i := y * w + x
+			var lx := (x + off) % bw
+			var shade := _hash(((x + off) / bw) % 4 + row * 5, seed) - 128
+			var v := 128 + (b[i] - 128) / 2 + shade / 2
+			var mul := 256
+			if py < 3 or lx < 3:
+				mul = 120
+			elif py < 5 or lx < 5:
+				mul = 285
+			_put(out, i * 4, lut, v, mul)
+
+
+static func _gen_shingles(out: PackedByteArray, w: int, h: int, def: Dictionary, lut: PackedByteArray) -> void:
+	var seed := int(def.get("seed", 1))
+	var rows := 8
+	var rh := h / rows
+	var tw := w / 8
+	var b := _noise(seed + 1, w, h, 0.07, FastNoiseLite.TYPE_SIMPLEX, 2)
+	for y in h:
+		var row := y / rh
+		var py := y % rh
+		var off := (tw / 2) if row % 2 == 1 else 0
+		for x in w:
+			var i := y * w + x
+			var lx := (x + off) % tw
+			var shade := _hash(((x + off) / tw) % 8 + row * 11, seed) - 128
+			var v := 128 + (b[i] - 128) / 3 + shade / 2
+			# shadow of the row above at the top, lit lower edge
+			var mul := 150 + py * 130 / rh
+			if py < 3:
+				mul = 80
+			elif lx < 2:
+				mul = 110
+			elif py > rh - 4:
+				mul = 300
+			_put(out, i * 4, lut, v, mul)
+
+
+static func _gen_thatch(out: PackedByteArray, w: int, h: int, def: Dictionary, lut: PackedByteArray) -> void:
+	var seed := int(def.get("seed", 1))
+	var rows := 4
+	var rh := h / rows
+	var straw := _noise(seed, w, h / 8, 0.18, FastNoiseLite.TYPE_SIMPLEX, 2)   # stretched along y
+	var sh := h / 8
+	var tone := _noise(seed + 1, w, h, 0.01, FastNoiseLite.TYPE_SIMPLEX_SMOOTH, 2)
+	for y in h:
+		var py := y % rh
+		for x in w:
+			var i := y * w + x
+			var v := 128 + (straw[(y / 8) * w + x] - 128) + (tone[i] - 128) / 3
+			var mul := 170 + py * 110 / rh
+			if py < 4:
+				mul = 95
+			_put(out, i * 4, lut, v, mul)
+
+
+static func _gen_wall(out: PackedByteArray, w: int, h: int, def: Dictionary, lut: PackedByteArray) -> void:
+	var seed := int(def.get("seed", 1))
+	var blocks := int(def.get("blocks", 6))
+	var bw := w / blocks
+	var b := _noise(seed + 1, w, h, 0.07, FastNoiseLite.TYPE_SIMPLEX, 2)
+	var border := maxi(3, h / 9)
+	for y in h:
+		var d := mini(y, h - 1 - y)
+		for x in w:
+			var i := y * w + x
+			var lx := x % bw
+			var shade := _hash(x / bw, seed) - 128
+			var v := 128 + (b[i] - 128) / 2 + shade / 2
+			var mul := 256
+			if d < border:
+				mul = 60
+			elif lx < 2:
+				mul = 120
+			elif d < border * 2:
+				mul = 290 if y < h / 2 else 200
+			_put(out, i * 4, lut, v, mul)
+
+
+# soft, ragged alpha towards the long edges (V = 0 and V = 1)
+static func _strip_alpha(out: PackedByteArray, w: int, h: int, def: Dictionary) -> void:
+	var seed := int(def.get("seed", 1))
+	var n := _noise(seed + 9, w, h, 0.03, FastNoiseLite.TYPE_SIMPLEX, 3)
+	var soft := maxf(0.02, float(def.get("soft", 0.3)))
+	var rag := float(def.get("rag", 0.5)) * soft
+	for y in h:
+		var e := float(mini(y, h - 1 - y)) / float(h) * 2.0      # 0 edge .. 1 centre
+		for x in w:
+			var i := y * w + x
+			var a := (e - 0.03 + (float(n[i]) / 255.0 - 0.5) * rag * 2.0) / soft
+			a = clampf(a, 0.0, 1.0)
+			out[i * 4 + 3] = int(a * a * (3.0 - 2.0 * a) * 255.0)

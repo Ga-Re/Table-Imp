@@ -1,0 +1,11 @@
+{
+	"title": "Verschneiter Pass",
+	"type": "map",
+	"biome": "snow",
+	"author": "Jonas Muster",
+	"license": "CC BY-SA 4.0",
+	"image": "verschneiter-pass.jpg",
+	"link": "https://example.org/pass",
+	"download": "verschneiter-pass.zip",
+	"tags": ["Tag", "Nacht"]
+}
