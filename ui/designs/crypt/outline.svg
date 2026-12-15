@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 44 44">
+  <path d="M5.6 1.6H38.4V5.6H42.4V38.4H38.4V42.4H5.6V38.4H1.6V5.6H5.6Z" fill="none" stroke="#060607" stroke-width="3" stroke-linejoin="miter" stroke-linecap="butt" stroke-opacity="0.8"/>
+  <path d="M5.6 1.6H38.4V5.6H42.4V38.4H38.4V42.4H5.6V38.4H1.6V5.6H5.6Z" fill="none" stroke="#7e7b72" stroke-width="1.1" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M4 11V4H11" fill="none" stroke="#d9d4c2" stroke-width="1" stroke-linejoin="miter" stroke-linecap="butt" stroke-opacity="0.6"/>
+  <g transform="translate(44 0) scale(-1 1)">
+  <path d="M4 11V4H11" fill="none" stroke="#d9d4c2" stroke-width="1" stroke-linejoin="miter" stroke-linecap="butt" stroke-opacity="0.6"/></g>
+  <g transform="translate(0 44) scale(1 -1)">
+  <path d="M4 11V4H11" fill="none" stroke="#d9d4c2" stroke-width="1" stroke-linejoin="miter" stroke-linecap="butt" stroke-opacity="0.6"/></g>
+  <g transform="translate(44 44) scale(-1 -1)">
+  <path d="M4 11V4H11" fill="none" stroke="#d9d4c2" stroke-width="1" stroke-linejoin="miter" stroke-linecap="butt" stroke-opacity="0.6"/></g>
+</svg>

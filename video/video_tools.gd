@@ -122,15 +122,8 @@ static func T(text: String) -> String:
 	var lang := I18n.language
 	_tr_mutex.lock()
 	if _tr_lang != lang:
-		var map := {}
-		var path := "res://video/i18n_%s.gd" % lang
-		if lang != I18n.DEFAULT and ResourceLoader.exists(path):
-			var script: Variant = load(path)
-			if script is GDScript:
-				var data: Variant = (script as GDScript).get_script_constant_map().get("DATA")
-				if data is Dictionary:
-					map = data
-		_tr_map = map
+		# every translation of the language (language package + source catalogs), read once per language
+		_tr_map = I18n.catalog(lang) if lang != I18n.DEFAULT else {}
 		_tr_lang = lang
 	var out := str(_tr_map.get(text, text))
 	_tr_mutex.unlock()

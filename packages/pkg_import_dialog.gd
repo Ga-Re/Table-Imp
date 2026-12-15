@@ -20,6 +20,12 @@ static func open(owner: Node, path: String) -> void:
 	if not bool(p.get("ok", false)):
 		UI.alert(owner, I18n.t("Import package"), I18n.t(str(p.get("error", "This is not a package (not a readable zip file)."))))
 		return
+	if LanguageDialog.is_language_package(p):    # a language package installs into the settings folder, not a campaign
+		LanguageDialog.install_path(owner, path)
+		return
+	if PackDialog.is_app_package(p):             # so do design and icon packages
+		PackDialog.install_path(owner, path)
+		return
 	# wiki stage 8: an installed package in another version (or changed) is an update
 	if not PkgUpdate.installed_for(p).is_empty():
 		var rec := PkgUpdate.installed_for(p)

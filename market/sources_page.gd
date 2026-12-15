@@ -25,6 +25,7 @@ func build() -> void:
 	add_btn = UI.primary(tr("Add source …"), "plus", func() -> void: UI.context_menu(self, [
 		[tr("Website, feed or JSON API …"), "globe", func() -> void: view.call("_add_source")],
 		[tr("GitHub repository …"), "folder-open", add_repo_dialog],
+		[tr("Find package repositories on GitHub …"), "search", find_repos_dialog],
 		[tr("Source file (.json) …"), "file-text", _pick_files],
 	]))
 	add_btn.tooltip_text = tr("Add a website, feed, JSON API, GitHub repository or package index as a source")
@@ -82,6 +83,43 @@ func add_repo_dialog() -> void:
 	var d := UI.dialog(self, tr("Add GitHub repository"), UI.margin(content, 4), func() -> void: add_repo(e.text), tr("Add"), 500)
 	d.register_text_enter(e)
 	e.grab_focus.call_deferred()
+
+
+## Repositories that people marked for Table Imp (GitHub topic), to add with one click.
+func find_repos_dialog() -> void:
+	var rows := UI.vbox([], 6)
+	var status := UI.muted(tr("Looking on GitHub …"), true)
+	var box := UI.vbox([UI.paragraph(tr("Repositories in which people publish Table Imp packages. Adding one makes its packages appear in the marketplace. Look at what you add: the packages come from their authors, not from Table Imp."), "Muted"),
+		status, UI.scroll(rows)], 10)
+	box.custom_minimum_size = UI.sv(620, 420)
+	(box.get_child(2) as Control).size_flags_vertical = Control.SIZE_EXPAND_FILL
+	UI.dialog(self, tr("Package repositories on GitHub"), box, Callable(), tr("Close"), 660, 480)
+	var found: Array = await PkgPublish.find_repositories()
+	if not is_instance_valid(rows):
+		return
+	status.text = tr("No package repositories found (or GitHub is not reachable).") if found.is_empty() else ""
+	var have := {}
+	for r: Dictionary in MarketSources.repos():
+		have["%s/%s" % [r["owner"], r["repo"]]] = true
+	for f: Dictionary in found:
+		var title := UI.label(str(f["repo"]), "Bold")
+		var sub := UI.muted("%s%s★ %d · %s" % [str(f["description"]), " · " if not str(f["description"]).is_empty() else "", int(f["stars"]), str(f["updated"])], true)
+		for l: Label in [title, sub]:
+			l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		var col := UI.vbox([title, sub], 2)
+		col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var add := UI.button(tr("Add"), "plus")
+		var repo := str(f["repo"])
+		if have.has(repo.to_lower()) or have.has(repo):
+			add.text = tr("Added")
+			add.disabled = true
+		add.pressed.connect(func() -> void:
+			add.disabled = true
+			var r: Dictionary = await add_repo(repo)
+			if is_instance_valid(add):
+				add.text = tr("Added") if bool(r.get("ok", false)) else tr("Add")
+				add.disabled = bool(r.get("ok", false)))
+		rows.add_child(UI.hbox([col, UI.icon_button("external-link", tr("Open website"), func() -> void: OS.shell_open("https://github.com/" + repo), 16), add], 8))
 
 
 func add_repo(address: String) -> Dictionary:

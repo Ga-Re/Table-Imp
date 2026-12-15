@@ -270,6 +270,7 @@ func _fill_intro() -> void:
 	var pitch := UI.paragraph(str(doc.get("pitch", "")).strip_edges())
 	pitch.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	if pitch.text.is_empty():
+		pitch.free()                # never shown: free it, or it stays in memory until the app quits
 		pitch = UI.muted(tr("No pitch yet. Describe the campaign in one or two sentences in the settings tab."), true)
 	var facts: Array = []
 	var party := Campaigns.characters_of_campaign(cid).size()

@@ -163,6 +163,35 @@ func _notification(what: int) -> void:
 
 func _exit_tree() -> void:
 	Store.join_tasks()
+	_release_statics()
+
+
+## At exit (App leaves the tree last): let go of the pictures, shaders and themes the classes keep in static variables
+## while the renderer still runs. Otherwise Godot frees them after the renderer and reports them as leaked.
+func _release_statics() -> void:
+	for c: Dictionary in ProjectSettings.get_global_class_list():
+		var path := str(c.get("path", ""))
+		if path.is_empty() or not ResourceLoader.has_cached(path):
+			continue
+		var s := load(path) as GDScript
+		if s == null:
+			continue
+		for p: Dictionary in s.get_property_list():
+			if int(p["usage"]) & PROPERTY_USAGE_SCRIPT_VARIABLE == 0:
+				continue
+			var n := str(p["name"])
+			var v: Variant = s.get(n)
+			if v is Resource:
+				s.set(n, null)
+			elif (v is Dictionary or v is Array) and _holds_resources(v):
+				v.clear()
+
+
+static func _holds_resources(v: Variant, depth: int = 0) -> bool:
+	for x: Variant in ((v as Dictionary).values() if v is Dictionary else v):
+		if x is Resource or (depth < 1 and (x is Dictionary or x is Array) and _holds_resources(x, depth + 1)):
+			return true
+	return false
 
 
 func is_headless() -> bool:

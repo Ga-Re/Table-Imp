@@ -11,7 +11,7 @@ extends RefCounted
 ##  price: {amount, currency} | null, size, version, updated, installed_version,
 ##  audio_preview_url, detail_url, requires_login}
 
-const CONTENT_TYPES := ["map", "token", "object", "tileset", "sound", "music", "light", "pack", "texture", "handout", "frame", "prefab", "theme"]
+const CONTENT_TYPES := ["map", "token", "object", "tileset", "sound", "music", "light", "pack", "texture", "handout", "frame", "prefab", "theme", "timp"]
 const AUDIO_EXTS := ["mp3", "ogg", "wav", "flac", "m4a"]
 const IMAGE_EXTS := ["png", "jpg", "jpeg", "webp", "svg", "bmp", "tga"]
 ## Animated battle maps (library kind "video", converted with ffmpeg on import).

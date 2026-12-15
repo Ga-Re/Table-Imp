@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192">
+  <path d="M5 5H187V187H5Z" fill="none" stroke="#060607" stroke-width="9" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M5 5H187V187H5Z" fill="none" stroke="#7e7b72" stroke-width="6.6" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M5 5H187V187H5Z" fill="none" stroke="#d9d4c2" stroke-width="1" stroke-linejoin="miter" stroke-linecap="butt" stroke-opacity="0.2"/>
+  <path d="M13.6 13.6H178.4V178.4H13.6Z" fill="none" stroke="#9fd08a" stroke-width="0.6" stroke-linejoin="miter" stroke-linecap="butt" stroke-opacity="0.2"/>
+  <path d="M40 1.6V8.4M60 1.6V8.4M80 1.6V8.4M100 1.6V8.4M120 1.6V8.4M140 1.6V8.4" fill="none" stroke="#060607" stroke-width="1.2" stroke-linejoin="miter" stroke-linecap="butt" stroke-opacity="0.9"/>
+  <g transform="translate(192 0) rotate(90)">
+  <path d="M40 1.6V8.4M60 1.6V8.4M80 1.6V8.4M100 1.6V8.4M120 1.6V8.4M140 1.6V8.4" fill="none" stroke="#060607" stroke-width="1.2" stroke-linejoin="miter" stroke-linecap="butt" stroke-opacity="0.9"/></g>
+  <g transform="translate(192 192) rotate(180)">
+  <path d="M40 1.6V8.4M60 1.6V8.4M80 1.6V8.4M100 1.6V8.4M120 1.6V8.4M140 1.6V8.4" fill="none" stroke="#060607" stroke-width="1.2" stroke-linejoin="miter" stroke-linecap="butt" stroke-opacity="0.9"/></g>
+  <g transform="translate(0 192) rotate(270)">
+  <path d="M40 1.6V8.4M60 1.6V8.4M80 1.6V8.4M100 1.6V8.4M120 1.6V8.4M140 1.6V8.4" fill="none" stroke="#060607" stroke-width="1.2" stroke-linejoin="miter" stroke-linecap="butt" stroke-opacity="0.9"/></g>
+  <path d="M2.25 2.25L24.53 5.38M2.25 2.25L21.74 13.5M2.25 2.25L16.1 19.98M2.25 2.25L8.45 23.88M8.93 3.19Q7.46 3.36 8.1 5.62Q6.2 5.55 6.41 7.57Q4.21 7.1 4.11 8.74M14.88 4.02Q13.03 5.27 13.29 8.62Q10.65 9.41 10.1 12.3Q6.88 12.35 5.76 14.51M20.82 4.86Q18.6 7.19 18.49 11.62Q15.09 13.28 13.79 17.03Q9.56 17.6 7.42 20.27" fill="none" stroke="#d9d4c2" stroke-width="0.52" stroke-linejoin="miter" stroke-linecap="butt" stroke-opacity="0.55"/>
+  <path d="M4 11C4 3.2 16 3.2 16 11C16 14 13.3 14.6 13.3 17H6.7C6.7 14.6 4 14 4 11Z" fill="none" stroke="#060607" stroke-width="1.4" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M4 11C4 3.2 16 3.2 16 11C16 14 13.3 14.6 13.3 17H6.7C6.7 14.6 4 14 4 11Z" fill="#d9d4c2"/>
+  <path d="M5.92 11A1.68 1.68 0 1 1 9.28 11A1.68 1.68 0 1 1 5.92 11Z" fill="#060607"/>
+  <path d="M10.72 11A1.68 1.68 0 1 1 14.08 11A1.68 1.68 0 1 1 10.72 11Z" fill="#060607"/>
+  <path d="M10 12.32L10.84 14H9.16Z" fill="#060607"/>
+  <path d="M8.2 15.2V17M10 15.2V17M11.8 15.2V17" fill="none" stroke="#060607" stroke-width="0.6" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <g transform="translate(192 0) scale(-1 1)">
+  <path d="M2.25 2.25L24.53 5.38M2.25 2.25L21.74 13.5M2.25 2.25L16.1 19.98M2.25 2.25L8.45 23.88M8.93 3.19Q7.46 3.36 8.1 5.62Q6.2 5.55 6.41 7.57Q4.21 7.1 4.11 8.74M14.88 4.02Q13.03 5.27 13.29 8.62Q10.65 9.41 10.1 12.3Q6.88 12.35 5.76 14.51M20.82 4.86Q18.6 7.19 18.49 11.62Q15.09 13.28 13.79 17.03Q9.56 17.6 7.42 20.27" fill="none" stroke="#d9d4c2" stroke-width="0.52" stroke-linejoin="miter" stroke-linecap="butt" stroke-opacity="0.55"/>
+  <path d="M4 11C4 3.2 16 3.2 16 11C16 14 13.3 14.6 13.3 17H6.7C6.7 14.6 4 14 4 11Z" fill="none" stroke="#060607" stroke-width="1.4" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M4 11C4 3.2 16 3.2 16 11C16 14 13.3 14.6 13.3 17H6.7C6.7 14.6 4 14 4 11Z" fill="#d9d4c2"/>
+  <path d="M5.92 11A1.68 1.68 0 1 1 9.28 11A1.68 1.68 0 1 1 5.92 11Z" fill="#060607"/>
+  <path d="M10.72 11A1.68 1.68 0 1 1 14.08 11A1.68 1.68 0 1 1 10.72 11Z" fill="#060607"/>
+  <path d="M10 12.32L10.84 14H9.16Z" fill="#060607"/>
+  <path d="M8.2 15.2V17M10 15.2V17M11.8 15.2V17" fill="none" stroke="#060607" stroke-width="0.6" stroke-linejoin="miter" stroke-linecap="butt"/></g>
+  <g transform="translate(0 192) scale(1 -1)">
+  <path d="M2.25 2.25L24.53 5.38M2.25 2.25L21.74 13.5M2.25 2.25L16.1 19.98M2.25 2.25L8.45 23.88M8.93 3.19Q7.46 3.36 8.1 5.62Q6.2 5.55 6.41 7.57Q4.21 7.1 4.11 8.74M14.88 4.02Q13.03 5.27 13.29 8.62Q10.65 9.41 10.1 12.3Q6.88 12.35 5.76 14.51M20.82 4.86Q18.6 7.19 18.49 11.62Q15.09 13.28 13.79 17.03Q9.56 17.6 7.42 20.27" fill="none" stroke="#d9d4c2" stroke-width="0.52" stroke-linejoin="miter" stroke-linecap="butt" stroke-opacity="0.55"/>
+  <path d="M4 11C4 3.2 16 3.2 16 11C16 14 13.3 14.6 13.3 17H6.7C6.7 14.6 4 14 4 11Z" fill="none" stroke="#060607" stroke-width="1.4" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M4 11C4 3.2 16 3.2 16 11C16 14 13.3 14.6 13.3 17H6.7C6.7 14.6 4 14 4 11Z" fill="#d9d4c2"/>
+  <path d="M5.92 11A1.68 1.68 0 1 1 9.28 11A1.68 1.68 0 1 1 5.92 11Z" fill="#060607"/>
+  <path d="M10.72 11A1.68 1.68 0 1 1 14.08 11A1.68 1.68 0 1 1 10.72 11Z" fill="#060607"/>
+  <path d="M10 12.32L10.84 14H9.16Z" fill="#060607"/>
+  <path d="M8.2 15.2V17M10 15.2V17M11.8 15.2V17" fill="none" stroke="#060607" stroke-width="0.6" stroke-linejoin="miter" stroke-linecap="butt"/></g>
+  <g transform="translate(192 192) scale(-1 -1)">
+  <path d="M2.25 2.25L24.53 5.38M2.25 2.25L21.74 13.5M2.25 2.25L16.1 19.98M2.25 2.25L8.45 23.88M8.93 3.19Q7.46 3.36 8.1 5.62Q6.2 5.55 6.41 7.57Q4.21 7.1 4.11 8.74M14.88 4.02Q13.03 5.27 13.29 8.62Q10.65 9.41 10.1 12.3Q6.88 12.35 5.76 14.51M20.82 4.86Q18.6 7.19 18.49 11.62Q15.09 13.28 13.79 17.03Q9.56 17.6 7.42 20.27" fill="none" stroke="#d9d4c2" stroke-width="0.52" stroke-linejoin="miter" stroke-linecap="butt" stroke-opacity="0.55"/>
+  <path d="M4 11C4 3.2 16 3.2 16 11C16 14 13.3 14.6 13.3 17H6.7C6.7 14.6 4 14 4 11Z" fill="none" stroke="#060607" stroke-width="1.4" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M4 11C4 3.2 16 3.2 16 11C16 14 13.3 14.6 13.3 17H6.7C6.7 14.6 4 14 4 11Z" fill="#d9d4c2"/>
+  <path d="M5.92 11A1.68 1.68 0 1 1 9.28 11A1.68 1.68 0 1 1 5.92 11Z" fill="#060607"/>
+  <path d="M10.72 11A1.68 1.68 0 1 1 14.08 11A1.68 1.68 0 1 1 10.72 11Z" fill="#060607"/>
+  <path d="M10 12.32L10.84 14H9.16Z" fill="#060607"/>
+  <path d="M8.2 15.2V17M10 15.2V17M11.8 15.2V17" fill="none" stroke="#060607" stroke-width="0.6" stroke-linejoin="miter" stroke-linecap="butt"/></g>
+</svg>

@@ -414,6 +414,12 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_VISIBILITY_CHANGED and is_inside_tree():
 		_refresh_continuous()
 		_invalidate(D_CULL)
+	elif what == NOTIFICATION_PREDELETE:
+		# nodes that are moved between layers can be out of the tree right now (e.g. a map without a ground layer):
+		# they are not freed with the view, so free them here
+		for n: Node in [_ground_extra, _ghost]:
+			if is_instance_valid(n) and n.get_parent() == null:
+				n.free()
 
 
 func _key() -> String:

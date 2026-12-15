@@ -16,7 +16,7 @@ const MAX_FILE_BYTES := 64 * 1024 * 1024
 const MAX_TOTAL_BYTES := 768 * 1024 * 1024
 const MAX_JSON_BYTES := 8 * 1024 * 1024
 const FOLDERS := ["monsters", "npcs", "characters", "roll_tables", "encounter_tables", "travel", "media",
-	"world", "pages", "world_maps", "maps", "campaign", "notes", "designs", "calendars"]           # wiki stage 7
+	"world", "pages", "world_maps", "maps", "campaign", "notes", "designs", "calendars", "language", "look", "icons"]           # wiki stage 7; language, look, icons: app shell
 
 
 ## Write a package. files: {relative path: PackedByteArray | String}. -> "" or an English error.
@@ -44,6 +44,20 @@ static func _put(zp: ZIPPacker, rel: String, bytes: PackedByteArray) -> String:
 
 ## Read a package: {ok, error (English), manifest, files: {rel: PackedByteArray}} – only safe, known paths.
 static func read(path: String) -> Dictionary:
+	# the sizes the zip declares are checked BEFORE anything is unpacked: a tiny file must not unpack into gigabytes
+	var sizes := LibImport.zip_entry_sizes(path)
+	if sizes.is_empty() and FileAccess.file_exists(path):
+		var zcheck := ZIPReader.new()
+		if zcheck.open(path) == OK:
+			zcheck.close()
+			return {"ok": false, "error": "The package cannot be read safely (an unusual zip file)."}
+	var declared := 0
+	for n: Variant in sizes:
+		declared += int(sizes[n])
+		if int(sizes[n]) > MAX_FILE_BYTES:
+			return {"ok": false, "error": "A file in the package is too big."}
+	if declared > MAX_TOTAL_BYTES:
+		return {"ok": false, "error": "The package is too big."}
 	var zr := ZIPReader.new()
 	if zr.open(path) != OK:
 		return {"ok": false, "error": "This is not a package (not a readable zip file)."}

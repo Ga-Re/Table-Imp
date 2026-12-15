@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="52" height="52" viewBox="0 0 52 52">
+  <path d="M6.4 2.4H45.6A4 4 0 0 1 49.6 6.4V45.6A4 4 0 0 1 45.6 49.6H6.4A4 4 0 0 1 2.4 45.6V6.4A4 4 0 0 1 6.4 2.4Z" fill="#141a3c"/>
+  <path d="M6.4 2.4H45.6A4 4 0 0 1 49.6 6.4V45.6A4 4 0 0 1 45.6 49.6H6.4A4 4 0 0 1 2.4 45.6V6.4A4 4 0 0 1 6.4 2.4Z" fill="none" stroke="#c9b06a" stroke-width="1" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M5.4 2L5.93 4.87L8.8 5.4L5.93 5.93L5.4 8.8L4.87 5.93L2 5.4L4.87 4.87Z" fill="#fff3c4"/>
+  <g transform="translate(52 0) scale(-1 1)">
+  <path d="M5.4 2L5.93 4.87L8.8 5.4L5.93 5.93L5.4 8.8L4.87 5.93L2 5.4L4.87 4.87Z" fill="#fff3c4"/></g>
+  <g transform="translate(0 52) scale(1 -1)">
+  <path d="M5.4 2L5.93 4.87L8.8 5.4L5.93 5.93L5.4 8.8L4.87 5.93L2 5.4L4.87 4.87Z" fill="#fff3c4"/></g>
+  <g transform="translate(52 52) scale(-1 -1)">
+  <path d="M5.4 2L5.93 4.87L8.8 5.4L5.93 5.93L5.4 8.8L4.87 5.93L2 5.4L4.87 4.87Z" fill="#fff3c4"/></g>
+</svg>

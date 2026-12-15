@@ -11,6 +11,11 @@ const MIN_W := 1100
 const MIN_H := 680
 ## Global overlay controls (full-rect, above the views, below the toasts). Modules append their script.
 const OVERLAYS := ["res://dice/dice_tray.gd"]
+## App.set_continuous key while the sidebar animates.
+const SIDEBAR_ANIM_KEY := "sidebar_anim"
+## While animating, the title next to the logo and the texts of the entries show only from this sidebar width on
+## (logical px); below it they would be clipped to nothing anyway.
+const SIDEBAR_TEXT_MIN_W := 80.0
 
 var _views: Dictionary = {}              # id -> Control
 var _nav_buttons: Dictionary = {}        # id -> Button
@@ -66,6 +71,7 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(_on_window_resized)
 	_on_window_resized(false)
 	_on_navigate(str(App.get_setting("last_view", "dashboard")), {})
+	StartChecks.run.call_deferred()          # once per app start: missing language/design, updates
 
 
 func _build() -> void:
@@ -83,6 +89,9 @@ func _build() -> void:
 	var side := UI.vbox([], 2)
 	var brand := UI.hbox([UI.icon_rect("dices", 22, AppTheme.ACCENT)], 10)
 	_title_label = UI.label("Table Imp", "H3")
+	# clipped and filling the row: no minimum width, so the sidebar can animate below the width of the title
+	_title_label.clip_text = true
+	_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	brand.add_child(_title_label)
 	_brand = brand
 	_brand_margin = UI.margin(brand, 0, 8, 10)
@@ -117,6 +126,7 @@ func _build() -> void:
 	# downloads indicator (jumps to the marketplace downloads tab)
 	_dl_badge = UI.label("", "Small")
 	_dl_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_dl_badge.clip_text = true                  # like the title: never wider than the animated sidebar
 	_dl_badge.visible = false
 	side.add_child(_dl_badge)
 	for b in bottom:
@@ -202,16 +212,43 @@ func _apply_sidebar(animate: bool) -> void:
 	if _sidebar_tween != null and _sidebar_tween.is_valid():
 		_sidebar_tween.kill()
 	if not animate or App.is_headless():
+		App.set_continuous(SIDEBAR_ANIM_KEY, false)
 		_sidebar.custom_minimum_size.x = target
 		_sidebar_labels(not collapsed)
 		return
-	# Labels are shown while the bar is wide enough: on expand first, on collapse at the end.
+	# Labels are shown while the bar is wide enough: on expand first, on collapse at the end (the layout of the
+	# entries: icons left or centred). In between _set_sidebar_width keeps them from holding the bar wider.
 	if not collapsed:
 		_sidebar_labels(true)
+	_set_sidebar_width(_sidebar.custom_minimum_size.x)
+	# Low-processor mode adds a sleep after every frame: steady frames only while the app draws continuously.
+	App.set_continuous(SIDEBAR_ANIM_KEY, true)
 	_sidebar_tween = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	_sidebar_tween.tween_property(_sidebar, "custom_minimum_size:x", target, 0.2)
+	_sidebar_tween.tween_method(_set_sidebar_width, _sidebar.custom_minimum_size.x, target, 0.2)
 	if collapsed:
 		_sidebar_tween.tween_callback(_sidebar_labels.bind(false))
+	_sidebar_tween.tween_callback(App.set_continuous.bind(SIDEBAR_ANIM_KEY, false))
+
+
+## One animation step. Even clipped, the title row (logo, gap, title) and an entry with text (icon, gap, text) are
+## wider than the collapsed bar: the bar stopped there and jumped at the end. So below SIDEBAR_TEXT_MIN_W the title
+## is hidden and the entries lose their text (the icons stay where they are).
+func _set_sidebar_width(w: float) -> void:
+	_sidebar.custom_minimum_size.x = w
+	var show := w >= UI.s(SIDEBAR_TEXT_MIN_W)
+	_title_label.visible = show
+	for id in _nav_buttons:
+		var b: Button = _nav_buttons[id]
+		var text := str(b.get_meta("title")) if show else ""
+		if b.text != text:
+			b.text = text
+
+
+func _exit_tree() -> void:
+	# freed mid-animation (shell rebuilt for a language or design switch): don't leave the app drawing continuously
+	if _sidebar_tween != null and _sidebar_tween.is_valid():
+		_sidebar_tween.kill()
+		App.set_continuous(SIDEBAR_ANIM_KEY, false)
 
 
 func _sidebar_labels(show: bool) -> void:
@@ -231,14 +268,19 @@ func _sidebar_labels(show: bool) -> void:
 
 # ---------------------------------------------------------------- first start
 
-## Shown instead of the shell until a workspace folder is confirmed (App.configured == false).
+## The path typed on the welcome page: kept while the page is built anew for another language or design.
+static var _welcome_path := ""
+
+
+## Shown instead of the shell until a workspace folder is confirmed (App.configured == false): language, design and
+## workspace folder on one page.
 func _build_welcome() -> void:
 	var bg := ColorRect.new()
 	bg.color = AppTheme.BG
 	add_child(UI.full_rect(bg))
 
 	var suggestion := App.default_workspace()
-	var path_edit := UI.line_edit("", suggestion)
+	var path_edit := UI.line_edit("", _welcome_path if not _welcome_path.is_empty() else suggestion)
 	path_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var hint := UI.muted("", true)
 	var update_hint := func(_t: String = "") -> void:
@@ -258,17 +300,19 @@ func _build_welcome() -> void:
 		else:
 			hint.text = tr("The folder will be created.")
 	path_edit.text_changed.connect(update_hint)
+	path_edit.text_changed.connect(func(t: String) -> void: _welcome_path = t)
 	update_hint.call()
 
 	var choose := UI.button(tr("Choose folder …"), "folder-open", func() -> void:
 		UI.pick_file(self, func(p: String) -> void:
 			path_edit.text = p
+			_welcome_path = p
 			update_hint.call(), "dir", [], tr("Choose workspace folder")))
 	var reset := UI.icon_button("rotate-ccw", tr("Use the suggested folder"), func() -> void:
 		path_edit.text = suggestion
 		update_hint.call())
 
-	var lang := UI.option(I18n.LANGUAGES, App.language(), func(v: Variant) -> void: App.set_language(str(v)))
+	var lang := UI.option(I18n.languages(), App.language(), func(v: Variant) -> void: App.set_language(str(v)))
 
 	var start := UI.primary(tr("Get started"), "arrow-right", func() -> void:
 		var p := path_edit.text.strip_edges()
@@ -293,7 +337,14 @@ func _build_welcome() -> void:
 		UI.hbox([UI.icon_rect("dices", 34, AppTheme.ACCENT), UI.h1(tr("Welcome to Table Imp"))], 14),
 		UI.muted(tr("Your tool for running in-person games: campaigns, maps, assets, notes and a player display with fog of war."), true),
 		UI.sep(),
-		UI.form_row(tr("Language"), lang, 110),
+		UI.form_row(tr("Language"), UI.hbox([lang, UI.button(tr("More languages …"), "globe", func() -> void:
+			LanguageDialog.open(self, func() -> void:
+				if is_instance_valid(lang):
+					UI.option_set_items(lang, I18n.languages(), App.language())))], 8), 110),
+		UI.sep(),
+		UI.h3(I18n.t("Design##look")),
+		_welcome_designs(),
+		UI.muted(tr("You can change the design and the accent colour later in the settings."), true),
 		UI.sep(),
 		UI.h3(tr("Where should your workspace folder be?")),
 		UI.muted(tr("All campaigns, maps, assets and notes are stored there as ordinary files (JSON, Markdown, images, audio). You can place the folder in iCloud Drive, Dropbox or similar, and change it later in the settings."), true),
@@ -301,10 +352,42 @@ func _build_welcome() -> void:
 		hint,
 		UI.hbox([UI.spacer(), start]),
 	], 14), 14), "Card")
-	card.custom_minimum_size.x = UI.s(680)
+	card.custom_minimum_size.x = UI.s(760)
 	var center := CenterContainer.new()
 	center.add_child(card)
 	add_child(UI.full_rect(center))
+
+## Small pictures of the built-in designs; a click switches to it (the page is built anew in it).
+func _welcome_designs() -> Control:
+	var row := UI.flow([], 10)
+	for c: Array in AppLooks.choices():
+		var look := str(c[1])
+		if look.begins_with("file:") or look.begins_with("folder:"):
+			continue
+		var pic := TextureRect.new()
+		pic.custom_minimum_size = UI.sv(128, 78)
+		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		var l := UI.label(str(c[0]), "Small")
+		l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		var on := look == AppLooks.current
+		var tile := UI.panel(UI.margin(UI.vbox([pic, l], 4), 4), "")
+		tile.add_theme_stylebox_override("panel", AppTheme.frame(AppTheme.SURFACE3 if on else AppTheme.SURFACE2, 8, AppTheme.ACCENT if on else AppTheme.BORDER, 2 if on else 1, 4, 4))
+		tile.mouse_filter = Control.MOUSE_FILTER_STOP
+		tile.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		tile.gui_input.connect(func(e: InputEvent) -> void:
+			var mb := e as InputEventMouseButton
+			if mb != null and mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT and look != AppLooks.current:
+				LookChoice.choose_look(self, look))
+		row.add_child(tile)
+		DesignPreview.request(self, look, func(t: Texture2D) -> void:
+			if is_instance_valid(pic):
+				pic.texture = t)
+	var more := UI.button(tr("More designs …"), "download", func() -> void: PackDialog.open(self, "look"))
+	more.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(more)
+	return row
+
 
 ## Write probe for the welcome hint (only for existing folders; never creates one).
 static func _dir_writable(p: String) -> bool:

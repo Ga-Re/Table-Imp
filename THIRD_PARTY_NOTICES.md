@@ -13,6 +13,18 @@ Copyright (c) 2014-present Godot Engine contributors; (c) 2007-2014 Juan Liniets
 The interface icons (`ui/icon_data.gd`) are from [Lucide](https://lucide.dev), ISC License – see `ui/ICONS_LICENSE.txt`.
 Portions of Lucide are (c) Cole Bemis 2013-2022 as part of Feather (MIT).
 
+## Phosphor icons
+
+The icon packages `official-packages/icons-phosphor-*.timp` (made from `tools/icons/phosphor-*.json` by
+`tools/fetch_phosphor.py`) contain icons of [Phosphor Icons](https://phosphoricons.com), MIT License,
+Copyright (c) 2023 Phosphor Icons. The license text is inside each package.
+
+## Fonts of the design packages
+
+The design packages carry their heading fonts with the SIL Open Font License 1.1 text next to them
+(`tools/designs/fonts/<family>/OFL.txt`): IM FELL English SC (Igino Marini), Rajdhani (Indian Type Foundry),
+Almendra (Ana Sanfelippo), Pirata One (Rodrigo Fuenzalida, Nicolas Massi), Alegreya SC (Huerta Tipográfica), Cinzel (Natanael Gama), Metamorphous (James Grieshaber), Inter (Rasmus Andersson), Orbitron (Matt McInerney). They come from the Google Fonts repository.
+
 ## System Reference Document 5.2.1
 
 `gen/data/srd_magic_items.json` contains magic item names, categories and rarities:

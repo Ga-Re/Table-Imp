@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="32" viewBox="0 0 160 32">
+  <path d="M30 8H6L13 16L6 24H30Z" fill="#ddd0b0"/>
+  <path d="M30 8H6L13 16L6 24H30Z" fill="none" stroke="#7a5a35" stroke-width="1.1" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M30 24L22 29V24Z" fill="#7a5a35" fill-opacity="0.55"/>
+  <path d="M30 24L22 29V24" fill="none" stroke="#7a5a35" stroke-width="0.9" stroke-linejoin="round" stroke-linecap="round"/>
+  <g transform="translate(160 0) scale(-1 1)">
+  <path d="M30 8H6L13 16L6 24H30Z" fill="#ddd0b0"/>
+  <path d="M30 8H6L13 16L6 24H30Z" fill="none" stroke="#7a5a35" stroke-width="1.1" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M30 24L22 29V24Z" fill="#7a5a35" fill-opacity="0.55"/>
+  <path d="M30 24L22 29V24" fill="none" stroke="#7a5a35" stroke-width="0.9" stroke-linejoin="round" stroke-linecap="round"/></g>
+  <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f7f0de" stop-opacity="1.0"/><stop offset="1" stop-color="#eee4ca" stop-opacity="1.0"/></linearGradient></defs>
+  <path d="M22 3H138V29H22Z" fill="url(#g)"/>
+  <path d="M22 3H138V29H22Z" fill="none" stroke="#7a5a35" stroke-width="1.3" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M24 6.2H136M24 25.8H136" fill="none" stroke="#7a5a35" stroke-width="0.6" stroke-linejoin="miter" stroke-linecap="butt" stroke-opacity="0.5"/>
+</svg>

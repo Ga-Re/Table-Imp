@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="70" height="30" viewBox="0 0 70 30">
+  <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#222d24" stop-opacity="1.0"/><stop offset="1" stop-color="#18211a" stop-opacity="1.0"/></linearGradient></defs>
+  <path d="M14.8 1.8H55.2A13 13 0 0 1 68.2 14.8V15.2A13 13 0 0 1 55.2 28.2H14.8A13 13 0 0 1 1.8 15.2V14.8A13 13 0 0 1 14.8 1.8Z" fill="url(#g)"/>
+  <path d="M14.8 1.8H55.2A13 13 0 0 1 68.2 14.8V15.2A13 13 0 0 1 55.2 28.2H14.8A13 13 0 0 1 1.8 15.2V14.8A13 13 0 0 1 14.8 1.8Z" fill="none" stroke="#090b08" stroke-width="3.4" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M14.8 1.8H55.2A13 13 0 0 1 68.2 14.8V15.2A13 13 0 0 1 55.2 28.2H14.8A13 13 0 0 1 1.8 15.2V14.8A13 13 0 0 1 14.8 1.8Z" fill="none" stroke="#8b6a42" stroke-width="1.6" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M7 15A2 2 0 1 1 11 15A2 2 0 1 1 7 15Z" fill="#0f1a08" fill-opacity="0.35"/>
+  <g transform="translate(70 0) scale(-1 1)">
+  <path d="M7 15A2 2 0 1 1 11 15A2 2 0 1 1 7 15Z" fill="#0f1a08" fill-opacity="0.35"/></g>
+</svg>

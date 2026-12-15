@@ -20,6 +20,15 @@ const BUILTIN: Array = [
 	["elf", "res://ui/designs/elf"],
 	["arcane", "res://ui/designs/arcane"],
 	["gnome", "res://ui/designs/gnome"],
+	["parchment", "res://ui/designs/parchment"],
+	["scifi", "res://ui/designs/scifi"],
+	["grove", "res://ui/designs/grove"],
+	["infernal", "res://ui/designs/infernal"],
+	["nautical", "res://ui/designs/nautical"],
+	["celestial", "res://ui/designs/celestial"],
+	["crypt", "res://ui/designs/crypt"],
+	["minimal", "res://ui/designs/minimal"],
+	["cyberpunk", "res://ui/designs/cyberpunk"],
 	["contrast", "High contrast", {"bg": "#000000", "surface": "#0b0b0d", "surface2": "#141418", "surface3": "#24242b", "border": "#5c5c68", "text": "#ffffff", "muted": "#cfcfd8", "faint": "#a0a0ac", "accent": "#ffcf40", "accent_dim": "#a8862a", "on_accent": "#000000"}, {"paper": "#ffffff", "paper_border": "#000000", "ink": "#000000", "ink_accent": "#402000", "backdrop": "#000000"}],
 ]
 ## Offered accent colours ("" = the design's own).
@@ -42,11 +51,19 @@ static func _name(v: Variant, fallback: String) -> String:
 	return str(v) if v != null and not str(v).is_empty() else fallback
 
 
-## [[label, id]]: built-in looks, then the files.
+## [[label, id]]: the designs that can be used now (built in, installed as a package), then the user's own files.
 static func choices() -> Array:
 	var out: Array = []
-	for b: Array in BUILTIN:
+	var seen := {}
+	for b0: Array in BUILTIN:
+		var b := _builtin(str(b0[0]))
+		if b.is_empty():
+			continue                         # a design package that is not installed
+		seen[b[0]] = true
 		out.append([_name(_builtin_doc(b).get("name"), str(b[0])) if b.size() == 2 else I18n.t(str(b[1])), b[0]])
+	for p: Dictionary in LookPacks.installed():
+		if not seen.has(str(p["id"])):
+			out.append([str(p["name"]), str(p["id"])])
 	if DirAccess.dir_exists_absolute(dir()):
 		for f in DirAccess.get_files_at(dir()):
 			if f.get_extension().to_lower() == "json":
@@ -61,11 +78,31 @@ static func choices() -> Array:
 	return out
 
 
+## [id, folder] of a design that comes with the app or is installed as a package, [id, name, colours, tv] of a built-in
+## colour scheme; [] = not available. Only the standard design is in the app itself: the others are in the source project
+## (development) or installed from their package (same id, so a chosen design stays chosen).
 static func _builtin(id: String) -> Array:
 	for b: Array in BUILTIN:
 		if b[0] == id:
+			if b.size() == 2 and not FileAccess.file_exists(str(b[1]).path_join("design.json")):
+				var f := LookPacks.folder_of(id)
+				return [id, f] if not f.is_empty() else []
 			return b
-	return []
+	if id.is_empty() or id.contains(":"):
+		return []
+	var own := LookPacks.folder_of(id)
+	return [id, own] if not own.is_empty() else []
+
+
+## A design that was chosen but is not there now (e.g. after an update, before its package is installed).
+static func missing() -> String:
+	var want := str(App.get_setting("look", "standard"))
+	if want == current or want.contains(":") or FORMER.has(want):
+		return ""
+	for b: Array in BUILTIN:
+		if b[0] == want:
+			return want if _builtin(want).is_empty() else ""
+	return ""
 
 
 static func _builtin_doc(b: Array) -> Dictionary:
@@ -252,17 +289,22 @@ static func apply(id: String) -> void:
 	AppTheme.SUCCESS = _col(colors, "success")
 	AppTheme.WARNING = _col(colors, "warning")
 	AppTheme.INFO = _col(colors, "info")
+	var own_icons: Variant = doc.get("icons")         # a scheme's own icon style (kept when it borrows frames)
 	if not (doc.get("parts") is Dictionary) and design != "none":
-		# a colour scheme in the frames of a built-in design; its inks follow the scheme
+		# a colour scheme in the frames of a built-in design; its inks follow the scheme, the icons are its own or the frames'
 		var frames := _builtin(design) if _builtin(design).size() == 2 else _builtin("standard")
 		var base := _builtin_doc(frames)
-		doc = {"parts": base.get("parts", {}), "heading": base.get("heading", {}), "radius": base.get("radius", -1.0)}
+		doc = {"parts": base.get("parts", {}), "heading": base.get("heading", {}), "radius": base.get("radius", -1.0),
+			"icons": own_icons if own_icons is Dictionary else base.get("icons", {})}
 		folder = str(frames[1])
 		doc["palette"] = base.get("palette", {})
 	var lv := str(App.settings.get("ornament", "full"))
 	AppDesign.level = lv if lv in ["full", "light", "off"] else "full"
 	AppDesign.use(doc if doc.get("parts") is Dictionary else {}, folder)
+	if doc.get("icons") is Dictionary:
+		AppDesign.icon_style = doc["icons"]
 	UI.clear_drawn()
+	IconPacks.refresh()
 	tv = TV_STANDARD.duplicate()
 	for k: String in tv:
 		if Color.html_is_valid(str(tv_colors.get(k, ""))):

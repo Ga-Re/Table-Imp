@@ -18,10 +18,11 @@ const TYPE_WORDS := {
 	"music": ["music", "musik"],
 	"light": ["light", "lights", "licht"],
 	"pack": ["pack", "packs", "bundle", "paket"],
+	"timp": ["timp", "table imp", "table-imp", "table imp package", "table imp packages"],
 }
 ## Content type -> label in details and the source dialog (translated at display).
 const TYPE_LABELS := {"map": "Maps", "texture": "Textures & terrain", "tileset": "Tilesets", "object": "Assets", "token": "Characters & tokens",
-	"handout": "Handouts & paper", "frame": "Token frames & icons", "prefab": "Rooms & buildings", "theme": "App looks", "sound": "Sounds", "music": "Music", "light": "Lights", "pack": "Packs"}
+	"handout": "Handouts & paper", "frame": "Token frames & icons", "prefab": "Rooms & buildings", "theme": "App looks", "sound": "Sounds", "music": "Music", "light": "Lights", "pack": "Packs", "timp": "Table Imp packages"}
 ## Left rail: [key, label, icon, content types]. "galleries" is special (sources, not packages).
 const CATEGORIES: Array = [
 	["maps", "Maps", "map", ["map"]],
@@ -30,6 +31,7 @@ const CATEGORIES: Array = [
 	["characters", "Characters & tokens", "users", ["token"]],
 	["designs", "Designs", "palette", ["handout", "frame", "prefab", "theme"]],
 	["audio", "Sounds & music", "music", ["sound", "music"]],
+	["packages", "Table Imp packages", "package", ["timp"]],
 	["galleries", "Galleries", "image", []],
 ]
 ## Biome -> [label, words that point to it (title / tags, whole words, English and German)].

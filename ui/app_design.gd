@@ -18,6 +18,7 @@ const CALM_VIEWS := ["play", "map_editor", "asset_editor"]
 static var parts: Dictionary = {}
 static var inks: Dictionary = {}
 static var heading: Dictionary = {}
+static var icon_style: Dictionary = {}   # how the design draws the built-in icons (IconPacks.styled)
 static var folder := ""                  # pictures of a design package
 static var level := "full"
 static var radius := -1.0                # corners of the plain boxes next to the drawn ones (-1 = as asked)
@@ -29,6 +30,7 @@ static func clear() -> void:
 	parts = {}
 	inks = {}
 	heading = {}
+	icon_style = {}
 	folder = ""
 	radius = -1.0
 	_cache.clear()
@@ -43,6 +45,7 @@ static func use(doc: Dictionary, p_folder: String = "") -> void:
 	_load_drawings(doc.get("palette"))
 	radius = Store.f(doc.get("radius", -1.0), -1.0) if not parts.is_empty() else -1.0
 	heading = doc["heading"] if doc.get("heading") is Dictionary else {}
+	icon_style = doc["icons"] if doc.get("icons") is Dictionary else {}
 	for k: String in ["line", "line_hi", "dark", "fill", "fill_hi", "title"]:
 		var v := str((doc.get("inks", {}) as Dictionary).get(k, "")) if doc.get("inks") is Dictionary else ""
 		inks[k] = Color.html(v) if Color.html_is_valid(v) else _own_ink(k)
@@ -393,7 +396,15 @@ static func heading_font(base: Font) -> Font:
 		if own.load_dynamic_font(folder.path_join(file)) == OK:
 			own.fallbacks = [base]
 			_cache["font"] = own
-			return own
+			# a variable font: draw it in the weight the design asks for
+			var wght := TextServerManager.get_primary_interface().name_to_tag("wght")
+			if heading.has("weight") and own.get_supported_variation_list().has(wght):
+				var v := FontVariation.new()
+				v.base_font = own
+				v.variation_opentype = {wght: clampi(Store.i(heading["weight"], 400), 100, 900)}
+				v.fallbacks = [base]
+				_cache["font"] = v
+			return _cache["font"]
 	var have := OS.get_system_fonts()
 	var f: SystemFont = null
 	for n: Variant in names:

@@ -415,4 +415,8 @@ const DATA := {
 	"The picture could not be placed in the Notion page.": "Das Bild konnte nicht in die Notion-Seite eingefügt werden.",
 	"The picture file is missing locally.": "Die Bilddatei fehlt lokal.",
 	"✓ picture links repaired: %s": "✓ Bildverweise repariert: %s",
+	# GitHub connection for notes (app shell step 4)
+	"A classic token only reaches public repositories, so it does not work for a private notes repository.": "Ein klassisches Token erreicht nur öffentliche Repositorys und funktioniert daher nicht für ein privates Notizen-Repository.",
+	"A fine-grained token works when it may write to the notes repository.": "Ein fein abgestuftes Token funktioniert, wenn es in das Notizen-Repository schreiben darf.",
+	"Table Imp is connected to GitHub as %s. Use that token for the notes too?": "Table Imp ist als %s mit GitHub verbunden. Dieses Token auch für die Notizen verwenden?",
 }

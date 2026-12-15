@@ -16,7 +16,8 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(os.path.dirname(HERE), "ui", "designs")
-DESIGNS = ["standard", "dwarf", "elf", "arcane", "gnome"]
+DESIGNS = ["standard", "dwarf", "elf", "arcane", "gnome", "parchment", "scifi", "grove", "infernal", "nautical", "celestial", "crypt", "minimal", "cyberpunk"]
+FONTS = os.path.join(HERE, "designs", "fonts")      # tools/fetch_fonts.py
 ORDER = ["card", "card.light", "plate", "tile", "cell", "outline", "inset", "popup", "badge", "sidebar", "window", "window_mid", "button", "primary", "danger", "input", "nav", "tool", "chip", "tab"]
 KEEP = '[remap]\n\nimporter="keep"\n'          # Godot exports the picture as it is instead of turning it into a texture
 
@@ -59,6 +60,15 @@ def write(d):
             palette[name], taken[h] = h, name
         return palette[name]
 
+    font = d.pop("font", None)                  # (family folder, file[, name in the design]): a heading font with its licence (SIL OFL)
+    if font:
+        fam, src = font[0], font[1]
+        file = font[2] if len(font) > 2 else src
+        shutil.copy(os.path.join(FONTS, fam, src), os.path.join(folder, file))
+        shutil.copy(os.path.join(FONTS, fam, "OFL.txt"), os.path.join(folder, fam + "-OFL.txt"))
+        with open(os.path.join(folder, file + ".import"), "w", encoding="utf-8") as fh:
+            fh.write(KEEP)
+        d.setdefault("heading", {})["file"] = file
     d["parts"] = dict(sorted(d["parts"].items(), key=lambda x: ORDER.index(x[0]) if x[0] in ORDER else 99))
     for name, p in d["parts"].items():
         w, h = p["size"]

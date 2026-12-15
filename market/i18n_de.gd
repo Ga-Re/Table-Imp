@@ -650,4 +650,12 @@ const DATA := {
 	"Other worlds & space": "Andere Welten & Weltraum",
 	# 7z / RAR
 	"unpacking …": "wird entpackt …",
+	# package repositories (app shell step 4)
+	"Find package repositories on GitHub …": "Paket-Repositorys auf GitHub finden …",
+	"Looking on GitHub …": "Suche auf GitHub …",
+	"Repositories in which people publish Table Imp packages. Adding one makes its packages appear in the marketplace. Look at what you add: the packages come from their authors, not from Table Imp.": "Repositorys, in denen Leute Table-Imp-Pakete veröffentlichen. Fügst du eines hinzu, erscheinen seine Pakete im Marktplatz. Schau dir an, was du hinzufügst: Die Pakete stammen von ihren Autoren, nicht von Table Imp.",
+	"Package repositories on GitHub": "Paket-Repositorys auf GitHub",
+	"No package repositories found (or GitHub is not reachable).": "Keine Paket-Repositorys gefunden (oder GitHub ist nicht erreichbar).",
+	"Added": "Hinzugefügt",
+	"Table Imp packages": "Table-Imp-Pakete",
 }

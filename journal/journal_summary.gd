@@ -180,13 +180,9 @@ static var _headings: Dictionary = {}
 static func next_time_headings() -> Dictionary:
 	if _headings.is_empty():
 		_headings["notes for next time"] = true
-		for l: Array in I18n.LANGUAGES:
-			var path := "res://journal/i18n_%s.gd" % str(l[1])
-			if not ResourceLoader.exists(path):
-				continue
-			var script: Variant = load(path)
-			var data: Variant = (script as GDScript).get_script_constant_map().get("DATA") if script is GDScript else null
-			if data is Dictionary and (data as Dictionary).has("Notes for next time"):
+		for l: Array in I18n.languages():
+			var data := I18n.catalog(str(l[1]))
+			if data.has("Notes for next time"):
 				_headings[str(data["Notes for next time"]).strip_edges().to_lower()] = true
 	var out := _headings.duplicate()
 	out[I18n.t("Notes for next time").strip_edges().to_lower()] = true

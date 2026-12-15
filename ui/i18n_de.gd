@@ -131,4 +131,7 @@ const DATA := {
 	"Forest green": "Waldgrün",
 	# wiki: sections only the GM sees
 	"Only for you": "Nur für dich",
+	# design preview
+	"A fortress town above the ferry.": "Eine Festungsstadt über der Fähre.",
+	"Start": "Start",
 }

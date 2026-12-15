@@ -388,7 +388,22 @@ func _build_github(cfg: Dictionary) -> void:
 	_form.add_child(UI.form_row(tr("Branch"), _text("branch", str(cfg.get("branch", "")), tr("empty = default branch")), 130))
 	_form.add_child(UI.form_row(tr("Folder in the repository"), _text("dir", str(cfg.get("dir", "")), tr("empty = whole repository")), 130))
 	_form.add_child(UI.form_row(tr("Access token"), _secret("token", str(cfg.get("token", "")), "github_pat_…"), 130))
+	if str(cfg.get("token", "")).is_empty() and GitHubAccount.connected():
+		_offer_account.call_deferred()
 	_form.add_child(UI.muted(tr("How to set it up:\n1. Create a PRIVATE repository for your notes on github.com.\n2. Settings → Developer settings → Fine-grained tokens → Generate: “Only select repositories” = that repository, permission “Contents: Read and write”.\n3. Paste the token and the repository here and test the connection.\n\nEach sync run becomes one commit. On the go, edit the Markdown files on github.com / github.dev or with Working Copy (iOS) or GitJournal."), true))
+
+
+## The app is connected to GitHub (Settings → Accounts): ask whether that token should be used here too.
+func _offer_account() -> void:
+	if not is_inside_tree() or not _fields.has("token"):
+		return
+	var kind := tr("A classic token only reaches public repositories, so it does not work for a private notes repository.") if GitHubAccount.kind() == "classic" \
+		else tr("A fine-grained token works when it may write to the notes repository.")
+	UI.confirm(self, tr("Use the GitHub connection?"), tr("Table Imp is connected to GitHub as %s. Use that token for the notes too?") % ("@" + GitHubAccount.login()) + "\n\n" + kind,
+		func() -> void:
+			if _fields.has("token") and is_instance_valid(_fields["token"]):
+				(_fields["token"] as LineEdit).text = GitHubAccount.token()
+				_validate(), tr("Use it"))
 
 
 # ================================================================ data

@@ -1,9 +1,361 @@
 {
-	"dmc_source": 1,
+	"dmc_source": 1.0,
 	"name": "Table Imp – official packages",
 	"link": "https://github.com/Ga-Re/Table-Imp/tree/main/official-packages",
 	"description": "Packages offered by Table Imp itself.",
 	"author": "Table Imp",
 	"free": true,
-	"entries": []
+	"entries": [
+		{
+			"title": "Dwarvish",
+			"names": {
+				"en": "Dwarvish",
+				"de": "Zwergisch"
+			},
+			"type": "look",
+			"id": "dwarf",
+			"version": "1.0",
+			"download": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/design-dwarf.timp",
+			"size": 56338.0,
+			"sha256": "0eda78666491d3ca393b8a2cdcaf4755f667376e0b3ed9ed69712daa9203d48a",
+			"image": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/design-dwarf.png",
+			"descriptions": {
+				"en": "Stone plates in bronze frames, braided bands.",
+				"de": "Steinplatten in Bronzerahmen, geflochtene Bänder."
+			}
+		},
+		{
+			"title": "Elvish",
+			"names": {
+				"en": "Elvish",
+				"de": "Elfisch"
+			},
+			"type": "look",
+			"id": "elf",
+			"version": "1.0",
+			"download": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/design-elf.timp",
+			"size": 65408.0,
+			"sha256": "de7d992f55f88809fbaa6c0d1cec96fe963767e0147195e638804c88ae00301f",
+			"image": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/design-elf.png",
+			"descriptions": {
+				"en": "Silver branches, leaves and star crystals.",
+				"de": "Silberne Zweige, Blätter und Sternkristalle."
+			}
+		},
+		{
+			"title": "Arcane",
+			"names": {
+				"en": "Arcane",
+				"de": "Arkan"
+			},
+			"type": "look",
+			"id": "arcane",
+			"version": "1.0",
+			"download": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/design-arcane.timp",
+			"size": 62362.0,
+			"sha256": "2b892ac21c50d9555bc1d1d81c2abdae4da487aabb9254b192cb748f37bb1318",
+			"image": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/design-arcane.png",
+			"descriptions": {
+				"en": "Runes and violet light of a mage's tower.",
+				"de": "Runen und violettes Licht eines Magierturms."
+			}
+		},
+		{
+			"title": "Gnomish",
+			"names": {
+				"en": "Gnomish",
+				"de": "Gnomisch"
+			},
+			"type": "look",
+			"id": "gnome",
+			"version": "1.0",
+			"download": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/design-gnome.timp",
+			"size": 67972.0,
+			"sha256": "6e6d33cca775536f108e498a708444376b563d8638d0898f91c929d90ccb81a9",
+			"image": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/design-gnome.png",
+			"descriptions": {
+				"en": "Cogs, rivets and brass of a gnome workshop.",
+				"de": "Zahnräder, Nieten und Messing einer Gnomenwerkstatt."
+			}
+		},
+		{
+			"title": "Parchment",
+			"names": {
+				"en": "Parchment",
+				"de": "Pergament"
+			},
+			"type": "look",
+			"id": "parchment",
+			"version": "1.0",
+			"download": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/design-parchment.timp",
+			"size": 164986.0,
+			"sha256": "c460478ffaa658a29d713466a349c5dc20caa3d826aa7bd9eb8ea6548ec5caac",
+			"image": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/design-parchment.png",
+			"descriptions": {
+				"en": "A light design: brown ink on parchment, flourishes, red sealing wax.",
+				"de": "Ein helles Design: braune Tinte auf Pergament, Schnörkel, rotes Siegelwachs."
+			}
+		},
+		{
+			"title": "Starship",
+			"names": {
+				"en": "Starship",
+				"de": "Raumschiff"
+			},
+			"type": "look",
+			"id": "scifi",
+			"version": "1.0",
+			"download": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/design-scifi.timp",
+			"size": 203915.0,
+			"sha256": "f68b2022d4e8689a02d708bc30a082f71650ee6d4673e0b1a2906e06be3b2fbe",
+			"image": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/design-scifi.png",
+			"descriptions": {
+				"en": "A starship console: chamfered panels, cyan glow, brackets and status lights.",
+				"de": "Eine Raumschiff-Konsole: abgeschrägte Paneele, cyanes Leuchten, Klammern und Statuslichter."
+			}
+		},
+		{
+			"title": "Druid's grove",
+			"names": {
+				"en": "Druid's grove",
+				"de": "Druidenhain"
+			},
+			"type": "look",
+			"id": "grove",
+			"version": "1.0",
+			"download": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/design-grove.timp",
+			"size": 85417.0,
+			"sha256": "cefb336522d3a4defd65cf8f13f0dbf17c1ffa73e65fd26e2ed4977bbbb61c1f",
+			"image": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/design-grove.png",
+			"descriptions": {
+				"en": "Oak and moss: wooden frames, oak leaves, acorns and carved spirals.",
+				"de": "Eiche und Moos: Holzrahmen, Eichenblätter, Eicheln und geschnitzte Spiralen."
+			}
+		},
+		{
+			"title": "Infernal",
+			"names": {
+				"en": "Infernal",
+				"de": "Höllisch"
+			},
+			"type": "look",
+			"id": "infernal",
+			"version": "1.0",
+			"download": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/design-infernal.timp",
+			"size": 79734.0,
+			"sha256": "e409395bbc165a86673c84fab276bf1d6e78fb7fe7514c474ed9c34348be737d",
+			"image": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/design-infernal.png",
+			"descriptions": {
+				"en": "Black iron and embers: spiked frames, horns, flames.",
+				"de": "Schwarzes Eisen und Glut: Rahmen mit Dornen, Hörner, Flammen."
+			}
+		},
+		{
+			"title": "Nautical",
+			"names": {
+				"en": "Nautical",
+				"de": "Nautisch"
+			},
+			"type": "look",
+			"id": "nautical",
+			"version": "1.0",
+			"download": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/design-nautical.timp",
+			"size": 213017.0,
+			"sha256": "732e40e6111b56d90ac037a60db7efe32dc67f0ee0068666d3b732bdf5beda3b",
+			"image": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/design-nautical.png",
+			"descriptions": {
+				"en": "A ship's cabin: brass and rope on deep blue, portholes, a compass rose.",
+				"de": "Eine Schiffskajüte: Messing und Tau auf tiefem Blau, Bullaugen, eine Windrose."
+			}
+		},
+		{
+			"title": "Celestial",
+			"names": {
+				"en": "Celestial",
+				"de": "Himmlisch"
+			},
+			"type": "look",
+			"id": "celestial",
+			"version": "1.0",
+			"download": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/design-celestial.timp",
+			"size": 117975.0,
+			"sha256": "8a1290deaa59af249f0a739f5d8b462ad76595e8833a04d1978a2021b41e5f22",
+			"image": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/design-celestial.png",
+			"descriptions": {
+				"en": "The night sky: gold lines on indigo, rays, stars and a crescent moon.",
+				"de": "Der Nachthimmel: Goldlinien auf Indigo, Strahlen, Sterne und eine Mondsichel."
+			}
+		},
+		{
+			"title": "Crypt",
+			"names": {
+				"en": "Crypt",
+				"de": "Gruft"
+			},
+			"type": "look",
+			"id": "crypt",
+			"version": "1.0",
+			"download": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/design-crypt.timp",
+			"size": 113473.0,
+			"sha256": "efa8b367cced67976d383855c8aecbeeddc801363ee96d7ba99c1295e7517271",
+			"image": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/design-crypt.png",
+			"descriptions": {
+				"en": "Cold stone and old bone: stone blocks, cobwebs, small skulls, a ghostly green.",
+				"de": "Kalter Stein und alte Knochen: Steinquader, Spinnweben, kleine Schädel, geisterhaftes Grün."
+			}
+		},
+		{
+			"title": "Minimal",
+			"names": {
+				"en": "Minimal",
+				"de": "Minimal"
+			},
+			"type": "look",
+			"id": "minimal",
+			"version": "1.0",
+			"download": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/design-minimal.timp",
+			"size": 500065.0,
+			"sha256": "e8d19297fca8997da73b6999c7b4300d29b77564deb3b779f2bc181b683ad8c7",
+			"image": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/design-minimal.png",
+			"descriptions": {
+				"en": "Nothing but what is needed: soft grey, one thin line, no ornaments. Follows your accent colour.",
+				"de": "Nur das Nötige: sanftes Grau, eine dünne Linie, keine Verzierungen. Folgt deiner Akzentfarbe."
+			}
+		},
+		{
+			"title": "Cyberpunk",
+			"names": {
+				"en": "Cyberpunk",
+				"de": "Cyberpunk"
+			},
+			"type": "look",
+			"id": "cyberpunk",
+			"version": "1.0",
+			"download": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/design-cyberpunk.timp",
+			"size": 70729.0,
+			"sha256": "f334af1f9b8909f862a9d34660868247c37e55eebdfca94c4b65fada54246644",
+			"image": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/design-cyberpunk.png",
+			"descriptions": {
+				"en": "Neon in the dark: lopsided cuts, glitching cyan and magenta lines, hazard stripes.",
+				"de": "Neon im Dunkeln: schiefe Schnitte, flackernde Cyan- und Magenta-Linien, Warnstreifen."
+			}
+		},
+		{
+			"title": "Phosphor",
+			"names": {
+				"en": "Phosphor",
+				"de": "Phosphor"
+			},
+			"type": "icons",
+			"id": "phosphor-regular",
+			"version": "2.1.1",
+			"download": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/icons-phosphor-regular.timp",
+			"size": 28900.0,
+			"sha256": "6c3e664579c54f6bca2aa89e0dd89e1d2d7b5f28bae7a7cc0ff154a418e21177",
+			"image": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/icons-phosphor-regular.png",
+			"descriptions": {
+				"en": "220 icons, MIT licence (phosphoricons.com).",
+				"de": "220 Icons, MIT-Lizenz (phosphoricons.com)."
+			}
+		},
+		{
+			"title": "Phosphor Thin",
+			"names": {
+				"en": "Phosphor Thin",
+				"de": "Phosphor dünn"
+			},
+			"type": "icons",
+			"id": "phosphor-thin",
+			"version": "2.1.1",
+			"download": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/icons-phosphor-thin.timp",
+			"size": 30560.0,
+			"sha256": "08d92e1b7e7836d805375c8b7e1f92645939880fd5a1a151b51a20ce46a7607e",
+			"image": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/icons-phosphor-thin.png",
+			"descriptions": {
+				"en": "220 icons, MIT licence (phosphoricons.com).",
+				"de": "220 Icons, MIT-Lizenz (phosphoricons.com)."
+			}
+		},
+		{
+			"title": "Phosphor Light",
+			"names": {
+				"en": "Phosphor Light",
+				"de": "Phosphor leicht"
+			},
+			"type": "icons",
+			"id": "phosphor-light",
+			"version": "2.1.1",
+			"download": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/icons-phosphor-light.timp",
+			"size": 31074.0,
+			"sha256": "4e85eab70df00761f05db283ec6734589a42e924566cf16103ed544036a17fa9",
+			"image": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/icons-phosphor-light.png",
+			"descriptions": {
+				"en": "220 icons, MIT licence (phosphoricons.com).",
+				"de": "220 Icons, MIT-Lizenz (phosphoricons.com)."
+			}
+		},
+		{
+			"title": "Phosphor Bold",
+			"names": {
+				"en": "Phosphor Bold",
+				"de": "Phosphor kräftig"
+			},
+			"type": "icons",
+			"id": "phosphor-bold",
+			"version": "2.1.1",
+			"download": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/icons-phosphor-bold.timp",
+			"size": 29254.0,
+			"sha256": "5541a1e6fba47b4bac4836f985bb369c8d31f18380970802f46f71c88aa4c408",
+			"image": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/icons-phosphor-bold.png",
+			"descriptions": {
+				"en": "220 icons, MIT licence (phosphoricons.com).",
+				"de": "220 Icons, MIT-Lizenz (phosphoricons.com)."
+			}
+		},
+		{
+			"title": "Phosphor Filled",
+			"names": {
+				"en": "Phosphor Filled",
+				"de": "Phosphor gefüllt"
+			},
+			"type": "icons",
+			"id": "phosphor-fill",
+			"version": "2.1.1",
+			"download": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/icons-phosphor-fill.timp",
+			"size": 23965.0,
+			"sha256": "aa5776ed1b3290896a1f9ab7bffcdaa91e8c961a0818d0f5874e7746187ad200",
+			"image": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/icons-phosphor-fill.png",
+			"descriptions": {
+				"en": "220 icons, MIT licence (phosphoricons.com).",
+				"de": "220 Icons, MIT-Lizenz (phosphoricons.com)."
+			}
+		},
+		{
+			"title": "Phosphor Duotone",
+			"names": {
+				"en": "Phosphor Duotone",
+				"de": "Phosphor zweifarbig"
+			},
+			"type": "icons",
+			"id": "phosphor-duotone",
+			"version": "2.1.1",
+			"download": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/icons-phosphor-duotone.timp",
+			"size": 35385.0,
+			"sha256": "71709751440a81e4041065c7f7e28f9c85ee86b6cb596b90f92e5a337c5061c2",
+			"image": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/icons-phosphor-duotone.png",
+			"descriptions": {
+				"en": "220 icons, MIT licence (phosphoricons.com).",
+				"de": "220 Icons, MIT-Lizenz (phosphoricons.com)."
+			}
+		},
+		{
+			"title": "Deutsch",
+			"type": "language",
+			"lang": "de",
+			"version": "0.1.0",
+			"download": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/language-de.timp",
+			"size": 207784,
+			"sha256": "9d02610431297e65eebe6fc002425517aef08c2bb2f1423d8101e22cdea1adc8"
+		}
+	]
 }

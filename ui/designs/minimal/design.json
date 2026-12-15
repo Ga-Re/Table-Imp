@@ -1,0 +1,113 @@
+{
+ "dmc_theme": 1,
+ "id": "minimal",
+ "name": {
+  "en": "Minimal",
+  "de": "Minimal"
+ },
+ "author": "Table Imp",
+ "version": "1.0",
+ "colors": {
+  "bg": "#18191c",
+  "surface": "#1e1f23",
+  "surface2": "#1b1c20",
+  "surface3": "#2a2c31",
+  "border": "#3a3c42",
+  "text": "#ececee",
+  "muted": "#a4a6ae",
+  "faint": "#73757d",
+  "accent": "#7aa2f7",
+  "accent_dim": "#3d5a99",
+  "on_accent": "#0b1020",
+  "danger": "#f2706b",
+  "success": "#5cc58b",
+  "warning": "#e8b25c",
+  "info": "#6cb6f0"
+ },
+ "inks": {
+  "line": "#3d4047",
+  "line_hi": "#8a8e99",
+  "dark": "#0f1012",
+  "fill": "#1e1f23",
+  "fill_hi": "#222327",
+  "title": "#f2f2f4"
+ },
+ "tv": {
+  "paper": "#f1f1f3",
+  "paper_border": "#8a8e99",
+  "ink": "#1b1c20",
+  "ink_accent": "#2f4a86",
+  "backdrop": "#0e0f11"
+ },
+ "radius": 6,
+ "tint": true,
+ "heading": {
+  "uppercase": false,
+  "fonts": [
+   "Helvetica Neue",
+   "Arial"
+  ],
+  "weight": 600,
+  "small": true,
+  "file": "Inter.ttf"
+ },
+ "icons": {
+  "stroke": 1.5,
+  "cap": "round",
+  "join": "round"
+ },
+ "palette": {
+  "#7aa2f7": "accent",
+  "#7aa2f6": "bar",
+  "#111214": "bg-",
+  "#0f1012": "dark",
+  "#1e1f23": "fill",
+  "#222327": "fill_hi",
+  "#3d4047": "line",
+  "#8a8e99": "line_hi",
+  "#a4a6ae": "muted",
+  "#0b1020": "on_accent",
+  "#1e1f24": "surface",
+  "#1b1c20": "surface2",
+  "#2a2c31": "surface3",
+  "#ececee": "text"
+ },
+ "parts": {
+  "card": {"image": "card.svg", "size": [64, 64], "slice": [12, 12, 12, 12], "pad": [18, 16, 18, 16], "line": 1, "edge": 2},
+  "card.light": {"image": "card.light.svg", "size": [64, 64], "slice": [12, 12, 12, 12], "pad": [14, 12, 14, 12], "line": 1, "edge": 2},
+  "plate": {"image": "plate.svg", "size": [60, 30], "slice": [14, 0, 14, 0], "pad": [16, 4, 16, 4]},
+  "tile": {"image": "tile.svg", "size": [44, 44], "slice": [15, 15, 15, 15]},
+  "cell": {"image": "cell.svg", "size": [44, 44], "slice": [12, 12, 12, 12]},
+  "outline": {"image": "outline.svg", "size": [44, 44], "slice": [15, 15, 15, 15]},
+  "inset": {"image": "inset.svg", "size": [24, 24], "slice": [7, 7, 7, 7]},
+  "popup": {"image": "popup.svg", "size": [40, 40], "slice": [11, 11, 11, 11], "pad": [12, 10, 12, 10]},
+  "badge": {"image": "badge.svg", "size": [24, 18], "slice": [6, 6, 6, 6]},
+  "sidebar": {"image": "sidebar.svg", "size": [40, 40], "slice": [4, 4, 8, 4]},
+  "button": {"image": "button.svg", "size": [40, 30], "slice": [9, 9, 9, 9], "states": {"normal": {"line": ["line", 0.9]}, "hover": {"line": "line_hi", "fill": "surface3", "fill_hi": "surface3"}, "pressed": {"line": "accent", "fill": "surface2", "fill_hi": "surface2"}, "disabled": {"line": ["line", 0.35], "fill": "surface2", "fill_hi": "surface2"}}},
+  "primary": {"image": "primary.svg", "size": [60, 30], "slice": [8, 0, 8, 0], "pad": [14, 6, 14, 6], "states": {"normal": {"fill": "accent", "fill_hi": "accent", "line": "accent"}, "hover": {"fill": "accent+", "fill_hi": "accent+", "line": "accent+"}, "pressed": {"fill": "accent-", "fill_hi": "accent-", "line": "accent-"}, "disabled": {"fill": "surface3", "fill_hi": "surface3", "line": "surface3"}}},
+  "danger": {"image": "danger.svg", "size": [40, 30], "slice": [9, 9, 9, 9], "states": {"normal": {"fill": "danger--", "fill_hi": "danger-", "line": ["danger", 0.9], "line_hi": "danger+"}, "hover": {"fill": "danger-", "fill_hi": "danger-", "line": "danger+", "line_hi": "danger+"}, "pressed": {"fill": "danger--", "fill_hi": "danger--", "line": "danger", "line_hi": "danger"}, "disabled": {"fill": "surface2", "fill_hi": "surface2", "line": ["danger", 0.3], "line_hi": ["danger", 0.3]}}},
+  "input": {"image": "input.svg", "size": [40, 30], "slice": [8, 8, 8, 8], "states": {"normal": {"line": ["line", 0.8]}, "focus": {"line": "accent"}, "read_only": {"line": ["line", 0.3], "bg-": "surface"}}},
+  "nav": {"image": "nav.svg", "size": [60, 36], "slice": [10, 0, 10, 0], "states": {"normal": {"line": ["line", 0.0], "fill": ["fill", 0.0]}, "hover": {"line": ["line", 0.0], "fill": "surface3"}, "pressed": {"fill": "accent_dim--", "line": ["accent", 0.0]}}},
+  "tool": {"image": "tool.svg", "size": [40, 30], "slice": [9, 9, 9, 9], "states": {"pressed": {"line": "accent", "fill": "accent_dim--", "fill_hi": "accent_dim--"}}},
+  "chip": {"image": "chip.svg", "size": [40, 20], "slice": [10, 0, 10, 0], "pad": [12, 2, 12, 2], "states": {"normal": {"fill": "surface", "line": ["line", 0.7]}, "hover": {"fill": "surface3", "line": "line"}, "pressed": {"fill": "accent_dim--", "line": "accent"}, "disabled": {"fill": "surface", "line": ["line", 0.3]}}},
+  "tab": {"image": "tab.svg", "size": [40, 32], "slice": [8, 0, 8, 0]},
+  "check_off": {"image": "check_off.svg", "size": [18, 18]},
+  "check_on": {"image": "check_on.svg", "size": [18, 18]},
+  "check_mixed": {"image": "check_mixed.svg", "size": [18, 18]},
+  "arrow": {"image": "arrow.svg", "size": [20, 16]},
+  "slider_fill": {"image": "slider_fill.svg", "size": [20, 12], "slice": [0, 0, 0, 0], "pad": [0, 2, 0, 2], "out": [0, 3, 0, 3]},
+  "sep": {"image": "sep.svg", "size": [60, 8], "slice": [0, 0, 0, 0], "pad": [0, 4, 0, 4]},
+  "progress": {"image": "progress.svg", "size": [60, 16], "slice": [6, 0, 6, 0], "pad": [4, 4, 4, 4]},
+  "progress_fill": {"image": "progress_fill.svg", "size": [30, 12], "slice": [5, 0, 5, 0], "pad": [4, 0, 4, 0], "out": [-4, -5, -4, -5]},
+  "slider": {"image": "slider.svg", "size": [60, 12], "slice": [8, 0, 8, 0], "pad": [0, 2, 0, 2], "out": [6, 3, 6, 3]},
+  "knob": {"image": "knob.svg", "size": [20, 20]},
+  "scroll_v": {"image": "scroll_v.svg", "size": [12, 60], "slice": [0, 8, 0, 8], "pad": [5, 6, 5, 6]},
+  "scroll_h": {"image": "scroll_h.svg", "size": [60, 12], "slice": [8, 0, 8, 0], "pad": [6, 5, 6, 5]},
+  "grabber": {"image": "grabber.svg", "size": [12, 20], "slice": [0, 5, 0, 5], "pad": [5, 5, 5, 5], "states": {"normal": {"line": ["line", 0.8]}, "hover": {"line": "line_hi"}, "pressed": {"line": "accent"}}},
+  "grabber_h": {"image": "grabber_h.svg", "size": [20, 12], "slice": [5, 0, 5, 0], "pad": [5, 5, 5, 5], "states": {"normal": {"line": ["line", 0.8]}, "hover": {"line": "line_hi"}, "pressed": {"line": "accent"}}},
+  "radio_off": {"image": "radio_off.svg", "size": [18, 18]},
+  "radio_on": {"image": "radio_on.svg", "size": [18, 18]},
+  "sep_gem": {"image": "sep_gem.svg", "size": [16, 16]},
+  "trail": {"image": "trail.svg", "size": [40, 12], "slice": [2, 0, 2, 0]}
+ }
+}

@@ -52,7 +52,9 @@ func _built_card(b: Dictionary) -> Control:
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var again := UI.button(tr("Build a new version …"), "package", func() -> void: PkgBuildDialog.open(self, [], b), "",
 		tr("Same package with the next version number and “What's new”: whoever has it can update"))
-	var row := UI.hbox([UI.icon_rect("hammer", 20, AppTheme.ACCENT), col, again], 10)
+	var publish := UI.button(tr("Publish on GitHub …"), "cloud-upload", func() -> void: PkgPublishDialog.open(self, str(b.get("path", ""))), "",
+		tr("Put this version into a public GitHub repository of yours, so that others can add it to their marketplace"))
+	var row := UI.hbox([UI.icon_rect("hammer", 20, AppTheme.ACCENT), col, publish, again], 10)
 	return UI.panel(UI.margin(row, 10), "Card")
 
 

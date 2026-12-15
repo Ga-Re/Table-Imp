@@ -21,6 +21,8 @@ const HEAD := {"name": "name", "description": "description", "link": "homepage",
 	"login_required": "requires_login", "api_key": "needs_key", "api_key_link": "key_help_url", "api_key_header": "key_header",
 	"license_notice": "license_notice", "license_confirm": "license_confirm", "image": "thumbnail_url"}
 ## descriptor keys that are not part of the file (state of the app) or written separately
+## Entries the app installs in its own dialogs (Settings → General → More languages), not in the marketplace.
+const APP_ONLY := ["language", "look", "icons"]
 const NOT_IN_FETCH := ["id", "enabled", "builtin", "license", "defaults", "rules", "unpack", "entries", "content_types", "tags", "repo", "file_url"]
 
 # ================================================================ write
@@ -157,7 +159,7 @@ static func is_web(url: String) -> bool:
 static func entry_packages(source: Dictionary) -> Array[Dictionary]:
 	var list: Array = []
 	for e: Variant in (source.get("entries", []) if source.get("entries") is Array else []):
-		if e is Dictionary:
+		if e is Dictionary and not APP_ONLY.has(str((e as Dictionary).get("type", ""))):
 			list.append(_as_package(e))
 	var out: Array[Dictionary] = []
 	if list.is_empty():

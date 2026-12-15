@@ -20,7 +20,8 @@ extends RefCounted
 ##   * Language changes rebuild the UI (main scene reload), so build-time tr() calls are fine.
 
 const MODULES := ["core", "ui", "app", "library", "map", "video", "editor", "asset_editor", "campaign", "people", "enemies", "notes", "sync", "market", "compendium", "play", "dice", "gen", "calendar", "journal", "remote", "atlas", "links", "wiki", "packages"]
-## [label, locale]
+## [label, locale] of the languages built into the SOURCE project (module catalogs res://<module>/i18n_<lang>.gd). The exported
+## app has none of them: other languages come as language packages (LanguagePacks). Use languages() for what can be chosen.
 const LANGUAGES: Array = [["English", "en"], ["Deutsch", "de"]]
 const DEFAULT := "en"
 
@@ -28,32 +29,61 @@ static var _loaded: Dictionary = {}
 static var language := DEFAULT
 
 
-## Load the catalogs for `lang` (once) and make it the active locale.
-static func setup(lang: String) -> void:
-	var valid := false
+## [label, locale] of every language that can be chosen now: English, the installed language packages and the module catalogs
+## of the source project.
+static func languages() -> Array:
+	var out: Array = [["English", DEFAULT]]
+	var seen := {DEFAULT: true}
+	for l: Dictionary in LanguagePacks.installed():
+		if not seen.has(str(l["lang"])):
+			seen[str(l["lang"])] = true
+			out.append([str(l["name"]), str(l["lang"])])
 	for l: Array in LANGUAGES:
-		if l[1] == lang:
-			valid = true
-	if not valid:
+		if not seen.has(str(l[1])) and ResourceLoader.exists("res://app/i18n_%s.gd" % l[1]):
+			seen[str(l[1])] = true
+			out.append(l)
+	return out
+
+
+static func available(lang: String) -> bool:
+	return languages().any(func(l: Array) -> bool: return str(l[1]) == lang)
+
+
+## Load the catalogs for `lang` (once) and make it the active locale. A language that is not available falls back to English.
+static func setup(lang: String) -> void:
+	if not available(lang):
 		lang = DEFAULT
 	language = lang
 	if lang != DEFAULT and not _loaded.has(lang):
 		var tr_res := Translation.new()
 		tr_res.locale = lang
-		for m: String in MODULES:
-			var path := "res://%s/i18n_%s.gd" % [m, lang]
-			if not ResourceLoader.exists(path):
-				continue
-			var script: Variant = load(path)
-			if not (script is GDScript):
-				continue
-			var data: Variant = (script as GDScript).get_script_constant_map().get("DATA")
-			if data is Dictionary:
-				for k: Variant in data:
-					tr_res.add_message(str(k), str(data[k]))
+		var all := catalog(lang)
+		for k: Variant in all:
+			tr_res.add_message(str(k), str(all[k]))
 		TranslationServer.add_translation(tr_res)
 		_loaded[lang] = tr_res
 	TranslationServer.set_locale(lang)
+
+
+## Every translation of `lang`: the installed language package, then the module catalogs of the source project on top.
+static func catalog(lang: String) -> Dictionary:
+	var out := LanguagePacks.messages(lang)
+	for m: String in MODULES:
+		var path := "res://%s/i18n_%s.gd" % [m, lang]
+		if not ResourceLoader.exists(path):
+			continue
+		var script: Variant = load(path)
+		var data: Variant = (script as GDScript).get_script_constant_map().get("DATA") if script is GDScript else null
+		if data is Dictionary:
+			out.merge(data, true)
+	return out
+
+
+## A language package changed: load it again next time.
+static func forget(lang: String) -> void:
+	if _loaded.has(lang):
+		TranslationServer.remove_translation(_loaded[lang])
+		_loaded.erase(lang)
 
 
 ## Translate an English source string (static contexts). Strips a "##context" suffix.

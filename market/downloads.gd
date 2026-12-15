@@ -1287,6 +1287,9 @@ func _complete(job: Dictionary) -> void:
 	var pkg: Dictionary = job.get("package", {})
 	var group := str(job.get("group", ""))
 	var dest := str(job["dest"])
+	if dest.get_extension().to_lower() == DmcPack.EXT and bool(job.get("auto_import", false)) and is_inside_tree():
+		# a Table Imp package: its import preview (or the language install) shows what it brings
+		PkgImportDialog.open.call_deferred(get_tree().root, dest)
 	var col := ""
 	# documents (PDF …) and unknown formats stay in the downloads folder
 	var importable := MarketPkg.importable(dest)

@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="180" height="180" viewBox="0 0 180 180">
+  <path d="M3 3H177V177H3Z" fill="none" stroke="#05030a" stroke-width="3.6" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M3 3H177V177H3Z" fill="none" stroke="#2bd9ff" stroke-width="4.4" stroke-linejoin="miter" stroke-linecap="butt" stroke-opacity="0.16"/>
+  <path d="M3 3H177V177H3Z" fill="none" stroke="#2bd9ff" stroke-width="1" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M12.4 12.4H167.6V167.6H12.4Z" fill="none" stroke="#ff2bd6" stroke-width="0.6" stroke-linejoin="miter" stroke-linecap="butt" stroke-opacity="0.35"/>
+  <path d="M60 7.4H66V9H60ZM70 7.4H76V9H70ZM80 7.4H86V9H80ZM90 7.4H96V9H90ZM100 7.4H106V9H100ZM110 7.4H116V9H110Z" fill="#b8f6ff" fill-opacity="0.5"/>
+  <g transform="translate(180 0) rotate(90)">
+  <path d="M60 7.4H66V9H60ZM70 7.4H76V9H70ZM80 7.4H86V9H80ZM90 7.4H96V9H90ZM100 7.4H106V9H100ZM110 7.4H116V9H110Z" fill="#b8f6ff" fill-opacity="0.5"/></g>
+  <g transform="translate(180 180) rotate(180)">
+  <path d="M60 7.4H66V9H60ZM70 7.4H76V9H70ZM80 7.4H86V9H80ZM90 7.4H96V9H90ZM100 7.4H106V9H100ZM110 7.4H116V9H110Z" fill="#b8f6ff" fill-opacity="0.5"/></g>
+  <g transform="translate(0 180) rotate(270)">
+  <path d="M60 7.4H66V9H60ZM70 7.4H76V9H70ZM80 7.4H86V9H80ZM90 7.4H96V9H90ZM100 7.4H106V9H100ZM110 7.4H116V9H110Z" fill="#b8f6ff" fill-opacity="0.5"/></g>
+  <path d="M2 2H44L34 12H12V34L2 44Z" fill="#1f1830"/>
+  <path d="M2 2H44L34 12H12V34L2 44Z" fill="none" stroke="#05030a" stroke-width="2" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <g transform="translate(1.2 1.2)">
+  <path d="M2 2H44L34 12H12V34L2 44Z" fill="none" stroke="#ff2bd6" stroke-width="1" stroke-linejoin="miter" stroke-linecap="butt" stroke-opacity="0.7"/></g>
+  <path d="M2 2H44L34 12H12V34L2 44Z" fill="none" stroke="#2bd9ff" stroke-width="4.4" stroke-linejoin="miter" stroke-linecap="butt" stroke-opacity="0.22"/>
+  <path d="M2 2H44L34 12H12V34L2 44Z" fill="none" stroke="#2bd9ff" stroke-width="1" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M16 4.4H22L20 9.6H14ZM24 4.4H30L28 9.6H22Z" fill="#ffe14a" fill-opacity="0.85"/>
+  <g transform="translate(180 0) scale(-1 1)">
+  <path d="M2 2H44L34 12H12V34L2 44Z" fill="#1f1830"/>
+  <path d="M2 2H44L34 12H12V34L2 44Z" fill="none" stroke="#05030a" stroke-width="2" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <g transform="translate(1.2 1.2)">
+  <path d="M2 2H44L34 12H12V34L2 44Z" fill="none" stroke="#ff2bd6" stroke-width="1" stroke-linejoin="miter" stroke-linecap="butt" stroke-opacity="0.7"/></g>
+  <path d="M2 2H44L34 12H12V34L2 44Z" fill="none" stroke="#2bd9ff" stroke-width="4.4" stroke-linejoin="miter" stroke-linecap="butt" stroke-opacity="0.22"/>
+  <path d="M2 2H44L34 12H12V34L2 44Z" fill="none" stroke="#2bd9ff" stroke-width="1" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M16 4.4H22L20 9.6H14ZM24 4.4H30L28 9.6H22Z" fill="#ffe14a" fill-opacity="0.85"/></g>
+  <g transform="translate(0 180) scale(1 -1)">
+  <path d="M2 2H44L34 12H12V34L2 44Z" fill="#1f1830"/>
+  <path d="M2 2H44L34 12H12V34L2 44Z" fill="none" stroke="#05030a" stroke-width="2" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <g transform="translate(1.2 1.2)">
+  <path d="M2 2H44L34 12H12V34L2 44Z" fill="none" stroke="#ff2bd6" stroke-width="1" stroke-linejoin="miter" stroke-linecap="butt" stroke-opacity="0.7"/></g>
+  <path d="M2 2H44L34 12H12V34L2 44Z" fill="none" stroke="#2bd9ff" stroke-width="4.4" stroke-linejoin="miter" stroke-linecap="butt" stroke-opacity="0.22"/>
+  <path d="M2 2H44L34 12H12V34L2 44Z" fill="none" stroke="#2bd9ff" stroke-width="1" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M16 4.4H22L20 9.6H14ZM24 4.4H30L28 9.6H22Z" fill="#ffe14a" fill-opacity="0.85"/></g>
+  <g transform="translate(180 180) scale(-1 -1)">
+  <path d="M2 2H44L34 12H12V34L2 44Z" fill="#1f1830"/>
+  <path d="M2 2H44L34 12H12V34L2 44Z" fill="none" stroke="#05030a" stroke-width="2" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <g transform="translate(1.2 1.2)">
+  <path d="M2 2H44L34 12H12V34L2 44Z" fill="none" stroke="#ff2bd6" stroke-width="1" stroke-linejoin="miter" stroke-linecap="butt" stroke-opacity="0.7"/></g>
+  <path d="M2 2H44L34 12H12V34L2 44Z" fill="none" stroke="#2bd9ff" stroke-width="4.4" stroke-linejoin="miter" stroke-linecap="butt" stroke-opacity="0.22"/>
+  <path d="M2 2H44L34 12H12V34L2 44Z" fill="none" stroke="#2bd9ff" stroke-width="1" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M16 4.4H22L20 9.6H14ZM24 4.4H30L28 9.6H22Z" fill="#ffe14a" fill-opacity="0.85"/></g>
+</svg>

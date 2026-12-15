@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="52" height="52" viewBox="0 0 52 52">
+  <path d="M8.6 2.6H43.4A6 6 0 0 1 49.4 8.6V43.4A6 6 0 0 1 43.4 49.4H8.6A6 6 0 0 1 2.6 43.4V8.6A6 6 0 0 1 8.6 2.6Z" fill="#10202b"/>
+  <path d="M8.6 2.6H43.4A6 6 0 0 1 49.4 8.6V43.4A6 6 0 0 1 43.4 49.4H8.6A6 6 0 0 1 2.6 43.4V8.6A6 6 0 0 1 8.6 2.6Z" fill="none" stroke="#060c11" stroke-width="3.6" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M8.6 2.6H43.4A6 6 0 0 1 49.4 8.6V43.4A6 6 0 0 1 43.4 49.4H8.6A6 6 0 0 1 2.6 43.4V8.6A6 6 0 0 1 8.6 2.6Z" fill="none" stroke="#b88a45" stroke-width="1.2" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M8.6 2.6H43.4A6 6 0 0 1 49.4 8.6V43.4A6 6 0 0 1 43.4 49.4H8.6A6 6 0 0 1 2.6 43.4V8.6A6 6 0 0 1 8.6 2.6Z" fill="none" stroke="#f2d08f" stroke-width="0.41" stroke-linejoin="miter" stroke-linecap="butt" stroke-opacity="0.8"/>
+  <path d="M4.7 6.4A1.7 1.7 0 1 1 8.1 6.4A1.7 1.7 0 1 1 4.7 6.4Z" fill="#f2d08f"/>
+  <g transform="translate(52 0) scale(-1 1)">
+  <path d="M4.7 6.4A1.7 1.7 0 1 1 8.1 6.4A1.7 1.7 0 1 1 4.7 6.4Z" fill="#f2d08f"/></g>
+  <g transform="translate(0 52) scale(1 -1)">
+  <path d="M4.7 6.4A1.7 1.7 0 1 1 8.1 6.4A1.7 1.7 0 1 1 4.7 6.4Z" fill="#f2d08f"/></g>
+  <g transform="translate(52 52) scale(-1 -1)">
+  <path d="M4.7 6.4A1.7 1.7 0 1 1 8.1 6.4A1.7 1.7 0 1 1 4.7 6.4Z" fill="#f2d08f"/></g>
+</svg>

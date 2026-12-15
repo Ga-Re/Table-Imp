@@ -69,6 +69,8 @@ func _stays_inside(id: String) -> void:
 	for p: String in AppDesign.parts:
 		if p != "slider" and p != "slider_fill":         # the thin groove is drawn higher than its control, inside the row
 			check((AppDesign.parts[p].get("out", [0]) as Array).max() <= 0, "%s: %s stays inside its control" % [id, p])
+	if not AppDesign.has("window"):
+		return                                           # a design without a window frame (Minimal)
 	var img := AppDesign.tex("window").get_image()
 	var g := AppDesign.gutter()
 	check(g > 0 and img.get_region(Rect2i(g, g, img.get_width() - g * 2, img.get_height() - g * 2)).is_invisible(), "%s: the window frame leaves the view free" % id)

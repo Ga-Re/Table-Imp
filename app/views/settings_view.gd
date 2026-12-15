@@ -1,6 +1,12 @@
 extends Control
-## Global settings: workspace folder + backup, language, UI scale, video maps (ffmpeg), pointers to the
-## module settings that live in their own views, licenses.
+## Global settings in tabs: General (language, interface size, workspace + backup) · Appearance (designs with preview,
+## accent, ornament, own designs) · Table (player display, calibration, players' view, calendar weather) · Devices (phones and
+## tablet) · Notes & sync · Content (compendium and marketplace sources, packages, video maps) · About (version, licences).
+## open(args): {tab = "general" | "appearance" | "table" | "devices" | "notes" | "content" | "accounts" | "about"}.
+
+const TABS := [["general", "General##settings", "settings"], ["appearance", "Appearance##settings", "palette"], ["table", "Table##settings", "tv"],
+	["devices", "Devices", "cast"], ["notes", "Notes & sync", "refresh-cw"], ["content", "Content##settings", "library"], ["accounts", "Accounts", "key"], ["about", "About", "info"]]
+const SETTING_TAB := "settings_tab"
 
 var _ws_label: Label
 var _ff_label: Label
@@ -9,14 +15,119 @@ var _ff_reset: Button
 var _backup_btn: Button
 var _backup_state: Label
 var _design_stamp := 0
+var _tabs: TabContainer
+var _tab_keys: Array = []
+var _tab_names: Array = []
+var _picked_look := ""
+var _big: TextureRect
+var _big_name: Label
+var _apply_btn: Button
+var _tiles: Dictionary = {}              # look id -> PanelContainer
+var _bodies: Dictionary = {}             # tab key -> its VBoxContainer
 
 
 func _ready() -> void:
-	var body := UI.vbox([], 18)
-	add_child(UI.full_rect(UI.scroll(UI.margin(body, AppDesign.view_margin(28)))))
-	body.add_child(UI.header(tr("Settings"), [], tr("Version %s") % App.VERSION))
+	var head := UI.header(tr("Settings"), [], tr("Version %s") % App.VERSION)
+	_tabs = TabContainer.new()
+	_tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_tabs.add_theme_constant_override("icon_separation", UI.s(6))
+	_tabs.add_theme_stylebox_override("panel", StyleBoxEmpty.new())     # the cards stand on the window ground, as in the other views
+	for t: Array in TABS:
+		_build_tab(str(t[0]), I18n.t(str(t[1])), str(t[2]))
+	add_child(UI.full_rect(UI.margin(UI.vbox([head, _tabs], 14), AppDesign.view_margin(28))))
+	_show_tab(str(App.get_setting(SETTING_TAB, "general")))
+	_tabs.tab_changed.connect(func(i: int) -> void:
+		if i >= 0 and i < _tab_keys.size():
+			App.set_setting(SETTING_TAB, _tab_keys[i])
+			_fit_tabs()
+			if _tab_keys[i] == "appearance":
+				_load_previews())
+	_tabs.resized.connect(_fit_tabs)
+	App.workspace_changed.connect(func() -> void: _ws_label.text = App.workspace)
+	if _tab_keys[_tabs.current_tab] == "appearance":
+		_load_previews.call_deferred()
 
-	# ---- workspace + backup
+
+func open(args: Dictionary) -> void:
+	if args.has("tab"):
+		_show_tab(str(args["tab"]))
+
+
+func _show_tab(key: String) -> void:
+	var i := _tab_keys.find(key)
+	if i >= 0:
+		_tabs.current_tab = i
+
+
+## Every tab stays visible: in a narrow window only the current one keeps its title.
+func _fit_tabs() -> void:
+	if _tab_keys.is_empty() or _tabs.size.x < 1.0:
+		return
+	for i in _tab_keys.size():
+		_tabs.set_tab_title(i, _tab_names[i])
+	_tabs.clip_tabs = false
+	if _tabs.get_tab_bar().get_combined_minimum_size().x > _tabs.size.x:
+		for i in _tab_keys.size():
+			_tabs.set_tab_title(i, _tab_names[i] if i == _tabs.current_tab else "")
+	_tabs.clip_tabs = true
+
+
+func _build_tab(key: String, title: String, icon_name: String) -> void:
+	var body := UI.vbox([], 18)
+	_bodies[key] = body
+	match key:
+		"general":
+			_general(body)
+		"appearance":
+			_appearance(body)
+		"table":
+			_table(body)
+		"devices":
+			_intro(body, "cast", tr("Players follow the game on their phones (their character, handouts, turn order, dice, world maps, “What we know”); you can run the game from a tablet. Everything stays in your local network: no account, no cloud."))
+			body.add_child(UI.panel(UI.margin(RemotePanel.new(), 12), "Card"))
+		"notes":
+			_intro(body, "refresh-cw", tr("Your notes and wiki pages are Markdown files. A sync target keeps a copy elsewhere – a cloud folder you can edit on your phone, a WebDAV server, a GitHub repository, Notion or Joplin – and brings changes back."))
+			body.add_child(UI.panel(UI.margin(SyncPanel.new(), 12), "Card"))
+		"content":
+			_content(body)
+		"accounts":
+			_accounts(body)
+		"about":
+			_about(body)
+	var page := UI.scroll(UI.margin(body, 0, 6, 16))
+	_tabs.add_child(page)
+	var i := _tabs.get_tab_count() - 1
+	_tabs.set_tab_title(i, title)
+	_tabs.set_tab_tooltip(i, title)
+	_tabs.set_tab_icon(i, UI.icon(icon_name, 16))
+	_tab_keys.append(key)
+	_tab_names.append(title)
+
+
+## A short explanation at the top of a tab.
+func _intro(body: VBoxContainer, icon_name: String, text: String) -> void:
+	var ic := UI.icon_rect(icon_name, 28, AppTheme.ACCENT)
+	ic.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	var l := UI.paragraph(text)
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_child(UI.hbox([ic, l], 14))
+
+# ---------------------------------------------------------------- general
+
+func _general(body: VBoxContainer) -> void:
+	var lang_opt := UI.option(I18n.languages(), App.language(), func(v: Variant) -> void: App.set_language(str(v)))
+	var scale_opt := UI.option([[tr("Automatic (100 %)"), 1.0], [tr("Smaller (85 %)"), 0.85], [tr("Larger (115 %)"), 1.15], [tr("Large (130 %)"), 1.3], [tr("Very large (150 %)"), 1.5]],
+		float(App.get_setting("ui_scale", 1.0)), func(v: Variant) -> void:
+			App.set_setting("ui_scale", v)
+			App.toast(tr("The new interface size applies after a restart.")))
+	body.add_child(UI.card(tr("Language"), UI.vbox([
+		UI.form_row(tr("Language"), UI.hbox([lang_opt, UI.button(tr("More languages …"), "globe", func() -> void:
+			LanguageDialog.open(self, func() -> void:
+				if is_instance_valid(lang_opt):
+					UI.option_set_items(lang_opt, I18n.languages(), App.language())))], 8), 160),
+		UI.muted(tr("English is built in; other languages are language packages. Rule content from external sources stays in its original language."), true),
+		UI.form_row(tr("Interface size"), scale_opt, 160),
+	], 10), [], "globe"))
 	_ws_label = UI.label(App.workspace)
 	_ws_label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	_ws_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -37,41 +148,203 @@ func _ready() -> void:
 		], 8),
 		UI.muted(tr("Backup: copying the whole folder (e.g. with Time Machine) is a complete backup. “Back up now” writes a ZIP archive of the folder without the cache. Damaged data files are never overwritten silently: a copy named “….corrupt-<date>” is kept next to them."), true),
 		_backup_state,
-	], 10)))
+	], 10), [], "folder"))
 
-	# ---- language & appearance
-	var lang_opt := UI.option(I18n.LANGUAGES, App.language(), func(v: Variant) -> void: App.set_language(str(v)))
-	var scale_opt := UI.option([[tr("Automatic (100 %)"), 1.0], [tr("Smaller (85 %)"), 0.85], [tr("Larger (115 %)"), 1.15], [tr("Large (130 %)"), 1.3], [tr("Very large (150 %)"), 1.5]],
-		float(App.get_setting("ui_scale", 1.0)), func(v: Variant) -> void:
-			App.set_setting("ui_scale", v)
-			App.toast(tr("The new interface size applies after a restart.")))
-	var look_opt := UI.option(AppLooks.choices(), AppLooks.current, func(v: Variant) -> void: AppLooks.choose(str(v)))
-	var own_btn := UI.button(tr("Own designs"), "palette", Callable(), "Flat", tr("Make, change, add and pass on designs"))
+# ---------------------------------------------------------------- appearance
+
+func _appearance(body: VBoxContainer) -> void:
+	_intro(body, "palette", tr("A design changes colours, frames, buttons and ornaments of the whole app and of handouts on the player display. Click a design to see it here; “Use this design” switches the app."))
+	var grid := HFlowContainer.new()
+	grid.add_theme_constant_override("h_separation", UI.s(12))
+	grid.add_theme_constant_override("v_separation", UI.s(12))
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for c: Array in AppLooks.choices():
+		grid.add_child(_tile(str(c[1]), str(c[0])))
+	_big = TextureRect.new()
+	_big.custom_minimum_size = UI.sv(DesignPreview.W, DesignPreview.H)
+	_big.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_big.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_big_name = UI.h3("")
+	_big_name.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	_apply_btn = UI.primary(tr("Use this design"), "check", func() -> void:
+		if not _picked_look.is_empty() and _picked_look != AppLooks.current:
+			LookChoice.choose_look(self, _picked_look))
+	var own_btn := UI.button(tr("Own designs"), "folder-open", Callable(), "", tr("Make, change, add and pass on designs"))
 	own_btn.pressed.connect(_design_menu)
+	var more_btn := UI.button(tr("More designs …"), "download", func() -> void: PackDialog.open(self, "look", _refresh_appearance), "", tr("Designs from the Table Imp repository: install, update, remove"))
+	var right := UI.vbox([UI.hbox([_big_name, UI.spacer(), more_btn, own_btn, _apply_btn], 8), UI.panel(_big, "Inset")], 8)
+	body.add_child(UI.card(I18n.t("Design##look"), UI.vbox([grid, UI.sep(), right], 12), [], "palette"))
+	var look_rows := UI.vbox([], 10)
+	if AppLooks.tintable:
+		look_rows.add_child(UI.form_row(tr("Accent colour"), _accent_row(), 160))
+		look_rows.add_child(UI.muted(tr("The accent colour of buttons, highlights and the graph. It belongs to the design in use."), true))
 	var orn_opt := UI.option(AppDesign.LEVELS.map(func(l: Array) -> Array: return [tr(str(l[0])), l[1]]), AppDesign.level, func(v: Variant) -> void: AppLooks.choose_ornament(str(v)))
 	orn_opt.disabled = AppDesign.parts.is_empty()
 	orn_opt.tooltip_text = tr("The map editor and Play never use more than “Subtle”, so that the map keeps its room")
-	var design_row := UI.form_row(I18n.t("Design##look"), UI.flow([look_opt, own_btn], 6), 160)
-	design_row.get_child(0).auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED      # "Design" has another meaning (and translation) in the editor
-	var look_rows := UI.vbox([design_row], 10)
-	if AppLooks.tintable:
-		look_rows.add_child(UI.form_row(tr("Accent colour"), _accent_row(), 160))
+	look_rows.add_child(UI.form_row(tr("Ornament"), orn_opt, 160))
+	look_rows.add_child(UI.muted(tr("How much of the frames and ornaments is drawn. Also changes handouts and waiting screens on the player display."), true))
 	for t: Array in AppLooks.troubles():
 		var l := UI.muted("%s: %s" % [t[0], t[1]], true)
 		l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		l.add_theme_color_override("font_color", AppTheme.WARNING)
 		look_rows.add_child(l)
-	body.add_child(UI.card(tr("Language & appearance"), UI.vbox([
-		UI.form_row(tr("Language"), lang_opt, 160),
-		UI.muted(tr("English is the original language of the program; other languages are translations. Rule content from external sources stays in its original language."), true),
-		UI.form_row(tr("Interface size"), scale_opt, 160),
-		look_rows,
-		UI.form_row(tr("Ornament"), orn_opt, 160),
-		UI.muted(tr("Also changes handouts and waiting screens on the player display."), true),
-	], 10)))
+	body.add_child(UI.card(tr("Colour and ornament"), look_rows, [], "sparkles"))
+	body.add_child(_icons_card())
 	_design_stamp = DesignFolder.stamp(AppLooks.current)
+	_pick(AppLooks.current)
 
-	# ---- video maps (ffmpeg)
+
+## Icons: as the design draws them, the built-in ones, or an icon set; a row of samples in the current style.
+func _icons_card() -> Control:
+	var own := I18n.t("As the design (its own icons)") if IconPacks.design_has_icons() else I18n.t("As the design")
+	var items: Array = [[own, ""], [tr("Built-in icons"), IconPacks.PLAIN]]
+	for p: Dictionary in IconPacks.installed():
+		items.append([str(p["name"]), str(p["id"])])
+	var opt: OptionButton
+	opt = UI.option(items, IconPacks.chosen(), func(v: Variant) -> void:
+		if str(v) != IconPacks.chosen():
+			LookChoice.choose_icons(self, str(v), func() -> void:
+				if is_instance_valid(opt):
+					UI.option_select(opt, IconPacks.chosen())))
+	var samples := UI.hbox([], 14)
+	for n: String in ["house", "map", "users", "scroll-text", "dices", "swords", "sparkles", "settings", "search", "trash-2", "music", "book-open"]:
+		if UI.has_icon(n):
+			samples.add_child(UI.icon_rect(n, 22, AppTheme.TEXT))
+	var more := UI.button(tr("More icon sets …"), "download", func() -> void: PackDialog.open(self, "icons", _refresh_appearance))
+	return UI.card(tr("Icons"), UI.vbox([
+		UI.form_row(tr("Icons"), UI.hbox([opt, more], 8), 160),
+		UI.panel(UI.margin(samples, 10), "Inset"),
+		UI.muted(tr("An icon set changes the icons of the whole app. If the design brings its own icons and you choose an icon set, the app asks which one wins."), true),
+	], 10), [], "shapes")
+
+
+func _tile(look: String, name: String) -> Control:
+	var pic := TextureRect.new()
+	pic.custom_minimum_size = UI.sv(176, 107)
+	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	pic.name = "Pic"
+	var l := UI.label(name)
+	l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	l.custom_minimum_size.x = UI.s(176)
+	var mark := UI.icon_rect("check", 14, AppTheme.ACCENT)
+	mark.visible = look == AppLooks.current
+	var box := UI.vbox([pic, UI.hbox([mark, l], 4)], 6)
+	var p := UI.panel(UI.margin(box, 6), "")
+	p.mouse_filter = Control.MOUSE_FILTER_STOP
+	p.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	p.tooltip_text = name
+	p.gui_input.connect(func(e: InputEvent) -> void:
+		var mb := e as InputEventMouseButton
+		if mb != null and mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+			_pick(look))
+	_tiles[look] = p
+	return p
+
+
+## Show a design big (without switching to it).
+func _pick(look: String) -> void:
+	_picked_look = look
+	for id: String in _tiles:
+		(_tiles[id] as PanelContainer).add_theme_stylebox_override("panel", AppTheme.frame(AppTheme.SURFACE2 if id != look else AppTheme.SURFACE3, 8,
+			AppTheme.ACCENT if id == look else AppTheme.BORDER, 2 if id == look else 1, 6, 6))
+	var name := look
+	for c: Array in AppLooks.choices():
+		if str(c[1]) == look:
+			name = str(c[0])
+	_big_name.text = name
+	_apply_btn.disabled = look == AppLooks.current
+	_apply_btn.text = tr("In use") if look == AppLooks.current else tr("Use this design")
+	if is_inside_tree():
+		DesignPreview.request(self, look, func(t: Texture2D) -> void:
+			if is_instance_valid(_big) and _picked_look == look:
+				_big.texture = t)
+
+
+## The pictures of all designs (drawn once, then cached).
+## Design or icon packages were installed or removed: the Appearance tab is built again.
+func _refresh_appearance() -> void:
+	if not is_inside_tree() or not _bodies.has("appearance"):
+		return
+	var body: VBoxContainer = _bodies["appearance"]
+	for c in body.get_children():
+		body.remove_child(c)
+		c.queue_free()
+	_tiles.clear()
+	_appearance(body)
+	_load_previews()
+
+
+func _load_previews() -> void:
+	for look: String in _tiles:
+		var pic := (_tiles[look] as Node).find_child("Pic", true, false) as TextureRect
+		DesignPreview.request(self, look, func(t: Texture2D) -> void:
+			if is_instance_valid(pic):
+				pic.texture = t)
+	_pick(_picked_look)
+
+# ---------------------------------------------------------------- table (player display)
+
+func _table(body: VBoxContainer) -> void:
+	_intro(body, "tv", tr("The player display is a second window on the TV lying on the table. Players see the map with fog of war, while you keep everything on your screen. Here you set up the screen, the size of a grid cell on the TV and what the players see by default."))
+	var screens: Array = []
+	for s in Play.screens():
+		screens.append([s["label"], s["index"]])
+	var screen := UI.option(screens, Play.chosen_screen(), func(v: Variant) -> void: Play.set_chosen_screen(int(v)))
+	screen.clip_text = true
+	var wmode := UI.option(PlayPanel.localized(Play.WINDOW_MODES), Play.window_mode(), func(v: Variant) -> void: Play.set_window_mode(str(v)))
+	var preview := UI.button(tr("Preview"), "monitor", func() -> void:
+		if Play.is_player_window_open():
+			Play.close_player_window()
+		Play.open_player_preview(Vector2i(UI.s(800), UI.s(450))), "", tr("Player display as a normal window on this screen (for testing / a single monitor)"))
+	body.add_child(UI.card(tr("Screen"), UI.vbox([
+		UI.form_row(tr("TV screen"), screen, 160),
+		UI.form_row(tr("Window"), wmode, 160),
+		UI.muted(tr("Connect the TV as a second screen. Play opens the player display there; “Preview” shows it as a window on this screen."), true),
+		UI.hbox([preview], 8),
+	], 10), [], "monitor"))
+	var p := Play.profile()
+	var ctext := PlayCalibration.describe(p, float(Play.screen_size().x))
+	if not PlayCalibration.is_calibrated(p):
+		ctext = tr("%s – until then “Physical 1:1” assumes a 43″ TV.") % ctext
+	var calib := UI.muted(ctext, true)
+	calib.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	body.add_child(UI.card(tr("Physical size"), UI.vbox([
+		UI.muted(tr("So that one grid cell on the TV is as big as a miniature's base (e.g. 1 inch), tell the app the size of your TV once. A test square to measure helps."), true),
+		calib,
+		UI.flow([UI.button(tr("Calibrate …"), "ruler", func() -> void: PlayCalibrationDialog.open(self), "", tr("Set the TV size and cell size so that one cell measures e.g. exactly 1 inch"))], 8),
+	], 10), [], "ruler"))
+	var view := UI.vbox([], 8)
+	view.add_child(UI.form_row(tr("View"), UI.option(PlayPanel.localized(Play.TV_MODES), Play.tv["mode"], func(v: Variant) -> void: Play.set_tv_mode(str(v))), 160))
+	for t: Array in [["smooth", "Smooth panning", "The view glides to the new position instead of jumping"], ["ping_pan", "Pan to pings", "If a ping lies outside the TV view, the view pans there"],
+			["show_initiative", "Initiative strip", "Turn order with names and the current turn; monster HP stays hidden"], ["show_banner", "Scene title", "The scene's title as a banner at the top"]]:
+		var key := str(t[0])
+		var tg := UI.toggle(tr(str(t[1])), bool(Play.tv.get(key, false)), func(on: bool) -> void: Play.set_tv_option(key, on))
+		tg.tooltip_text = tr(str(t[2]))
+		view.add_child(tg)
+	view.add_child(UI.muted(tr("These are the defaults; during a game the TV tab in Play changes them on the fly."), true))
+	body.add_child(UI.card(tr("Players' view"), view, [], "eye"))
+	var sky := UI.vbox([
+		UI.toggle(tr("Show it on the player display"), PlaySky.weather_tv_enabled(), func(on: bool) -> void: Play.sky.set_weather_tv(on)),
+		UI.toggle(tr("Also on my map"), PlaySky.weather_gm_enabled(), func(on: bool) -> void: Play.sky.set_weather_gm(on)),
+		UI.toggle(tr("Automatic weather sounds"), PlaySky.auto_sounds(), func(on: bool) -> void: Play.sky.set_auto_sounds(on)),
+		UI.muted(tr("Rain, snow, fog and lightning of the campaign calendar over outdoor maps with “Time of day” on, and matching sounds."), true),
+	], 8)
+	body.add_child(UI.card(tr("Calendar weather"), sky, [], "cloud-rain"))
+
+# ---------------------------------------------------------------- content
+
+func _content(body: VBoxContainer) -> void:
+	_intro(body, "library", tr("Where rules, assets and packages come from: compendium sources load rules text, marketplace sources offer maps, tokens and sounds, packages bring monsters, NPCs, worlds and adventures."))
+	body.add_child(UI.card(tr("Sources"), UI.vbox([
+		_link_row("book-open", tr("Compendium sources"), tr("Which rule sources are loaded (e.g. SRD 5.2.1) and their update"),
+			_view_title("compendium"), func() -> void: App.navigate("compendium", {"tab": "sources"})),
+		_link_row("store", tr("Marketplace sources"), tr("Asset shops and feeds, downloads folder and logins"),
+			_view_title("market"), func() -> void: App.navigate("market", {"tab": "sources"})),
+		_link_row("package", tr("My packages"), tr("Build, import and update packages (.timp)"),
+			_view_title("market"), func() -> void: App.navigate("market", {"tab": "packages"})),
+	], 10), [], "library"))
 	_ff_label = UI.label("")
 	_ff_label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	_ff_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -94,31 +367,149 @@ func _ready() -> void:
 				VideoTools.refresh()
 				_update_ffmpeg()),
 		], 8),
-	], 10)))
+	], 10), [], "film"))
 	_update_ffmpeg()
 
-	# ---- module settings that live in their views
-	body.add_child(UI.card(tr("More settings"), UI.vbox([
-		UI.muted(tr("These settings live where you use them:"), true),
-		_link_row("refresh-cw", tr("Notes sync"), tr("Sync targets (Obsidian vault folder, Notion …) and sync now"),
-			_view_title("notes"), func() -> void: App.navigate("notes", {"panel": "sync"})),
-		_link_row("tv", tr("Player display (TV)"), tr("Screen, calibration of the grid to your TV, view and weather"),
-			_view_title("play"), func() -> void: App.navigate("play", {"tab": "tv"})),
-		_link_row("book-open", tr("Compendium sources"), tr("Which rule sources are loaded (e.g. SRD 5.2.1) and their update"),
-			_view_title("compendium"), func() -> void: App.navigate("compendium", {"tab": "sources"})),
-		_link_row("store", tr("Marketplace sources"), tr("Asset shops and feeds, downloads folder and logins"),
-			_view_title("market"), func() -> void: App.navigate("market", {"tab": "sources"})),
-	], 10)))
+# ---------------------------------------------------------------- accounts
 
-	# ---- licenses
+func _accounts(body: VBoxContainer) -> void:
+	_intro(body, "key", tr("Connections to services. With GitHub you publish your packages in a public repository of your own, so that others can add it to their marketplace."))
+	var box := UI.vbox([], 10)
+	body.add_child(UI.card("GitHub", box, [], "cloud-upload"))
+	_github_card(box)
+
+
+func _github_card(box: VBoxContainer) -> void:
+	UI.clear(box)
+	if GitHubAccount.connected():
+		var who := UI.label(tr("Connected as %s") % ("@" + GitHubAccount.login()), "Bold")
+		who.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		var kind := tr("Classic token (public_repo)") if GitHubAccount.kind() == "classic" else tr("Fine-grained token")
+		box.add_child(UI.hbox([UI.icon_rect("check", 18, AppTheme.SUCCESS), who, UI.muted("· " + kind)], 8))
+		box.add_child(UI.muted(SyncSecrets.storage_text(), true))
+		box.add_child(UI.flow([
+			UI.button(tr("My packages …"), "package", func() -> void: App.navigate("market", {"tab": "packages"})),
+			UI.button(tr("Open GitHub"), "external-link", func() -> void: OS.shell_open("https://github.com/" + GitHubAccount.login())),
+			UI.button(tr("Disconnect"), "x", func() -> void:
+				UI.confirm(self, tr("Disconnect GitHub"), tr("Remove the token from this Mac? Published packages stay on GitHub. You can delete the token on GitHub too."), func() -> void:
+					GitHubAccount.disconnect_account()
+					_github_card(box), tr("Disconnect"))),
+		], 8))
+		return
+	box.add_child(UI.muted(tr("Table Imp needs a personal access token from GitHub. Choose one of the two kinds, make it on GitHub (the link opens the form), copy it and paste it here. Table Imp only uses public repositories."), true))
+	box.add_child(_token_way("1", tr("Classic token – simple"), tr("The form is filled in already (right “public_repo”). The token may write to all your public repositories."),
+		tr("Make a classic token …"), GitHubAccount.CLASSIC_URL))
+	box.add_child(_token_way("2", tr("Fine-grained token – only chosen repositories"), tr("Choose the repositories, then “Contents: Read and write” and “Administration: Read and write” (to make a repository and mark it for Table Imp). To make new repositories from the app, allow “All repositories”."),
+		tr("Make a fine-grained token …"), GitHubAccount.FINE_URL))
+	var field := UI.line_edit(tr("Paste the token here (ghp_… or github_pat_…)"))
+	field.secret = true
+	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var status := UI.muted("", true)
+	var go := UI.primary(I18n.t("Connect##github"), "link")
+	go.pressed.connect(func() -> void:
+		go.disabled = true
+		status.remove_theme_color_override("font_color")
+		status.text = tr("Checking the token …")
+		var r: Dictionary = await GitHubAccount.connect_token(field.text)
+		if not is_instance_valid(box):
+			return
+		if bool(r["ok"]):
+			App.toast(tr("GitHub is connected (%s).") % ("@" + str(r["login"])), "success")
+			_github_card(box)
+			return
+		go.disabled = false
+		status.text = I18n.t(str(r["error"]))
+		status.add_theme_color_override("font_color", AppTheme.DANGER))
+	field.text_submitted.connect(func(_t: String) -> void: go.pressed.emit())
+	box.add_child(UI.hbox([field, go], 8))
+	box.add_child(status)
+	box.add_child(UI.muted(SyncSecrets.storage_text(), true))
+
+
+func _confirm_text(text: String) -> Label:
+	var l := UI.muted(text, true)
+	l.custom_minimum_size.x = UI.s(420)
+	return l
+
+
+func _token_way(num: String, title: String, text: String, button: String, url: String) -> Control:
+	var n := UI.label(num, "H2")
+	n.custom_minimum_size.x = UI.s(22)
+	n.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	var col := UI.vbox([UI.label(title, "Bold"), UI.muted(text, true)], 2)
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var b := UI.button(button, "external-link", func() -> void: OS.shell_open(url))
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return UI.panel(UI.margin(UI.hbox([n, col, b], 12), 10), "Card")
+
+# ---------------------------------------------------------------- about
+
+func _about(body: VBoxContainer) -> void:
+	var logo := UI.icon_rect("dices", 40, AppTheme.ACCENT)
+	var title := UI.h1("Table Imp")
+	title.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	body.add_child(UI.hbox([logo, UI.vbox([title, UI.muted(tr("Version %s") % App.VERSION)], 2)], 14))
+	body.add_child(UI.flow([
+		UI.button(tr("Project page"), "external-link", func() -> void: OS.shell_open("https://github.com/Ga-Re/Table-Imp")),
+		UI.button(tr("Report a problem"), "external-link", func() -> void: OS.shell_open("https://github.com/Ga-Re/Table-Imp/issues")),
+	], 8))
+	body.add_child(_updates_card())
 	var rt := RichTextLabel.new()
 	rt.bbcode_enabled = true
 	rt.fit_content = true
 	rt.selection_enabled = true
 	rt.text = Markdown.to_bbcode(_licenses())
 	rt.meta_clicked.connect(func(meta: Variant) -> void: OS.shell_open(str(meta)))
-	body.add_child(UI.panel(rt, "Card"))
-	App.workspace_changed.connect(func() -> void: _ws_label.text = App.workspace)
+	body.add_child(UI.panel(UI.margin(rt, 12), "Card"))
+
+
+## Updates: look at start, test versions, "Check now"; a found update opens its changes.
+func _updates_card() -> Control:
+	var status := UI.muted("", true)
+	var show := UI.primary(tr("Show changes and install …"), "download", func() -> void: UpdateDialog.open(self, AppUpdate.found))
+	var refresh := func() -> void:
+		show.visible = not AppUpdate.found.is_empty()
+		if not AppUpdate.found.is_empty():
+			status.text = tr("Version %s is available.") % str(AppUpdate.found["version"])
+	var check := UI.button(tr("Check now"), "refresh-cw")
+	check.pressed.connect(func() -> void:
+		check.disabled = true
+		status.remove_theme_color_override("font_color")
+		status.text = tr("Looking for a new version …")
+		var r: Dictionary = await AppUpdate.check()
+		if not is_instance_valid(check):
+			return
+		if bool(r.get("limited", false)) and GitHubAccount.connected():
+			# GitHub's limit for requests without an account: ask before the connection is used for it
+			var yes := [false]
+			var asked := UI.dialog(self, tr("Use the GitHub connection?"), _confirm_text(tr("GitHub allows no more requests without an account right now. Ask through your GitHub connection (%s) instead?") % ("@" + GitHubAccount.login())),
+				func() -> void: yes[0] = true, tr("Use it"), 460)
+			await asked.tree_exited
+			if yes[0] and is_instance_valid(check):
+				r = await AppUpdate.check(true)
+			if not is_instance_valid(check):
+				return
+		check.disabled = false
+		if not bool(r["ok"]):
+			status.text = I18n.t(str(r["error"]))
+			status.add_theme_color_override("font_color", AppTheme.DANGER)
+		elif (r["update"] as Dictionary).is_empty():
+			status.text = tr("Table Imp is up to date (version %s).") % App.VERSION
+		refresh.call())
+	refresh.call()
+	return UI.card(tr("Updates"), UI.vbox([
+		UI.muted(tr("New versions come from the project page on GitHub. Before installing you see what changed; a running game is saved first."), true),
+		UI.toggle(tr("Look for updates when the app starts (at most once a day)"), bool(App.get_setting(AppUpdate.SETTING_AUTO, true)),
+			func(on: bool) -> void: App.set_setting(AppUpdate.SETTING_AUTO, on)),
+		UI.toggle(tr("Offer test versions too (pre-releases, may have errors)"), bool(App.get_setting(AppUpdate.SETTING_PRE, false)),
+			func(on: bool) -> void:
+				App.set_setting(AppUpdate.SETTING_PRE, on)
+				AppUpdate.found = {}
+				status.text = ""
+				refresh.call()),
+		UI.hbox([check, show], 8),
+		status,
+	], 10), [], "download")
 
 
 # ---------------------------------------------------------------- designs

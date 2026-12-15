@@ -144,7 +144,26 @@ static func import_files(paths: PackedStringArray) -> Dictionary:
 # ---------------------------------------------------------------- GitHub repositories
 
 static func repos() -> Array:
+	_seed_official()
 	return (_state()["repos"] as Array).filter(func(r: Variant) -> bool: return r is Dictionary and (r as Dictionary).has("id"))
+
+
+## The app's own packages (official-packages/ of its repository) are a source from the start; removed, they stay removed.
+const OFFICIAL := "Ga-Re/Table-Imp/tree/main/official-packages"
+
+
+static func _seed_official() -> void:
+	var st := _state()
+	if (st["seeded"] as Array).has("official-packages"):
+		return
+	var rec := MarketRepo.parse_address(OFFICIAL)
+	if rec.is_empty():
+		return
+	rec["name"] = "Table Imp – official packages"
+	(st["seeded"] as Array).append("official-packages")
+	if not (st["repos"] as Array).any(func(r: Variant) -> bool: return r is Dictionary and str((r as Dictionary).get("id", "")) == str(rec["id"])):
+		(st["repos"] as Array).append(rec)
+	Store.write_json(path(), st)
 
 
 static func save_repo(rec: Dictionary) -> void:

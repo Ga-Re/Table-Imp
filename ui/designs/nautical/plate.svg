@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="32" viewBox="0 0 160 32">
+  <path d="M18 16C12 16 10 10 5 12C1 14 3 20 7 19" fill="none" stroke="#060c11" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M18 16C12 16 10 10 5 12C1 14 3 20 7 19" fill="none" stroke="#b88a45" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M18 16C12 16 10 10 5 12C1 14 3 20 7 19" fill="none" stroke="#f2d08f" stroke-width="1.12" stroke-dasharray="1.2 2" stroke-opacity="0.75"/>
+  <path d="M21.9 8.4A1.5 1.5 0 1 1 24.9 8.4A1.5 1.5 0 1 1 21.9 8.4Z" fill="#f2d08f"/>
+  <path d="M21.9 23.6A1.5 1.5 0 1 1 24.9 23.6A1.5 1.5 0 1 1 21.9 23.6Z" fill="#f2d08f"/>
+  <g transform="translate(160 0) scale(-1 1)">
+  <path d="M18 16C12 16 10 10 5 12C1 14 3 20 7 19" fill="none" stroke="#060c11" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M18 16C12 16 10 10 5 12C1 14 3 20 7 19" fill="none" stroke="#b88a45" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M18 16C12 16 10 10 5 12C1 14 3 20 7 19" fill="none" stroke="#f2d08f" stroke-width="1.12" stroke-dasharray="1.2 2" stroke-opacity="0.75"/>
+  <path d="M21.9 8.4A1.5 1.5 0 1 1 24.9 8.4A1.5 1.5 0 1 1 21.9 8.4Z" fill="#f2d08f"/>
+  <path d="M21.9 23.6A1.5 1.5 0 1 1 24.9 23.6A1.5 1.5 0 1 1 21.9 23.6Z" fill="#f2d08f"/></g>
+  <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#182c39" stop-opacity="1.0"/><stop offset="1" stop-color="#10202b" stop-opacity="1.0"/></linearGradient></defs>
+  <path d="M24 3H136C140 3 142 5 142 9V23C142 27 140 29 136 29H24C20 29 18 27 18 23V9C18 5 20 3 24 3Z" fill="url(#g)"/>
+  <path d="M24 3H136C140 3 142 5 142 9V23C142 27 140 29 136 29H24C20 29 18 27 18 23V9C18 5 20 3 24 3Z" fill="none" stroke="#060c11" stroke-width="4" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M24 3H136C140 3 142 5 142 9V23C142 27 140 29 136 29H24C20 29 18 27 18 23V9C18 5 20 3 24 3Z" fill="none" stroke="#b88a45" stroke-width="1.6" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <path d="M24 3H136C140 3 142 5 142 9V23C142 27 140 29 136 29H24C20 29 18 27 18 23V9C18 5 20 3 24 3Z" fill="none" stroke="#f2d08f" stroke-width="0.54" stroke-linejoin="miter" stroke-linecap="butt" stroke-opacity="0.8"/>
+</svg>

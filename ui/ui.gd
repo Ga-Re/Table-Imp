@@ -29,17 +29,17 @@ static func icon(name: String, size: float = 18.0, color: Color = Color.WHITE) -
 	if name == "home":
 		name = "house"
 	var px := maxi(4, s(size))
-	var key := "%s|%d|%s" % [name, px, color.to_html()]
+	var key := "%s|%d|%s|%s" % [name, px, color.to_html(), IconPacks.signature()]
 	if _icon_cache.has(key):
 		return _icon_cache[key]
-	var svg: String = IconData.DATA.get(name, "")
+	var svg := IconPacks.svg(name)          # the chosen icon package, or the built-in icon in the design's style
 	if svg.is_empty():
 		push_warning("UI.icon: unknown icon '%s'" % name)
-		svg = IconData.DATA.get("circle-help", "")
+		svg = IconPacks.svg("circle-help")
 	if color != Color.WHITE:
 		svg = svg.replace("#ffffff", "#" + color.to_html(false))
 	var img := Image.new()
-	if img.load_svg_from_string(svg, px / 24.0) != OK:
+	if img.load_svg_from_string(svg, px / maxf(1.0, IconPacks.declared_width(svg))) != OK:
 		return null
 	var tex := ImageTexture.create_from_image(img)
 	_icon_cache[key] = tex
