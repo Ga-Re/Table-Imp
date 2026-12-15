@@ -4,8 +4,8 @@ A desktop tool for Game Masters who run **in-person** tabletop games with a TV o
 Prepare worlds, campaigns, sessions and scenes, draw battle maps with walls, doors, lights and sounds, and show them to
 your players on the TV with fog of war – while you keep the full picture on your laptop.
 
-Made with Godot 4.7.2 (GDScript), macOS first. The interface is available in English and German
-(Settings → Language). Table Imp is an unofficial, 5E-compatible tool and is not affiliated with Wizards of the Coast.
+Made with Godot 4.7.2 (GDScript), macOS first. The interface is built in English; German and further languages are
+language packages (Settings → General → More languages). Table Imp is an unofficial, 5E-compatible tool and is not affiliated with Wizards of the Coast.
 
 ![A wiki page with its info box and the pages around it](docs/screenshots/wiki-page.png)
 
@@ -23,8 +23,9 @@ Made with Godot 4.7.2 (GDScript), macOS first. The interface is available in Eng
 | Generators | NPCs, names, taverns, rumours, treasure, shops, your own roll tables and random encounters. |
 | Notes | Markdown notes with a rich-text editor, tables, pictures and links; sync with a cloud folder or Obsidian vault, WebDAV, a GitHub repository, Notion or Joplin. |
 | Phones | Player phones and a GM tablet over the local network (QR code, no account): character sheet, handouts, initiative, dice, world maps and "What we know". |
-| Packages | Share monsters, NPCs, characters, tables, worlds, adventures, designs and calendars as `.timp` files – with licences, credits and updates. |
-| Designs | Several built-in designs and accent colours; make your own design from a template. |
+| Packages | Share monsters, NPCs, characters, tables, worlds, adventures, designs and calendars as `.timp` files – with licences, credits and updates – and publish them in a GitHub repository of your own (Settings → Accounts). |
+| Designs & icons | The standard design is built in; thirteen more designs (among them Parchment, Starship, Druid's grove, Infernal, Nautical, Celestial, Crypt, Minimal and Cyberpunk) and icon sets come as packages from this repository, each with a preview. Make your own design from a template. |
+| Updates | The app looks for new versions on GitHub, shows what changed, and installs them itself. |
 
 | | |
 |---|---|
@@ -33,11 +34,12 @@ Made with Godot 4.7.2 (GDScript), macOS first. The interface is available in Eng
 
 ## Getting started
 
-1. Download the latest `Table Imp.dmg` from [Releases](https://github.com/Ga-Re/Table-Imp/releases) and drag the app into
-   *Applications*.
+1. Download the latest `Table-Imp.dmg` from [Releases](https://github.com/Ga-Re/Table-Imp/releases) and drag the app into
+   *Applications*. Later versions install themselves (Settings → About → Updates).
 2. The app is not notarized by Apple. On the first start macOS may refuse to open it: right-click the app → *Open*, or
    allow it in *System Settings → Privacy & Security*.
-3. On the first start the app asks where your **workspace folder** should be (default `~/Documents/Table Imp`).
+3. On the first start the app asks for your language, a design and where your **workspace folder** should be (default
+   `~/Documents/Table Imp`).
 
 To run it from source instead, install [Godot 4.7.2](https://godotengine.org) and open this folder, or:
 
@@ -52,8 +54,10 @@ To run it from source instead, install [Godot 4.7.2](https://godotengine.org) an
   video). `cache/` inside it can be deleted at any time.
 * **App settings** (language, window, last view): `~/Library/Application Support/TableImp/settings.json`
   (Windows: `%APPDATA%\TableImp`, Linux: `~/.local/share/TableImp`).
-* **Passwords and tokens** of sync targets and the codes of phones: the macOS keychain (service "Table Imp"), never in the
-  workspace.
+* **Language, design and icon packages** you install: next to the app settings (`languages/`, `designs/`, `icons/`), so
+  they apply to every workspace.
+* **Passwords and tokens** of sync targets, the GitHub token and the codes of phones: the macOS keychain (service
+  "Table Imp"), never in the workspace.
 * **Backup:** copy the workspace folder or use *Settings → Back up now*. Files that cannot be read are never overwritten
   silently; a copy named `<file>.corrupt-<date>` is kept next to them.
 
@@ -84,12 +88,19 @@ documented in `tools/make_icon.gd`.
   python3 tools/i18n_scan.py wiki      # missing German translations of a module
   tools/shot.sh settings /tmp/settings.png  # screenshot of a view
   ```
+* `official-packages/` holds the packages the app offers itself (languages, designs, icon sets) and their `index.json`.
+  They are made from the sources with `tools/godot.sh -s res://tools/test.gd -- res://tools/build_languages.gd`
+  (languages and `core/i18n_keys.json`) and, after `python3 tools/build_designs.py`, `python3 tools/fetch_fonts.py` and
+  `python3 tools/fetch_phosphor.py`, with the windowed run `tools/shot.sh dashboard /tmp/x.png 5 '{}' res://tools/build_app_packs.gd`
+  (designs with their pictures, icon sets).
+* Translations: *Settings → General → More languages → Add a language → Save translation template* writes every text to
+  translate; a filled template becomes a language package in the same menu.
 * Contributions are welcome. Please keep user-visible strings in English and add the German translation to the module's
   `i18n_de.gd`.
 
 ## Licence
 
 Table Imp is free software under the [GNU General Public License v3.0](LICENSE). Third-party material (Godot Engine,
-Lucide icons, SRD 5.2.1 item names, libarchive test files) is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Lucide and Phosphor icons, the heading fonts of the designs, SRD 5.2.1 item names, libarchive test files) is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 Rules content is loaded at runtime from the sources you enable and keeps its own licence. Assets from the marketplace
 keep the licences of their creators; the origin is stored with every library entry.

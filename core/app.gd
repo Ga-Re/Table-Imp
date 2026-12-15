@@ -8,7 +8,7 @@ signal setting_changed(key: String)
 ## Emitted before the main scene is rebuilt in the new language (close secondary windows here).
 signal language_changed
 
-const VERSION := "0.1.0"
+const VERSION := "0.1.1"
 const SETTINGS_PATH := "user://settings.json"
 
 var settings: Dictionary = {}

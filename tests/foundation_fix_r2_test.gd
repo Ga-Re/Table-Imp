@@ -65,8 +65,12 @@ func _theme_fonts() -> void:
 	_check(_really_bold(bold_italic, regular) and _really_italic(bold_italic), "bold_italics_font is bold AND italic")
 	_check(_width(bold) > _width(regular) + 0.5, "bold text is wider than regular (%.1f vs %.1f) — same width means the regular face" % [_width(bold), _width(regular)])
 	# headers / accents / primary buttons / fold titles use the same bold face
+	# a design may set its own heading face (H1, or H1-H3 with "small"); everything else uses the bold face
+	var hf := AppDesign.heading_font(regular)
+	var heads: Array = (["H1", "H2", "H3"] if bool(AppDesign.heading.get("small", false)) else ["H1"]) if hf != null else []
 	for v: String in ["H1", "H2", "H3", "Accent"]:
-		_check(t.get_font("font", v) == bold, "Label variation %s uses the theme's bold font" % v)
+		var want: Font = hf if heads.has(v) else bold
+		_check(t.get_font("font", v) == want, "Label variation %s uses the theme's bold font (or the design's heading face)" % v)
 		_check(_really_bold(t.get_font("font", v), regular), "%s renders bold" % v)
 	for v: String in ["Muted", "Small"]:
 		_check(t.get_font("font", v) == regular, "%s stays regular" % v)

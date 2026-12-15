@@ -352,10 +352,10 @@
 			"title": "Deutsch",
 			"type": "language",
 			"lang": "de",
-			"version": "0.1.0",
+			"version": "0.1.1",
 			"download": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/language-de.timp",
-			"size": 207784,
-			"sha256": "9d02610431297e65eebe6fc002425517aef08c2bb2f1423d8101e22cdea1adc8"
+			"size": 207787,
+			"sha256": "f5497ecd18acfbf2aaf436e9bcf5738e03ec28ac1a157612585206c528c6684e"
 		}
 	]
 }
