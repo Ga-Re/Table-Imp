@@ -613,7 +613,9 @@ func _adopt(id: String, re: Dictionary) -> bool:
 	var folders: bool = _caps.get("folders", false)
 	var rpath := str(re.get("path", ""))
 	var defaults := layout.locate(rpath) if folders else {"campaign": "", "session": "", "scene": "", "type": "inbox"}
-	if str(defaults["campaign"]).is_empty() and not default_campaign.is_empty():
+	# a wiki page of a world (dmc_world) is a general note: it never takes the campaign of the target
+	if str(defaults["campaign"]).is_empty() and not default_campaign.is_empty() \
+			and str((parse_note(theirs)["extra"] as Dictionary).get("dmc_world", "")).is_empty():
 		defaults["campaign"] = default_campaign
 	var fallback := str(re.get("title", ""))
 	if fallback.is_empty():

@@ -170,6 +170,8 @@ func _show_form(provider: String) -> void:
 			_build_notion(cfg)
 		"joplin":
 			_build_joplin(cfg)
+		"legendkeeper":
+			_build_legendkeeper(cfg)
 
 	var camps: Array = [[tr("All notes"), ""]]
 	for c in Campaigns.list_campaigns():
@@ -316,6 +318,16 @@ func _build_joplin(cfg: Dictionary) -> void:
 	_form.add_child(UI.form_row(tr("Token"), _secret("token", str(cfg.get("token", "")), tr("Web Clipper token")), 130))
 	_form.add_child(UI.form_row(tr("Notebook"), _text("notebook", str(cfg.get("notebook", JoplinProvider.DEFAULT_NOTEBOOK)), JoplinProvider.DEFAULT_NOTEBOOK), 130))
 	_form.add_child(UI.muted(tr("Joplin has to be running on this Mac. In Joplin, enable the service under Settings → Web Clipper and copy the token from the advanced options. The notebook is created if needed; Joplin itself syncs with your devices on the go."), true))
+
+
+func _build_legendkeeper(cfg: Dictionary) -> void:
+	_form.add_child(UI.form_row(tr("Project"), _text("project", str(cfg.get("project", "")), tr("Link or ID of the LegendKeeper project")), 130))
+	_form.add_child(UI.form_row(tr("API key"), _secret("token", str(cfg.get("token", "")), tr("Project API key")), 130))
+	var maps := UI.check(tr("Send world maps with their places as pins"), bool(cfg.get("maps", true)), func(_on: bool) -> void: _validate())
+	maps.tooltip_text = tr("Each world map of the campaign's world (or of all worlds) becomes a map page in LegendKeeper; every place is a pin that leads to its page. Pins set, moved or deleted there change the places here.")
+	_fields["maps"] = maps
+	_form.add_child(UI.form_row("", maps, 130))
+	_form.add_child(UI.muted(tr("How to set it up:\n1. The project owner needs a paid LegendKeeper plan (a trial does not count).\n2. In LegendKeeper open the project → Project settings → Developers → API keys and create a key with the role Admin. Copy it, it is shown only once.\n3. Paste the key and the link of the project here and test the connection.\n\nEvery note becomes a page; folders become pages with sub-pages. Wiki fields and relations appear in the page's field bar, the Table Imp details in a hidden field only admins see. GM boxes become secret blocks. Content LegendKeeper has and Markdown has not (embeds, meters, layouts …) is kept as a placeholder and never lost. Recommended: one project per campaign (scope)."), true))
 
 
 func _build_webdav(cfg: Dictionary) -> void:
@@ -487,6 +499,11 @@ func _problem() -> String:
 			var p := WebDavProvider.new(cfg).config_problem()
 			if not p.is_empty():
 				return p
+		"legendkeeper":
+			if LegendKeeperProvider.project_id(str(cfg.get("project", ""))).is_empty():
+				return tr("Please enter the link or the ID of the LegendKeeper project.")
+			if str(cfg.get("token", "")).is_empty():
+				return tr("Please enter the API key.")
 		"github":
 			if GitHubProvider.normalize_repo(str(cfg.get("repo", ""))).is_empty():
 				return tr("Please enter the repository as owner/name.")

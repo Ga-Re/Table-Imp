@@ -48,6 +48,8 @@ const PROVIDERS: Array[Dictionary] = [
 		"text": "A Notion database through the official API. Two-way; Notion reformats some Markdown."},
 	{"id": "joplin", "title": "Joplin", "icon": "notebook-pen", "limited": false,
 		"text": "A Joplin notebook through the local Web Clipper service. Joplin has to be running on this Mac."},
+	{"id": "legendkeeper", "title": "LegendKeeper", "icon": "map", "limited": false,
+		"text": "A LegendKeeper project through its official API (needs a paid plan). Two-way: notes become pages, wiki fields become page fields, GM boxes become secrets, world maps become maps with pins."},
 ]
 ## Providers that are no longer offered. Their targets stay visible (disabled) so the user can remove them.
 const RETIRED := {
@@ -62,6 +64,7 @@ const FOLDER_INFO := {
 	"github": "Same layout as a cloud folder: note folders become sub-folders in the repository in both directions. Git cannot store empty folders, so an empty folder is kept with an empty “.gitkeep” file. Deleted notes stay in the commit history.",
 	"notion": "Note folders: a Notion database is flat, so the folder path is kept in a text property named “Folder” (added automatically if possible). Changing it in Notion moves the note here. Empty folders are not transferred.",
 	"joplin": "Note folders become nested sub-notebooks of the notebook, in both directions. Folders with the same name from different campaigns share one sub-notebook; empty folders are not transferred.",
+	"legendkeeper": "Folders become pages with sub-pages, in both directions (same layout as a cloud folder: Notes, NPCs, Sessions …). A page with sub-pages and text of its own is a note and a folder at the same time. Further tabs of a page appear as sections at the end of the note.",
 }
 const SETTING_ON_START := "notes_sync_on_start"
 const SETTING_ON_FOCUS := "notes_sync_on_focus"
@@ -240,6 +243,8 @@ func make_provider(target: Dictionary) -> SyncProvider:
 			return NotionProvider.new(cfg)
 		"joplin":
 			return JoplinProvider.new(cfg)
+		"legendkeeper":
+			return LegendKeeperProvider.new(cfg)
 	return null
 
 
@@ -367,6 +372,14 @@ func _run_target(t: Dictionary, force: bool, layout_data: Dictionary) -> Diction
 		res = await _in_thread(func() -> Variant: return engine.call("run"))
 	else:
 		res = await engine.run()
+	if res is Dictionary and provider is LegendKeeperProvider and bool((t.get("config", {}) as Dictionary).get("maps", true)) \
+			and not bool(res.get("guard", false)) and (provider as LegendKeeperProvider).listed():
+		# second step: the world maps with their places as pins (needs the pages the notes step just made)
+		var lm := LkMaps.new()
+		lm.provider = provider
+		lm.state_dir = state_dir(str(t["id"]))
+		lm.res = res
+		await lm.run(LkMaps.worlds_for(t))
 	if res is Dictionary:
 		return res
 	var broken := SyncEngine.new_result()
@@ -424,9 +437,12 @@ func _scoped_locals(t: Dictionary) -> Dictionary:
 	var tracked: Dictionary = _read_state(str(t["id"]))
 	var campaign := str(t.get("campaign", ""))
 	var tag := str(t.get("tag", "")).strip_edges().to_lower()
+	# a campaign target also carries the wiki of the campaign's world (its pages are general notes of no campaign)
+	var world := str(Campaigns.get_campaign(campaign).get("world_id", "")) if not campaign.is_empty() else ""
 	var out := {}
 	for e in Notes.list_notes():
-		var inside := campaign.is_empty() or str(e["campaign"]) == campaign
+		var inside := campaign.is_empty() or str(e["campaign"]) == campaign \
+			or (not world.is_empty() and str(e["campaign"]).is_empty() and Wiki.world_id_of(e) == world)
 		if inside and not tag.is_empty():
 			inside = false
 			for tg in e.get("tags", []):

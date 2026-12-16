@@ -17,7 +17,8 @@ extends RefCounted
 ## content hash (SHA-256), size + mtime of the local file (cheap freshness check) and the remote revision.
 ##
 ## Provider hooks (all optional; a provider without attachment_caps() leaves pictures alone, text only as before):
-##   attachment_caps() -> {kind: "path"|"id"|"notion", shared: bool (a remote picture may be used by any note),
+##   attachment_caps() -> {kind: "path"|"id"|"notion"|"prefix", shared: bool (a remote picture may be used by any note),
+##                         prefix: "<ref prefix>" (kind prefix: every ref is "<prefix><id>", LegendKeeper "lk-asset:"),
 ##                         ephemeral: "<ref prefix>" (refs that only live until the next write, Notion uploads)}
 ##   list_attachments() -> {ok, files: {remote path: rev}}                       (path kind: every picture of the target)
 ##   put_attachment(want: String, bytes, name, opts {overwrite, rev}) -> {ok, ref, rev, same, exists, skip, error}
@@ -61,6 +62,8 @@ var log: Array[String] = []
 var warnings: Array[String] = []
 ## The target's current per-file limit (attachment_limit(); -1 = not asked).
 var limit_now := -1
+## kind "prefix" (LegendKeeper): the remote form references a picture as "<prefix><id>" (e.g. lk-asset:<asset id>).
+var prefix := ""
 
 var _hash_cache: Dictionary = {}      # local key -> {size, mtime, hash} computed off the main thread (prewarm)
 
@@ -89,6 +92,7 @@ func _init(p = null, ws: String = "", sdir: String = "", lay: SyncLayout = null)
 		kind = str(caps.get("kind", ""))
 		shared = bool(caps.get("shared", true))
 		ephemeral = str(caps.get("ephemeral", ""))
+		prefix = str(caps.get("prefix", ""))
 	load_index()
 
 # ================================================================ index
@@ -384,6 +388,9 @@ func _ref_of(ref: Dictionary, remote_dir: String) -> String:
 		"id":
 			var m := RegEx.create_from_string("^:/([0-9a-fA-F]{32})$").search(t)
 			return m.get_string(1).to_lower() if m != null else ""
+		"prefix":
+			if not prefix.is_empty() and t.begins_with(prefix) and t.length() > prefix.length():
+				return t
 		"notion":
 			if t.begins_with("notion-file:") or (not ephemeral.is_empty() and t.begins_with(ephemeral)):
 				return t

@@ -22,7 +22,7 @@ const B64 := "b64:"
 const KEYS: Array[String] = ["token"]
 
 ## Providers whose config holds secrets.
-const PROVIDERS: Array[String] = ["notion", "joplin", "webdav", "github"]
+const PROVIDERS: Array[String] = ["notion", "joplin", "webdav", "github", "legendkeeper"]
 
 ## Test hook: force a backend ("keychain" / "settings"); "" = automatic.
 static var forced_backend := ""
