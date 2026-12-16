@@ -85,6 +85,15 @@ func _fake_app(at: String, id: String, marker: String) -> void:
 
 
 func _stage() -> void:
+	check(AppUpdate.has_diskutil_image() or OS.execute("/usr/sbin/diskutil", ["image", "attach", "--help"], [], true) != 0, "diskutil image is used where macOS has it")
+	var real_verb := AppUpdate._image_verb
+	for verb: int in ([1, 0] if AppUpdate.has_diskutil_image() else [0]):
+		AppUpdate._image_verb = verb           # 1: diskutil image (new macOS), 0: hdiutil (older systems)
+		await _stage_with(verb)
+	AppUpdate._image_verb = real_verb
+
+
+func _stage_with(verb: int) -> void:
 	var dir := App.cache_dir("update_test")
 	for case: Array in [[AppUpdate.BUNDLE_ID, true], ["org.example.other", false]]:
 		var src := dir.path_join("src")
@@ -96,10 +105,11 @@ func _stage() -> void:
 		Store.ensure_dir(bundle.get_base_dir())
 		var r: Dictionary = await AppUpdate.stage(dir.path_join("img.dmg"), bundle)
 		if case[1]:
-			check(bool(r["ok"]) and FileAccess.get_file_as_string(str(r["staged"]).path_join("Contents/MacOS/marker.txt")) == "new", "staged next to the app (%s)" % str(r))
+			check(bool(r["ok"]) and FileAccess.get_file_as_string(str(r["staged"]).path_join("Contents/MacOS/marker.txt")) == "new", "[%d] staged next to the app (%s)" % [verb, str(r)])
 		else:
-			check(not bool(r["ok"]) and str(r["error"]).contains("another app"), "another app is refused (%s)" % str(r))
-		check(not DirAccess.dir_exists_absolute(App.cache_dir("update").path_join("mount").path_join("Table Imp.app")), "disk image closed again")
+			check(not bool(r["ok"]) and str(r["error"]).contains("another app"), "[%d] another app is refused (%s)" % [verb, str(r)])
+		var mount := OS.get_environment("DMC_WORKSPACE").path_join("update").path_join("mount")
+		check(not AppUpdate._is_mounted(mount) and not DirAccess.dir_exists_absolute(mount.path_join("Table Imp.app")), "[%d] disk image closed again" % verb)
 
 
 func _swap() -> void:

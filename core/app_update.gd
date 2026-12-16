@@ -239,10 +239,10 @@ static func sha256_of(path: String) -> String:
 ## -> {ok, staged, error (English)}
 static func stage(dmg: String, bundle: String) -> Dictionary:
 	var mount := _work_dir().path_join("mount")
-	await _run("/usr/bin/hdiutil", ["detach", mount, "-force"])      # left mounted by an interrupted try
+	await detach_image(mount)                     # left mounted by an interrupted try (nothing happens when there is none)
 	Store.ensure_dir(mount)
-	var out: Dictionary = await _run("/usr/bin/hdiutil", ["attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", mount, dmg])
-	if int(out["code"]) != 0:
+	var dev := await attach_image(dmg, mount)
+	if dev.is_empty():
 		return {"ok": false, "staged": "", "error": "The disk image of the update could not be opened."}
 	var app := ""
 	for d in DirAccess.get_directories_at(mount):
@@ -259,11 +259,52 @@ static func stage(dmg: String, bundle: String) -> Dictionary:
 		await _run("/bin/rm", ["-rf", staged])
 		if int((await _run("/usr/bin/ditto", [app, staged]))["code"]) != 0:
 			err = "The new version could not be copied."
-	await _run("/usr/bin/hdiutil", ["detach", mount, "-force"])
+	await detach_image(dev)
 	if not err.is_empty():
 		await _run("/bin/rm", ["-rf", staged])
 		return {"ok": false, "staged": "", "error": err}
 	return {"ok": true, "staged": staged, "error": ""}
+
+
+## Disk images: newer macOS versions open them with `diskutil image` (hdiutil's attach and detach are deprecated there);
+## older systems have no `diskutil image` and keep using hdiutil.
+const DISKUTIL := "/usr/sbin/diskutil"
+const HDIUTIL := "/usr/bin/hdiutil"
+static var _image_verb := -1                  # 1 = diskutil image exists, 0 = not, -1 = not looked yet
+
+
+static func has_diskutil_image() -> bool:
+	if _image_verb < 0:
+		_image_verb = 1 if OS.execute(DISKUTIL, ["image", "attach", "--help"], [], true) == 0 else 0
+	return _image_verb == 1
+
+
+## Open `image` read-only and invisible in the Finder at `mount` (await). -> the device ("/dev/diskN"), "" = it failed.
+static func attach_image(image: String, mount: String) -> String:
+	var out: Dictionary
+	if has_diskutil_image():
+		out = await _run(DISKUTIL, ["image", "attach", "--readOnly", "--nobrowse", "--mountPoint", mount, image])
+	else:
+		out = await _run(HDIUTIL, ["attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", mount, image])
+	if int(out.get("code", 1)) != 0:
+		return ""
+	var m := RegEx.create_from_string("/dev/disk[0-9]+").search(str(out.get("output", "")))
+	return m.get_string() if m != null else mount
+
+
+## Close an opened image (device or mount point) (await); forced when it is busy. Nothing happens when it is not open.
+static func detach_image(what: String) -> void:
+	if not what.begins_with("/dev/") and not _is_mounted(what):
+		return
+	if int((await _run(DISKUTIL, ["eject", what]))["code"]) != 0:
+		await _run(DISKUTIL, ["eject", "force", what])
+
+
+static func _is_mounted(path: String) -> bool:
+	var out: Array = []
+	OS.execute("/sbin/mount", [], out, true)
+	var p := path.trim_suffix("/")
+	return str(out[0] if not out.is_empty() else "").contains(" on %s (" % p) or str(out[0] if not out.is_empty() else "").contains(" on /private%s (" % p)
 
 
 static func bundle_id_of(app: String) -> String:
