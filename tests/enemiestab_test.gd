@@ -130,15 +130,14 @@ func _t_people_tabs() -> void:
 	var en: Array = (view.get("TABS") as Array)[4]
 	check(str(en[1]) == "Enemies" and UI.has_icon(str(en[2])), "Enemies tab label + icon (%s)" % en[2])
 	check(view.call("bestiary") == null, "bestiary is not built before the Enemies tab is opened (lazy)")
-	var buttons: Dictionary = view.get("_tab_buttons")
-	(buttons["enemies"] as Button).pressed.emit()
+	(view.get("_tabs") as AppTabs).select("enemies", true)
 	await get_tree().process_frame
 	var b: Control = view.call("bestiary")
 	check(b != null and b.is_visible_in_tree(), "pressing the Enemies tab builds and shows the bestiary")
 	var hb: Dictionary = view.get("_header_buttons")
 	check((hb["enemies"][0] as Button).visible and not (hb["npc"][0] as Button).visible and not (hb["people"][0] as Button).visible,
 		"header shows only 'New enemy' on the Enemies tab")
-	(buttons["npcs"] as Button).pressed.emit()
+	(view.get("_tabs") as AppTabs).select("npcs", true)
 	await get_tree().process_frame
 	check(not b.is_visible_in_tree() and (hb["npc"][0] as Button).visible and not (hb["enemies"][0] as Button).visible, "NPC tab hides the bestiary")
 	view.get_parent().queue_free()
@@ -236,8 +235,8 @@ func _t_generators() -> void:
 	# old generator link through the route
 	v.call("open", Views.resolve("enemies", {"generator": true, "campaign_id": str(c["id"])})["args"])
 	await get_tree().process_frame
-	var tabs: TabBar = v.get("_tabs")
-	check(str(ids[tabs.current_tab]) == "encounter" and enc.current_section() == "encounter", "{section: encounter} shows the generator")
+	var tabs: AppTabs = v.get("_tabs")
+	check(tabs.current_key() == "encounter" and enc.current_section() == "encounter", "{section: encounter} shows the generator")
 	var gen := enc.generator()
 	check(gen.is_visible_in_tree() and gen.campaign_id() == str(c["id"]) and gen.party_levels() == [7], "party from the campaign: %s / %s" % [gen.campaign_id(), gen.party_levels()])
 	v.call("open", {"section": "encounter", "group_id": str(g["id"])})
@@ -259,7 +258,7 @@ func _t_generators() -> void:
 	check(enc.current_section() == "encounter" and str((gen.result["groups"] as Array)[0]["name"]) == "Rat", "'Open in generator' switches to the generator with the roll")
 	# {tab = "tables"} still means the GM's own roll tables
 	v.call("open", {"tab": "tables"})
-	check(str(ids[tabs.current_tab]) == "tables", "{tab: tables} stays the roll tables")
+	check(tabs.current_key() == "tables", "{tab: tables} stays the roll tables")
 	# the roll tables' "Edit in Encounters" link targets the Encounters tab with the table id
 	var got := _capture()
 	var gtp: Control = v.get("_tables")
@@ -294,11 +293,10 @@ func _t_fit_min_window() -> void:
 	var avail := 1100.0 - 56.0 - 1.0 - 40.0
 	var view := _people()
 	await get_tree().process_frame
-	var buttons: Dictionary = view.get("_tab_buttons")
-	var seg: Control = (buttons["enemies"] as Button).get_parent().get_parent()
+	var seg: AppTabs = view.get("_tabs")
 	var w := seg.get_combined_minimum_size().x
 	check(w <= avail, "people tab bar fits in German at 1100 px: %.0f <= %.0f" % [w, avail])
-	check((buttons["enemies"] as Button).text == "Gegner", "German tab label 'Gegner': %s" % (buttons["enemies"] as Button).text)
+	check(seg.bar.get_tab_tooltip(4) == "Gegner", "German tab label 'Gegner': %s" % seg.bar.get_tab_tooltip(4))
 	view.get_parent().queue_free()
 	var host := Control.new()
 	host.size = Vector2(1100, 680)
@@ -307,9 +305,9 @@ func _t_fit_min_window() -> void:
 	host.add_child(v)
 	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	await get_tree().process_frame
-	var tabs: TabBar = v.get("_tabs")
+	var tabs: AppTabs = v.get("_tabs")
 	check(tabs.get_combined_minimum_size().x <= avail, "generators tab bar (8 tabs) fits in German: %.0f <= %.0f" % [tabs.get_combined_minimum_size().x, avail])
-	check(tabs.get_tab_title(tabs.tab_count - 1) == "Begegnungen", "German tab 'Begegnungen'")
+	check(tabs.bar.get_tab_tooltip(tabs.bar.tab_count - 1) == "Begegnungen", "German tab 'Begegnungen'")
 	host.queue_free()
 	await get_tree().process_frame
 	I18n.setup("en")

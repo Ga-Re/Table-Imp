@@ -17,8 +17,8 @@ const DATA := {
 	"Settings": "Einstellungen",
 	# shell
 	"Collapse / expand sidebar": "Seitenleiste ein-/ausklappen",
-	"Importing %d file(s) into the library …": "%d Datei(en) werden in die Bibliothek importiert …",
-	"%d download(s) active": "%d Download(s) aktiv",
+	"Importing %d file(s) into the library …": "Dateien werden in die Bibliothek importiert: %d …",
+	"%d download(s) active": "Downloads aktiv: %d",
 	# first start
 	"Welcome to Table Imp": "Willkommen bei Table Imp",
 	"Your tool for running in-person games: campaigns, maps, assets, notes and a player display with fog of war.": "Dein Werkzeug für Spielrunden am Tisch: Kampagnen, Karten, Assets, Notizen und eine Spieleranzeige mit Nebel des Krieges.",
@@ -61,7 +61,7 @@ const DATA := {
 	# dashboard
 	"Sync notes": "Notizen synchronisieren",
 	"New campaign": "Neue Kampagne",
-	"Welcome back, Dungeon Master.": "Willkommen zurück, Spielleiter.",
+	"Welcome back, Dungeon Master.": "Willkommen, Spielleitung!",
 	"No campaigns yet": "Noch keine Kampagne",
 	"Create your first campaign to plan sessions and scenes with maps, handouts and notes.": "Lege deine erste Kampagne an. Darin planst du Sessions und Szenen mit Karten, Handouts und Notizen.",
 	"Create campaign": "Kampagne anlegen",
@@ -167,16 +167,16 @@ const DATA := {
 	"You can change the design and the accent colour later in the settings.": "Design und Akzentfarbe kannst du später in den Einstellungen ändern.",
 	"Players follow the game on their phones (their character, handouts, turn order, dice, world maps, “What we know”); you can run the game from a tablet. Everything stays in your local network: no account, no cloud.": "Die Spieler verfolgen das Spiel auf ihren Telefonen (ihr Charakter, Handouts, Reihenfolge, Würfel, Weltkarten, „Was wir wissen“); du kannst das Spiel vom Tablet aus leiten. Alles bleibt in deinem Heimnetz: kein Konto, keine Cloud.",
 	"Your notes and wiki pages are Markdown files. A sync target keeps a copy elsewhere – a cloud folder you can edit on your phone, a WebDAV server, a GitHub repository, Notion or Joplin – and brings changes back.": "Deine Notizen und Wiki-Seiten sind Markdown-Dateien. Ein Sync-Ziel hält eine Kopie woanders – ein Cloud-Ordner, den du am Telefon bearbeiten kannst, ein WebDAV-Server, ein GitHub-Repository, Notion oder Joplin – und holt Änderungen zurück.",
-	"A design changes colours, frames, buttons and ornaments of the whole app and of handouts on the player display. Click a design to see it here; “Use this design” switches the app.": "Ein Design ändert Farben, Rahmen, Knöpfe und Verzierungen der ganzen App und der Handouts auf dem Spielerbildschirm. Klicke ein Design an, um es hier zu sehen; „Dieses Design verwenden“ stellt die App um.",
+	"A design changes colours, frames, buttons and ornaments of the whole app and of handouts on the player display. Click a design to see it here; “Use this design” switches the app.": "Ein Design ändert Farben, Rahmen, Knöpfe und Verzierungen der ganzen App und der Handouts auf der Spieleranzeige. Klicke ein Design an, um es hier zu sehen; „Dieses Design verwenden“ stellt die App um.",
 	"Use this design": "Dieses Design verwenden",
 	"The accent colour of buttons, highlights and the graph. It belongs to the design in use.": "Die Akzentfarbe von Knöpfen, Hervorhebungen und dem Graphen. Sie gehört zum aktuellen Design.",
-	"How much of the frames and ornaments is drawn. Also changes handouts and waiting screens on the player display.": "Wie viel von Rahmen und Verzierungen gezeichnet wird. Ändert auch Handouts und Wartebildschirme auf dem Spielerbildschirm.",
+	"How much of the frames and ornaments is drawn. Also changes handouts and waiting screens on the player display.": "Wie viel von Rahmen und Verzierungen gezeichnet wird. Ändert auch Handouts und Wartebildschirme auf der Spieleranzeige.",
 	"Colour and ornament": "Farbe und Verzierung",
 	"In use": "In Verwendung",
-	"The player display is a second window on the TV lying on the table. Players see the map with fog of war, while you keep everything on your screen. Here you set up the screen, the size of a grid cell on the TV and what the players see by default.": "Der Spielerbildschirm ist ein zweites Fenster auf dem Fernseher, der auf dem Tisch liegt. Die Spieler sehen die Karte mit Nebel des Krieges, du behältst alles auf deinem Bildschirm. Hier stellst du den Bildschirm ein, die Größe eines Rasterfelds auf dem TV und was die Spieler standardmäßig sehen.",
+	"The player display is a second window on the TV lying on the table. Players see the map with fog of war, while you keep everything on your screen. Here you set up the screen, the size of a grid cell on the TV and what the players see by default.": "Die Spieleranzeige ist ein zweites Fenster auf dem Fernseher, der auf dem Tisch liegt. Die Spieler sehen die Karte mit Nebel des Krieges, du behältst alles auf deinem Bildschirm. Hier stellst du den Bildschirm ein, die Größe eines Rasterfelds auf dem TV und was die Spieler standardmäßig sehen.",
 	"Screen": "Bildschirm",
 	"TV screen": "TV-Bildschirm",
-	"Connect the TV as a second screen. Play opens the player display there; “Preview” shows it as a window on this screen.": "Schließe den Fernseher als zweiten Bildschirm an. „Spielen“ öffnet den Spielerbildschirm dort; „Vorschau“ zeigt ihn als Fenster auf diesem Bildschirm.",
+	"Connect the TV as a second screen. Play opens the player display there; “Preview” shows it as a window on this screen.": "Schließe den Fernseher als zweiten Bildschirm an. „Spielen“ öffnet die Spieleranzeige dort; „Vorschau“ zeigt sie als Fenster auf diesem Bildschirm.",
 	"Physical size": "Echte Größe",
 	"So that one grid cell on the TV is as big as a miniature's base (e.g. 1 inch), tell the app the size of your TV once. A test square to measure helps.": "Damit ein Rasterfeld auf dem TV so groß ist wie der Fuß einer Miniatur (z. B. 1 Zoll), sag der App einmal die Größe deines Fernsehers. Ein Testquadrat zum Nachmessen hilft.",
 	"These are the defaults; during a game the TV tab in Play changes them on the fly.": "Das sind die Voreinstellungen; während eines Spiels änderst du sie im TV-Reiter von „Spielen“ jederzeit.",
@@ -339,4 +339,5 @@ const DATA := {
 	"Author: %s · Version: %s · Licence: %s": "Autor: %s · Version: %s · Lizenz: %s",
 	"It replaces the installed package of the same name.": "Es ersetzt das installierte Paket mit demselben Namen.",
 	"Install packages only from sources you trust: they change texts or the look of the whole app.": "Installiere Pakete nur aus Quellen, denen du vertraust: Sie ändern Texte oder das Aussehen der ganzen App.",
+	# notice bar (package 1)
 }

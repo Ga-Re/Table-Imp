@@ -237,6 +237,7 @@ func test_token_light_and_roofs() -> void:
 	view.set_door_state("door", Model.DOOR_OPEN)
 	view.move_token("mon", Vector2(1500, 600))
 	view.flush_updates()
+	await settle_vision()          # package 3: an opened door is computed in the background (the fog may follow)
 	check(t.player_visible and not t.light.is_render_off(), "visible monster: light rendered again")
 	# roof over the right room hides the monster although it is in line of sight (finding 7)
 	var roof := Model.roof("", "rect")
@@ -557,3 +558,12 @@ func test_audio_bus() -> void:
 	eq(MapAudio.output_bus(), &"Map", "emitters play on the Map bus")
 	var j := AudioServer.get_bus_index(MapAudio.BUS_MUFFLED)
 	eq(AudioServer.get_bus_send(j), &"Map", "muffled bus sends to Map")
+
+
+## Wait for background vision results (package 3: opening a door is computed off the main thread).
+func settle_vision() -> void:
+	for i in 30:
+		await get_tree().process_frame
+		if not view.vision.busy():
+			break
+	view.flush_updates()

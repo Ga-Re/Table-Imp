@@ -6,12 +6,12 @@
   "de": "Pergament"
  },
  "author": "Table Imp",
- "version": "1.0",
+ "version": "1.1",
  "colors": {
   "bg": "#e8dec5",
   "surface": "#f1e9d5",
   "surface2": "#ede3cb",
-  "surface3": "#ddd0b0",
+  "surface3": "#f7f1e2",
   "border": "#b29b70",
   "text": "#2c2216",
   "muted": "#5c4e38",
@@ -72,7 +72,7 @@
   "#f1e9d5": "surface",
   "#f3ecda": "surface+",
   "#ede3cb": "surface2",
-  "#ddd0b0": "surface3"
+  "#f7f1e2": "surface3"
  },
  "parts": {
   "card": {"image": "card.svg", "size": [104, 104], "slice": [40, 40, 40, 40], "pad": [20, 18, 20, 18], "line": 4.6, "edge": 8},

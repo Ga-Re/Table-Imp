@@ -3,7 +3,7 @@ extends RefCounted
 
 const DATA := {
 	# validation hints and template component names (asset_doc.gd)
-	"The asset is still empty. Add an image, a light or a sound with “+ Component”.": "Das Asset ist noch leer. Füge über „+ Komponente“ ein Bild, Licht oder einen Sound hinzu.",
+	"The asset is still empty. Add an image, a light or a sound from “Add” on the left.": "Das Asset ist noch leer. Füge links unter „Hinzufügen“ ein Bild, Licht oder einen Sound hinzu.",
 	"“%s”: no image selected.": "„%s“: kein Bild gewählt.",
 	"“%s”: the image is missing from the library.": "„%s“: das Bild fehlt in der Bibliothek.",
 	"“%s”: a light without a radius does not shine.": "„%s“: Licht ohne Radius leuchtet nicht.",
@@ -143,7 +143,7 @@ const DATA := {
 	"Undo: %s (⌘Z)": "Rückgängig: %s (⌘Z)",
 	"Copy “%s” created and opened.": "Kopie „%s“ angelegt und geöffnet.",
 	"Drag “%s” from the map editor's asset palette onto the map.": "Zieh „%s“ aus der Asset-Palette des Karteneditors auf die Karte.",
-	"%d component(s) copied.": "%d Komponente(n) kopiert.",
+	"%d component(s) copied.": "Komponenten kopiert: %d.",
 	# inspector (asset_inspector.gd; section titles, row labels, undo labels)
 	"Radius in grid cells": "Radius in Feldern (Rasterzellen)",
 	" W": " B",

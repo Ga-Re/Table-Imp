@@ -1,0 +1,55 @@
+extends "res://tests/atlas_land_shot.gd"
+## UI audit (content views): seeds a realistic workspace once (library, campaigns, notes, wiki, NPCs).
+##   DMC_WORKSPACE=<ws> C1_OUT=<dir> tools/shot.sh dashboard <dir>/end.png 5 '{}' res://tests/audit_content_seed.gd
+
+
+func run() -> void:
+	print("SHOT probe screen=", DisplayServer.screen_get_size(), " usable=", DisplayServer.screen_get_usable_rect(), " scale=", UI.scale, " win=", get_window().size)
+	await get_tree().create_timer(0.4).timeout
+	await Library.wait_idle()
+	var lib: Node = (load("res://tests/library_shot_seed.gd") as GDScript).new()
+	add_child(lib)
+	await lib.call("_seed")
+	var d: Dictionary = (load("res://tests/campaign_shot_seed.gd") as GDScript).call("seed_all")
+	(load("res://tests/notes_shot_seed.gd") as GDScript).call("seed", self)
+	var a: Dictionary = d["campaign"] if d.has("campaign") else Campaigns.list_campaigns()[0]
+	var cid := str(a["id"])
+	var wid := str(Wiki.world_of(cid)["id"])
+	Wiki.rename_world(wid, "Nordmark")
+	var mk := func(kind: String, title: String, body: String = "") -> Dictionary: return Wiki.create_page(wid, kind, title, body)
+	var region: Dictionary = mk.call("place", "Brebisch")
+	var town: Dictionary = mk.call("place", "Grauenfels", "## Beschreibung\nEin Bergdorf über der alten Silbermine. Die [[Fährgilde]] kontrolliert den Fluss.\n\n## Sehenswertes\n- Der Glockenturm\n- Die Taverne\n\n" + Wiki.with_gm_text("", "Der Stadtrat ist bestechlich."))
+	var inn: Dictionary = mk.call("place", "Zum Tauben Grubenpony", "Gasthaus am Marktplatz.")
+	var guild: Dictionary = mk.call("faction", "Fährgilde", "Alte Gilde der Fährleute. Sucht die [[Die verlorene Fährglocke]].")
+	var cult: Dictionary = mk.call("faction", "Kult der Hohlen Krone")
+	var bell: Dictionary = mk.call("quest", "Die verlorene Fährglocke")
+	var ring: Dictionary = mk.call("item", "Siegelring des Fährmeisters")
+	var god: Dictionary = mk.call("deity", "Ulmar, Herr der Ströme")
+	mk.call("event", "Der Einsturz im dritten Stollen", "Vor vierzig Jahren.")
+	Wiki.set_field(Notes.get_note(str(town["id"])), "category", "town")
+	Wiki.set_field(Notes.get_note(str(town["id"])), "population", "340")
+	var mara := NpcStore.create("Henrike Dornbusch", {"world_id": wid, "campaign_ids": [cid], "occupation": "Wirtin", "species": "Mensch", "attitude": "friendly",
+		"appearance": "Rundes Gesicht, Mehl an den Händen.", "personality": "Redselig, neugierig", "voice": "Tief, lacht laut", "secret": "Ihr Mann war einer der Bergleute."})
+	var halm := NpcStore.create("Bruder Halm", {"world_id": wid, "campaign_ids": [cid], "occupation": "Mönch", "attitude": "neutral"})
+	var witwe := NpcStore.create("Schiefzahn", {"world_id": wid, "campaign_ids": [cid], "occupation": "Goblin-Boss", "attitude": "hostile", "species": "Goblin"})
+	NpcStore.create("Gernot Halbschicht", {"world_id": wid, "campaign_ids": [cid], "occupation": "Vorarbeiter", "status": "missing"})
+	NpcStore.create("Odila Brandt", {"occupation": "Händlerin"})
+	var pg := func(npc: Dictionary) -> Dictionary: return Notes.get_note(str(NpcStore.get_npc(str(npc["id"]))["page_id"]))
+	var link := func(n: Dictionary, rel: String, to: Dictionary) -> void: Wiki.add_link(Notes.get_note(str(n["id"])), rel, str(to["id"]))
+	link.call(town, "located_in", region)
+	link.call(inn, "located_in", town)
+	link.call(pg.call(mara), "lives_in", town)
+	link.call(pg.call(mara), "member_of", guild)
+	link.call(pg.call(halm), "lives_in", inn)
+	link.call(pg.call(halm), "worships", god)
+	link.call(pg.call(witwe), "member_of", cult)
+	link.call(bell, "giver", pg.call(mara))
+	link.call(bell, "quest_place", town)
+	link.call(bell, "reward", ring)
+	link.call(cult, "enemy", guild)
+	var f := FileAccess.open(out.path_join("ids.txt"), FileAccess.WRITE)
+	f.store_string("cid=%s\nwid=%s\ntown=%s\nmara=%s\n" % [cid, wid, str(town["id"]), str(pg.call(mara)["id"])])
+	f.close()
+	Library.flush()
+	print("SHOT probe items=", Library.item_count(), " npcs=", NpcStore.count(), " campaigns=", Campaigns.list_campaigns().size())
+	await get_tree().create_timer(1.0).timeout

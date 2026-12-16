@@ -21,10 +21,11 @@ const Bestiary := preload("res://enemies/bestiary_panel.gd")
 const TABS := [["players", "Players", "user"], ["characters", "Characters", "users-round"], ["party", "Party", "shield"], ["npcs", "NPCs", "drama"],
 	["enemies", "Enemies", "skull"]]
 ## [sort key, English source title (translated at display)]
-const CHAR_COLUMNS := [["name", "Name"], ["class", "Class"], ["player", "Player"], ["status", "Status"]]
+## The status column shows only a symbol (retired / dead) with the status as tooltip, so class and player keep their room.
+const CHAR_COLUMNS := [["name", "Name"], ["class", "Class"], ["player", "Player"], ["status", ""]]
 
 var _tab := "players"
-var _tab_buttons: Dictionary = {}        # tab id -> Button
+var _tabs: AppTabs
 var _pages: Dictionary = {}              # tab id -> Control
 var _dirty := true
 var _refresh_queued := false
@@ -212,24 +213,10 @@ func show_character(id: String) -> void:
 # ================================================================ build
 
 func _build() -> void:
-	var group := ButtonGroup.new()
-	var seg := UI.hbox([], 2)
+	_tabs = AppTabs.new()
 	for def: Array in TABS:
-		var b := Button.new()
-		b.theme_type_variation = "Nav"
-		b.text = tr(str(def[1]))
-		b.icon = UI.icon(def[2], 16)
-		b.toggle_mode = true
-		b.button_group = group
-		b.focus_mode = Control.FOCUS_NONE
-		b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		b.pressed.connect(_set_tab.bind(def[0]))
-		_tab_buttons[def[0]] = b
-		seg.add_child(b)
-	var seg_panel := UI.panel(seg, "")
-	seg_panel.add_theme_stylebox_override("panel", AppTheme.sb(AppTheme.BG, 9, AppTheme.BORDER, 1, 3, 3))
-
-	seg_panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		_tabs.add_tab(str(def[0]), tr(str(def[1])), str(def[2]))
+	_tabs.tab_selected.connect(_set_tab)
 	var new_player := UI.button(tr("New player"), "user-plus", _new_player)
 	var new_char := UI.primary(tr("New character"), "plus", _new_character)
 	var new_npc := UI.primary(tr("New NPC"), "plus", _new_npc)
@@ -256,7 +243,7 @@ func _build() -> void:
 	for id: String in _pages:
 		stack.add_child(UI.full_rect(_pages[id]))
 
-	add_child(UI.full_rect(UI.margin(UI.vbox([header, seg_panel, stack], 12), AppDesign.view_margin(20))))
+	add_child(UI.full_rect(UI.margin(UI.vbox([header, _tabs, stack], 12), AppDesign.view_margin(20))))
 
 	_search_timer = Timer.new()
 	_search_timer.one_shot = true
@@ -333,13 +320,13 @@ func _build_characters_page() -> Control:
 	_char_tree.column_titles_visible = true
 	_char_tree.set_column_expand(0, true)
 	_char_tree.set_column_custom_minimum_width(0, UI.s(120))
-	_char_tree.set_column_expand_ratio(0, 3)
+	_char_tree.set_column_expand_ratio(0, 1)        # name, class and player share the width evenly
 	_char_tree.set_column_expand(1, true)
-	_char_tree.set_column_expand_ratio(1, 3)
+	_char_tree.set_column_expand_ratio(1, 1)
 	_char_tree.set_column_expand(2, true)
-	_char_tree.set_column_expand_ratio(2, 2)
+	_char_tree.set_column_expand_ratio(2, 1)
 	_char_tree.set_column_expand(3, false)
-	_char_tree.set_column_custom_minimum_width(3, UI.s(98))
+	_char_tree.set_column_custom_minimum_width(3, UI.s(36))
 	for i in CHAR_COLUMNS.size():
 		_char_tree.set_column_title_alignment(i, HORIZONTAL_ALIGNMENT_LEFT)
 		_char_tree.set_column_clip_content(i, true)
@@ -362,7 +349,7 @@ func _build_characters_page() -> Control:
 
 	var left := UI.vbox([
 		_char_search,
-		UI.hbox([_campaign_filter, _player_filter, _status_filter], 6),
+		UI.flow([_campaign_filter, _player_filter, _status_filter], 6),      # wraps in a narrow pane instead of cutting the texts
 		UI.expand(UI.panel(_char_tree, "Inset")),
 		_char_count,
 	], 8)
@@ -392,6 +379,7 @@ func _filter_option(tooltip: String) -> OptionButton:
 	o.clip_text = true
 	o.fit_to_longest_item = false
 	o.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	o.custom_minimum_size.x = UI.s(150)
 	o.item_selected.connect(func(_i: int) -> void: _refresh_characters())
 	return o
 
@@ -407,8 +395,7 @@ func _set_tab(tab: String) -> void:
 		_last_person_tab = tab   # enemiestab-fix (wave 9)
 	for id: String in _pages:
 		(_pages[id] as Control).visible = id == tab
-	for id: String in _tab_buttons:
-		(_tab_buttons[id] as Button).set_pressed_no_signal(id == tab)
+	_tabs.select(tab)
 	for b: Button in _header_buttons.get("people", []):
 		b.visible = tab != "npcs" and tab != "enemies"
 	for b: Button in _header_buttons.get("npc", []):
@@ -593,9 +580,9 @@ func _refresh_characters() -> void:
 		_char_id = ""
 	var rows := PeopleUtil.sort_characters(PeopleUtil.filter_characters(all, _char_filter()), _sort_key, _sort_asc)
 	for i in CHAR_COLUMNS.size():
-		var title := tr(str(CHAR_COLUMNS[i][1]))
+		var title := tr(str(CHAR_COLUMNS[i][1])) if not str(CHAR_COLUMNS[i][1]).is_empty() else ""
 		if str(CHAR_COLUMNS[i][0]) == _sort_key:
-			title += "  ▲" if _sort_asc else "  ▼"
+			title = (title + "  " if not title.is_empty() else "") + ("▲" if _sort_asc else "▼")
 		_char_tree.set_column_title(i, title)
 	_char_tree.clear()
 	var root := _char_tree.create_item()
@@ -610,18 +597,18 @@ func _refresh_characters() -> void:
 		it.set_text(1, PeopleUtil.class_line(ch))
 		var pname := PeopleUtil.player_name(ch)
 		it.set_text(2, pname if not pname.is_empty() else "—")
-		it.set_text(3, PeopleUtil.status_label(status))
+		it.set_tooltip_text(3, PeopleUtil.status_label(status))
 		it.set_custom_color(1, AppTheme.MUTED)
 		it.set_custom_color(2, AppTheme.MUTED if not pname.is_empty() else AppTheme.FAINT)
 		match status:
 			"active":
-				it.set_custom_color(3, AppTheme.SUCCESS)
+				pass
 			"dead":
 				it.set_custom_color(0, AppTheme.MUTED)
-				it.set_custom_color(3, AppTheme.DANGER)
+				it.set_icon(3, UI.icon("skull", 14, AppTheme.DANGER))
 			_:
 				it.set_custom_color(0, AppTheme.MUTED)
-				it.set_custom_color(3, AppTheme.FAINT)
+				it.set_icon(3, UI.icon("moon", 14, AppTheme.MUTED))
 		it.set_tooltip_text(0, "%s — %s" % [ch.get("name", ""), PeopleUtil.summary_line(ch)])
 		if id == _char_id:
 			selected = it

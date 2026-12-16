@@ -999,15 +999,8 @@ static func token_to_initiative(t: Dictionary) -> void:
 	if not cid.is_empty() and not Campaigns.get_character(cid).is_empty():
 		c = Play.initiative.add_character(Campaigns.get_character(cid))
 	else:
-		c = PlayInitiative.combatant(str(t.get("name", "Token")), str(t.get("kind", "monster")) if str(t.get("kind", "")) != "marker" else "npc")
-		c["hp"] = Store.i(t.get("hp", 0))
-		c["hp_max"] = Store.i(t.get("hp_max", 0))
-		c["ac"] = Store.i(t.get("ac", 0))
-		c["creature_id"] = str(t.get("creature_id", ""))
-		c["hidden"] = bool(t.get("hidden", false))
-		c["init"] = float(Play.initiative.rng.randi_range(1, 20))
-		c["rolled"] = true
-		Play.initiative.add(c)
+		# package 4: rolled d20 + the creature's initiative bonus, like "Start a fight"
+		c = Play.initiative.add(CombatStart.token_combatant(t, CombatStart.creature_bonus(t)))
 	c["token_id"] = str(t["id"])
 	Play.initiative.changed.emit()
 

@@ -45,11 +45,13 @@ func _build() -> void:
 		screens.append([s["label"], s["index"]])
 	var screen := UI.option(screens, Play.chosen_screen(), func(v: Variant) -> void: Play.set_chosen_screen(int(v)))
 	screen.clip_text = true
+	screen.fit_to_longest_item = false      # long display names end in "…" (full name as tooltip of the item)
 	screen.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	screen.tooltip_text = tr("Screen the player display opens on")
 	_body.add_child(screen)
 	var wmode := UI.option(PlayPanel.localized(Play.WINDOW_MODES), Play.window_mode(), func(v: Variant) -> void: Play.set_window_mode(str(v)))
 	wmode.clip_text = true
+	wmode.fit_to_longest_item = false
 	wmode.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_body.add_child(wmode)
 	_open_btn = UI.button(tr("Open player display"), "cast", func() -> void:
@@ -91,7 +93,7 @@ func _build() -> void:
 		rot_row.add_child(b)
 	_body.add_child(UI.form_row(I18n.t("Rotation##display"), rot_row, 110))
 	_body.add_child(UI.flow([
-		UI.button(tr("Send GM center"), "send", func() -> void: Play.send_tv_view(Play.get_view().get_center()), "", tr("Pan the players' view to the center of the GM map")),
+		UI.button(tr("Center the TV on my view"), "send", func() -> void: Play.send_tv_view(Play.get_view().get_center()), "", tr("Pan the players' view to the center of the GM map")),
 		UI.button(tr("To the party"), "users", func() -> void:
 			var c: Vector2 = Play._party_center()
 			if c != Vector2.INF:

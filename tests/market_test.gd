@@ -1158,23 +1158,30 @@ func test_view() -> void:
 	# search (local) + filters
 	(view.get("_search") as LineEdit).text = "taverne"
 	view.call("_apply_search")
+	await get_tree().process_frame
 	eq((view.get("_cards") as Dictionary).size(), 1, "view: local search")
 	(view.get("_search") as LineEdit).text = ""
 	view.call("_apply_search")
+	await get_tree().process_frame
 	(view.get("_type_filter") as Dictionary)["sound"] = true
 	view.call("_filters_changed")
+	await get_tree().process_frame
 	eq((view.get("_cards") as Dictionary).keys(), ["fixture:tavern-ambience"], "view: content type filter")
 	(view.get("_type_filter") as Dictionary).clear()
 	view.set("_license_filter", "cc0")
 	view.call("_filters_changed")
+	await get_tree().process_frame
 	eq((view.get("_cards") as Dictionary).keys(), ["fixture:tavern-ambience"], "view: license filter")
 	view.set("_license_filter", "")
 	view.call("_filters_changed")
+	await get_tree().process_frame
 	eq((view.get("_cards") as Dictionary).size(), 4, "view: filters cleared")
 	# select a source
 	view.call("_select_source", "bm")
+	await get_tree().process_frame
 	eq((view.get("_cards") as Dictionary).keys(), ["bm:bookmark"], "view: source selection")
 	view.call("_select_source", "")
+	await get_tree().process_frame
 	# detail pane
 	var tavern: Dictionary = (view.get("_cards") as Dictionary)["fixture:tavern-ambience"].get("pkg")
 	view.call("_select_package", tavern)
@@ -1209,7 +1216,7 @@ func test_view() -> void:
 	view.call("open", {"tab": "sources"})
 	var rail_add: Button = view.get("_add_source_btn")
 	check(rail_add != null and rail_add.is_visible_in_tree(), "view: add-source button in the Sources tab")
-	(view.get("_tabs") as TabBar).current_tab = 0
+	(view.get("_tabs") as AppTabs).select("browse", true)
 	var paid: Dictionary = (view.get("_cards") as Dictionary)["fixture:dungeon-props"].get("pkg")
 	view.call("_select_package", paid)
 	await get_tree().process_frame
@@ -1234,6 +1241,7 @@ func test_view() -> void:
 	view.call("open", {"tab": "sources"})
 	check((view.get("_sources_page") as Control).visible and not (view.get("_browse") as Control).visible, "view: open({tab=sources})")
 	view.call("open", {"source_id": "fixture", "query": "wald"})
+	await get_tree().process_frame
 	eq((view.get("_cards") as Dictionary).keys(), ["fixture:forest-roads"], "view: open({source_id, query})")
 	# credits export works even with an empty library
 	var out := _tmp.path_join("Credits")

@@ -56,6 +56,16 @@ static func bar(color: Color) -> StyleBox:
 	return b if b != null else sb(color, 5, Color.TRANSPARENT, 0, 0, 0)
 
 
+## A text colour that reads well on `bg` in the design in use: the design's own colours first (text, on-accent, ground),
+## black or white when none of them does (contrast 4.5).
+static func readable_on(bg: Color) -> Color:
+	var solid := Color(bg, 1.0)
+	for c: Color in [TEXT, ON_ACCENT, BG]:
+		if AppLooks.contrast(c, solid) >= 4.5:
+			return c
+	return Color.BLACK if AppLooks.contrast(Color.BLACK, solid) >= AppLooks.contrast(Color.WHITE, solid) else Color.WHITE
+
+
 ## Badges and tags: the design's "badge", otherwise sb(). A see-through colour is laid over the surface.
 static func pill(bg: Color, radius: float = 9.0, border: Color = Color.TRANSPARENT, border_w: float = 0.0, pad_h: float = 8.0, pad_v: float = 1.0) -> StyleBox:
 	return _drawn("badge", SURFACE2.blend(bg), radius, border, border_w, pad_h, pad_v)
@@ -119,7 +129,8 @@ static func build(ornament: String = "") -> Theme:
 
 	# ---- Label
 	t.set_color("font_color", "Label", TEXT)
-	for v: Array in [["H1", 24, TEXT, true], ["H2", 18, TEXT, true], ["H3", 15, TEXT, true], ["Muted", 13, MUTED, false], ["Small", 12, MUTED, false], ["Accent", 14, ACCENT, true]]:
+	# "Number": figures in tables – the body's bold face always (a design's heading face may have old-style figures: "10" ~ "IO")
+	for v: Array in [["H1", 24, TEXT, true], ["H2", 18, TEXT, true], ["H3", 15, TEXT, true], ["Muted", 13, MUTED, false], ["Small", 12, MUTED, false], ["Accent", 14, ACCENT, true], ["Number", 15, TEXT, true]]:
 		t.set_type_variation(v[0], "Label")
 		t.set_font_size("font_size", v[0], int(v[1] * k))
 		t.set_color("font_color", v[0], v[2])
@@ -287,6 +298,12 @@ static func build(ornament: String = "") -> Theme:
 		t.set_color("icon_unselected_color", cls, MUTED)
 		t.set_color("icon_hovered_color", cls, TEXT)
 		t.set_color("icon_disabled_color", cls, FAINT)
+	# icon-only tabs (AppTabs once only the current tab keeps its title): the same look with tighter padding, so a side
+	# panel keeps every tab within one click; the current tab keeps its own box (and a design's tab picture)
+	t.set_type_variation("TabBarCompact", "TabBar")
+	t.set_stylebox("tab_unselected", "TabBarCompact", sb(Color.TRANSPARENT, 0, Color.TRANSPARENT, 0, 7, 7))
+	t.set_stylebox("tab_hovered", "TabBarCompact", sb(Color(1, 1, 1, 0.04), 0, Color.TRANSPARENT, 0, 7, 7))
+	t.set_stylebox("tab_disabled", "TabBarCompact", sb(Color.TRANSPARENT, 0, Color.TRANSPARENT, 0, 7, 7))
 	t.set_stylebox("panel", "TabContainer", sb(SURFACE, 0, Color.TRANSPARENT, 0, 0, 0))
 	t.set_stylebox("tabbar_background", "TabContainer", sb(SURFACE, 0, Color.TRANSPARENT, 0, 0, 0))
 	t.set_constant("side_margin", "TabContainer", 0)
@@ -328,6 +345,14 @@ static func build(ornament: String = "") -> Theme:
 	t.set_constant("v_separation", "HFlowContainer", int(8 * k))
 	for side in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
 		t.set_constant(side, "MarginContainer", int(12 * k))
+
+	# ---- number fields: the arrows are white pictures, tinted like text (white would vanish on a light design)
+	for c: String in ["up_icon_modulate", "down_icon_modulate"]:
+		t.set_color(c, "SpinBox", MUTED)
+	for c: String in ["up_hover_icon_modulate", "up_pressed_icon_modulate", "down_hover_icon_modulate", "down_pressed_icon_modulate"]:
+		t.set_color(c, "SpinBox", TEXT)
+	for c: String in ["up_disabled_icon_modulate", "down_disabled_icon_modulate"]:
+		t.set_color(c, "SpinBox", FAINT)
 
 	# ---- RichTextLabel
 	t.set_color("default_color", "RichTextLabel", TEXT)

@@ -196,6 +196,7 @@ func _ready() -> void:
 	check_walls = bool(App.get_setting("play_check_walls", false))
 	initiative.changed.connect(_on_initiative_changed)
 	Campaigns.changed.connect(_on_campaigns_changed)
+	App.workspace_leaving.connect(_on_workspace_leaving)
 	App.workspace_changed.connect(_on_workspace_changed)
 	App.language_changed.connect(_on_language_changed)
 	Library.loaded.connect(_on_library_changed_map)
@@ -298,6 +299,7 @@ func stop() -> void:
 	items.unload()   # layersplay
 	view.audio_active = false
 	view.set_map(_blank_map())
+	Library.drop_unused_textures_soon()     # package 3: the scene's pictures are not kept in memory
 	if window != null:
 		window.attach(view, false)
 		window.set_backdrop_title("")
@@ -1344,6 +1346,12 @@ func _reload_missing_map() -> void:
 	scene_changed.emit()
 
 
+## Before the workspace is switched: the running scene is saved into the folder it belongs to.
+func _on_workspace_leaving() -> void:
+	if _running:
+		save_now()
+
+
 func _on_workspace_changed() -> void:
 	if _running:
 		_running = false
@@ -2040,6 +2048,17 @@ func _unique_token_name(base: String, numbered: bool) -> String:
 	while names.has("%s %d" % [base, n]):
 		n += 1
 	return "%s %d" % [base, n]
+
+
+## The id of a character's token on any level of the running map ("" = none).
+func token_of_character(character_id: String) -> String:
+	if character_id.is_empty():
+		return ""
+	for e in MapLevels.all_tokens(_map):   # levels-fix: the PC's token may stand on another level
+		var t: Dictionary = e["token"]
+		if str(t.get("character_id", "")) == character_id:
+			return str(t["id"])
+	return ""
 
 
 ## Add the campaign's active characters to the initiative (linked to their tokens).
@@ -2777,7 +2796,11 @@ func apply_gm_view() -> void:
 		return
 	var z := Store.f(_gm_view.get("zoom", 0.0))
 	if z > 0.0:
-		view.set_view(Store.v2(_gm_view.get("center"), view.get_map_rect().get_center()), z)
+		# saved in a smaller window: never smaller than the whole map in this one – and when it had to be raised, the whole
+		# map is centred (the saved centre could leave part of it outside)
+		var fit := view.fit_zoom()
+		var center := Store.v2(_gm_view.get("center"), view.get_map_rect().get_center()) if z >= fit else view.get_map_rect().get_center()
+		view.set_view(center, maxf(z, fit))
 	_gm_view = {}
 
 

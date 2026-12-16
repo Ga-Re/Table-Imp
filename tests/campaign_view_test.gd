@@ -147,14 +147,14 @@ func _test_seeded() -> void:
 	check(panel != null, "open({scene_id}) shows the scene")
 	eq(view.selection(), CampaignView.meta_for("scene", a), "scene selection meta")
 	if panel != null:
-		var tabs: TabContainer = find_all(panel, TabContainer)[0]
-		eq(tabs.get_tab_count(), 6, "scene panel has six tabs")
-		for n in tabs.get_tab_count():
-			tabs.current_tab = n
+		var tabs: AppTabPages = find_all(panel, AppTabPages)[0]
+		eq(tabs.keys().size(), 6, "scene panel has six tabs")
+		for k: String in tabs.keys():
+			tabs.select(k)
 			await frames(2)
 		eq(view.scene_tab, 5, "last scene tab remembered")
-		check(tabs.get_tab_title(SceneDetailPanel.TAB_HANDOUTS).contains("(2)"), "handout count in the tab title")
-		check(tabs.get_tab_title(SceneDetailPanel.TAB_ENCOUNTER).contains("(4)"), "enemy count in the tab title")
+		eq(tabs.tabs.badge("handouts"), {"text": "2", "kind": "count"}, "handout count at the tab")
+		eq(tabs.tabs.badge("encounter"), {"text": "4", "kind": "count"}, "enemy count at the tab")
 		check(has_text(panel, "Map not found"), "dangling map id is explained")
 		check(has_text(panel, "4 creatures"), "encounter summary")
 		check(has_text(panel, "Low"), "encounter is rated against the party budget")

@@ -681,6 +681,11 @@ func build_options(box: VBoxContainer) -> void:
 	opt_title(box, I18n.t("Move to layer"))
 	var lay := UI.option(ed.layer_items(), ed.current_layer)
 	lay.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# long "layer › sub-layer" names end in "…" instead of widening the side panel
+	lay.fit_to_longest_item = false
+	lay.clip_text = true
+	lay.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	lay.custom_minimum_size.x = UI.s(120)
 	box.add_child(UI.hbox([lay, UI.button(I18n.t("Move"), "layers", func() -> void: ed.move_selection_to_layer(str(UI.option_value(lay))))], 6))
 	opt_note(box, I18n.t("Locked items (e.g. map images) can be selected with a double-click or ⌘click; ⌥click selects a single part of a group, ⌥drag duplicates. Walls are edited point by point with the wall tool."))
 	opt_note(box, I18n.t("Box selection: drag from left to right to select only what lies completely inside the box (window, blue). Drag from right to left to select everything the box touches (crossing, green). ⇧ adds, ⌘ toggles, ⇧⌘ removes, ⌥ includes locked items."))

@@ -164,7 +164,6 @@ const DATA := {
 	"deleted campaign": "gelöschte Kampagne",
 	"only #%s": "nur #%s",
 	"no folder": "kein Ordner",
-	"Conflicts (%d)": "Konflikte (%d)",
 	"No conflicts": "Keine Konflikte",
 	"When a note was changed differently here and on the go and cannot be merged automatically, it shows up here.": "Wenn eine Notiz hier und unterwegs unterschiedlich geändert wurde und sich nicht automatisch zusammenführen lässt, erscheint sie hier.",
 	"%s · detected %s": "%s · erkannt %s",
@@ -214,7 +213,7 @@ const DATA := {
 	"Joplin error %d %s": "Joplin-Fehler %d %s",
 	"Please enter the Joplin token.": "Bitte das Joplin-Token eintragen.",
 	"The notebook could not be created.": "Notizbuch konnte nicht angelegt werden.",
-	"Joplin connected (port %d) – %d note(s) in the notebook.": "Joplin verbunden (Port %d) – %d Notiz(en) im Notizbuch.",
+	"Joplin connected (port %d) – %d note(s) in the notebook.": "Joplin verbunden (Port %d) – Notizen im Notizbuch: %d.",
 
 	# Notion provider
 	"Unexpected response from Notion (no result list).": "Unerwartete Antwort von Notion (keine Ergebnisliste).",
@@ -234,8 +233,8 @@ const DATA := {
 	"The note is larger than 500 KB and cannot be sent to Notion.": "Notiz ist größer als 500 KB und kann nicht an Notion gesendet werden.",
 	"Please enter the integration token.": "Bitte das Integrations-Token eintragen.",
 	"Please enter the data source ID (or the database link).": "Bitte die Data-Source-ID (oder den Link der Datenbank) eintragen.",
-	"Connected – %s page(s).": "Verbunden – %s Seite(n).",
-	"Connected to “%s” – %s page(s).": "Verbunden mit „%s“ – %s Seite(n).",
+	"Connected – %s page(s).": "Verbunden – Seiten: %s.",
+	"Connected to “%s” – %s page(s).": "Verbunden mit „%s“ – Seiten: %s.",
 	"Notion did not return a page ID.": "Notion hat keine Seiten-ID zurückgegeben.",
 	"Content updated, but not the title: %s": "Inhalt aktualisiert, Titel nicht: %s",
 

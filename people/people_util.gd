@@ -116,6 +116,44 @@ static func hp_fraction(ch: Dictionary) -> float:
 	return clampf(float(Store.i(ch.get("hp", 0))) / float(hp_max), 0.0, 1.0)
 
 
+## Text on a hit point bar: readable on the bar's colour when the bar is mostly full (on the empty track otherwise).
+static func hp_text_color(fraction: float) -> Color:
+	return AppTheme.readable_on(hp_color(fraction).darkened(0.15)) if fraction >= 0.5 else AppTheme.TEXT
+
+
+## The empty part of a hit point bar (the ProgressBar track of the app theme).
+static func hp_track_color() -> Color:
+	return AppTheme.SURFACE3
+
+
+## Text and outline colour for a hit point bar: the text runs across the filled part and the empty track, so it has to read
+## on both – the design's own colours when one pair does (4.5), else light text with a dark outline.
+static func hp_text_colors(track: Color, fill: Color) -> Array:
+	var best: Array = [Color.WHITE, Color.BLACK]
+	var best_k := 0.0
+	for text: Color in [AppTheme.TEXT, AppTheme.readable_on(fill), AppTheme.BG, Color.WHITE, Color.BLACK]:
+		var outline := Color.BLACK if text.get_luminance() > 0.5 else Color.WHITE
+		var k := 100.0
+		for g: Color in [track, fill]:
+			k = minf(k, maxf(AppLooks.contrast(text, g), AppLooks.contrast(outline, g)))
+		if k > best_k + 0.01:
+			best_k = k
+			best = [text, outline]
+		if k >= 4.5 and text != Color.WHITE and text != Color.BLACK:
+			return [text, outline]
+	return best
+
+
+## Average level as shown everywhere (one decimal, "–" without characters).
+static func avg_level_text(levels: Array) -> String:
+	if levels.is_empty():
+		return "–"
+	var sum := 0.0
+	for l: Variant in levels:
+		sum += float(l)
+	return num_text(snappedf(sum / levels.size(), 0.1))
+
+
 ## Traffic-light color for an HP share.
 static func hp_color(fraction: float) -> Color:
 	if fraction > 0.5:

@@ -35,10 +35,9 @@ static func party_tier(campaign_id: String) -> String:
 	var sum := 0
 	var n := 0
 	if not campaign_id.is_empty():
-		for ch in Campaigns.characters_of_campaign(campaign_id):
-			if str(ch.get("status", "active")) == "active":
-				sum += maxi(1, Store.i(ch.get("level", 1), 1))
-				n += 1
+		for ch: Dictionary in CampaignOps.party_of(campaign_id):
+			sum += maxi(1, Store.i(ch.get("level", 1), 1))
+			n += 1
 	var lvl := float(sum) / n if n > 0 else 1.0
 	if lvl >= 17.0:
 		return "t4"

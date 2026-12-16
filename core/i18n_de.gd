@@ -49,4 +49,13 @@ const DATA := {
 	# wave 5
 	"New table": "Neue Tabelle",
 	"Damaged file kept as backup: %s": "Beschädigte Datei als Sicherung aufbewahrt: %s",
+	# index guard (package 1)
+	"The player list could not be read; it is not saved until you decide.": "Die Spielerliste konnte nicht gelesen werden; sie wird nicht gespeichert, bis du entscheidest.",
+	"Restore backup": "Sicherung wiederherstellen",
+	"No earlier version was found.": "Es wurde keine frühere Fassung gefunden.",
+	"The earlier version cannot be read either.": "Die frühere Fassung ist ebenfalls nicht lesbar.",
+	# package 1 review fix: no backup
+	"Continue without it": "Ohne Sicherung weiter",
+	"The damaged file is kept as “%s”. “Continue without it” saves the player list again from now on.": "Die beschädigte Datei bleibt als „%s“ erhalten. „Ohne Sicherung weiter“ speichert die Spielerliste ab jetzt wieder.",
+	"The player list is read-only until you decide – see the notice at the top.": "Die Spielerliste ist schreibgeschützt, bis du entscheidest – siehe Hinweis oben.",
 }

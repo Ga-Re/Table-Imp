@@ -70,6 +70,57 @@ static func _toast_later(msg: String) -> void:
 		app.call_deferred("toast", msg, "error")
 
 
+## Index files that a cloud sync may cut off (library collections, the player list) are written with a copy of the same
+## content beside them: <path>.lastgood. If the index later cannot be read, restore_backup() brings that version back –
+## only when the user asks for it.
+const LAST_GOOD := ".lastgood"
+
+
+static func write_guarded(path: String, bytes: PackedByteArray) -> bool:
+	if not write_bytes(path, bytes):
+		return false
+	write_bytes(path + LAST_GOOD, bytes)
+	return true
+
+
+static func write_json_guarded(path: String, data: Variant, pretty: bool = true) -> bool:
+	return write_guarded(path, JSON.stringify(data, "\t" if pretty else "", false).to_utf8_buffer())
+
+
+## Read a guarded index: an existing but empty file counts as damaged (the most common cut-off), and every good read
+## keeps <path>.lastgood up to date – so workspaces from before the guard, and files changed by a sync, have a backup.
+static func read_json_guarded(path: String, default: Variant = null) -> Variant:
+	if FileAccess.file_exists(path) and FileAccess.get_file_as_string(path).strip_edges().is_empty():
+		_on_corrupt(path, "")
+		return default
+	var data: Variant = read_json(path, default)
+	if FileAccess.file_exists(path) and not read_failed(path):
+		var good := path + LAST_GOOD
+		var bytes := FileAccess.get_file_as_bytes(path)
+		if not FileAccess.file_exists(good) or FileAccess.get_file_as_bytes(good) != bytes:
+			write_bytes(good, bytes)
+	return data
+
+
+## Is there a last good version to restore?
+static func has_backup(path: String) -> bool:
+	return FileAccess.file_exists(path + LAST_GOOD)
+
+
+## Put the last good version of an index back (the user's choice). -> "" or an English error.
+static func restore_backup(path: String) -> String:
+	var good := path + LAST_GOOD
+	if not FileAccess.file_exists(good):
+		return "No earlier version was found."
+	var text := FileAccess.get_file_as_string(good)
+	if JSON.new().parse(text) != OK:
+		return "The earlier version cannot be read either."
+	if not write_bytes(path, text.to_utf8_buffer()):
+		return "The file could not be written."
+	_read_errors.erase(path)
+	return ""
+
+
 ## Atomic write (tmp file + rename). Creates parent folders.
 static func write_json(path: String, data: Variant, pretty: bool = true) -> bool:
 	return write_text(path, JSON.stringify(data, "\t" if pretty else "", false))

@@ -19,7 +19,7 @@ func setup() -> void:
 	_round = UI.label(tr("No combat"), "H3")
 	_round.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var prev := UI.icon_button("skip-back", tr("Previous turn"), func() -> void: Play.initiative.prev_turn())
-	_start = UI.button(I18n.t("Start##combat"), "play", func() -> void: Play.initiative.next_turn(), "Primary", tr("Next turn (Space)"))
+	_start = UI.button(I18n.t("Start a fight"), "swords", _on_primary, "Primary", tr("Start a fight: the party and the enemies in sight join the initiative (I)"))
 	var menu := UI.icon_button("ellipsis-vertical", tr("More actions"), _show_menu)
 	add_child(UI.hbox([_round, prev, _start, menu], 6))
 	var add_row := UI.flow([
@@ -31,6 +31,20 @@ func setup() -> void:
 	add_child(add_row)
 	_list = UI.vbox([], 6)
 	add_child(UI.scroll(_list))
+
+
+## The primary button: "Start a fight" (the window) outside a fight, "Next turn" during one.
+func _on_primary() -> void:
+	if Play.initiative.in_combat():
+		Play.initiative.next_turn()
+	else:
+		_open_start()
+
+
+func _open_start() -> void:
+	var v := play_view()
+	if v != null:
+		v.call("open_combat_start")
 
 
 func _on_selection(token_id: String) -> void:
@@ -52,9 +66,10 @@ func _expand(id: String) -> void:
 func rebuild() -> void:
 	var ini: PlayInitiative = Play.initiative
 	_round.text = (tr("Round %d") % ini.round_no) if ini.in_combat() else (tr("No combat") if ini.is_empty() else tr("Ready (%d)") % ini.combatants.size())
-	_start.text = I18n.t("Next##turn") if ini.in_combat() else I18n.t("Start##combat")
-	_start.icon = UI.icon("skip-forward" if ini.in_combat() else "play", 16)
-	_start.disabled = ini.is_empty()
+	_start.text = I18n.t("Next##turn") if ini.in_combat() else I18n.t("Start a fight")
+	_start.icon = UI.icon("skip-forward" if ini.in_combat() else "swords", 16)
+	_start.tooltip_text = tr("Next turn (Space)") if ini.in_combat() else tr("Start a fight: the party and the enemies in sight join the initiative (I)")
+	_start.disabled = not Play.is_running()
 	UI.clear(_list)
 	var opening := _opening
 	var closing := _closing
@@ -64,7 +79,7 @@ func rebuild() -> void:
 		_list.add_child(UI.muted(tr("No scene running."), true))
 		return
 	if ini.is_empty():
-		_list.add_child(UI.empty_state("swords", tr("No combatants yet"), tr("Add the party and the enemies of the encounter – initiative is rolled and can be overridden at any time.")))
+		_list.add_child(UI.empty_state("swords", tr("No combatants yet"), tr("Start a fight: the party types its rolls, the enemies in sight roll by themselves."), I18n.t("Start a fight"), _open_start))
 		return
 	for i in ini.combatants.size():
 		_list.add_child(_row(ini.combatants[i], i == ini.turn and ini.in_combat(), opening, closing))
@@ -133,13 +148,9 @@ func _row(c: Dictionary, current: bool, opening: String = "", closing: String = 
 	var bg := AppTheme.SURFACE2
 	var border := AppTheme.BORDER
 	var bw := 1.0
-	if current:
-		bg = AppTheme.ACCENT.darkened(0.72)
-		border = AppTheme.ACCENT
-		bw = 1.5
-	elif selected:
+	if selected:
 		border = AppTheme.TEXT
-	panel.add_theme_stylebox_override("panel", AppTheme.frame(bg, 8.0, border, bw, 8.0, 6.0))
+	panel.add_theme_stylebox_override("panel", current_row_style() if current else AppTheme.frame(bg, 8.0, border, bw, 8.0, 6.0))
 	panel.add_child(body)
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	panel.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -152,6 +163,29 @@ func _row(c: Dictionary, current: bool, opening: String = "", closing: String = 
 		elif mb != null and mb.pressed and mb.button_index == MOUSE_BUTTON_RIGHT:
 			_row_menu(c))
 	return panel
+
+
+## Background of the row whose turn it is: the surface tinted with the accent, as far as the text stays readable on it
+## (a dark accent ground made the dark text of a light design unreadable).
+## The row of whoever's turn it is: the accent-tinted ground, a frame and a bar on the left that also read with a very
+## dark or very light accent.
+static func current_row_style() -> StyleBox:
+	var bg := current_row_bg()
+	var mark := AppTheme.ACCENT if AppLooks.contrast(AppTheme.ACCENT, bg) >= 3.0 else AppTheme.readable_on(bg)
+	var sb := AppTheme.sb(bg, 8.0, mark, 1.5, 8.0, 6.0)      # flat on purpose: the bar on the left is part of it
+	sb.border_width_left = UI.s(4)
+	sb.content_margin_left = UI.s(10)
+	return sb
+
+
+static func current_row_bg() -> Color:
+	var t := 0.3
+	while t > 0.0:
+		var c := AppTheme.SURFACE2.lerp(AppTheme.ACCENT, t)
+		if AppLooks.contrast(AppTheme.TEXT, c) >= 4.5:
+			return c
+		t -= 0.05
+	return AppTheme.SURFACE2
 
 
 func _details(c: Dictionary) -> Control:

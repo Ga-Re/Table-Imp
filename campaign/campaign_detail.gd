@@ -34,7 +34,7 @@ func build() -> void:
 	new_session.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var more := UI.icon_button("ellipsis", tr("More actions"), func() -> void: view.show_menu(view.meta_for("campaign", doc)))
 	more.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	tab_page(UI.hbox([titles, new_session, more], 8))
+	tab_page(UI.header_with(titles, [new_session, more]))
 
 	# ---- overview
 	var body := add_tab("overview", tr("Overview"), "layout-dashboard")
@@ -109,7 +109,7 @@ func _build_settings(body: VBoxContainer) -> void:
 	_calendar_card = CampaignUi.card(tr("Time & calendar"), UI.hbox([_calendar_label,
 		UI.button(tr("Change calendar …"), "calendar", func() -> void:
 			show_tab("calendar")
-			for p in _tabs.get_current_tab_control().find_children("*", "CalendarPanel", true, false):
+			for p in _tabs.page(_tabs.current_key()).find_children("*", "CalendarPanel", true, false):
 				(p as CalendarPanel).open_setup(), "", tr("Choose another calendar, define your own or import a calendar file"))], 10), [], "calendar")
 	body.add_child(_calendar_card)
 
@@ -273,7 +273,7 @@ func _fill_intro() -> void:
 		pitch.free()                # never shown: free it, or it stays in memory until the app quits
 		pitch = UI.muted(tr("No pitch yet. Describe the campaign in one or two sentences in the settings tab."), true)
 	var facts: Array = []
-	var party := Campaigns.characters_of_campaign(cid).size()
+	var party := CampaignOps.party_of(cid).size()
 	facts.append(["users", CampaignOps.plural(party, tr("%d character"), tr("%d characters"))])
 	if CampaignSettings.module_on(cid, "calendar"):
 		facts.append(["calendar", CampaignCalendar.now_text(cid)])
@@ -417,19 +417,21 @@ func _fill_party() -> void:
 			var chip := CampaignUi.chip(text, character_ids.has(ch["id"]), _toggle_id.bind("character_ids", str(ch["id"]), str(ch.get("player_id", ""))))
 			var owner_name := str(Campaigns.get_player(str(ch.get("player_id", ""))).get("name", ""))
 			chip.tooltip_text = (tr("Played by %s") % owner_name) if not owner_name.is_empty() else tr("Not assigned to a player")
-			chips.add_child(chip)
+			if character_ids.has(ch["id"]) and str(ch.get("status", "active")) == "active":
+				# in the party: one click to the character sheet
+				var cid := str(ch["id"])
+				var open := UI.icon_button("external-link", tr("Open character"), func() -> void: App.navigate("people", {"character_id": cid}), 14)
+				chips.add_child(UI.hbox([chip, open], 2))
+			else:
+				chips.add_child(chip)
 		_party_box.add_child(UI.section(tr("Characters"), chips))
-	var party := Campaigns.characters_of_campaign(str(doc["id"]))
+	var party := CampaignOps.party_of(str(doc["id"]))
 	if party.is_empty():
 		_party_box.add_child(UI.muted(tr("Click players and characters to assign them to the campaign. The party is used for encounter difficulty and during play."), true))
 	else:
-		var sum := 0
-		for ch in party:
-			sum += Store.i(ch.get("level", 1), 1)
-		var row := UI.flow([UI.muted((tr("%d character · avg. level %d") if party.size() == 1 else tr("%d characters · avg. level %d")) % [party.size(), int(round(float(sum) / party.size()))])], 4)
-		for ch in party:
-			row.add_child(UI.button(str(ch["name"]), "user", func() -> void: App.navigate("people", {"character_id": ch["id"]}), "Flat", tr("Open character")))
-		_party_box.add_child(row)
+		var levels: Array = party.map(func(ch: Dictionary) -> int: return Store.i(ch.get("level", 1), 1))
+		# the characters are the chips above: here only the active party in numbers (retired ones do not count)
+		_party_box.add_child(UI.muted((tr("%d character · avg. level %s") if party.size() == 1 else tr("%d characters · avg. level %s")) % [party.size(), PeopleUtil.avg_level_text(levels)]))
 
 
 func _toggle_id(on: bool, key: String, id: String, player_id: String) -> void:

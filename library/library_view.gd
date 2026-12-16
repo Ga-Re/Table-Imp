@@ -213,7 +213,7 @@ func _build_rail() -> Control:
 	_tags = _rail_list()
 	_tags.select_mode = ItemList.SELECT_TOGGLE
 	_tags.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_tags.custom_minimum_size.y = UI.s(120)
+	_tags.custom_minimum_size.y = UI.s(72)          # the rail fits the smallest window (680 px high)
 	_tags.multi_selected.connect(_on_tag_toggled)
 	_tag_reset = UI.icon_button("x", tr("Reset tag filter"), func() -> void:
 		_sel_tags.clear()
@@ -349,21 +349,21 @@ func _refresh_rail() -> void:
 		var f: Dictionary = (RAIL[i]["filter"] as Dictionary).duplicate(true)
 		f.merge(scope, true)
 		var n := Library.count(f)
-		_kinds.add_item("%s  ·  %d" % [tr(str(RAIL[i]["label"])), n], UI.icon(RAIL[i]["icon"], 16))
+		_kinds.add_item("%s  ·  %d" % [tr(str(RAIL[i]["label"])), n], UI.icon(RAIL[i]["icon"], 16, AppTheme.MUTED))
 		if RAIL[i]["key"] == _rail_key:
 			_kinds.select(i)
 
 	# ---- collections
 	_cols.clear()
 	_col_ids = [""]
-	_cols.add_item(tr("All collections  ·  %d") % total, UI.icon("boxes", 16))
+	_cols.add_item(tr("All collections  ·  %d") % total, UI.icon("boxes", 16, AppTheme.MUTED))
 	for c in collections:
 		var icon := "package"
 		if c["id"] == "local":
 			icon = "hard-drive"
 		elif c["id"] == "starter":
 			icon = "sparkles"
-		_cols.add_item("%s  ·  %d" % [c["name"], int(c["count"])], UI.icon(icon, 16))
+		_cols.add_item("%s  ·  %d" % [c["name"], int(c["count"])], UI.icon(icon, 16, AppTheme.MUTED))
 		var desc := str(c.get("description", ""))
 		_cols.set_item_tooltip(_cols.item_count - 1, str(c["name"]) + (("\n" + desc) if not desc.is_empty() else "") + "\n" + tr("Right-click for options"))
 		_col_ids.append(c["id"])

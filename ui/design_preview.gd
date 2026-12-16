@@ -126,9 +126,9 @@ static func _sample(root: Control) -> void:
 		var b := AppDesign.backdrop()
 		if b != null:
 			root.add_child(UI.full_rect(b))
-	var tabs := TabBar.new()
-	for t: String in [I18n.t("Overview"), I18n.t("Wiki"), I18n.t("Settings")]:
-		tabs.add_tab(t)
+	var tabs := AppTabs.new()
+	for t: Array in [["overview", I18n.t("Overview"), "layout-dashboard"], ["wiki", I18n.t("Wiki"), "book-open"], ["settings", I18n.t("Settings"), "settings"]]:
+		tabs.add_tab(str(t[0]), str(t[1]), str(t[2]))
 	var list := UI.vbox([], 4)
 	for r: Array in [["map-pin", "Grauenfels", I18n.t("Town")], ["user", "Mara", I18n.t("NPC")]]:
 		list.add_child(UI.hbox([UI.icon_rect(str(r[0]), 16, AppTheme.ACCENT), UI.label(str(r[1])), UI.spacer(), UI.muted(str(r[2]))], 8))

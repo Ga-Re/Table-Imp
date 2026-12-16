@@ -120,10 +120,7 @@ func _ready() -> void:
 	var wiki_btn := UI.button(tr("New wiki page"), "book-open", func() -> void: _new_wiki_page_menu(), "", tr("A place, NPC, quest … of a world, with fields and connections"))
 	var new_btn := UI.primary(tr("New note"), "plus", func() -> void: _new_note())
 	new_btn.tooltip_text = tr("New note in the selected folder (Cmd+N)")
-	var header := UI.hbox([UI.vbox([UI.h1(tr("Notes")), _subtitle], 2), UI.spacer()])
-	for a: Control in [_sync_btn, _targets_btn, more, folder_btn, wiki_btn, new_btn]:
-		a.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		header.add_child(a)
+	var header := UI.header_with(UI.header_titles(tr("Notes"), _subtitle), [_sync_btn, _targets_btn, more, folder_btn, wiki_btn, new_btn])
 
 	# The sidebar has a fixed width (folds away); list | editor is a draggable split whose offset
 	# is remembered per display mode.
@@ -261,7 +258,7 @@ func _build_list() -> Control:
 		sorts.append([tr(str(s[0])), s[1]])
 	_sort_opt = _opt(func(v: Variant) -> void: _set_sort(str(v), str(v) != "mtime"))
 	_sort_opt.size_flags_horizontal = Control.SIZE_SHRINK_END
-	_sort_opt.custom_minimum_size.x = UI.s(104)
+	_sort_opt.custom_minimum_size.x = UI.s(128)     # "Geändert" / "Changed" in full
 	_sort_opt.tooltip_text = tr("Sort by")
 	_sort_opt.set_meta("base", sorts)
 	_dir_btn = UI.icon_button("arrow-down", tr("Ascending / descending"), func() -> void: _set_sort(_sort, not _sort_asc), 15)
@@ -2173,8 +2170,8 @@ func _on_link(meta: String) -> void:
 		App.toast(tr("A person mentioned in Notion – the sync keeps it as the same mention there."), "info")
 		return
 	if not meta.begins_with("note:"):
-		if meta.contains("://") or meta.begins_with("mailto:"):
-			OS.shell_open(meta)
+		if meta.contains("://") or meta.to_lower().begins_with("mailto:"):
+			UI.open_link(meta)
 		return
 	var target := NotesOps.link_title(meta.substr(5))
 	if target.is_empty():

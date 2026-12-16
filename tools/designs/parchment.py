@@ -75,8 +75,8 @@ def design():
     for k in P:      # wells and tracks: lighter paper, not a darker shade (that would be grey on a light design)
         P[k]["svg"] = P[k]["svg"].replace("{bg-}", "{surface+}").replace("{dark}", "{surface+}")
     return {
-        "dmc_theme": 1, "id": "parchment", "name": {"en": "Parchment", "de": "Pergament"}, "author": "Table Imp", "version": "1.0",
-        "colors": {"bg": "#e8dec5", "surface": "#f1e9d5", "surface2": "#ede3cb", "surface3": "#ddd0b0", "border": "#b29b70", "text": "#2c2216", "muted": "#5c4e38", "faint": "#857558",
+        "dmc_theme": 1, "id": "parchment", "name": {"en": "Parchment", "de": "Pergament"}, "author": "Table Imp", "version": "1.1",
+        "colors": {"bg": "#e8dec5", "surface": "#f1e9d5", "surface2": "#ede3cb", "surface3": "#f7f1e2", "border": "#b29b70", "text": "#2c2216", "muted": "#5c4e38", "faint": "#857558",
                    "accent": "#8b2e1e", "accent_dim": "#b0634f", "on_accent": "#fbf3e2", "danger": "#a3261c", "success": "#3e7638", "warning": "#9a6514", "info": "#2d5b8a"},
         "inks": {"line": "#7a5a35", "line_hi": "#3e2a14", "dark": "#f6efdd", "fill": "#eee4ca", "fill_hi": "#f7f0de", "title": "#5a1e12"},
         "tv": {"paper": "#efe3c8", "paper_border": "#8a6a3a", "ink": "#2a2117", "ink_accent": "#7a2a1a", "backdrop": "#1a140c"},

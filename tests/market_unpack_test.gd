@@ -156,28 +156,37 @@ func test_view() -> void:
 	check(await wait_for(func() -> bool: return cards.call().size() == 5), "view: everything (%s)" % str(cards.call()))
 	check(not (view.get("_cat_rows") as Dictionary).has("galleries"), "view: no galleries without a gallery source")
 	view.call("_select_category", "maps")
+	await get_tree().process_frame      # the grid is rebuilt once per frame
 	eq(cards.call(), ["shop:forest-road"], "category: maps")
 	view.call("_select_category", "designs")
+	await get_tree().process_frame      # the grid is rebuilt once per frame
 	eq(cards.call(), ["shop:letter", "shop:tavern-room"], "category: designs")
 	check((view.get("_sub_chips") as Control).visible and (view.get("_sub_chips") as Control).get_child_count() == 4, "category: designs has sub-filters")
 	(view.get("_type_filter") as Dictionary)["prefab"] = true
 	view.call("_filters_changed")
+	await get_tree().process_frame      # the grid is rebuilt once per frame
 	eq(cards.call(), ["shop:tavern-room"], "designs: only rooms")
 	view.call("_select_category", "")
+	await get_tree().process_frame      # the grid is rebuilt once per frame
 	view.set("_biome", "cave")
 	view.call("_filters_changed")
+	await get_tree().process_frame      # the grid is rebuilt once per frame
 	eq(cards.call(), ["shop:cave-grounds"], "biome filter")
 	view.set("_biome", "")
 	view.call("_select_category", "audio")
+	await get_tree().process_frame      # the grid is rebuilt once per frame
 	check((view.get("_empty_holder") as Control).visible, "an empty category says so")
 	# a gallery source adds the category
 	MarketSources.save_all([shop, gal])
 	view.call("_reload_sources")
+	await get_tree().process_frame      # the grid is rebuilt once per frame
 	check((view.get("_cat_rows") as Dictionary).has("galleries"), "galleries: the category appears")
 	view.call("_select_category", "")
+	await get_tree().process_frame      # the grid is rebuilt once per frame
 	await wait_for(func() -> bool: return cards.call().size() == 5)
 	eq(cards.call().size(), 5, "galleries: not mixed into the other packages")
 	view.call("_select_category", "galleries")
+	await get_tree().process_frame      # the grid is rebuilt once per frame
 	eq(cards.call(), ["gal:gallery"], "galleries: one tile each")
 	view.call("_on_card_chosen", (view.get("_cards") as Dictionary)["gal:gallery"].get("pkg"))
 	check(await wait_for(func() -> bool: return cards.call().size() == 2), "gallery: its catalogue (%s)" % str(cards.call()))
@@ -186,8 +195,10 @@ func test_view() -> void:
 	view.call("_on_card_multi", (view.get("_cards") as Dictionary)["gal:two"].get("pkg"), false)
 	eq((view.get("_multi") as Array).size(), 2, "gallery: several at once")
 	(view.get("_back_btn") as Button).pressed.emit()
+	await get_tree().process_frame
 	eq(cards.call(), ["gal:gallery"], "gallery: back to the tiles")
 	view.call("_set_enabled", "gal", false)
+	await get_tree().process_frame      # the grid is rebuilt once per frame
 	check(not (view.get("_cat_rows") as Dictionary).has("galleries") and str(view.get("_category")) == "", "galleries: switched off = gone")
 	# sources tab
 	view.call("open", {"tab": "sources"})

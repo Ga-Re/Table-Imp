@@ -689,11 +689,14 @@ func _draw_hud(ci: Control) -> void:
 		var pad := 28.0 * kk
 		var r := Rect2((ci.size.x - w) * 0.5 - pad, gap, w + pad * 2.0, 68 * kk)
 		_pill(ci, r, Color(0.04, 0.045, 0.06, 0.82), Color(AppTheme.ACCENT, 0.9), kk)
-		ci.draw_string(f, Vector2(r.position.x + pad, r.position.y + r.size.y * 0.5 + f.get_ascent(fs) * 0.36), _banner, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color("#f1efe9"))
+		ci.draw_string(f, Vector2(r.position.x + pad, r.position.y + r.size.y * 0.5 + f.get_ascent(fs) * 0.36), _banner, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, pill_text(pill_bg()))
 	if _init_visible and not _init_rows.is_empty():
 		var fs2 := int(30 * kk)
 		var row_h := 52.0 * kk
-		var w2 := 380.0 * kk
+		var names := PackedStringArray()
+		for r0: Variant in _init_rows:
+			names.append(str((r0 as Dictionary).get("name", "")))
+		var w2 := init_box_width(names, f, fs2, ci.size.x)
 		var head := 54.0 * kk
 		var rows := mini(_init_rows.size(), int((ci.size.y - 32 * kk - gap * 2.0 - head) / row_h))
 		# keep the current combatant inside the visible window of rows
@@ -712,14 +715,15 @@ func _draw_hud(ci: Control) -> void:
 			var dead := bool(row.get("dead", false))
 			if cur:
 				ci.draw_style_box(_flat(Color(AppTheme.ACCENT, 0.95), (8.0 if AppDesign.radius < 0.0 else minf(8.0, AppDesign.radius)) * kk), rr)
-			var col := AppTheme.ON_ACCENT if cur else (Color(1, 1, 1, 0.35) if dead else Color("#e7e9ee"))
+			var ink := pill_text(pill_bg())
+			var col := AppTheme.readable_on(AppTheme.ACCENT) if cur else (Color(ink, 0.4) if dead else ink)
 			var dot := Color("#4c9be8") if str(row.get("kind", "")) == "pc" else (Color("#9aa1b0") if str(row.get("kind", "")) == "npc" else Color("#d2524a"))
 			ci.draw_circle(rr.position + Vector2(18 * kk, rr.size.y * 0.5), 7 * kk, Color(dot, 0.4 if dead else 1.0))
 			var hp := str(row.get("hp", ""))
 			var hp_w := f.get_string_size(hp, HORIZONTAL_ALIGNMENT_LEFT, -1, int(22 * kk)).x if not hp.is_empty() else 0.0
 			var name_w := rr.size.x - 48 * kk - hp_w - (12 * kk if hp_w > 0.0 else 0.0)
 			var base_y := rr.position.y + rr.size.y * 0.5 + f.get_ascent(fs2) * 0.36
-			ci.draw_string(f, Vector2(rr.position.x + 36 * kk, base_y), str(row.get("name", "")), HORIZONTAL_ALIGNMENT_LEFT, name_w, fs2, col)
+			ci.draw_string(f, Vector2(rr.position.x + 36 * kk, base_y), fit_name(str(row.get("name", "")), f, fs2, name_w), HORIZONTAL_ALIGNMENT_LEFT, -1, fs2, col)
 			if dead:
 				var tw := minf(name_w, f.get_string_size(str(row.get("name", "")), HORIZONTAL_ALIGNMENT_LEFT, -1, fs2).x)
 				ci.draw_line(Vector2(rr.position.x + 36 * kk, rr.position.y + rr.size.y * 0.5), Vector2(rr.position.x + 36 * kk + tw, rr.position.y + rr.size.y * 0.5), col, maxf(1.0, 2 * kk))
@@ -735,6 +739,36 @@ func _flat(col: Color, radius: float, border: Color = Color.TRANSPARENT, bw: flo
 		sb.border_color = border
 		sb.set_border_width_all(maxi(1, int(bw)))
 	return sb
+
+
+## Ground of the boxes on the TV (banner, initiative): the design's popup box when it has one, else a dark glass.
+static func pill_bg() -> Color:
+	return AppTheme.SURFACE2 if AppDesign.has("popup") else Color(0.04, 0.045, 0.06)
+
+
+## Text on those boxes: readable on their ground in every design (light designs have a light popup box).
+static func pill_text(bg: Color) -> Color:
+	return AppTheme.readable_on(bg)
+
+
+## Width of the initiative box on the TV: room for the longest name (and the hit points), at least the classic 380 px
+## (at 1×), at most 40 % of the TV.
+static func init_box_width(names: PackedStringArray, font: Font, size_px: int, tv_width: float) -> float:
+	var longest := 0.0
+	for n: String in names:
+		longest = maxf(longest, font.get_string_size(n, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x)
+	var want := maxf(size_px * 12.67, longest + size_px * 4.5)
+	return minf(want, tv_width * 0.4)
+
+
+## A name that fits `width`: as it is, or cut with "…" (the box is at most 40 % of the TV).
+static func fit_name(name: String, font: Font, size_px: int, width: float) -> String:
+	if font.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x <= width:
+		return name
+	var n := name.length()
+	while n > 1 and font.get_string_size(name.left(n).strip_edges() + "…", HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x > width:
+		n -= 1
+	return name.left(n).strip_edges() + "…"
 
 
 func _pill(ci: Control, r: Rect2, bg: Color, border: Color, kk: float) -> void:

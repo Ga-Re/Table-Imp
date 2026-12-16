@@ -39,6 +39,12 @@ static func kind_icon(kind: String) -> String:
 	return str(KIND_ICONS.get(kind, "shapes"))
 
 
+## The active party of a campaign: its characters without retired or dead ones. Every party count, average level and
+## encounter budget uses this.
+static func party_of(cid: String) -> Array:
+	return Campaigns.characters_of_campaign(cid).filter(func(ch: Dictionary) -> bool: return str(ch.get("status", "active")) == "active")
+
+
 ## "1 scene" / "3 scenes": formats the matching, already translated pattern with the count:
 ## plural(n, I18n.t("%d scene"), I18n.t("%d scenes")).
 static func plural(n: int, one: String, many: String) -> String:

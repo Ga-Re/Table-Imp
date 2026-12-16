@@ -18,6 +18,7 @@ signal changed
 signal item_changed(id: String)
 ## Emitted once the index finished loading after startup / workspace switch.
 signal loaded
+var _broken := PackedStringArray()        # collections whose collection.json could not be read
 ## Background import progress (import_paths / starter content).
 signal import_progress(done: int, total: int, label: String)
 ## One background import finished. result: {imported, duplicates, errors, unsupported, item_ids, collections, primary_id}
@@ -104,6 +105,7 @@ var _video_last_toast := 0
 var _poster_tried: Dictionary = {}     # video item id -> true (lazy poster extraction attempted)
 
 var _tex: Dictionary = {}              # id -> [Texture2D, bytes, tick]
+const TEXTURE_BUDGET_MB := 384
 var _tex_bytes := 0
 var _tex_tick := 0
 var _tex_wait: Dictionary = {}         # id -> [Callable]
@@ -201,6 +203,53 @@ func _join_tasks(wait: bool) -> void:
 	_tasks = keep
 
 
+## Collections whose index could not be read (read-only until restored).
+func broken_collections() -> PackedStringArray:
+	return _broken
+
+
+func _col_title(col: String) -> String:
+	return I18n.t("My content") if col == "local" else col
+
+
+## The user decides: restore the last good version, or – without one – go on with an empty index for this collection
+## (the damaged file stays as its .corrupt copy).
+func _offer_restore(col: String) -> void:
+	var path := _index_path(col)
+	if not Store.has_backup(path):
+		_offer_continue(col, "No earlier version was found.")
+		return
+	App.notice("broken:library:" + col, func() -> String: return I18n.t("The library “%s” could not be read; it is not saved until you decide.") % _col_title(col), func() -> String: return I18n.t("Restore backup"), func() -> void:
+		var err := Store.restore_backup(path)
+		if err.is_empty():
+			App.clear_notice("broken:library:" + col)
+			_reload()
+		else:
+			_offer_continue(col, err))
+
+
+## why: an English source text (translated when shown, so the notice follows the app language).
+func _offer_continue(col: String, why: String) -> void:
+	var kept := Store.corrupt_backup(_index_path(col)).get_file()
+	App.notice("broken:library:" + col, func() -> String: return "%s: %s %s" % [_col_title(col), I18n.t(why), I18n.t("The damaged file is kept as “%s”. “Continue without it” starts this collection again empty.") % kept], func() -> String: return I18n.t("Continue without it"), func() -> void:
+		var i := _broken.find(col)
+		if i >= 0:
+			_broken.remove_at(i)
+		App.clear_notice("broken:library:" + col)
+		if not _cols.has(col):
+			_cols[col] = {"id": col, "name": tr("My content") if col == "local" else col, "created": Store.now_iso(), "source": {}}
+		_mark_dirty(col)
+		_emit_changed())
+
+
+## A collection that cannot be read takes nothing new (it is not saved until the user decides).
+func _refuse_broken(col: String) -> bool:
+	if not _broken.has(col):
+		return false
+	App.toast(I18n.t("“%s” is read-only until you decide – see the notice at the top.") % _col_title(col), "warning")
+	return true
+
+
 func is_loaded() -> bool:
 	return _loaded
 
@@ -245,10 +294,14 @@ func _reload() -> void:
 
 func _load_thread(gen: int, root: String) -> void:
 	var cols: Array = []
+	var broken := PackedStringArray()
 	var all_keys := PackedStringArray()
 	var tmpl := Model.library_item("", "")
 	for d in Store.list_dirs(root):
-		var data: Variant = Store.read_json(root.path_join(d).path_join("collection.json"))
+		var data: Variant = Store.read_json_guarded(root.path_join(d).path_join("collection.json"))
+		if Store.read_failed(root.path_join(d).path_join("collection.json")):
+			broken.append(d)            # cut off / damaged: kept read-only until the user restores it
+			continue
 		if not (data is Dictionary):
 			continue
 		var meta: Dictionary = data
@@ -292,7 +345,7 @@ func _load_thread(gen: int, root: String) -> void:
 		cols.append([meta, items, keys, hays, upgraded, facets])
 		all_keys.append_array(PackedStringArray(keys))
 	all_keys.sort()
-	call_deferred("_load_done", gen, cols, all_keys, _ids_of_keys(all_keys))
+	call_deferred("_load_done", gen, cols, all_keys, _ids_of_keys(all_keys), broken)
 
 
 static func _ids_of_keys(keys: PackedStringArray) -> PackedStringArray:
@@ -302,9 +355,15 @@ static func _ids_of_keys(keys: PackedStringArray) -> PackedStringArray:
 	return ids
 
 
-func _load_done(gen: int, cols: Array, order_keys: PackedStringArray, order_ids: PackedStringArray) -> void:
+func _load_done(gen: int, cols: Array, order_keys: PackedStringArray, order_ids: PackedStringArray, broken: PackedStringArray = PackedStringArray()) -> void:
 	if gen != _gen:
 		return
+	for id: String in App.notices.keys():
+		if str(id).begins_with("broken:library:") and not broken.has(str(id).trim_prefix("broken:library:")):
+			App.clear_notice(id)
+	_broken = broken
+	for col: String in broken:
+		_offer_restore(col)
 	for c: Array in cols:
 		var meta: Dictionary = c[0]
 		_cols[meta["id"]] = meta
@@ -320,7 +379,7 @@ func _load_done(gen: int, cols: Array, order_keys: PackedStringArray, order_ids:
 		_order_ok = true
 	if not _dirty.is_empty():
 		_save_timer.start()
-	if not _cols.has("local"):
+	if not _cols.has("local") and not broken.has("local"):   # a broken "My content" is not re-created empty
 		_cols["local"] = {"id": "local", "name": tr("My content"), "created": Store.now_iso(), "source": {}}
 	_loaded = true
 	loaded.emit()
@@ -533,7 +592,7 @@ func _index_path(col: String) -> String:
 
 func _save_now(col: String) -> void:
 	_dirty.erase(col)
-	if not _cols.has(col):
+	if not _cols.has(col) or _broken.has(col):
 		return
 	var data: Dictionary = (_cols[col] as Dictionary).duplicate()
 	var arr: Array = []
@@ -541,7 +600,7 @@ func _save_now(col: String) -> void:
 		arr.append(_items[id])
 	data["items"] = arr
 	_claim_save(_index_path(col))
-	Store.write_json(_index_path(col), data, arr.size() <= 400)
+	Store.write_json_guarded(_index_path(col), data, arr.size() <= 400)
 
 
 ## From here on only this save may write the file: waits for a running write and makes workers drop older ones.
@@ -557,6 +616,9 @@ func _claim_save(path: String) -> int:
 ## The debounce timer: small collections are written right away, one big one at a time in the background.
 func _save_pending() -> void:
 	for col: String in _dirty.keys():
+		if _broken.has(col):
+			_dirty.erase(col)           # read-only until the user restores it
+			continue
 		if (_by_col.get(col, {}) as Dictionary).size() < _SAVE_SLICED_FROM:
 			_save_now(col)
 		elif _save_job.is_empty():
@@ -612,7 +674,7 @@ func _save_thread(path: String, chunks: Array, seq: int) -> void:
 	var ok := true
 	_save_mutex.lock()
 	if int(_save_latest.get(path, 0)) == seq:
-		ok = Store.write_bytes(path, bytes)
+		ok = Store.write_guarded(path, bytes)
 	_save_mutex.unlock()
 	call_deferred("_save_done", seq, ok)
 
@@ -1097,8 +1159,10 @@ func create_item(kind: String, name: String, opts: Dictionary = {}) -> Dictionar
 			tags.append(nt)
 	it["tags"] = tags
 	var col := str(opts.get("collection", "local"))
-	if not _cols.has(col):
+	if not _cols.has(col) and not _broken.has(col):
 		col = "local"
+	if _refuse_broken(col):
+		return {}
 	it["collection"] = col
 	it["meta"] = (opts.get("meta", {}) as Dictionary).duplicate(true)
 	it["source"] = (opts.get("source", {}) as Dictionary).duplicate(true)
@@ -1428,6 +1492,8 @@ func collection_dir(id: String) -> String:
 ## Videos (VideoTools.is_video) are converted with ffmpeg, which can take minutes and BLOCKS here:
 ## prefer import_paths() for them (worker thread, progress toasts, `video_progress`).
 func import_file(path: String, opts: Dictionary = {}) -> Dictionary:
+	if _refuse_broken(_import_target(opts)):
+		return {}
 	var ctx := _make_ctx(opts, true)
 	LibImport.import_path(ctx, path)
 	_job_batch(_gen, ctx.batch_items, ctx.batch_cols)
@@ -1448,10 +1514,16 @@ func import_file(path: String, opts: Dictionary = {}) -> Dictionary:
 ##       only problems – the caller reports the success itself, e.g. one toast per download package),
 ##       video (Dictionary handed to VideoTools.convert: max_width, max_fps, quality)
 func import_paths(paths: PackedStringArray, opts: Dictionary = {}) -> void:
-	if paths.is_empty():
+	if paths.is_empty() or _refuse_broken(_import_target(opts)):
 		return
 	_jobs.append({"kind": "import", "paths": paths.duplicate(), "opts": opts.duplicate(true)})
 	_start_next_job()
+
+
+## Collection an import lands in when it brings no collection of its own ("local" unless opts.collection says otherwise).
+func _import_target(opts: Dictionary) -> String:
+	var col := str(opts.get("collection", ""))
+	return col if not col.is_empty() else "local"
 
 
 ## Result of the most recent import (same shape as the import_finished payload).
@@ -2063,18 +2135,55 @@ func _tex_store(id: String, img: Image) -> Texture2D:
 	_tex_tick += 1
 	_tex[id] = [tex, bytes, _tex_tick, img.has_mipmaps()]
 	_tex_bytes += bytes
-	var budget := int(Store.f(App.get_setting("library_texture_budget_mb", 1024), 1024.0)) * 1024 * 1024
+	var budget := texture_budget_mb() * 1024 * 1024
 	while _tex_bytes > budget and _tex.size() > 1:
+		# soft limit (package 3): pictures a map still shows are never dropped – dropping one only makes a second copy
 		var oldest := ""
 		var tick := _tex_tick
 		for k: String in _tex:
-			if int(_tex[k][2]) < tick:
+			if int(_tex[k][2]) < tick and k != id and not _tex_in_use(k):
 				tick = int(_tex[k][2])
 				oldest = k
 		if oldest.is_empty():
 			break
 		_tex_drop(oldest)
 	return tex
+
+
+## The texture memory limit in MB (setting "library_texture_budget_mb", default 384).
+func texture_budget_mb() -> int:
+	var v: Variant = App.get_setting("library_texture_budget_mb", TEXTURE_BUDGET_MB)
+	return int(Store.f(v, TEXTURE_BUDGET_MB)) if v != null else TEXTURE_BUDGET_MB
+
+
+## Is the picture of `id` in the texture cache?
+func is_texture_cached(id: String) -> bool:
+	return _tex.has(id)
+
+
+## Does anything but the cache still hold the texture of `id` (a map node, a preview …)?
+func _tex_in_use(id: String) -> bool:
+	var t: Texture2D = _tex[id][0]
+	return t.get_reference_count() > 2          # the cache's own reference + this variable
+
+
+## Let go of every cached picture nobody shows any more (Play stopped, the editor left or switched maps). -> bytes.
+func drop_unused_textures() -> int:
+	var before := _tex_bytes
+	for k: String in _tex.keys():
+		if not _tex_in_use(k):
+			_tex_drop(k)
+	return before - _tex_bytes
+
+
+## The same after the views' nodes are really freed (they go at the end of the frame).
+func drop_unused_textures_soon() -> void:
+	var tree := get_tree()
+	if tree == null:
+		return
+	await tree.process_frame
+	await tree.process_frame
+	drop_unused_textures()
 
 
 func _tex_drop(id: String) -> void:
@@ -2998,14 +3107,10 @@ static func format_duration(sec: float) -> String:
 
 
 ## Show the item's file (or doc) in Finder.
-## Open a web link in the browser — only http:// and https:// (LibImport.is_web_url); anything else
-## (file://, app schemes, javascript: …) is refused with a toast. Returns true if it was opened.
+## Open a link from library content: the one app-wide check (UI.open_link – web, mail, obsidian; never file://, app
+## schemes, javascript: …). Returns true if it was opened.
 func open_url(url: String) -> bool:
-	if not LibImport.is_web_url(url):
-		App.toast(tr("Only web links (http / https) can be opened."), "warning")
-		return false
-	OS.shell_open(url)
-	return true
+	return UI.open_link(url)
 
 
 func reveal(id: String) -> void:

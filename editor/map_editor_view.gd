@@ -67,6 +67,7 @@ const TEXTURE_TOOLS := {"path": "path", "wall": "path", "pattern": "floor", "ter
 ## Tools that take a clicked library asset themselves while they are active.
 const ASSET_TOOLS := ["scatter", "trace", "terrain", "cave", "path", "floor", "roof", "building"]
 const AUTOSAVE_SEC := 2.0
+const DOCK_W := 360.0             # default width of the side panel (DockResizer, setting "editor_dock_w")
 const SEL_DRAW_MAX := 400
 const MOVE_LIVE_MAX := 300            # bigger groups move as an outline preview
 const ASSET_TABS: Array = [
@@ -122,7 +123,7 @@ var _group_last: Dictionary = {}      # group id -> last used tool id
 var _opt_fold: Collapsible
 var _opt_tool := ""
 var paint_dirty := {"terrain": false, "cave": false}   # painted layers need saving
-var _dock: TabContainer
+var _dock: AppTabPages
 var _opt_box: VBoxContainer
 var _opt_title: Label
 var _inspector: EdInspector
@@ -244,12 +245,11 @@ func _build_editor() -> Control:
 	hist.level_switcher = func(lid: String) -> void: levels.switch_level(lid)
 
 	_dock = _build_dock()
-	var split := HSplitContainer.new()
-	split.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	split.add_child(center)
-	split.add_child(_dock)
-	var body := UI.hbox([_build_palette(), split], 0)
+	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	# the side panel: one width for every tab, dragged at its edge and remembered
+	var grip := DockResizer.new().setup(_dock, "editor_dock_w", DOCK_W)
+	var body := UI.hbox([_build_palette(), center, grip, _dock], 0)
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var root := UI.vbox([_build_topbar(), body, _build_statusbar()], 0)
 	return UI.full_rect(root)
@@ -564,9 +564,9 @@ func _sync_palette(gid: String) -> void:
 		(_group_heads[k] as Button).icon = UI.icon(str(g["icon"]), 18, AppTheme.ACCENT if on else AppTheme.MUTED)
 
 
-func _build_dock() -> TabContainer:
-	var tabs := TabContainer.new()
-	tabs.custom_minimum_size.x = UI.s(330)
+func _build_dock() -> AppTabPages:
+	var tabs := AppTabPages.new()
+	tabs.fixed_width = true
 	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_opt_title = UI.h3("")
 	_opt_box = UI.vbox([], 8)
@@ -576,34 +576,20 @@ func _build_dock() -> TabContainer:
 	var opt := UI.scroll(UI.margin(UI.vbox([_opt_title, _opt_fold], 10), 12))
 	opt.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	opt.name = "tool"
-	tabs.add_child(opt)
+	tabs.add_page("tool", tr("Tool"), "wrench", opt)
 	_inspector = EdInspector.new()
 	_inspector.name = "inspector"
 	_inspector.setup(self)
-	tabs.add_child(_inspector)
+	tabs.add_page("inspector", tr("Inspector"), "sliders-horizontal", _inspector)
 	_layers = EdLayers.new()
 	_layers.name = "layers"
 	_layers.setup(self)
-	tabs.add_child(_layers)
-	tabs.add_child(_build_assets())
+	tabs.add_page("layers", tr("Layers"), "layers", _layers)
+	tabs.add_page("assets", tr("Assets"), "package", _build_assets())
 	map_panel = EdMapPanel.new()
 	map_panel.name = "map"
 	map_panel.setup(self)
-	tabs.add_child(map_panel)
-	# node names are the stable tab ids (show_dock_tab); the visible titles are translated
-	var titles := [tr("Tool"), tr("Inspector"), tr("Layers"), tr("Assets"), tr("Map")]
-	for i in titles.size():
-		tabs.set_tab_title(i, titles[i])
-	# wave 7 (mapprops): five tabs must stay visible in every language (German titles are longer) →
-	# tighter tab padding, and the dock grows instead of hiding tabs behind scroll arrows
-	for st: String in ["tab_selected", "tab_unselected", "tab_hovered", "tab_disabled"]:
-		var sbox: Variant = tabs.get_theme_stylebox(st)
-		if sbox is StyleBoxFlat:
-			var c := (sbox as StyleBoxFlat).duplicate() as StyleBoxFlat
-			c.content_margin_left = UI.s(8)
-			c.content_margin_right = UI.s(8)
-			tabs.add_theme_stylebox_override(st, c)
-	tabs.clip_tabs = false
+	tabs.add_page("map", tr("Map"), "map", map_panel)
 	return tabs
 
 
@@ -612,6 +598,7 @@ func _build_assets() -> Control:
 	_assets.icon_size = 64.0
 	_assets.show_import = false       # the browser toolbar must fit the narrow dock
 	_assets.show_tags = false
+	_assets.show_view_toggle = false   # the dock shows the grid only: the toolbar fits the narrowest panel (300 px)
 	_assets.filter = ASSET_TABS[0][1]
 	_assets.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_assets.item_selected.connect(func(item: Dictionary) -> void: use_asset(item))
@@ -1353,9 +1340,7 @@ func rebuild_options() -> void:
 
 ## Tab ids: "tool" | "inspector" | "layers" | "assets" | "map".
 func show_dock_tab(tab_name: String) -> void:
-	for i in _dock.get_tab_count():
-		if _dock.get_tab_control(i).name == tab_name:
-			_dock.current_tab = i
+	_dock.select(tab_name)
 
 
 ## Show the "Map" tab (map properties), optionally opening one of its sections

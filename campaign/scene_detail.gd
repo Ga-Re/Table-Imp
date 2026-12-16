@@ -10,6 +10,9 @@ const TAB_MUSIC := 4
 const TAB_NOTES := 5
 ## English source strings, translated at display (tr(TAB_TITLES[n])).
 const TAB_TITLES := ["Overview", "Map", "Handouts", "Encounter", "Music & ambience", "Notes"]
+## Stable keys and icons of the tabs (same order as TAB_TITLES; view.scene_tab keeps the index).
+const TAB_KEYS := ["overview", "map", "handouts", "encounter", "audio", "notes"]
+const TAB_ICONS := ["layout-dashboard", "map", "image", "swords", "music", "notebook-pen"]
 const ENC_UNDO_MAX := 30
 const IMAGE_PATTERNS := "*.png,*.jpg,*.jpeg,*.webp,*.bmp,*.svg"
 ## Sound categories of the library -> English label, translated at display.
@@ -64,11 +67,9 @@ func build() -> void:
 	var start := UI.primary(tr("Start scene"), "play", func() -> void: view.start_scene(doc))
 	start.tooltip_text = tr("Loads the scene with its map, fog and play state and switches to “Play”.")
 	var more := UI.icon_button("ellipsis", tr("More actions"), func() -> void: view.show_menu(view.meta_for("scene", doc)))
-	var actions := UI.hbox([start, more], 8)
-	actions.size_flags_vertical = Control.SIZE_SHRINK_END
-	add_child(UI.margin(UI.hbox([titles, actions], 8), 0, 22, 14))
+	add_child(UI.margin(UI.header_with(titles, [start, more]), 0, 22, 14))
 
-	_tabs = TabContainer.new()
+	_tabs = AppTabPages.new()
 	_tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(_tabs)
@@ -81,8 +82,11 @@ func build() -> void:
 	_build_music(_tab())
 	_build_notes(_tab())
 
-	_tabs.current_tab = clampi(view.scene_tab, 0, _tabs.get_tab_count() - 1)
-	_tabs.tab_changed.connect(func(idx: int) -> void:
+	for k: String in TAB_KEYS:
+		_tab_keys.append(k)
+	_tabs.select(TAB_KEYS[clampi(view.scene_tab, 0, TAB_KEYS.size() - 1)])
+	_tabs.page_changed.connect(func(key: String) -> void:
+		var idx := TAB_KEYS.find(key)
 		view.scene_tab = idx
 		if idx != TAB_MUSIC:
 			_stop_audio())
@@ -103,7 +107,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	var e := event as InputEventKey
 	if e == null or not e.pressed or e.echo or e.keycode != KEY_Z or not (e.meta_pressed or e.ctrl_pressed) or e.shift_pressed:
 		return
-	if not is_visible_in_tree() or _tabs.current_tab != TAB_ENCOUNTER:
+	if not is_visible_in_tree() or _tabs.current_key() != TAB_KEYS[TAB_ENCOUNTER]:
 		return
 	var f := get_viewport().gui_get_focus_owner()
 	if f is LineEdit or f is TextEdit:
@@ -114,9 +118,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 func _tab() -> VBoxContainer:
 	var box := UI.vbox([], 12)
-	var sc := UI.scroll(UI.margin(box, 0, 22, 16))
-	_tabs.add_child(sc)
-	_tabs.set_tab_title(_tabs.get_tab_count() - 1, tr(TAB_TITLES[_tabs.get_tab_count() - 1]))
+	var n := _tabs.keys().size()
+	_tabs.add_page(TAB_KEYS[n], tr(TAB_TITLES[n]), TAB_ICONS[n], UI.scroll(UI.margin(box, 0, 22, 16)))
 	return box
 
 
@@ -187,14 +190,15 @@ func _counts() -> Array:
 func _refresh_counts() -> void:
 	var counts := _counts()
 	for n in TAB_TITLES.size():
-		var t: String = tr(TAB_TITLES[n])
+		var key: String = TAB_KEYS[n]
 		if n == TAB_MAP:
-			if counts[n] > 0:
-				# "!" = linked, but the map is gone from the library
-				t += "  !" if Library.get_item(str(doc["map_id"])).is_empty() else "  ✓"
-		elif counts[n] > 0:
-			t += "  (%d)" % counts[n]
-		_tabs.set_tab_title(n, t)
+			if counts[n] == 0:
+				_tabs.tabs.set_badge(key)
+			else:
+				# warning = linked, but the map is gone from the library
+				_tabs.tabs.set_badge(key, "", "warn" if Library.get_item(str(doc["map_id"])).is_empty() else "ok")
+		elif n != TAB_OVERVIEW:
+			_tabs.tabs.set_badge(key, str(counts[n]) if counts[n] > 0 else "")
 	UI.clear(_blocks_box)
 	var map_text := tr("No map") if counts[TAB_MAP] == 0 else tr("Map: %s") % CampaignUi.item_name(str(doc["map_id"]), tr("not found"))
 	for def: Array in [
@@ -205,14 +209,14 @@ func _refresh_counts() -> void:
 		[TAB_NOTES, "notebook-pen", CampaignOps.plural(int(counts[TAB_NOTES]), tr("%d note"), tr("%d notes"))],
 	]:
 		var b := UI.button(str(def[2]), str(def[1]), _go_tab.bind(int(def[0])), "", tr("Switch to this tab"))
-		b.visible = not _tabs.is_tab_hidden(int(def[0]))      # its module is switched off
+		b.visible = not _tabs.is_page_hidden(TAB_KEYS[int(def[0])])      # its module is switched off
 		if counts[int(def[0])] == 0:
 			b.add_theme_color_override("font_color", AppTheme.FAINT)
 		_blocks_box.add_child(b)
 
 
 func _go_tab(idx: int) -> void:
-	_tabs.current_tab = idx
+	_tabs.select(TAB_KEYS[idx])
 
 # ================================================================ overview
 
@@ -698,7 +702,7 @@ func _encounter_rows() -> void:
 		return
 	var grid := UI.grid(8)
 	grid.mouse_filter = Control.MOUSE_FILTER_PASS
-	grid.add_theme_constant_override("h_separation", UI.s(8))
+	grid.add_theme_constant_override("h_separation", UI.s(6))
 	var heads: Array = [[tr("Name"), ""], [tr("Count"), ""], [tr("HP"), tr("Hit points per creature")], [tr("AC"), tr("Armor class")], [tr("Init"), tr("Initiative bonus")], [tr("CR"), tr("Challenge rating, e.g. 1/4 or 3")], [tr("XP"), tr("Total experience points")], ["", ""]]
 	for col in heads.size():
 		var head: Array = heads[col]
@@ -711,7 +715,7 @@ func _encounter_rows() -> void:
 	for e: Dictionary in list:
 		_encounter_cells(grid, e)
 	_enc_grid = grid
-	# the table needs ~800 px: scroll sideways in narrow windows instead of forcing the layout wider
+	# the table fits the scene card at the smallest window (~560 px); the scroller only guards against huge interface sizes
 	var scroller := ScrollContainer.new()
 	scroller.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroller.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
@@ -724,7 +728,7 @@ func _encounter_rows() -> void:
 
 func _encounter_cells(grid: GridContainer, e: Dictionary) -> void:
 	var name := UI.line_edit(tr("Name"), str(e.get("name", "")))
-	name.custom_minimum_size.x = UI.s(150)
+	name.custom_minimum_size.x = UI.s(110)
 	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name.text_changed.connect(func(t: String) -> void:
 		e["name"] = t
@@ -733,7 +737,8 @@ func _encounter_cells(grid: GridContainer, e: Dictionary) -> void:
 	for def: Array in [["count", 1, 99], ["hp", 0, 9999], ["ac", 0, 40], ["init_bonus", -10, 30]]:
 		var key: String = def[0]
 		var sp := UI.spin(def[1], def[2], 1, Store.f(e.get(key, 0)))
-		sp.custom_minimum_size.x = UI.s(78)
+		sp.custom_minimum_size.x = UI.s(64)
+		sp.get_line_edit().add_theme_constant_override("minimum_character_width", 0)  # the field width rules, not 4 chars
 		sp.value_changed.connect(func(v: float) -> void:
 			e[key] = int(v)
 			changed()
@@ -743,34 +748,47 @@ func _encounter_cells(grid: GridContainer, e: Dictionary) -> void:
 		grid.add_child(sp)
 	var cr := UI.line_edit("–", str(e.get("cr", "")))
 	cr.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	cr.custom_minimum_size.x = UI.s(58)
+	cr.custom_minimum_size.x = UI.s(50)
+	cr.add_theme_constant_override("minimum_character_width", 0)
+	var linked := EncounterMath.entry_cr(e)
+	if str(e.get("cr", "")).strip_edges().is_empty() and not linked.is_empty():
+		cr.placeholder_text = linked                   # the linked library creature's CR counts until one is typed
+		cr.tooltip_text = tr("Challenge rating of the linked library creature")
 	cr.text_changed.connect(func(t: String) -> void:
 		e["cr"] = EncounterMath.normalize_cr(t)
 		changed()
 		_update_encounter_summary())
 	grid.add_child(cr)
 	var xp := UI.muted("")
-	xp.custom_minimum_size.x = UI.s(56)
+	xp.custom_minimum_size.x = UI.s(48)
 	xp.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_enc_xp_labels[e["id"]] = xp
 	grid.add_child(xp)
-	var actions := UI.hbox([], 0)
+	# one menu per row keeps HP … XP in view at the smallest window
+	grid.add_child(UI.icon_button("ellipsis", tr("Row actions"), func() -> void: UI.context_menu(self, encounter_row_menu(e)), 15))
+
+
+## Menu of one encounter row: look up its source, duplicate, remove.
+func encounter_row_menu(e: Dictionary) -> Array:
+	var items: Array = []
 	var comp_id := str(e.get("compendium_id", ""))
 	if not comp_id.is_empty():
-		actions.add_child(UI.icon_button("book-open", tr("Look up in the compendium"), func() -> void: App.navigate("compendium", {"entry_id": comp_id}), 15))
+		items.append([tr("Look up in the compendium"), "book-open", func() -> void: App.navigate("compendium", {"entry_id": comp_id})])
 	var creature_id := str(e.get("creature_id", ""))
 	if not creature_id.is_empty():
-		actions.add_child(UI.icon_button("library", tr("Show in the library"), func() -> void: App.navigate("library", {"item_id": creature_id}), 15))
-	actions.add_child(UI.icon_button("copy", tr("Duplicate row"), _duplicate_entry.bind(e), 15))
-	actions.add_child(UI.icon_button("trash-2", tr("Remove"), _remove_entry.bind(e), 15))
-	grid.add_child(actions)
+		items.append([tr("Show in the library"), "library", func() -> void: App.navigate("library", {"item_id": creature_id})])
+	if not items.is_empty():
+		items.append(null)
+	items.append([tr("Duplicate row"), "copy", _duplicate_entry.bind(e)])
+	items.append([tr("Remove"), "trash-2", _remove_entry.bind(e)])
+	return items
 
 
 func _update_encounter_summary() -> void:
 	for e in doc["encounter"]:
 		var l: Label = _enc_xp_labels.get(e.get("id", ""))
 		if l != null and is_instance_valid(l):
-			var one := EncounterMath.cr_to_xp(e.get("cr", ""))
+			var one := EncounterMath.cr_to_xp(EncounterMath.entry_cr(e))
 			l.text = "–" if one < 0 else str(one * maxi(0, Store.i(e.get("count", 1), 1)))
 	UI.clear(_enc_summary)
 	var campaign := Campaigns.get_campaign(str(doc["campaign_id"]))
@@ -787,7 +805,7 @@ func _update_encounter_summary() -> void:
 	var budget: Dictionary = r["budget"]
 	if not budget.is_empty():
 		var colors := [AppTheme.MUTED, AppTheme.SUCCESS, AppTheme.INFO, AppTheme.WARNING, AppTheme.DANGER]
-		head.add_child(CampaignUi.badge(tr(str(r["label"])), colors[clampi(int(r["level"]), 0, colors.size() - 1)]))
+		head.add_child(CampaignUi.badge(I18n.t(str(r["label"])), colors[clampi(int(r["level"]), 0, colors.size() - 1)]))
 	_enc_summary.add_child(head)
 	if not budget.is_empty():
 		var parts: Array = []
@@ -795,10 +813,7 @@ func _update_encounter_summary() -> void:
 		var values: Array = budget["values"]
 		for n in labels.size():
 			parts.append("%s %d" % [tr(str(labels[n])), values[n]])
-		var sum := 0
-		for lv in levels:
-			sum += int(lv)
-		var text := (tr("XP budget for %d character, avg. level %d: %s") if levels.size() == 1 else tr("XP budget for %d characters, avg. level %d: %s")) % [levels.size(), int(round(float(sum) / levels.size())), " · ".join(PackedStringArray(parts))]
+		var text := (tr("XP budget for %d character, avg. level %s: %s") if levels.size() == 1 else tr("XP budget for %d characters, avg. level %s: %s")) % [levels.size(), PeopleUtil.avg_level_text(levels), " · ".join(PackedStringArray(parts))]
 		if EncounterMath.is_2014(system) and int(r["adjusted_xp"]) != int(r["xp"]):
 			text += "\n" + tr("With the multiplier for %d creatures: %d XP") % [r["count"], r["adjusted_xp"]]
 		_enc_summary.add_child(UI.muted(text, true))

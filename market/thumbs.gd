@@ -3,6 +3,7 @@ extends RefCounted
 ## Small disk-cached remote image fetcher for marketplace thumbnails / previews.
 ##
 ##   MarketThumbs.request(url, func(tex: Texture2D) -> void: …)     # tex == null on failure
+##   MarketThumbs.request_card(url, aspect, radius_frac, cb)         # the same, cut to a card and with rounded top corners
 ##
 ## * bounded concurrency (MAX_PARALLEL requests at a time, newest request first so the cards that
 ##   just scrolled into view win),
@@ -37,6 +38,11 @@ var _active := 0
 var _failed: Dictionary = {}           # url -> true (this session)
 var _pruned := false
 var _tasks: Array[int] = []            # WorkerThreadPool task ids not joined yet
+# card pictures (package 3): cut to the card and with rounded top corners on a worker, so a card needs no clipping
+var _card_mem: Dictionary = {}         # card key -> Texture2D
+var _card_order: Array[String] = []    # LRU, oldest first
+var _card_waiting: Dictionary = {}     # card key -> Array[Callable]
+var _card_want: Dictionary = {}        # url -> Array[[card key, aspect, radius_frac]] waiting for the decoded image
 
 
 static func _i() -> MarketThumbs:
@@ -51,6 +57,44 @@ static func request(url: String, cb: Callable) -> void:
 
 
 ## Texture if already in memory, else null (never triggers IO).
+## A thumbnail for a card: cut to `aspect` (width / height, "cover") with the top corners rounded by
+## radius_frac × width (see round_corners). cb(tex) like request(); the cutting runs on a worker.
+static func request_card(url: String, aspect: float, radius_frac: float, cb: Callable) -> void:
+	_i()._request_card(url, aspect, radius_frac, cb)
+
+
+## Cut `img` to `aspect` around its middle ("cover") and make the two top corners see-through with a radius of
+## radius_frac × width (soft 1 px edge). Never changes `img`. Runs on worker threads (no engine objects but Image).
+static func round_corners(img: Image, aspect: float, radius_frac: float) -> Image:
+	var src := img.duplicate() as Image
+	if src.is_compressed():
+		src.decompress()
+	if src.get_format() != Image.FORMAT_RGBA8:
+		src.convert(Image.FORMAT_RGBA8)
+	var w := src.get_width()
+	var h := src.get_height()
+	var cw := w
+	var ch := int(round(float(w) / aspect))
+	if ch > h:
+		ch = h
+		cw = mini(w, int(round(float(h) * aspect)))
+	var out := src.get_region(Rect2i((w - cw) / 2, (h - ch) / 2, maxi(1, cw), maxi(1, ch)))
+	var r := maxf(1.0, radius_frac * out.get_width())
+	var n := mini(int(ceil(r)), mini(out.get_width(), out.get_height()))
+	for y in n:
+		for x in n:
+			# distance of the pixel centre from the corner circle's centre (r, r)
+			var d := Vector2(x + 0.5, y + 0.5).distance_to(Vector2(r, r))
+			var k := clampf(r - d + 0.5, 0.0, 1.0) if (x + 0.5 < r and y + 0.5 < r) else 1.0
+			if k >= 1.0:
+				continue
+			for px: int in [x, out.get_width() - 1 - x]:
+				var c := out.get_pixel(px, y)
+				c.a *= k
+				out.set_pixel(px, y, c)
+	return out
+
+
 static func cached(url: String) -> Texture2D:
 	return _i()._mem.get(url)
 
@@ -120,19 +164,80 @@ func _request(url: String, cb: Callable) -> void:
 	_pump()
 
 
+func _request_card(url: String, aspect: float, radius_frac: float, cb: Callable) -> void:
+	if url.is_empty() or _failed.has(url):
+		cb.call(null)
+		return
+	var key := "%s#%.4f#%.4f" % [url, aspect, radius_frac]
+	if _card_mem.has(key):
+		_card_order.erase(key)
+		_card_order.append(key)
+		cb.call(_card_mem[key])
+		return
+	if _card_waiting.has(key):
+		(_card_waiting[key] as Array).append(cb)
+		return
+	_card_waiting[key] = [cb]
+	if _mem.has(url):
+		# decoded before without a card (a preview): cut its picture (rare; reads it back once)
+		_spawn(_round_task.bind(key, (_mem[url] as Texture2D).get_image(), aspect, radius_frac))
+		return
+	if not _card_want.has(url):
+		_card_want[url] = []
+	(_card_want[url] as Array).append([key, aspect, radius_frac])
+	_request(url, _noop)
+
+
+func _noop(_tex: Texture2D) -> void:
+	pass
+
+
+# worker
+func _round_task(key: String, img: Image, aspect: float, radius_frac: float) -> void:
+	var out: Image = round_corners(img, aspect, radius_frac) if img != null and not img.is_empty() else null
+	_card_done.call_deferred(key, out)
+
+
+func _card_done(key: String, img: Image) -> void:
+	_join_tasks(false)
+	var tex: Texture2D = ImageTexture.create_from_image(img) if img != null and not img.is_empty() else null
+	if tex != null:
+		_card_mem[key] = tex
+		_card_order.erase(key)
+		_card_order.append(key)
+		while _card_order.size() > MEM_MAX:
+			_card_mem.erase(_card_order.pop_front())
+	var cbs: Array = _card_waiting.get(key, [])
+	_card_waiting.erase(key)
+	for cb: Callable in cbs:
+		if cb.is_valid():
+			cb.call(tex)
+
+
 func _drop_stale() -> void:
 	var keep: Array[String] = []
 	for url in _queue:
-		var alive := false
-		for cb: Callable in _waiting.get(url, []):
-			if cb.is_valid():
-				alive = true
-				break
-		if alive:
+		if _url_wanted(url):
 			keep.append(url)
 		else:
 			_waiting.erase(url)
+			for w: Array in _card_want.get(url, []):
+				_card_waiting.erase(w[0])
+			_card_want.erase(url)
 	_queue = keep
+
+
+# Someone still waits for this picture: a plain request whose callback lives, or a card (request_card() waits through
+# its own callbacks; its plain request only carries _noop).
+func _url_wanted(url: String) -> bool:
+	for cb: Callable in _waiting.get(url, []):
+		if cb.is_valid() and not (cb.get_object() == self and cb.get_method() == &"_noop"):
+			return true
+	for w: Array in _card_want.get(url, []):
+		for cb: Callable in _card_waiting.get(w[0], []):
+			if cb.is_valid():
+				return true
+	return false
 
 
 func _pump() -> void:
@@ -427,6 +532,13 @@ func _done(url: String, img: Image, remember_failure: bool = true) -> void:
 	var tex: Texture2D = null
 	if img != null and not img.is_empty():
 		tex = ImageTexture.create_from_image(img)
+	# card pictures waiting for this image are cut on a worker (the plain texture is kept for previews)
+	for want: Array in _card_want.get(url, []):
+		if img != null and not img.is_empty():
+			_spawn(_round_task.bind(str(want[0]), img, float(want[1]), float(want[2])))
+		else:
+			_card_done(str(want[0]), null)
+	_card_want.erase(url)
 	if tex != null:
 		_mem[url] = tex
 		_touch(url)

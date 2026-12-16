@@ -184,6 +184,26 @@ static func switch_icon(on: bool, disabled: bool = false, mirrored: bool = false
 	var w := height * 1.7
 	return svg_texture("sw-%d-%d-%d" % [int(on), int(disabled), int(mirrored)], switch_svg(on, disabled, mirrored), w, height, 34, 20)
 
+# ================================================================ links
+
+## A link that may be opened from text the app shows (notes from a sync, compendium manifests): web, mail and obsidian
+## only – never local files, network shares, scripts or other apps' schemes.
+static func is_safe_link(url: String) -> bool:
+	var low := url.to_lower()
+	for scheme: String in ["https://", "http://", "mailto:", "obsidian://"]:
+		if low.begins_with(scheme) and url.length() > scheme.length():
+			return true
+	return false
+
+
+## Open a link when it is safe (see is_safe_link), else say why not. -> opened
+static func open_link(url: String) -> bool:
+	if not is_safe_link(url):
+		App.toast(I18n.t("Only web and mail links can be opened."), "warning")
+		return false
+	OS.shell_open(url)
+	return true
+
 # ================================================================ labels
 
 static func label(text: String, variation: String = "") -> Label:
@@ -639,26 +659,28 @@ static func section(title: String, content: Control) -> VBoxContainer:
 	return vbox([AppDesign.trail(label(title.to_upper(), "Small")), content], 6)
 
 
-## Standard page header: title (+ optional subtitle) on the left, action controls on the right.
-static func header(title: String, actions: Array = [], subtitle: String = "") -> HBoxContainer:
+## Standard page header: title (+ optional subtitle) on the left, action controls on the right (AppHeader: buttons
+## move into "⋯" only when there is no room).
+static func header(title: String, actions: Array = [], subtitle: String = "") -> AppHeader:
+	return AppHeader.make(header_titles(title, muted(subtitle) if not subtitle.is_empty() else null), actions)
+
+
+## A header with own titles (breadcrumbs, badges …).
+static func header_with(titles: Control, actions: Array) -> AppHeader:
+	return AppHeader.make(titles, actions)
+
+
+## Title + optional subtitle label of a header. The subtitle gives way first at the minimum window (ellipsis, full text
+## as tooltip) instead of pushing the actions out of the view.
+static func header_titles(title: String, sub: Label = null) -> VBoxContainer:
 	var titles := vbox([h1(title)], 2)
-	if not subtitle.is_empty():
-		# foundation-fix (wave 8): at the minimum window the subtitle gives way (ellipsis, full text as tooltip)
-		# instead of pushing the header actions out of the view (map editor in German: 1118 px > content width).
-		var sub := muted(subtitle)
+	if sub != null:
 		sub.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		sub.mouse_filter = Control.MOUSE_FILTER_PASS
 		sub.draw.connect(func() -> void: _overrun_tooltip(sub))
 		titles.add_child(sub)
-	# the titles take the free width (actions stay right-aligned through the spacer)
 	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	titles.size_flags_stretch_ratio = 4.0
-	var h := hbox([titles, spacer()])
-	for a in actions:
-		if a != null:
-			(a as Control).size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			h.add_child(a)
-	return h
+	return titles
 
 
 ## Tooltip = full text while a single-line label is cut off by its ellipsis (kept current when the text changes,

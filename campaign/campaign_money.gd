@@ -193,7 +193,7 @@ static func exchange_campaign(campaign: Dictionary, old: Array, list: Array) -> 
 static func share_out(cid: String) -> float:
 	var list := coins(cid)
 	var purse := party_purse(cid)
-	var who := Campaigns.characters_of_campaign(cid).filter(func(ch: Dictionary) -> bool: return str(ch.get("status", "active")) == "active")
+	var who := CampaignOps.party_of(cid)
 	if who.is_empty():
 		return 0.0
 	var small := Store.f(list[list.size() - 1]["value"], 1.0)

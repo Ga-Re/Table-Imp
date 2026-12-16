@@ -99,9 +99,9 @@ func run() -> void:
 	await S.shot(self, "29_notes_conflict_banner", 12)
 	var panel := SyncPanel.new()
 	_mount(panel, 780, 600)
-	(panel.get("_tabs") as TabContainer).current_tab = 1
+	(panel.get("_tabs") as AppTabPages).select("conflicts")
 	await S.shot(self, "30_panel_conflicts")
-	(panel.get("_tabs") as TabContainer).current_tab = 2
+	(panel.get("_tabs") as AppTabPages).select("log")
 	await S.shot(self, "31_panel_log")
 	var texts: Dictionary = sync.call("conflict_texts", t["id"], nid)
 	var cd := SyncConflictDialog.new()

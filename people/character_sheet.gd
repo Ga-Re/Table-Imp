@@ -647,6 +647,12 @@ func _update_hp() -> void:
 	if Store.i(_doc.get("hp", 0)) <= 0 and Store.i(_doc.get("hp_max", 0)) > 0:
 		txt = tr("%s  ·  down") % txt
 	_hp_label.text = txt
+	# the text runs over the filled part and the empty track: a colour + outline that read on both
+	var ink: Array = PeopleUtil.hp_text_colors(PeopleUtil.hp_track_color(), PeopleUtil.hp_color(frac).darkened(0.15))
+	_hp_label.add_theme_color_override("font_color", ink[0])
+	_hp_label.add_theme_color_override("font_outline_color", ink[1])
+	_hp_label.add_theme_constant_override("outline_size", UI.s(3))
+	_hp_label.add_theme_color_override("font_shadow_color", Color.TRANSPARENT)
 	_update_death()
 
 # ---------------------------------------------------------------- senses / light

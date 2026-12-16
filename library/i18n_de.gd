@@ -742,4 +742,9 @@ const DATA := {
 	"With particles": "Mit Partikeln",
 	"With walls": "Mit Wänden",
 	"With tokens": "Mit Tokens",
+	# index guard (package 1)
+	"The library “%s” could not be read; it is not saved until you decide.": "Die Bibliothek „%s“ konnte nicht gelesen werden; sie wird nicht gespeichert, bis du entscheidest.",
+	# package 1 review fix: no backup
+	"The damaged file is kept as “%s”. “Continue without it” starts this collection again empty.": "Die beschädigte Datei bleibt als „%s“ erhalten. „Ohne Sicherung weiter“ beginnt diese Sammlung leer neu.",
+	"“%s” is read-only until you decide – see the notice at the top.": "„%s“ ist schreibgeschützt, bis du entscheidest – siehe Hinweis oben.",
 }

@@ -85,7 +85,7 @@ func set_session(s: AssetSession) -> void:
 		session.changed.disconnect(_on_changed)
 		session.selection_changed.disconnect(_sync_selection)
 	session = s
-	_sig = ""
+	_sig = "<none>"                      # never a real signature: the list is built anew (an empty asset's is "")
 	if session != null:
 		session.changed.connect(_on_changed)
 		session.selection_changed.connect(_sync_selection)

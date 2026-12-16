@@ -6,7 +6,9 @@ extends CampaignDetailBase
 var _crumb: Button
 var _title: Label
 var _badge_box: HBoxContainer
-var _actions: HBoxContainer
+var _reopen_btn: Button
+var _start_btn: Button
+var _finish_btn: Button
 var _date: CampaignDateField
 var _scenes_box: VBoxContainer
 var _check_box: VBoxContainer
@@ -28,9 +30,13 @@ func build() -> void:
 	_badge_box = UI.hbox([], 6)
 	var titles := UI.vbox([_crumb, UI.hbox([_title, _badge_box], 10)], 0)
 	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_actions = UI.hbox([], 8)
-	_actions.size_flags_vertical = Control.SIZE_SHRINK_END
-	tab_page(UI.hbox([titles, _actions], 8))
+	# the header buttons are made once and shown by status (the header moves them into "⋯" when there is no room)
+	_reopen_btn = UI.button(tr("Reopen"), "rotate-ccw", _reopen, "", tr("Set the session back to “Planned”"))
+	_start_btn = UI.primary(tr("Start session"), "play", func() -> void: view.start_session(doc))
+	_start_btn.tooltip_text = tr("Sets the session to “Running” and starts the first scene that has not been played yet.")
+	_finish_btn = UI.button(tr("Finish"), "check-check", func() -> void: view.finish_session(doc), "", tr("Finish the session: status “Completed”, active scenes count as played"))
+	var more := UI.icon_button("ellipsis", tr("More actions"), func() -> void: view.show_menu(view.meta_for("session", doc)))
+	tab_page(UI.header_with(titles, [_reopen_btn, _start_btn, _finish_btn, more]))
 	var body := add_tab("overview", tr("Overview"), "layout-dashboard")
 
 	_date = CampaignDateField.new()
@@ -149,16 +155,11 @@ func _refresh_header() -> void:
 	_title.mouse_filter = Control.MOUSE_FILTER_PASS
 	UI.clear(_badge_box)
 	_badge_box.add_child(CampaignUi.status_badge(CampaignOps.SESSION_STATUS, str(doc["status"])))
-	UI.clear(_actions)
 	var status := str(doc["status"])
-	if status == "done":
-		_actions.add_child(UI.button(tr("Reopen"), "rotate-ccw", _reopen, "", tr("Set the session back to “Planned”")))
-	else:
-		var start := UI.primary(tr("Resume") if status == "running" else tr("Start session"), "play", func() -> void: view.start_session(doc))
-		start.tooltip_text = tr("Sets the session to “Running” and starts the first scene that has not been played yet.")
-		_actions.add_child(start)
-		_actions.add_child(UI.button(tr("Finish"), "check-check", func() -> void: view.finish_session(doc), "", tr("Finish the session: status “Completed”, active scenes count as played")))
-	_actions.add_child(UI.icon_button("ellipsis", tr("More actions"), func() -> void: view.show_menu(view.meta_for("session", doc))))
+	_reopen_btn.visible = status == "done"
+	_start_btn.visible = status != "done"
+	_finish_btn.visible = status != "done"
+	_start_btn.text = tr("Resume") if status == "running" else tr("Start session")
 
 
 func _reopen() -> void:

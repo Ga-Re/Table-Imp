@@ -15,9 +15,7 @@ var _ff_reset: Button
 var _backup_btn: Button
 var _backup_state: Label
 var _design_stamp := 0
-var _tabs: TabContainer
-var _tab_keys: Array = []
-var _tab_names: Array = []
+var _tabs: AppTabPages
 var _picked_look := ""
 var _big: TextureRect
 var _big_name: Label
@@ -28,23 +26,19 @@ var _bodies: Dictionary = {}             # tab key -> its VBoxContainer
 
 func _ready() -> void:
 	var head := UI.header(tr("Settings"), [], tr("Version %s") % App.VERSION)
-	_tabs = TabContainer.new()
+	_tabs = AppTabPages.new()
+	_tabs.plain = true                  # the cards stand on the window ground, as in the other views
 	_tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_tabs.add_theme_constant_override("icon_separation", UI.s(6))
-	_tabs.add_theme_stylebox_override("panel", StyleBoxEmpty.new())     # the cards stand on the window ground, as in the other views
 	for t: Array in TABS:
 		_build_tab(str(t[0]), I18n.t(str(t[1])), str(t[2]))
 	add_child(UI.full_rect(UI.margin(UI.vbox([head, _tabs], 14), AppDesign.view_margin(28))))
 	_show_tab(str(App.get_setting(SETTING_TAB, "general")))
-	_tabs.tab_changed.connect(func(i: int) -> void:
-		if i >= 0 and i < _tab_keys.size():
-			App.set_setting(SETTING_TAB, _tab_keys[i])
-			_fit_tabs()
-			if _tab_keys[i] == "appearance":
-				_load_previews())
-	_tabs.resized.connect(_fit_tabs)
+	_tabs.page_changed.connect(func(key: String) -> void:
+		App.set_setting(SETTING_TAB, key)
+		if key == "appearance":
+			_load_previews())
 	App.workspace_changed.connect(func() -> void: _ws_label.text = App.workspace)
-	if _tab_keys[_tabs.current_tab] == "appearance":
+	if _tabs.current_key() == "appearance":
 		_load_previews.call_deferred()
 
 
@@ -54,22 +48,7 @@ func open(args: Dictionary) -> void:
 
 
 func _show_tab(key: String) -> void:
-	var i := _tab_keys.find(key)
-	if i >= 0:
-		_tabs.current_tab = i
-
-
-## Every tab stays visible: in a narrow window only the current one keeps its title.
-func _fit_tabs() -> void:
-	if _tab_keys.is_empty() or _tabs.size.x < 1.0:
-		return
-	for i in _tab_keys.size():
-		_tabs.set_tab_title(i, _tab_names[i])
-	_tabs.clip_tabs = false
-	if _tabs.get_tab_bar().get_combined_minimum_size().x > _tabs.size.x:
-		for i in _tab_keys.size():
-			_tabs.set_tab_title(i, _tab_names[i] if i == _tabs.current_tab else "")
-	_tabs.clip_tabs = true
+	_tabs.select(key)
 
 
 func _build_tab(key: String, title: String, icon_name: String) -> void:
@@ -94,14 +73,7 @@ func _build_tab(key: String, title: String, icon_name: String) -> void:
 			_accounts(body)
 		"about":
 			_about(body)
-	var page := UI.scroll(UI.margin(body, 0, 6, 16))
-	_tabs.add_child(page)
-	var i := _tabs.get_tab_count() - 1
-	_tabs.set_tab_title(i, title)
-	_tabs.set_tab_tooltip(i, title)
-	_tabs.set_tab_icon(i, UI.icon(icon_name, 16))
-	_tab_keys.append(key)
-	_tab_names.append(title)
+	_tabs.add_page(key, title, icon_name, UI.scroll(UI.margin(body, 0, 6, 16)))
 
 
 ## A short explanation at the top of a tab.

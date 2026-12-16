@@ -60,6 +60,7 @@ func setup() -> void:
 	var fade_all := UI.button(tr("Fade all"), "volume-x", func() -> void: _audio.panic(1.5), "", tr("Fade out music, ambience and pads (panic)"))
 	var stop_all := UI.icon_button("circle-stop", tr("Stop all immediately"), func() -> void: _audio.panic(0.05), 16)
 	add_child(UI.hbox([_now, fade_all, stop_all], 6))
+	add_child(PlayWeatherOffer.new())       # package 2: the weather offer waits here (the tab shows a dot)
 
 	var body := UI.vbox([], 10)
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL

@@ -138,22 +138,21 @@ func _dot(color: Color) -> Control:
 	return r
 
 
-func _stats_text(chars: Array[Dictionary]) -> String:
-	var active := 0
-	var levels := 0
+func _stats_text(_chars: Array[Dictionary]) -> String:
+	# the same party as everywhere (CampaignOps.party_of: the campaign's active characters)
+	var party := CampaignOps.party_of(_campaign_id)
+	var active := party.size()
+	var levels: Array = []
 	var min_pp := 999
 	var dark := 0
-	for ch in chars:
-		if str(ch.get("status", "active")) != "active":
-			continue
-		active += 1
-		levels += Store.i(ch.get("level", 1), 1)
+	for ch in party:
+		levels.append(Store.i(ch.get("level", 1), 1))
 		min_pp = mini(min_pp, Store.i(ch.get("passive_perception", 10)))
 		if Store.f(ch.get("darkvision", 0.0)) > 0.0:
 			dark += 1
 	if active == 0:
 		return tr("No active characters")
-	return tr("%d active · avg. level %s · lowest passive perception %d · %d with darkvision") % [active, PeopleUtil.num_text(snappedf(float(levels) / active, 0.1)), min_pp, dark]
+	return tr("%d active · avg. level %s · lowest passive perception %d · %d with darkvision") % [active, PeopleUtil.avg_level_text(levels), min_pp, dark]
 
 # ---------------------------------------------------------------- table
 
@@ -232,7 +231,7 @@ func _cell(c: Control) -> Control:
 
 
 func _num_cell(text: String, strong: bool = false) -> Label:
-	var l := UI.label(text, "H3" if strong else "")
+	var l := UI.label(text, "Number" if strong else "")
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	if text == "—":
 		l.add_theme_color_override("font_color", AppTheme.FAINT)
@@ -250,9 +249,11 @@ func _hp_cell(ch: Dictionary) -> Control:
 	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	bar.add_theme_stylebox_override("fill", AppTheme.bar(PeopleUtil.hp_color(frac).darkened(0.15)))
 	var l := UI.label(PeopleUtil.hp_text(ch), "Small")
-	l.add_theme_color_override("font_color", AppTheme.TEXT)
-	l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.6))
-	l.add_theme_constant_override("shadow_offset_y", UI.s(1))
+	# the text runs over the filled part and the empty track: a colour + outline that read on both
+	var ink: Array = PeopleUtil.hp_text_colors(PeopleUtil.hp_track_color(), PeopleUtil.hp_color(frac).darkened(0.15))
+	l.add_theme_color_override("font_color", ink[0])
+	l.add_theme_color_override("font_outline_color", ink[1])
+	l.add_theme_constant_override("outline_size", UI.s(3))
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	bar.add_child(UI.full_rect(l))

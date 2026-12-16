@@ -93,7 +93,7 @@ static func totals(entries: Array) -> Dictionary:
 		var c := maxi(0, Store.i(e.get("count", 1), 1))
 		count += c
 		hp += c * maxi(0, Store.i(e.get("hp", 0)))
-		var one := cr_to_xp(e.get("cr", ""))
+		var one := cr_to_xp(entry_cr(e))
 		if one < 0:
 			unknown += c
 		else:
@@ -141,6 +141,18 @@ static func budget(levels: Array, system: String) -> Dictionary:
 	return {"labels": ["Easy", "Medium", "Hard", "Deadly"] if old else ["Low", "Moderate", "High"], "values": values}
 
 
+## CR of an encounter row: its own, else the CR of the library creature it is linked to ("" = unknown).
+static func entry_cr(e: Dictionary) -> String:
+	var own := normalize_cr(e.get("cr", ""))
+	if not own.is_empty():
+		return own
+	var cid := str(e.get("creature_id", ""))
+	if cid.is_empty():
+		return ""
+	var doc := Library.load_doc(cid)
+	return normalize_cr(doc.get("cr", "")) if doc.has("cr") else ""
+
+
 ## Difficulty rating of an encounter for a party.
 ## Returns {xp, adjusted_xp, count, unknown, hp, budget: {labels, values} or {},
 ##          label: String (English source string, "" if not rateable), level: int (-1 not rateable, 0 trivial, 1.. tier index,
@@ -153,6 +165,10 @@ static func rate(entries: Array, levels: Array, system: String) -> Dictionary:
 	out["label"] = ""
 	out["level"] = -1
 	if b.is_empty() or int(out["count"]) == 0:
+		return out
+	if int(out["xp"]) == 0 and int(out["unknown"]) > 0:
+		out["label"] = "Unknown##difficulty"     # nothing to rate: no row has a challenge rating
+		out["level"] = 0
 		return out
 	var xp := float(out["xp"])
 	if is_2014(system):
@@ -182,9 +198,8 @@ static func rate(entries: Array, levels: Array, system: String) -> Dictionary:
 ## Levels of the active characters attached to a campaign.
 static func party_levels(campaign_id: String) -> Array:
 	var out: Array = []
-	for ch in Campaigns.characters_of_campaign(campaign_id):
-		if str(ch.get("status", "active")) == "active":
-			out.append(clampi(Store.i(ch.get("level", 1), 1), 1, 20))
+	for ch: Dictionary in CampaignOps.party_of(campaign_id):
+		out.append(clampi(Store.i(ch.get("level", 1), 1), 1, 20))
 	return out
 
 # ---------------------------------------------------------------- entry factories

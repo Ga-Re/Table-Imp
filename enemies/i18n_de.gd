@@ -287,4 +287,6 @@ const DATA := {
 	"Save as note": "Als Notiz speichern",
 	"Could not save the note.": "Die Notiz konnte nicht gespeichert werden.",
 	"Saved as note “%s”.": "Als Notiz „%s“ gespeichert.",
+	# package 1 task 8: difficulty without any CR
+	"Unknown##difficulty": "Unbekannt",
 }

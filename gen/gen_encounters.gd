@@ -50,9 +50,9 @@ func _ready() -> void:
 	var seg_panel := UI.panel(seg, "")
 	seg_panel.add_theme_stylebox_override("panel", AppTheme.sb(AppTheme.BG, 9, AppTheme.BORDER, 1, 3, 3))
 	seg_panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	var hint := UI.muted(I18n.t("Enemies come from the bestiary: Players & characters → Enemies."), false)
-	hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	var hint := UI.muted(I18n.t("Enemies come from the bestiary: Players & characters → Enemies."), true)  # wraps, never cut
 	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	var to_bestiary := UI.button(I18n.t("Open bestiary"), "skull", func() -> void: App.navigate("people", {"tab": "enemies"}), "Flat")
 	add_child(UI.hbox([seg_panel, hint, to_bestiary], 8))

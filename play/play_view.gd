@@ -1,3 +1,4 @@
+class_name PlayView
 extends Control
 ## View "play": the GM control surface of a live scene.
 ## Top bar: scene switcher + player display controls. Left: map tool strip. Centre: the live MapView
@@ -67,8 +68,6 @@ var _dice_btn: Button
 var _menu_btn: Button
 var _daylight: Button
 var _sky_label: Label
-var _weather_bar: PanelContainer
-var _weather_box: VBoxContainer
 var _bar_flow: HFlowContainer
 var _bar_right: Control
 var _grid_note: Button   # playgap: "Grid estimated" for picture maps
@@ -77,15 +76,23 @@ var _map_host: Control
 var _nomap: Control
 var _nomap_title: Label
 var _nomap_text: RichTextLabel
+var _nomap_sub: Label
 var _hint: Label
+var _hint_close: Button
+var _hint_off := false             # the current tool hint was closed for good (play_hints_off)
 var _tool_buttons: Dictionary = {}
 var _strip: Control
-var _dock: TabContainer
+var _dock: AppTabPages
+var _dock_grip: DockResizer
 var _dock_fold: Collapsible
 var _dock_toggle: Button
 var _space_down := false
 var _space_panned := false
 var _view_sized := false
+const SETTLE_MS := 1500
+var _dock_auto_folded := false           # the outliner folded the side panel away (small window): give it back on close
+var _settle_until := 0                   # ticks (ms) until the start view follows the map's final size
+var _settle_view := {}                   # {center, zoom} of a restored view; empty = whole map
 # layersplay (wave 9): the GM's outliner (left of the map) + picture drops onto the map
 var _outline: PlayOutlinerPanel
 var _outline_fold: Collapsible
@@ -116,16 +123,23 @@ func _ready() -> void:
 	_on_visibility()
 
 
+## package 4: the window "Start a fight" (not during a fight); afterwards the side panel shows the initiative.
+func open_combat_start() -> void:
+	if not Play.is_running() or Play.initiative.in_combat():
+		return
+	CombatStartDialog.open(self, func() -> void: open({"tab": "initiative"}))
+
+
 func open(args: Dictionary) -> void:
 	# {tab = "<TABS id>"} (e.g. the settings link to the TV tab) selects that dock tab
 	var tab := str(args.get("tab", ""))
 	for ti in TABS.size():
 		if str(TABS[ti][0]) == tab:
-			if _dock != null and ti < _dock.get_tab_count() and _dock.is_tab_hidden(ti):
+			if _dock != null and _dock.is_page_hidden(tab):
 				break                 # its module is switched off for this campaign
-			App.set_setting("play_dock_tab", ti)
-			if _dock != null and ti < _dock.get_tab_count():
-				_dock.current_tab = ti
+			App.set_setting("play_dock_tab", tab)
+			if _dock != null:
+				_dock.select(tab)
 	if bool(args.get("world", false)):
 		set_world(true)
 	var id := str(args.get("scene_id", ""))
@@ -187,8 +201,8 @@ func _build() -> void:
 	add_child(_empty)
 
 	# ---- running
-	_dock = TabContainer.new()
-	_dock.custom_minimum_size.x = UI.s(DOCK_W)
+	_dock = AppTabPages.new()
+	_dock.fixed_width = true              # one width for every tab: the map never shifts sideways
 	_dock.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var log_panel := SessionLogPanel.new()   # playint: follows the live session
 	log_panel.setup({"list_height": 140})
@@ -196,23 +210,9 @@ func _build() -> void:
 	for i in panels.size():
 		var m := UI.margin(panels[i], 12)
 		m.name = str(TABS[i][0])
-		_dock.add_child(m)
-		_dock.set_tab_icon(i, UI.icon(str(TABS[i][1]), 16))
-		_dock.set_tab_title(i, "")
-		_dock.set_tab_tooltip(i, "%s – %s" % [tr(str(TABS[i][2])), tr(str(TABS[i][3]))])
-	# playint (wave 7): eight tabs — tighter tab padding, no hidden tabs behind scroll arrows; the title of
-	# the current tab is dropped when the tabs would not fit the dock (_fit_tabs)
-	for st: String in ["tab_selected", "tab_unselected", "tab_hovered", "tab_disabled"]:
-		var sbox: Variant = get_theme_stylebox(st, "TabContainer")      # the dock itself is not in the tree yet
-		if sbox is StyleBoxFlat:
-			var c := (sbox as StyleBoxFlat).duplicate() as StyleBoxFlat
-			c.content_margin_left = UI.s(9)
-			c.content_margin_right = UI.s(9)
-			_dock.add_theme_stylebox_override(st, c)
-	_dock.clip_tabs = false
-	_dock.current_tab = clampi(int(App.get_setting("play_dock_tab", 0)), 0, panels.size() - 1)
-	_dock.tab_changed.connect(_on_tab_changed)
-	_on_tab_changed(_dock.current_tab)
+		_dock.add_page(str(TABS[i][0]), tr(str(TABS[i][2])), str(TABS[i][1]), m, "%s – %s" % [tr(str(TABS[i][2])), tr(str(TABS[i][3]))])
+	_dock.select(saved_dock_tab())
+	_dock.page_changed.connect(_on_tab_changed)
 
 	_map_host = Control.new()
 	_map_host.clip_contents = true
@@ -222,13 +222,23 @@ func _build() -> void:
 	_map_host.resized.connect(_apply_compact)
 	_map_host.resized.connect(_fit_hint)
 	_build_nomap()
+	# package 2: one calm line in the design's colours; the full text is the tooltip; a tool hint can be closed for good
 	_hint = UI.label("", "Small")
-	_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE      # clicks go through to the map (the full text is the tool's tooltip)
+	_hint.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_hint.clip_text = true
+	_hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var cols := hint_colors()
+	_hint.add_theme_color_override("font_color", cols[0])
+	_hint_close = UI.icon_button("x", tr("Hide this hint for good"), _close_hint, 14)
 	var hint_panel := PanelContainer.new()
-	hint_panel.add_theme_stylebox_override("panel", AppTheme.sb(Color(0.07, 0.075, 0.09, 0.82), 6, Color.TRANSPARENT, 0, 10, 5))
+	hint_panel.add_theme_stylebox_override("panel", AppTheme.sb(cols[1], 6, Color.TRANSPARENT, 0, 10, 4))
 	hint_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hint_panel.add_child(_hint)
+	_hint_close.mouse_filter = Control.MOUSE_FILTER_STOP   # only × takes a click
+	var hint_row := UI.hbox([_hint, _hint_close], 6)
+	hint_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hint_panel.add_child(hint_row)
 	hint_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	hint_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	hint_panel.offset_left = UI.s(10)
@@ -243,7 +253,8 @@ func _build() -> void:
 	var center := UI.vbox([_bar, _line(false), _map_host], 0)
 	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	# the dock (with its separator line) folds in / out horizontally
-	var dock_box := UI.hbox([_line(true), _dock], 0)
+	_dock_grip = DockResizer.new().setup(_dock, "play_dock_w", DOCK_W)
+	var dock_box := UI.hbox([_dock_grip, _dock], 0)
 	dock_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_dock_fold = UI.collapsible(dock_box, not bool(App.get_setting("play_dock_hidden", false)), false)
 	_dock_fold.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -304,7 +315,6 @@ func _build() -> void:
 	add_child(_legend)
 	_build_spawn_bar()
 	_wire_fit()   # fitplay (wave 11): "Align map …"
-	_build_weather_bar()
 	_build_gm_weather()
 	_build_save_card()
 	_world = PlayWorldMap.new()            # last: over everything that belongs to the battle map
@@ -326,7 +336,8 @@ func _build() -> void:
 	_map_host.add_child(_discovery)
 	Play.saves_rolled.connect(show_save_result)
 	Play.sky.changed.connect(_sync_sky)
-	Play.sky.offer.connect(func(_o: Dictionary) -> void: _sync_weather_bar())
+	Play.sky.offer.connect(func(_o: Dictionary) -> void: _sync_weather_dot())
+	Play.sky.changed.connect(_sync_weather_dot)
 
 
 func _line(vertical: bool) -> ColorRect:
@@ -387,6 +398,7 @@ func _build_top_bar() -> Control:
 	_world_btn.theme_type_variation = "Tool"
 	_world_btn.toggle_mode = true
 	_dock_toggle = UI.icon_button("panel-right", tr("Show / hide the side panel"), func() -> void:
+		_dock_auto_folded = false
 		_dock_fold.expanded = not _dock_fold.is_expanded()
 		App.set_setting("play_dock_hidden", not _dock_fold.is_expanded())
 		if _dock_fold.is_expanded() and outliner_open() and narrow_window():   # layersplay: one side pane on small windows
@@ -530,6 +542,8 @@ func _build_strip() -> Control:
 	_outline_btn.button_pressed = bool(App.get_setting("play_outliner_open", false))
 	_outline_btn.toggled.connect(func(on: bool) -> void: set_outliner_open(on))
 	v.add_child(_outline_btn)
+	var keys := UI.icon_button("circle-help", "%s (?)" % tr("Keyboard shortcuts"), func() -> void: PlayShortcuts.open(self), 20)
+	v.add_child(keys)
 	var p := PanelContainer.new()
 	p.add_theme_stylebox_override("panel", AppTheme.sb(AppTheme.SURFACE, 0, Color.TRANSPARENT, 0, 6, 8))
 	p.add_child(v)
@@ -547,7 +561,8 @@ func _build_nomap() -> void:
 	_nomap_text.selection_enabled = true
 	_nomap_text.custom_minimum_size.x = UI.s(520)
 	AppLinks.wire(_nomap_text, self)
-	var sub := UI.muted(tr("Scene without a map – “theater of the mind”. Initiative, handouts and sound are ready on the right; the player display shows the scene title and handouts."), true)
+	var sub := UI.muted(nomap_hint(), true)
+	_nomap_sub = sub
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.custom_minimum_size.x = UI.s(520)
 	var ic := UI.icon_rect("drama", 44, AppTheme.FAINT)
@@ -579,6 +594,8 @@ func _claim() -> void:
 	var v := Play.claim_view(_map_host)
 	_map_host.move_child(v, 0)
 	v.visible = true
+	if not v.resized.is_connected(_on_view_settling):
+		v.resized.connect(_on_view_settling)
 
 
 func _on_map_resized() -> void:
@@ -591,10 +608,28 @@ func _apply_initial_view() -> void:
 		return
 	_view_sized = true
 	var v := Play.get_view()
-	if Play._gm_view.is_empty():
+	var restored := not Play._gm_view.is_empty()
+	if not restored:
 		v.fit(false)
 	else:
 		Play.apply_gm_view()
+	# the side panel and the top bar settle right after the start: until then the view follows the map's final size
+	_settle_until = Time.get_ticks_msec() + SETTLE_MS
+	_settle_view = {} if not restored else {"center": v.get_center(), "zoom": v.get_zoom()}
+
+
+## While the play view settles after a scene start, keep the start view: the whole map, or the saved view (never
+## smaller than the whole map).
+func _on_view_settling() -> void:
+	if not _view_sized or Time.get_ticks_msec() > _settle_until or not Play.has_map():
+		return
+	var v := Play.get_view()
+	if v == null or v.size.x <= 64.0:
+		return
+	if _settle_view.is_empty():
+		v.fit(false)
+	else:
+		v.set_view(_settle_view["center"], maxf(float(_settle_view["zoom"]), v.fit_zoom()))
 
 
 func _on_scene_changed() -> void:
@@ -661,7 +696,7 @@ func _apply_world() -> void:
 	_strip.visible = battle
 	_bar.visible = battle
 	_outline_fold.set_expanded(battle and bool(App.get_setting("play_outliner_open", false)), false)   # layersplay
-	(_hint.get_meta("panel") as Control).visible = battle
+	(_hint.get_meta("panel") as Control).visible = battle and not _hint_off
 	_sync_world()
 
 
@@ -738,34 +773,36 @@ func _apply_compact() -> void:
 	compact_runs += 1
 	var avail := size.x - UI.s(24)
 	var open := Play.is_player_window_open()
-	# levels: 0 all texts · 1 no text on the player display button · 2 calendar without date · 3 narrower scene picker
+	# levels: 0 all texts · 1 calendar without date · 2 "+10 min" / "+1 h" into the calendar menu · 3–4 narrower
+	# scene picker · 5 (last) no text on the player display button
 	_tv_open.text = tr("Player display")
 	_scene_opt.custom_minimum_size.x = UI.s(150)
 	_calendar.compact = false
+	_calendar.quick = true
 	_calendar_fit()
 	var level := 0
-	while _top_row.get_combined_minimum_size().x > avail and level < 4:
+	while _top_row.get_combined_minimum_size().x > avail and level < 5:
 		level += 1
 		match level:
-			1: _tv_open.text = ""
-			2:
+			1:
 				_calendar.compact = true
 				_calendar_fit()
+			2: _calendar.quick = false
 			3: _scene_opt.custom_minimum_size.x = UI.s(100)
 			4: _scene_opt.custom_minimum_size.x = UI.s(84)
-	var w := size.x / maxf(0.01, UI.scale)
-	_dock.custom_minimum_size.x = UI.s(340.0 if w < 1120.0 else DOCK_W)
+			5: _tv_open.text = ""
+	if _nomap_sub != null:
+		_nomap_sub.text = nomap_hint()
 	# layersplay: on a narrow window the outliner pane and the dock share the room — only one of them stays open
 	if outliner_open() and _dock_fold.is_expanded() and narrow_window():
 		_outline_fold.set_expanded(false, false)
 		_outline_btn.set_pressed_no_signal(false)
-	_fit_tabs()
 	# option bar: text buttons become icons when the groups would not fit in one row next to the
 	# pinned right group (otherwise the flow wraps into a second row — never clipped)
 	var texts := {_los: tr("Line of sight"), _reveal_all: tr("Reveal all"), _reset_fog: tr("Reset fog"), _tv_rect: tr("TV frame"), _walls: tr("Walls block"), _hide: I18n.t("Hide##fog"), _daylight: tr("Time of day")}
 	for b: Button in texts:
 		b.text = texts[b]
-	var host_w := _map_host.size.x if _map_host != null and _map_host.size.x > 0.0 else size.x - UI.s(DOCK_W + 60)
+	var host_w := _map_host.size.x if _map_host != null and _map_host.size.x > 0.0 else size.x - UI.s(_dock_grip.current_width() + 60)
 	var need := _bar_right.get_combined_minimum_size().x + UI.s(40)
 	for g in _bar_flow.get_children():
 		if (g as Control).visible:
@@ -816,6 +853,8 @@ func _update_hint() -> void:
 	var hp := _hint.get_meta("panel") as Control
 	if hp != null:
 		hp.modulate.a = 1.0
+	_set_hint_off(false)
+	_hint_close.visible = false         # state hints (placing, aligning, a selection) stay while the state lasts
 	if tools.is_placing():
 		_hint.text = tools.placement_hint()
 		_fit_hint()
@@ -855,8 +894,41 @@ func _update_hint() -> void:
 			if bool(t.get("hidden", false)):
 				bits.append(tr("hidden"))
 			text = tr("%s  —  Click: actions · Arrow keys: move 1 cell · corner handles: size · Shift+wheel: rotate · H: hide / show · Esc: deselect") % " · ".join(bits)
+			_hint.text = text
+			_fit_hint()
+			return
+	# the plain hint of the tool: can be closed for good
+	_hint_close.visible = true
+	_set_hint_off(hint_dismissed(tools.tool))
 	_hint.text = text
 	_fit_hint()
+
+
+## Colours of the hint line: [text, ground] from the design (readable on the map).
+static func hint_colors() -> Array:
+	var ground := Color(AppTheme.SURFACE, 0.94)
+	return [AppTheme.readable_on(AppTheme.SURFACE), ground]
+
+
+func hint_dismissed(tool_id: String) -> bool:
+	return (App.get_setting("play_hints_off", []) as Array).has(tool_id)
+
+
+func _close_hint() -> void:
+	if tools == null:
+		return
+	var off: Array = (App.get_setting("play_hints_off", []) as Array).duplicate()
+	if not off.has(tools.tool):
+		off.append(tools.tool)
+		App.set_setting("play_hints_off", off)
+	_set_hint_off(true)
+
+
+func _set_hint_off(on: bool) -> void:
+	_hint_off = on
+	var hp := _hint.get_meta("panel") as Control
+	if hp != null:
+		hp.visible = not on and Play.has_map() and not world_open()
 
 
 ## The hint wraps inside the map area instead of running out of it (narrow windows, German).
@@ -867,7 +939,8 @@ func _fit_hint() -> void:
 	var fs := _hint.get_theme_font_size("font_size")
 	var natural := font.get_string_size(_hint.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 2.0 if font != null else 0.0
 	var avail := maxf(UI.s(120), _map_host.size.x - UI.s(40)) if _map_host.size.x > 0.0 else natural
-	_hint.custom_minimum_size.x = minf(natural, avail)
+	_hint.custom_minimum_size.x = minf(natural, avail - UI.s(30))
+	_hint.tooltip_text = _hint.text
 	var panel := _hint.get_meta("panel") as Control
 	if panel != null:
 		_place_hint_panel.call_deferred(panel)
@@ -895,50 +968,28 @@ func _apply_modules(cid: String) -> void:
 	if _calendar.visible != cal_on:
 		_calendar.visible = cal_on
 		_apply_compact()
-	var changed := false
 	for i in TABS.size():
 		var key := str(TABS[i][0])
-		if not MODULE_TABS.has(key):
-			continue
-		var off := not CampaignSettings.module_on(cid, str(MODULE_TABS[key]))
-		if _dock.is_tab_hidden(i) == off:
-			continue
-		changed = true
-		if off and _dock.current_tab == i:
-			_dock.current_tab = _first_tab()
-		_dock.set_tab_hidden(i, off)
-	if changed:
-		_fit_tabs()
+		if MODULE_TABS.has(key):
+			# a hidden current tab gives way to the first visible one
+			_dock.set_page_hidden(key, not CampaignSettings.module_on(cid, str(MODULE_TABS[key])))
 
 
-func _first_tab() -> int:
-	for i in TABS.size():
-		if not MODULE_TABS.has(str(TABS[i][0])):
-			return i          # "Scene": always there
-	return 0
+## The saved side panel tab (a key; an old saved index is read as the tab at that place).
+func saved_dock_tab() -> String:
+	var v: Variant = App.get_setting("play_dock_tab", "")
+	var key := str(v)
+	if v is int or v is float or key.is_valid_int():
+		key = str(TABS[clampi(int(v), 0, TABS.size() - 1)][0])
+		App.set_setting("play_dock_tab", key)
+	for t: Array in TABS:
+		if str(t[0]) == key:
+			return key
+	return str(TABS[0][0])
 
 
-func _on_tab_changed(i: int) -> void:
-	App.set_setting("play_dock_tab", i)
-	for t in _dock.get_tab_count():
-		_dock.set_tab_title(t, tr(str(TABS[t][2])) if t == i else "")
-	_fit_tabs()
-
-
-## All dock tabs stay visible: the current tab shows its title only when EVERY tab's title would fit the
-## dock width (otherwise icons only, so the tab bar keeps one height while switching tabs).
-func _fit_tabs() -> void:
-	if _dock == null or _dock.current_tab < 0:
-		return
-	var fits := true
-	for t in _dock.get_tab_count():
-		for u in _dock.get_tab_count():
-			_dock.set_tab_title(u, tr(str(TABS[u][2])) if u == t else "")
-		if _dock.get_tab_bar().get_combined_minimum_size().x > _dock.custom_minimum_size.x:
-			fits = false
-			break
-	for u in _dock.get_tab_count():
-		_dock.set_tab_title(u, tr(str(TABS[u][2])) if u == _dock.current_tab and fits else "")
+func _on_tab_changed(key: String) -> void:
+	App.set_setting("play_dock_tab", key)
 
 
 func _on_scene_selected(i: int) -> void:
@@ -1104,6 +1155,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	if _typing() or e.meta_pressed or e.ctrl_pressed or e.alt_pressed:
 		return
+	if e.pressed and e.unicode == 63:          # "?": every shortcut of Play
+		PlayShortcuts.open(self)
+		accept_event()
+		return
 	if e.keycode == KEY_SPACE:
 		# Space + drag pans the map → the turn only advances on a clean tap
 		if e.pressed and not e.echo:
@@ -1119,6 +1174,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if not e.pressed:
 		return
 	match e.keycode:
+		KEY_I:
+			if not e.shift_pressed:
+				open_combat_start()      # package 4: "Start a fight"
 		KEY_B:
 			Play.set_blackout(not bool(Play.tv["blackout"]), str(Play.tv["blackout_text"]))
 		KEY_F:
@@ -1409,7 +1467,7 @@ func _wire_fit() -> void:
 func _on_fit_changed(on: bool) -> void:
 	if on and _menu != null:
 		_menu.close()
-	for c: Control in [_weather_bar, _save_card]:
+	for c: Control in [_save_card]:
 		if c == null:
 			continue
 		c.mouse_filter = Control.MOUSE_FILTER_IGNORE if on else Control.MOUSE_FILTER_STOP
@@ -1495,7 +1553,7 @@ func _sync_sky() -> void:
 	if Play.has_map():
 		_dark.set_value_no_signal(sky.base_darkness() if sky.follows_daylight() else Play.darkness())
 		_dark.tooltip_text = tr("Minimum darkness of this level (the time of day sets the light)") if sky.follows_daylight() else tr("Scene darkness (0 = daylight, 1 = only light sources glow)")
-	_sync_weather_bar()
+	_sync_weather_dot()
 	_sync_gm_weather()
 
 
@@ -1528,66 +1586,13 @@ func _sync_gm_weather() -> void:
 	gm_weather.visible = on
 
 
-func _build_weather_bar() -> void:
-	_weather_box = UI.vbox([], 6)
-	_weather_bar = PanelContainer.new()
-	_weather_bar.add_theme_stylebox_override("panel", AppTheme.frame(Color(AppTheme.SURFACE2, 0.97), 10.0, AppTheme.INFO, 1.0, 12.0, 8.0))
-	_weather_bar.add_child(_weather_box)
-	_weather_bar.visible = false
-	_weather_bar.z_index = 14
-	_weather_bar.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	_weather_bar.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_weather_bar.offset_top = UI.s(10)
-	_weather_bar.offset_right = -UI.s(10)
-	_weather_bar.custom_minimum_size.x = UI.s(300)
-	_map_host.add_child(_weather_bar)
-
-
-## Weather changed → "Matching sounds" offer above the map (one click adds them to the mixer).
-func _sync_weather_bar() -> void:
-	if _weather_bar == null:
+## A weather offer (matching sounds for the calendar weather) waits in the Sound tab: a dot marks the tab (package 2:
+## nothing covers the map).
+func _sync_weather_dot() -> void:
+	if _dock == null:
 		return
-	var o: Dictionary = Play.sky.current_offer if Play.is_running() else {}
-	if o.is_empty():
-		_weather_bar.visible = false
-		return
-	UI.clear(_weather_box)
-	var title := UI.label(tr("Weather: %s") % str(o.get("label", "")), "H3")
-	title.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var close := UI.icon_button("x", tr("Not now"), func() -> void: Play.sky.dismiss_offer())
-	_weather_box.add_child(UI.hbox([UI.icon_rect(str(o.get("icon", "cloud-rain")), 18, AppTheme.INFO), title, close], 8))
-	var items: Array = o.get("items", [])
-	if not items.is_empty():
-		_weather_box.add_child(UI.muted(tr("Matching sounds for the mixer:"), true))
-		var flow := UI.flow([], 4)
-		for it in items:
-			var id := str((it as Dictionary).get("id", ""))
-			var nm := str(it.get("name", ""))
-			var b := UI.button(nm if nm.length() <= 24 else nm.left(23) + "…", "plus", func() -> void: Play.sky.add_sound(id), "", "%s\n%s" % [nm, tr("Add as an ambience layer")])
-			b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-			flow.add_child(b)
-		_weather_box.add_child(flow)
-	var stale: Array = o.get("stale", [])
-	var row := UI.flow([], 6)
-	row.alignment = FlowContainer.ALIGNMENT_END
-	if not stale.is_empty():
-		# playgap: on a level where the weather is not heard the sounds are not "old" — they just stop here
-		if bool(o.get("not_heard", false)):
-			row.add_child(UI.button(tr("Stop weather sounds"), "volume-x", func() -> void: Play.sky.remove_sounds(stale), "", tr("Fade out the weather sounds: the weather is not heard on this level")))
-		else:
-			row.add_child(UI.button(tr("Stop old weather sounds"), "volume-x", func() -> void: Play.sky.remove_sounds(stale), "", tr("Fade out the sounds added for the previous weather")))
-	if not items.is_empty() or not stale.is_empty():
-		row.add_child(UI.button(tr("Apply all"), "check", func() -> void: Play.sky.accept_offer(), "Primary", tr("Add the matching sounds and stop the old weather sounds")))
-	_weather_box.add_child(row)
-	var auto := UI.check(tr("Always do this automatically"), PlaySky.auto_sounds(), func(on: bool) -> void: Play.sky.set_auto_sounds(on))
-	auto.tooltip_text = tr("Weather sounds follow the calendar weather by themselves (setting, also on the TV tab)")
-	_weather_box.add_child(auto)
-	if not _weather_bar.visible:
-		_weather_bar.visible = true
-		_weather_bar.modulate.a = 0.0
-		var tw := _weather_bar.create_tween()
-		tw.tween_property(_weather_bar, "modulate:a", 1.0, 0.2)
+	var on := Play.is_running() and not Play.sky.current_offer.is_empty()
+	_dock.tabs.set_badge("sound", "", "dot") if on else _dock.tabs.set_badge("sound")
 
 
 ## playgap (wave 8): picture / video maps whose grid is only estimated or unsure show a warning in the option bar.
@@ -1643,10 +1648,6 @@ func _explain_grid() -> AcceptDialog:
 	holder["d"] = d
 	return d
 
-
-## Weather offer bar (tests / drivers).
-func weather_bar() -> Control:
-	return _weather_bar
 
 # ================================================================ playgap (wave 8): saving throws of targeted tokens
 
@@ -1796,8 +1797,21 @@ func set_outliner_open(on: bool) -> void:
 		_outline_btn.set_pressed_no_signal(on)
 	if on and Play.has_map() and _dock_fold.is_expanded() and narrow_window():
 		_dock_fold.expanded = false   # small window: the outliner takes the dock's room (the dock setting stays)
+		_dock_auto_folded = true
+	elif not on and _dock_auto_folded:
+		_dock_auto_folded = false     # closing the outliner gives the side panel its room back
+		if not _dock_fold.is_expanded() and not bool(App.get_setting("play_dock_hidden", false)):
+			_dock_fold.expanded = true
 	_outline_fold.expanded = on and Play.has_map()
 	_apply_compact.call_deferred()
+
+
+## Text of a scene without a map: where initiative, handouts and sound are — the side panel if it shows, else how
+## to show it.
+func nomap_hint() -> String:
+	if _dock_fold == null or _dock_fold.is_expanded():
+		return tr("Scene without a map. Initiative, handouts and sound are ready in the side panel on the right; the player display shows the scene title and handouts.")
+	return tr("Scene without a map. Initiative, handouts and sound are in the side panel – show it with the button at the top right; the player display shows the scene title and handouts.")
 
 
 ## Too narrow for the map between the outliner pane and the dock (logical px of the window).

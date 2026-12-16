@@ -717,7 +717,7 @@ func test_r2_2_adjacent_polar_rows() -> void:
 ## A week too long for one row wraps over several rows: nothing scrolls sideways at the minimum window, every day and
 ## weekday stays reachable, and a hint explains the layout.
 func test_r2_3_long_week_wraps() -> void:
-	check(CalendarPanel.row_columns(7) == 7 and CalendarPanel.row_columns(20) == 20 and CalendarPanel.row_columns(21) == 21, "R2-3: weeks up to 21 days stay one row")
+	check(CalendarPanel.row_columns(7) == 7 and CalendarPanel.row_columns(20) == 20 and CalendarPanel.row_columns(21) == 11, "R2-3: weeks up to 20 days stay one row")
 	check(CalendarPanel.row_columns(22) == 11 and CalendarPanel.row_columns(30) == 15 and CalendarPanel.row_columns(50) == 17 and CalendarPanel.row_columns(100) == 20, "R2-3: long weeks split evenly (22→11, 30→15, 50→17, 100→20)")
 	for cols in [22, 30, 45, 64, 100]:
 		var per := CalendarPanel.row_columns(cols)

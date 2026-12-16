@@ -10,8 +10,9 @@ const CELL_H := 56.0
 ## Total width (logical px) the month grid aims for; long weeks get narrower cells down to MIN_CELL_W.
 const GRID_W := 540.0
 const MIN_CELL_W := 24.0
-## Widest grid (logical px) that still fits the calendar card at the minimum window; longer weeks wrap (R2-3).
-const GRID_MAX_W := 590.0
+## Widest grid (logical px) that still fits the calendar card at the minimum window, also inside a design frame;
+## longer weeks wrap (R2-3). Cells grow to fill wider cards.
+const GRID_MAX_W := 560.0
 
 var campaign_id := ""
 
@@ -463,7 +464,7 @@ static func row_columns(cols: int) -> int:
 static func cell_width(cols: int) -> float:
 	cols = maxi(1, cols)
 	if cols <= 7:
-		return clampf(560.0 / float(cols), 44.0, 96.0)
+		return clampf(504.0 / float(cols), 44.0, 96.0)
 	return maxf(MIN_CELL_W, (GRID_W - 4.0 * float(cols - 1)) / float(cols))
 
 

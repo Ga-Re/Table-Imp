@@ -43,7 +43,7 @@ var _lib_items: Dictionary = {}       # entry id -> library item id created in t
 var _src_widgets: Dictionary = {}     # source id -> {bar: ProgressBar, label: Label}
 
 # ---- nodes
-var _sources_btn: Button
+var _tabs: AppTabs
 var _first_run: Control
 var _not_loaded: Control
 var _not_loaded_box: VBoxContainer
@@ -92,8 +92,13 @@ func _ready() -> void:
 	_search_timer.timeout.connect(_apply_search)
 	add_child(_search_timer)
 
-	_sources_btn = UI.button(tr("Manage sources"), "database", _toggle_sources)
-	var header := UI.header(tr("Compendium"), [_sources_btn], tr("Rulebooks from external, freely licensed sources – loaded once, available offline"))
+	_tabs = AppTabs.new()
+	_tabs.add_tab("browse", tr("Compendium"), "book-open")
+	_tabs.add_tab("sources", tr("Sources"), "database")
+	_tabs.tab_selected.connect(func(key: String) -> void:
+		if key != _mode:
+			_toggle_sources())
+	var header := UI.header(tr("Compendium"), [], tr("Rulebooks from external, freely licensed sources – loaded once, available offline"))
 
 	_first_run = _build_first_run()
 	_not_loaded_box = UI.vbox([], 10)
@@ -106,7 +111,7 @@ func _ready() -> void:
 	_sync_bar = _build_sync_bar()
 	_sync_fold = UI.collapsible(_sync_bar, false)
 
-	var page := UI.vbox([header, _first_run, _not_loaded, _browse, _sources_panel, _sync_fold], 12)
+	var page := UI.vbox([header, _tabs, _first_run, _not_loaded, _browse, _sources_panel, _sync_fold], 12)
 	add_child(UI.full_rect(UI.margin(page, AppDesign.view_margin(20))))
 
 	Compendium.changed.connect(_on_compendium_changed)
@@ -173,8 +178,7 @@ func _update_mode() -> void:
 	_first_run.visible = not show_sources and not has_sources
 	_not_loaded.visible = not show_sources and has_sources and not has_rows
 	_browse.visible = not show_sources and has_rows
-	_sources_btn.text = tr("Back to compendium") if show_sources else tr("Manage sources")
-	_sources_btn.icon = UI.icon("arrow-left" if show_sources else "database", 16)
+	_tabs.select(_mode)
 	if _not_loaded.visible:
 		_rebuild_not_loaded()
 
@@ -1314,7 +1318,7 @@ func _source_card(s: Dictionary) -> Control:
 				tr("Recreate the entries from the stored raw data (no download), e.g. after changing the manifest")))
 	row.add_child(UI.button(tr("License"), "info", func() -> void: _license_dialog(s), "Flat"))
 	if not str(s.get("homepage", "")).is_empty():
-		row.add_child(UI.button(tr("Website"), "external-link", func() -> void: OS.shell_open(str(s["homepage"])), "Flat", str(s["homepage"])))
+		row.add_child(UI.button(tr("Website"), "external-link", func() -> void: UI.open_link(str(s["homepage"])), "Flat", str(s["homepage"])))
 	row.add_child(UI.spacer())
 	row.add_child(UI.button(tr("Remove"), "trash-2", func() -> void:
 		UI.confirm(self, tr("Remove source?"), tr("“%s” and all of its loaded entries will be deleted from the workspace. Enemies already added to the library are kept.") % s["name"],
@@ -1363,7 +1367,7 @@ func _preset_card(p: Dictionary) -> Control:
 		v.add_child(attr)
 	var links := UI.hbox([UI.button(tr("License and attribution"), "info", func() -> void: _license_dialog(p), "Flat")], 8)
 	if not str(p.get("homepage", "")).is_empty():
-		links.add_child(UI.button(tr("Website"), "external-link", func() -> void: OS.shell_open(str(p["homepage"])), "Flat", str(p["homepage"])))
+		links.add_child(UI.button(tr("Website"), "external-link", func() -> void: UI.open_link(str(p["homepage"])), "Flat", str(p["homepage"])))
 	v.add_child(links)
 	return UI.panel(v, "Card")
 

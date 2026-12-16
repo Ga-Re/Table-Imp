@@ -453,10 +453,8 @@ func _test_view() -> void:
 	host.add_child(pv)
 	pv.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	await frames(8)
-	var dock: TabContainer = pv.get("_dock")
-	var names: Array = []
-	for i in dock.get_tab_count():
-		names.append(str(dock.get_tab_control(i).name))
+	var dock: AppTabPages = pv.get("_dock")
+	var names: Array = Array(dock.keys())
 	check(names.has("log") and names.has("gen"), "dock has Session log + Generators tabs: %s" % str(names))
 	check(_find_class(pv, "SessionLogPanel") != null, "SessionLogPanel in the play view")
 	check(_find_class(pv, "GenQuickPopup") != null, "GenQuickPopup in the play view")
@@ -478,10 +476,11 @@ func _test_view() -> void:
 	Play.sky.current_offer = {"label": "Rain", "items": [{"id": "x", "name": "Rain loop"}], "stale": []}
 	Play.sky.offer.emit(Play.sky.current_offer)
 	await frames(2)
-	check((pv.call("weather_bar") as Control).visible, "weather offer bar shown")
+	var offer_box: Control = (pv.get("_dock") as AppTabPages).page("sound").find_children("*", "PlayWeatherOffer", true, false)[0]
+	check(offer_box.visible and str((pv.get("_dock") as AppTabPages).tabs.badge("sound").get("kind")) == "dot", "weather offer waits in the Sound tab (dot at the tab)")
 	Play.sky.dismiss_offer()
 	await frames(2)
-	check(not (pv.call("weather_bar") as Control).visible, "dismissed")
+	check(not offer_box.visible, "dismissed")
 	var dlg: Variant = pv.call("open_calendar", a["cid"])
 	check(dlg is AcceptDialog, "calendar opens as a dialog inside Play")
 	if dlg is AcceptDialog:

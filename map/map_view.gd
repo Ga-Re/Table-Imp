@@ -83,6 +83,7 @@ const D_GIZMOS := 16
 const D_CULL := 32
 const D_TOKENS := 64
 const D_SOUND_WALLS := 128   # sound blockers of placed composites (object_sound_walls)
+const D_DOOR := 256          # package 3: only doors changed (_door_changes) – their own wall pieces are replaced
 ## Placed composites' "sound_blocker" components muffle map sounds (read by AssetDoc in asset_editor/).
 const SUPPORTS_SOUND_BLOCKERS := true
 
@@ -217,6 +218,13 @@ var _cave_walls: Array[Dictionary] = []
 var _derived_ids: Dictionary = {}
 var _obj_sound: Dictionary = {}      # object id -> {walls: Array[Dictionary], segs: Array[Dictionary]} (sound blockers)
 var _base_sound_segs: Array[Dictionary] = []   # sound segments of doc walls + derived walls
+var _door_changes: Array[String] = []           # wall ids of doors changed since the last flush (D_DOOR)
+## package 3: segments of all walls that are no doors (per channel), and the door walls themselves – a door switch only
+## rebuilds the few door segments and puts them behind the unchanged rest (filtering ~3 000 segments cost ~8 ms).
+var _rest_segs := {"sight": [] as Array[Dictionary], "light": [] as Array[Dictionary], "sound": [] as Array[Dictionary], "move": [] as Array[Dictionary]}
+var _door_walls: Array = []
+var _defer_vision := false                      # package 3: the next vision update recomputes in the background
+var _watching_vision := false
 var _cave_timer: Timer
 var _water_on := false               # animated water is on screen
 
@@ -404,6 +412,7 @@ func _enter_tree() -> void:
 
 
 func _exit_tree() -> void:
+	vision.cancel_background()
 	_video_on = false
 	_water_on = false
 	App.set_continuous(_key(), false)
@@ -469,6 +478,8 @@ func set_map(doc: Dictionary, keep_view: bool = false) -> void:
 	if _fit_pending and size.x > 80.0 and size.y > 80.0:
 		_fit_pending = false
 		fit(false)
+	if is_inside_tree():
+		Library.drop_unused_textures_soon()     # package 3: the previous map's pictures are let go
 
 
 func get_map() -> Dictionary:
@@ -1847,11 +1858,24 @@ func flush_updates() -> void:
 	var d := _dirty
 	_dirty = 0
 	if d & D_WALLS:
+		_door_changes.clear()          # the full rebuild covers them
+	elif d & D_DOOR:
+		_patch_doors()
+		d |= D_VISION | D_SOUND | D_GIZMOS | D_SOUND_WALLS
+	if d & D_WALLS:
 		var walls := _arr("walls")
 		_rebuild_derived()
 		walls.append_array(_derived)
+		var rest: Array = []
+		_door_walls = []
+		for w: Variant in walls:
+			if w is Dictionary and int((w as Dictionary).get("door", 0)) != Model.DOOR_NONE:
+				_door_walls.append(w)
+			else:
+				rest.append(w)
 		for ch: String in _segs:
-			_segs[ch] = MapGeo.wall_segments(walls, ch, _cell)
+			_rest_segs[ch] = MapGeo.wall_segments(rest, ch, _cell)
+			_segs[ch] = _joined(ch)
 		vision.set_walls(_segs["sight"], _segs["light"])
 		_base_sound_segs = _segs["sound"]
 		d |= D_VISION | D_SOUND | D_GIZMOS | D_SOUND_WALLS
@@ -1878,6 +1902,42 @@ func flush_updates() -> void:
 		_apply_sounds()
 	if d & D_GIZMOS:
 		_redraw_gizmos()
+
+
+## package 3: replace only the wall pieces of the changed doors in every channel and tell the vision which area changed
+## (a full rebuild of ~3 000 segments and of every source's sight cost ~50 ms per door on big maps).
+func _patch_doors() -> void:
+	var area := Rect2()
+	var first := true
+	var closing: Array[Dictionary] = []
+	for id in _door_changes:
+		var w := find_item("wall", id)
+		if w.is_empty():
+			continue
+		for p: Vector2 in Store.points(w.get("points", [])):
+			area = Rect2(p, Vector2.ZERO) if first else area.expand(p)
+			first = false
+		if MapGeo.wall_blocks(w, "sight"):
+			closing.append_array(MapGeo.wall_segments([w], "sight", _cell))
+	_door_changes.clear()
+	if first:
+		return
+	for ch: String in ["sight", "light", "move"]:
+		_segs[ch] = _joined(ch)
+	_base_sound_segs = _joined("sound")
+	vision.update_walls(_segs["sight"], _segs["light"], area)
+	# closing: dark behind the door in this very frame; opening and the exact new picture follow from the background
+	for seg in closing:
+		vision.close_door(seg["a"], seg["b"])
+	_defer_vision = true
+
+
+## The segments of a channel: those of the walls that are no doors, then those of the doors in their current state.
+func _joined(ch: String) -> Array[Dictionary]:
+	var list: Array[Dictionary] = []
+	list.append_array(_rest_segs[ch])
+	list.append_array(MapGeo.wall_segments(_door_walls, ch, _cell))
+	return list
 
 
 func _collect_emitters() -> void:
@@ -2068,11 +2128,32 @@ func _update_vision() -> void:
 	vision.set_ground(MapGeo.ground_basis(get_grid()))   # iso-fix
 	var polys: Array[PackedVector2Array] = []
 	if fog.enabled and fog.uses_vision():
-		polys = vision.compute(_vision_sources(), _vision_lights() if _limited else [], get_map_rect(), _limited, _cell)
+		if _defer_vision:
+			vision.start_background(_vision_sources(), _vision_lights() if _limited else [], get_map_rect(), _limited, _cell)
+		else:
+			vision.compute(_vision_sources(), _vision_lights() if _limited else [], get_map_rect(), _limited, _cell)
+		polys = vision.polygons()
+		if vision.busy():
+			_watch_vision()
 	else:
 		vision.compute([], [], get_map_rect(), false, _cell)
+	_defer_vision = false
 	fog.set_visible_polygons(polys, true, vision.triangles(), vision.new_indices())
 	vision_changed.emit()
+
+
+## package 3: take background vision results over as they arrive (fog, the TV and the phones all follow this view).
+func _watch_vision() -> void:
+	if _watching_vision:
+		return
+	_watching_vision = true
+	while is_inside_tree() and vision.busy():
+		await get_tree().process_frame
+		if not is_inside_tree():
+			break
+		if vision.poll_background():
+			_invalidate(D_VISION)
+	_watching_vision = false
 
 
 func _update_token_visibility() -> void:
@@ -2374,7 +2455,9 @@ func set_door_state(id: String, state: int) -> void:
 		return
 	w["door_state"] = state
 	_put_wall_occluder(w)
-	_invalidate(D_WALLS)
+	if not _door_changes.has(id):
+		_door_changes.append(id)
+	_invalidate(D_DOOR)
 	door_changed.emit(id, state)
 
 
@@ -2833,6 +2916,11 @@ func set_zoom(zoom: float, animate: bool = false) -> void:
 
 func center_on(map_pos: Vector2, animate: bool = true) -> void:
 	set_view(map_pos, camera.get_zoom_factor(), animate)
+
+
+## The zoom at which fit() shows the whole map in the current size.
+func fit_zoom() -> float:
+	return _fit_zoom(get_map_rect(), UI.s(24))
 
 
 ## Show the whole map.

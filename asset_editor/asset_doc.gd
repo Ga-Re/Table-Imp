@@ -549,7 +549,7 @@ static func validate(doc: Dictionary, asset_exists: Callable = Callable()) -> Ar
 	var out: Array[Dictionary] = []
 	var comps := components(doc)
 	if comps.is_empty():
-		out.append({"level": "info", "text": I18n.t("The asset is still empty. Add an image, a light or a sound with “+ Component”."), "id": ""})
+		out.append({"level": "info", "text": I18n.t("The asset is still empty. Add an image, a light or a sound from “Add” on the left."), "id": ""})
 		return out
 	var exists := func(id: String) -> bool:
 		return bool(asset_exists.call(id)) if asset_exists.is_valid() else true

@@ -76,10 +76,10 @@ func _test_play_tab() -> void:
 	for i in tabs.size():
 		if str(tabs[i][0]) == "tv":
 			tv = i
-	check(tv >= 0 and int(App.get_setting("play_dock_tab", 0)) == tv, "play open({tab:tv}) stores the TV tab")
-	var dock: TabContainer = v.get("_dock")
+	check(tv >= 0 and str(App.get_setting("play_dock_tab", "")) == "tv", "play open({tab:tv}) stores the TV tab")
+	var dock: AppTabPages = v.get("_dock")
 	if dock != null:
-		check(dock.current_tab == tv, "play dock shows the TV tab")
+		check(dock.current_key() == "tv", "play dock shows the TV tab")
 	v.queue_free()
 	await get_tree().process_frame
 

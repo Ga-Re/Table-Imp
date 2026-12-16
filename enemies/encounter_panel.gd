@@ -345,10 +345,7 @@ func campaign_id() -> String:
 func party_levels() -> Array:
 	var cid := campaign_id()
 	if not cid.is_empty():
-		var out: Array = []
-		for ch in Campaigns.characters_of_campaign(cid):
-			if str(ch.get("status", "active")) == "active":
-				out.append(clampi(Store.i(ch.get("level", 1), 1), 1, 20))
+		var out: Array = EncounterMath.party_levels(cid)
 		if not out.is_empty():
 			return out
 	return EncounterGen.party({"party_level": int(_level_spin.value), "party_size": int(_size_spin.value)})
@@ -360,10 +357,7 @@ func _update_party() -> void:
 	var cid := campaign_id()
 	var from_campaign := false
 	if not cid.is_empty():
-		var lv: Array = []
-		for ch in Campaigns.characters_of_campaign(cid):
-			if str(ch.get("status", "active")) == "active":
-				lv.append(clampi(Store.i(ch.get("level", 1), 1), 1, 20))
+		var lv: Array = EncounterMath.party_levels(cid)
 		if lv.is_empty():
 			_party_info.text = I18n.t("This campaign has no active characters yet: using the custom party below.")
 		else:

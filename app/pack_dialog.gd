@@ -54,7 +54,7 @@ static func confirm_install(owner: Node, path: String) -> bool:
 	var lic: Variant = m.get("license", {})
 	var lic_text := str((lic as Dictionary).get("spdx", "")) if lic is Dictionary else str(lic)
 	var text := I18n.t("Install %s “%s”?") % [what, str(m.get("title", id))]
-	text = text.left(1).to_upper() + text.substr(1)          # "das Sprachpaket …" starts the German sentence
+	text = text.left(1).to_upper() + text.substr(1)          # the German sentence starts with the article: capitalise it
 	text += "\n" + I18n.t("Author: %s · Version: %s · Licence: %s") % [str(m.get("author", "")) if not str(m.get("author", "")).is_empty() else I18n.t("Unknown author"),
 		str(m.get("version", "")), lic_text if not lic_text.is_empty() else "–"]
 	var replaces := LanguagePacks.is_installed(id) if area == "language" else (LookPacks.is_installed(Store.slugify(id, 40)) if area == "look" else IconPacks.is_installed(Store.slugify(id, 40)))

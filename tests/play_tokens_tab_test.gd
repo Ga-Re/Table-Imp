@@ -66,7 +66,7 @@ func run() -> void:
 	add_child(pv)
 	await frames(3)
 	_panel = pv.find_children("*", "PlayTokensPanel", true, false)[0]
-	(pv.get("_dock") as TabContainer).current_tab = 4
+	(pv.get("_dock") as AppTabPages).select("tokens")
 	await frames(3)
 	var ids := Array(_panel.get("_order"))
 	check(ids.size() == 6 and _marked().is_empty(), "six rows, none selected (%s)" % [ids])

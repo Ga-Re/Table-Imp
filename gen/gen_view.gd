@@ -20,7 +20,7 @@ const OCCUPATION_TAGS := [["tavern", "Tavern folk"], ["craft", "Crafts"], ["rura
 	["criminal", "Underworld"], ["law", "Law & order"], ["faith", "Faith"], ["learned", "Scholars"], ["noble", "Nobility"],
 	["martial", "Soldiers"], ["entertain", "Entertainers"], ["travel", "Travellers"], ["poor", "Poor folk"]]
 
-var _tabs: TabBar
+var _tabs: AppTabs
 var _pages: Dictionary = {}          # tab id -> Control
 var _page_host: Control
 var _campaign_opt: OptionButton
@@ -93,7 +93,7 @@ func open(args: Dictionary) -> void:
 		_encounters.open(args)       # before the tab is shown: activate() then keeps the requested section
 	for i in TABS.size():
 		if str(TABS[i][0]) == tab:
-			_tabs.current_tab = i
+			_tabs.select(tab)
 			_show_tab(i)
 
 
@@ -104,13 +104,10 @@ func encounters() -> GenEncounters:
 # ================================================================ layout
 
 func _build() -> void:
-	_tabs = TabBar.new()
+	_tabs = AppTabs.new()
 	for t: Array in TABS:
-		_tabs.add_tab(I18n.t(str(t[1])), UI.icon(str(t[2]), 16))
-	_tabs.focus_mode = Control.FOCUS_NONE
-	_tabs.clip_tabs = false
-	_tabs.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	_tabs.tab_changed.connect(_show_tab)
+		_tabs.add_tab(str(t[0]), I18n.t(str(t[1])), str(t[2]))
+	_tabs.tab_selected.connect(func(key: String) -> void: _show_tab(_tab_index(key)))
 	_campaign_opt = UI.option([], null, func(v: Variant) -> void:
 		GenActions.set_campaign(str(v))
 		if _tables != null:
@@ -146,7 +143,7 @@ func _build() -> void:
 		p.visible = false
 	_load_recent()                       # before the first tab is shown: a restored result is shown, not a new one
 	var cur := clampi(int(_st.get("tab", 0)), 0, TABS.size() - 1)
-	_tabs.current_tab = cur
+	_tabs.select(str(TABS[cur][0]))
 	_show_tab(cur)
 
 
@@ -160,6 +157,13 @@ func _fill_campaigns() -> void:
 func _selected_campaign() -> String:
 	var v: Variant = UI.option_value(_campaign_opt)
 	return str(v) if v != null else ""
+
+
+func _tab_index(key: String) -> int:
+	for i in TABS.size():
+		if str(TABS[i][0]) == key:
+			return i
+	return 0
 
 
 func _show_tab(i: int) -> void:
@@ -221,7 +225,7 @@ func _gen_page(tab: String, form: Array) -> Control:
 	var form_box := UI.vbox(form, 8)
 	var left := UI.vbox([UI.section(tr("Options"), form_box), gen_btn, UI.label(tr("Recent").to_upper(), "Small"), hist], 10)
 	var left_panel := UI.panel(left, "Card")
-	left_panel.custom_minimum_size.x = UI.s(250)
+	left_panel.custom_minimum_size.x = UI.s(282)   # option texts such as "Matching the species" stay whole
 	var card := GenCard.new()
 	card.reroll_field.connect(func(key: String) -> void:
 		if _results.has(tab):
@@ -249,11 +253,11 @@ func _gen_page(tab: String, form: Array) -> Control:
 	(right.get_child(1) as Control).size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var left_scroll := UI.scroll(left_panel)
-	left_scroll.custom_minimum_size.x = UI.s(250)
+	left_scroll.custom_minimum_size.x = UI.s(282)
 	left_scroll.size_flags_horizontal = Control.SIZE_FILL
 	left_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	left_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var split := UI.hsplit(left_scroll, right, 280)
+	var split := UI.hsplit(left_scroll, right, 312)
 	return split
 
 
@@ -635,5 +639,5 @@ func _npc_with_name(n: String) -> void:
 	var r := GenEngine.npc(ko[1], -1, keep)
 	for i in TABS.size():
 		if str(TABS[i][0]) == "npc":
-			_tabs.current_tab = i
+			_tabs.select("npc", true)
 	_set_result("npc", r, true)

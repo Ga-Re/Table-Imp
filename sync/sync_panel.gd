@@ -3,7 +3,7 @@ extends VBoxContainer
 ## "Sync" panel: sync targets (status, enable, sync now, edit), open conflicts, sync log
 ## and the auto-sync switches. Shown as a dialog through SyncPanel.open(owner).
 
-var _tabs: TabContainer
+var _tabs: AppTabPages
 var _target_box: VBoxContainer
 var _sync_all: Button
 var _add_btn: Button
@@ -20,9 +20,9 @@ static func open(owner: Node, tab: String = "") -> AcceptDialog:
 	# a window can only have one exclusive child at a time
 	d.exclusive = false
 	if tab == "conflicts" or (tab.is_empty() and not NotesSync.conflicts().is_empty()):
-		panel._tabs.current_tab = 1
+		panel._tabs.select("conflicts")
 	elif tab == "log":
-		panel._tabs.current_tab = 2
+		panel._tabs.select("log")
 	return d
 
 
@@ -30,8 +30,10 @@ func _init() -> void:
 	add_theme_constant_override("separation", UI.s(10))
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
-	add_child(UI.muted(tr("Edit your notes on the go – in Obsidian, any Markdown app on your phone, Nextcloud, GitHub, Notion or Joplin – and sync them here. Changed notes travel in both directions; conflicting changes are never lost. Notes you drop into an “Inbox” folder on the go appear in the Notes inbox."), true))
-	_tabs = TabContainer.new()
+	var intro := UI.muted(tr("Edit your notes on the go – in Obsidian, any Markdown app on your phone, Nextcloud, GitHub, Notion or Joplin – and sync them here. Changed notes travel in both directions; conflicting changes are never lost. Notes you drop into an “Inbox” folder on the go appear in the Notes inbox."), true)
+	intro.custom_minimum_size.x = UI.s(720)   # wraps at the dialog width from the first frame (else the dialog opens huge)
+	add_child(intro)
+	_tabs = AppTabPages.new()
 	_tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_tabs.custom_minimum_size = UI.sv(720, 430)
 	add_child(_tabs)
@@ -51,16 +53,12 @@ func _init() -> void:
 	style_switch(auto_start)
 	style_switch(auto_focus)
 	var targets_tab := UI.margin(UI.vbox([UI.hbox([_status, add, _sync_all]), UI.scroll(_target_box), UI.sep(), UI.hbox([auto_start, auto_focus], 24)], 10), 10)
-	targets_tab.name = "Targets"
-	_tabs.add_child(targets_tab)
-	_tabs.set_tab_title(0, tr("Targets"))
+	_tabs.add_page("targets", tr("Targets"), "target", targets_tab)
 
 	# ---- conflicts
 	_conflict_box = UI.vbox([], 8)
 	var conflicts_tab := UI.margin(UI.scroll(_conflict_box), 10)
-	conflicts_tab.name = "Conflicts"
-	_tabs.add_child(conflicts_tab)
-	_tabs.set_tab_title(1, tr("Conflicts"))
+	_tabs.add_page("conflicts", tr("Conflicts"), "triangle-alert", conflicts_tab)
 
 	# ---- log
 	_log_view = TextEdit.new()
@@ -71,9 +69,7 @@ func _init() -> void:
 	var clear := UI.button(tr("Clear log"), "trash-2", func() -> void: NotesSync.clear_log(), "Flat")
 	clear.size_flags_horizontal = Control.SIZE_SHRINK_END
 	var log_tab := UI.margin(UI.vbox([_log_view, clear], 6), 10)
-	log_tab.name = "Log"
-	_tabs.add_child(log_tab)
-	_tabs.set_tab_title(2, tr("Log"))
+	_tabs.add_page("log", tr("Log"), "history", log_tab)
 
 
 func _ready() -> void:
@@ -307,7 +303,7 @@ static func shorten_path(path: String) -> String:
 
 func _refresh_conflicts() -> void:
 	var list := NotesSync.conflicts()
-	_tabs.set_tab_title(1, tr("Conflicts (%d)") % list.size() if not list.is_empty() else tr("Conflicts"))
+	_tabs.tabs.set_badge("conflicts", str(list.size()) if not list.is_empty() else "")
 	UI.clear(_conflict_box)
 	if list.is_empty():
 		var empty := UI.empty_state("circle-check", tr("No conflicts"), tr("When a note was changed differently here and on the go and cannot be merged automatically, it shows up here."))

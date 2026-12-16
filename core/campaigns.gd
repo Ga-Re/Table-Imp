@@ -26,6 +26,9 @@ func _ready() -> void:
 	reload()
 
 
+var _players_broken := false
+
+
 func reload() -> void:
 	_campaigns.clear(); _sessions.clear(); _scenes.clear(); _players.clear(); _characters.clear()
 	for cid in Store.list_dirs(App.ws("campaigns")):
@@ -34,7 +37,12 @@ func reload() -> void:
 			Model.fill(c, Model.campaign())
 			c["id"] = cid
 			_campaigns[cid] = c
-	var pl: Variant = Store.read_json(App.ws("people", "players.json"), [])
+	var pl: Variant = Store.read_json_guarded(App.ws("people", "players.json"), [])
+	_players_broken = Store.read_failed(App.ws("people", "players.json"))
+	if _players_broken:
+		_offer_restore_players()
+	else:
+		App.clear_notice("broken:players")
 	if pl is Array:
 		for p in pl:
 			if p is Dictionary and p.has("id"):
@@ -266,6 +274,9 @@ func save_player(p: Dictionary) -> void:
 
 
 func delete_player(id: String) -> void:
+	if _players_broken:
+		_toast_read_only()              # its characters would lose their player while the list cannot be saved
+		return
 	_players.erase(id)
 	_write_players()
 	for ch in _characters.values():
@@ -276,7 +287,44 @@ func delete_player(id: String) -> void:
 
 
 func _write_players() -> void:
-	Store.write_json(App.ws("people", "players.json"), _players.values())
+	if _players_broken:
+		_toast_read_only()              # the file could not be read: nothing is written until the user decides
+		return
+	Store.write_json_guarded(App.ws("people", "players.json"), _players.values())
+
+
+## The player list could not be read (e.g. cut off by a cloud sync).
+func players_broken() -> bool:
+	return _players_broken
+
+
+func _toast_read_only() -> void:
+	App.toast(I18n.t("The player list is read-only until you decide – see the notice at the top."), "warning")
+
+
+## The user decides: restore the last good version, or – without one – go on and save the list again (the damaged file
+## stays as its .corrupt copy).
+func _offer_restore_players() -> void:
+	var path := App.ws("people", "players.json")
+	if not Store.has_backup(path):
+		_offer_continue_players("No earlier version was found.")
+		return
+	App.notice("broken:players", func() -> String: return I18n.t("The player list could not be read; it is not saved until you decide."), func() -> String: return I18n.t("Restore backup"), func() -> void:
+		var err := Store.restore_backup(path)
+		if err.is_empty():
+			reload()
+		else:
+			_offer_continue_players(err))
+
+
+## why: an English source text (translated when shown, so the notice follows the app language).
+func _offer_continue_players(why: String) -> void:
+	var kept := Store.corrupt_backup(App.ws("people", "players.json")).get_file()
+	App.notice("broken:players", func() -> String: return I18n.t(why) + " " + I18n.t("The damaged file is kept as “%s”. “Continue without it” saves the player list again from now on.") % kept, func() -> String: return I18n.t("Continue without it"), func() -> void:
+		_players_broken = false
+		App.clear_notice("broken:players")
+		_write_players()
+		changed.emit("player", ""))
 
 # ================================================================ characters
 

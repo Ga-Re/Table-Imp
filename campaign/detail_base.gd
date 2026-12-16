@@ -11,8 +11,7 @@ var kind := ""
 var _syncers: Array[Callable] = []
 var _body: VBoxContainer
 var _scroll: ScrollContainer
-var _tabs: TabContainer
-var _tab_names: Array[String] = []
+var _tabs: AppTabPages
 var _tab_keys: Array[String] = []        # keys of the tabs made with add_tab() (campaign / session page)
 
 
@@ -66,83 +65,51 @@ func page(header: Control) -> VBoxContainer:
 ## Fixed header above tabs (add_tab), like the scene page.
 func tab_page(header: Control) -> void:
 	add_child(UI.margin(header, 0, 22, 14))
-	_tabs = TabContainer.new()
+	_tabs = AppTabPages.new()
 	_tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_tabs.add_theme_constant_override("icon_separation", UI.s(6))
 	add_child(_tabs)
 
 
 ## A scrolling tab; returns its column.
 func add_tab(key: String, title: String, icon_name: String) -> VBoxContainer:
 	var box := UI.vbox([], 14)
-	_tabs.add_child(UI.scroll(UI.margin(box, 0, 22, 16)))
-	var i := _tabs.get_tab_count() - 1
-	_tabs.set_tab_title(i, title)
-	_tabs.set_tab_tooltip(i, title)
-	_tabs.set_tab_icon(i, UI.icon(icon_name, 16))
+	_tabs.add_page(key, title, icon_name, UI.scroll(UI.margin(box, 0, 22, 16)))
 	_tab_keys.append(key)
-	_tab_names.append(title)
 	return box
 
 
 ## A tab whose content fills the page instead of scrolling (maps).
 func add_fill_tab(key: String, title: String, icon_name: String, content: Control) -> void:
-	_tabs.add_child(UI.margin(content, 0, 16, 12))
-	var i := _tabs.get_tab_count() - 1
-	_tabs.set_tab_title(i, title)
-	_tabs.set_tab_tooltip(i, title)
-	_tabs.set_tab_icon(i, UI.icon(icon_name, 16))
+	_tabs.add_page(key, title, icon_name, UI.margin(content, 0, 16, 12))
 	_tab_keys.append(key)
-	_tab_names.append(title)
 
 
 ## After the last add_tab(): open the tab this kind of page showed last and remember later changes.
 func tabs_done() -> void:
 	show_tab(str(view.page_tabs.get(kind, "")))
-	_tabs.tab_changed.connect(func(i: int) -> void:
-		if i >= 0 and i < _tab_keys.size():
-			view.page_tabs[kind] = _tab_keys[i]
-			_fit_tabs()
-			tab_shown(_tab_keys[i]))
-	_tabs.resized.connect(_fit_tabs)
-
-
-## Every tab stays visible (no scroll arrows): in a narrow window only the current one keeps its title, the others
-## show their icon and a tooltip.
-func _fit_tabs() -> void:
-	if _tab_keys.is_empty() or _tabs.size.x < 1.0:
-		return
-	for i in _tab_keys.size():
-		_tabs.set_tab_title(i, _tab_names[i])
-	_tabs.clip_tabs = false                # the real width of all tabs
-	var all_fit := _tabs.get_tab_bar().get_combined_minimum_size().x <= _tabs.size.x
-	if not all_fit:
-		for i in _tab_keys.size():
-			_tabs.set_tab_title(i, _tab_names[i] if i == _tabs.current_tab else "")
-	_tabs.clip_tabs = true
+	_tabs.page_changed.connect(func(key: String) -> void:
+		view.page_tabs[kind] = key
+		tab_shown(key))
 
 
 func show_tab(key: String) -> bool:
-	var i := _tab_keys.find(key)
-	if i < 0 or _tabs == null or _tabs.is_tab_hidden(i):
+	if _tabs == null or not _tab_keys.has(key) or _tabs.is_page_hidden(key):
 		return false
-	_tabs.current_tab = i
+	_tabs.select(key)
 	return true
 
 
 func current_tab_key() -> String:
-	return _tab_keys[_tabs.current_tab] if _tabs != null and _tabs.current_tab >= 0 and _tabs.current_tab < _tab_keys.size() else ""
+	return _tabs.current_key() if _tabs != null else ""
 
 
 ## Hides the tabs of switched-off modules ({tab index: module key}); a hidden current tab gives way to the first one.
 func hide_module_tabs(cid: String, by_tab: Dictionary) -> void:
+	var keys := _tabs.keys()
 	for i: int in by_tab:
-		var off := not CampaignSettings.module_on(cid, str(by_tab[i]))
-		if off and _tabs.current_tab == i:
-			_tabs.current_tab = 0
-		_tabs.set_tab_hidden(i, off)
-	_fit_tabs()
+		if i >= 0 and i < keys.size():
+			_tabs.set_page_hidden(keys[i], not CampaignSettings.module_on(cid, str(by_tab[i])))
 
 
 ## Override: the user switched to this tab.

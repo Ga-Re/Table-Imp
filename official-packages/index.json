@@ -86,10 +86,10 @@
 			},
 			"type": "look",
 			"id": "parchment",
-			"version": "1.0",
+			"version": "1.1",
 			"download": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/design-parchment.timp",
-			"size": 164986.0,
-			"sha256": "c460478ffaa658a29d713466a349c5dc20caa3d826aa7bd9eb8ea6548ec5caac",
+			"size": 167467.0,
+			"sha256": "d3fd716e7a5d7d9d0c9292181ebfab839a4b4f23ec33be8f9f447d99dc829b1a",
 			"image": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/design-parchment.png",
 			"descriptions": {
 				"en": "A light design: brown ink on parchment, flourishes, red sealing wax.",
@@ -354,8 +354,8 @@
 			"lang": "de",
 			"version": "0.1.1",
 			"download": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/language-de.timp",
-			"size": 207787,
-			"sha256": "f5497ecd18acfbf2aaf436e9bcf5738e03ec28ac1a157612585206c528c6684e"
+			"size": 208831,
+			"sha256": "0411405d2f12d1cd523e4e87091755126868170b75a34b95e3ae4d7c9ad27df7"
 		}
 	]
 }

@@ -14,7 +14,7 @@ func run() -> void:
 	I18n.setup("de")
 	_check(I18n.t("Settings") == "Einstellungen", "de translation: " + I18n.t("Settings"))
 	_check(tr("Campaigns") == "Kampagnen", "tr() in node")
-	_check(I18n.tf("%d download(s) active", [3]) == "3 Download(s) aktiv", "format")
+	_check(I18n.tf("%d download(s) active", [3]) == "Downloads aktiv: 3", "format")
 	_check(Notes.type_label("npc") == "NSC", "type label")
 	# representative translations of the core / ui / app catalogs
 	_check(Model.campaign()["name"] == "Neue Kampagne", "de default campaign name")

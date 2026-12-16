@@ -3,6 +3,9 @@ extends Node
 
 signal navigate_requested(view_id: String, args: Dictionary)
 signal toast_requested(text: String, kind: String)
+signal notice_requested(id: String, text: String, action_text: String, action: Callable)
+signal notice_cleared(id: String)
+signal workspace_leaving                   # before a switch: App.ws() still points to the old folder (save there now)
 signal workspace_changed
 signal setting_changed(key: String)
 ## Emitted before the main scene is rebuilt in the new language (close secondary windows here).
@@ -97,6 +100,7 @@ func _set_workspace_path(path: String) -> void:
 func set_workspace(path: String) -> void:
 	if path.is_empty() or path == workspace:
 		return
+	workspace_leaving.emit()
 	_set_workspace_path(path)
 	set_setting("workspace", path)
 	workspace_changed.emit()
@@ -135,6 +139,33 @@ func set_setting(key: String, value: Variant) -> void:
 ## Open a main view. View ids: see app/views.gd. The view's `open(args)` is called if present.
 func navigate(view_id: String, args: Dictionary = {}) -> void:
 	navigate_requested.emit(view_id, args)
+
+
+## A notice that stays until it is dealt with (unlike a toast), with an optional button. One per id; a new one with the same
+## id replaces it. Kept here too, so the window shows notices raised before it was built.
+## text / action_text: a String, or a Callable that returns it – asked again when the app language changes.
+var notices: Dictionary = {}            # id -> [text, action_text, action]
+
+
+func notice(id: String, text: Variant, action_text: Variant = "", action: Callable = Callable()) -> void:
+	notices[id] = [text, action_text, action]
+	var t := notice_texts(id)
+	notice_requested.emit(id, t[0], t[1], action)
+
+
+## [text, action text] of a notice as they read now.
+func notice_texts(id: String) -> Array:
+	var n: Array = notices.get(id, ["", "", Callable()])
+	return [_text_of(n[0]), _text_of(n[1])]
+
+
+static func _text_of(v: Variant) -> String:
+	return str((v as Callable).call()) if v is Callable else str(v)
+
+
+func clear_notice(id: String) -> void:
+	if notices.erase(id):
+		notice_cleared.emit(id)
 
 
 ## kind: "info" | "success" | "warning" | "error"

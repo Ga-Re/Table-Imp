@@ -1246,7 +1246,7 @@ const DATA := {
 	"Resize the token – half-cell steps (⇧: free) · drag past the centre to flip · ESC cancels": "Token skalieren – in halben Feldern (⇧: frei) · über die Mitte hinaus ziehen spiegelt · ESC bricht ab",
 	# wave 10 (linking)
 	"Squad “%s” – moving one moves all": "Trupp „%s“ – wer einen bewegt, bewegt alle",
-	"%d copied part(s) were left out.": "%d kopierte(s) Teil(e) wurden ausgelassen.",
+	"%d copied part(s) were left out.": "Ausgelassene kopierte Teile: %d.",
 	"The picture on the clipboard could not be saved.": "Das Bild aus der Zwischenablage konnte nicht gespeichert werden.",
 	"Paste here": "Hier einfügen",
 	"Attachment behaviour": "Anhang-Verhalten",

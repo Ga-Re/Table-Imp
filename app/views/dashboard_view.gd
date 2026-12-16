@@ -13,6 +13,7 @@ func _ready() -> void:
 	add_child(UI.full_rect(UI.scroll(UI.margin(_body, AppDesign.view_margin(28)))))
 	Campaigns.changed.connect(func(_k: String, _id: String) -> void: _mark_dirty())
 	Library.changed.connect(_mark_dirty)
+	NotesSync.targets_changed.connect(_mark_dirty)
 	visibility_changed.connect(_refresh_if_needed)
 	_refresh_if_needed()
 
@@ -31,10 +32,9 @@ func _refresh_if_needed() -> void:
 		return
 	_dirty = false
 	UI.clear(_body)
-	_body.add_child(UI.header(tr("Dashboard"), [
-		UI.button(tr("Sync notes"), "refresh-cw", func() -> void: NotesSync.sync_now()),
-		UI.primary(tr("New campaign"), "plus", _new_campaign),
-	], tr("Welcome back, Dungeon Master.")))
+	# "Sync notes" only once a sync target is set up (Settings → Notes & Sync)
+	var sync := UI.button(tr("Sync notes"), "refresh-cw", func() -> void: NotesSync.sync_now()) if not NotesSync.targets().is_empty() else null
+	_body.add_child(UI.header(tr("Dashboard"), [sync, UI.primary(tr("New campaign"), "plus", _new_campaign)], tr("Welcome back, Dungeon Master.")))
 
 	var campaigns := Campaigns.list_campaigns()
 	if campaigns.is_empty():

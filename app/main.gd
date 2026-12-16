@@ -22,6 +22,7 @@ var _nav_buttons: Dictionary = {}        # id -> Button
 var _current := ""
 var _content: Control
 var _toasts: VBoxContainer
+var _notices: VBoxContainer
 var _sidebar: PanelContainer
 var _title_label: Label
 var _collapse_btn: Button
@@ -60,6 +61,7 @@ func _ready() -> void:
 	if not App.configured:
 		_build_welcome()
 		return
+	_warm_up_later()
 	_collapsed = bool(App.get_setting("sidebar_collapsed", false))
 	WikiMigrate.run()                            # worlds above campaigns (December 2026), once, with a backup
 	App.workspace_changed.connect(func() -> void: WikiMigrate.run())
@@ -171,6 +173,17 @@ func _build() -> void:
 	_toasts.offset_right = -UI.s(18)
 	_toasts.offset_bottom = -UI.s(18)
 	add_child(_toasts)
+	# notices that stay until they are dealt with (e.g. an index file that could not be read), top centre
+	_notices = UI.vbox([], 8)
+	_notices.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_notices.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_notices.offset_top = UI.s(14)
+	_notices.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_notices)
+	_show_notices()
+	App.language_changed.connect(_show_notices)     # notices given as Callables read in the new language
+	App.notice_requested.connect(_on_notice)
+	App.notice_cleared.connect(_on_notice_cleared)
 	_sidebar.clip_contents = true
 	_apply_sidebar(false)
 
@@ -342,20 +355,26 @@ func _build_welcome() -> void:
 				if is_instance_valid(lang):
 					UI.option_set_items(lang, I18n.languages(), App.language())))], 8), 110),
 		UI.sep(),
-		UI.h3(I18n.t("Design##look")),
-		_welcome_designs(),
-		UI.muted(tr("You can change the design and the accent colour later in the settings."), true),
-		UI.sep(),
 		UI.h3(tr("Where should your workspace folder be?")),
 		UI.muted(tr("All campaigns, maps, assets and notes are stored there as ordinary files (JSON, Markdown, images, audio). You can place the folder in iCloud Drive, Dropbox or similar, and change it later in the settings."), true),
 		UI.hbox([UI.icon_rect("folder", 18, AppTheme.ACCENT), path_edit, reset, choose]),
 		hint,
 		UI.hbox([UI.spacer(), start]),
+		UI.sep(),
+		UI.h3(I18n.t("Design##look")),
+		_welcome_designs(),
+		UI.muted(tr("You can change the design and the accent colour later in the settings."), true),
 	], 14), 14), "Card")
 	card.custom_minimum_size.x = UI.s(760)
+	# folder and "Get started" first; the page scrolls when the window is smaller than the card (13" laptops)
 	var center := CenterContainer.new()
-	center.add_child(card)
-	add_child(UI.full_rect(center))
+	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	center.add_child(UI.margin(card, 0, 16, 16))
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	scroll.add_child(center)
+	add_child(UI.full_rect(scroll))
 
 ## Small pictures of the built-in designs; a click switches to it (the page is built anew in it).
 func _welcome_designs() -> Control:
@@ -389,6 +408,35 @@ func _welcome_designs() -> Control:
 	return row
 
 
+func _on_notice(id: String, text: String, action_text: String, action: Callable) -> void:
+	_on_notice_cleared(id)
+	var l := UI.label(text)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size.x = UI.s(420)
+	var row := UI.hbox([UI.icon_rect("triangle-alert", 20, AppTheme.WARNING), l], 10)
+	if not action_text.is_empty() and action.is_valid():
+		row.add_child(UI.primary(action_text, "history", func() -> void: action.call()))
+	row.add_child(UI.icon_button("x", tr("Hide"), func() -> void: App.clear_notice(id), 16))
+	var p := PanelContainer.new()
+	p.name = "notice_" + id.validate_node_name()
+	p.add_theme_stylebox_override("panel", AppTheme.frame(AppTheme.SURFACE2, 8.0, AppTheme.WARNING, 1.5, 14.0, 10.0))
+	p.add_child(row)
+	_notices.add_child(p)
+
+
+func _show_notices() -> void:
+	for id: String in App.notices:
+		var t := App.notice_texts(id)
+		_on_notice(id, str(t[0]), str(t[1]), App.notices[id][2])
+
+
+func _on_notice_cleared(id: String) -> void:
+	var old := _notices.get_node_or_null("notice_" + id.validate_node_name()) if _notices != null else null
+	if old != null:
+		_notices.remove_child(old)
+		old.queue_free()
+
+
 ## Write probe for the welcome hint (only for existing folders; never creates one).
 static func _dir_writable(p: String) -> bool:
 	return DirAccess.dir_exists_absolute(p) and Store.probe_writable(p)
@@ -408,6 +456,8 @@ func _on_navigate(view_id: String, args: Dictionary) -> void:
 	for c: Control in [_frame, _pattern]:
 		if c != null:
 			c.visible = not AppDesign.CALM_VIEWS.has(view_id)      # the map needs the room
+	if _current in ["play", "map_editor"] and view_id != _current:
+		Library.drop_unused_textures_soon()     # package 3: pictures no open map shows are let go
 	_current = view_id
 	for id in _nav_buttons:
 		(_nav_buttons[id] as Button).set_pressed_no_signal(id == view_id)
@@ -417,11 +467,24 @@ func _on_navigate(view_id: String, args: Dictionary) -> void:
 		view.call("open", args)
 
 
+## package 3: after the first frame is drawn, the code of the heavy views is loaded in the background.
+func _warm_up_later() -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if is_inside_tree():
+		ViewWarmup.start()
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey or event is InputEventMouseButton:
+		ViewWarmup.note_input()
+
+
 func _create_view(def: Dictionary) -> Control:
 	var view: Control = null
 	var path: String = def["script"]
 	if ResourceLoader.exists(path):
-		var script: Variant = load(path)
+		var script: Variant = ViewWarmup.script_for(path)      # package 3: warmed up in the background
 		if script is GDScript and (script as GDScript).can_instantiate():
 			var inst: Variant = (script as GDScript).new()
 			if inst is Control:

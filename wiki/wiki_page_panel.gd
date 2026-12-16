@@ -271,7 +271,7 @@ func pick_relation() -> void:
 				continue
 			if not q.is_empty() and not str(p["title"]).to_lower().contains(q):
 				continue
-			var i := list.add_item("%s  ·  %s" % [p["title"], Wiki.kind_label(wid, Wiki.kind_of(p))], UI.icon(str(Wiki.kind(wid, Wiki.kind_of(p))[2]), 16))
+			var i := list.add_item("%s  ·  %s" % [p["title"], Wiki.kind_label(wid, Wiki.kind_of(p))], UI.icon(str(Wiki.kind(wid, Wiki.kind_of(p))[2]), 16, AppTheme.MUTED))
 			list.set_item_metadata(i, str(p["id"]))
 		var t := search.text.strip_edges()
 		create.visible = not t.is_empty() and Wiki.find(wid, t).is_empty()

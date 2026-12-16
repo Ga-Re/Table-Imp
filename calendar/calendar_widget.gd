@@ -11,6 +11,8 @@ signal open_requested(campaign_id: String)
 var campaign_id := ""
 ## Hide the date text (very narrow bars).
 var compact := false: set = set_compact
+## false: the quick "+10 min" / "+1 h" buttons step aside into the menu (narrow top bars).
+var quick := true: set = set_quick
 
 var _weather_icon: TextureRect
 var _temp: Label
@@ -70,6 +72,7 @@ func _ready() -> void:
 	Atlas.bus().walking.connect(_on_walking)
 	_connect_sky(true)
 	set_compact(compact)
+	set_quick(quick)
 	set_process(false)
 	refresh()
 
@@ -132,6 +135,12 @@ func set_compact(v: bool) -> void:
 	compact = v
 	if _date != null:
 		_date.visible = not v
+
+
+func set_quick(v: bool) -> void:
+	quick = v
+	for i in mini(2, _buttons.size()):
+		(_buttons[i] as Control).visible = v
 
 
 func _on_changed(cid: String) -> void:
@@ -263,8 +272,18 @@ func _advance(minutes: int, reason: String = "advance") -> void:
 func _menu() -> void:
 	if campaign_id.is_empty():
 		return
+	UI.context_menu(self, menu_items())
+
+
+## Entries of the rest / date menu; the quick advance buttons come first while they are hidden.
+func menu_items() -> Array:
 	var cid := campaign_id
-	UI.context_menu(self, [
+	var items: Array = []
+	if not quick:
+		items.append([tr("+10 min"), "clock", func() -> void: _advance(10)])
+		items.append([tr("+1 h"), "clock", func() -> void: _advance(60)])
+		items.append(null)
+	return items + [
 		[CampaignRules.rest_label(cid, false), "hourglass", func() -> void: CampaignCalendar.short_rest(cid)],
 		[CampaignRules.rest_label(cid, true), "tent", func() -> void: CampaignCalendar.long_rest(cid)],
 		[tr("Travel …"), "footprints", func() -> void: CalendarUi.travel_dialog(self, cid)],
@@ -273,7 +292,7 @@ func _menu() -> void:
 		[tr("Set date & time …"), "calendar", func() -> void: CalendarUi.set_date_dialog(self, cid)],
 		[tr("New weather"), "shuffle", func() -> void: CampaignCalendar.reroll_weather(cid)],
 		[tr("Open calendar"), "external-link", _open],
-	])
+	]
 
 
 func _open() -> void:

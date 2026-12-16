@@ -87,6 +87,8 @@ static func type_icon(p: Dictionary) -> String:
 
 ## Small colored pill used on cards and in the detail pane.
 static func badge(text: String, bg: Color, fg: Color = AppTheme.TEXT, icon_name: String = "") -> PanelContainer:
+	if AppLooks.contrast(fg, Color(bg, 1.0)) < 4.5:
+		fg = AppTheme.readable_on(bg)              # e.g. a dark licence colour in a light design
 	var l := UI.label(text, "Small")
 	l.add_theme_color_override("font_color", fg)
 	var p := PanelContainer.new()
@@ -133,9 +135,9 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	tooltip_text = str(pkg.get("title", ""))
-	# Round the thumbnail's corners with the card: children are clipped to the panel shape,
-	# the border is drawn by a frame on top (see _apply_style).
-	clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
+	# package 3: no clipping per card (it cost ~35 ms per frame with 48 cards) – the picture comes with rounded top
+	# corners (MarketThumbs.request_card) and the ground behind it has the same corners; the border is drawn by a frame
+	# on top (see _apply_style).
 
 	# ---- thumbnail area
 	var area := Control.new()
@@ -143,8 +145,11 @@ func _ready() -> void:
 	area.custom_minimum_size = Vector2(_width_px, roundf(_width_px * THUMB_H / W))
 	area.clip_contents = true
 	area.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var bg := ColorRect.new()
-	bg.color = AppTheme.SURFACE
+	var bg := Panel.new()
+	var bg_box := AppTheme.sb(AppTheme.SURFACE, 0, Color.TRANSPARENT, 0, 0, 0)
+	bg_box.corner_radius_top_left = int(UI.s(corner_radius()))
+	bg_box.corner_radius_top_right = int(UI.s(corner_radius()))
+	bg.add_theme_stylebox_override("panel", bg_box)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	area.add_child(UI.full_rect(bg))
 	# placeholder: type icon, plus the web site when there is no picture at all (bookmarks,
@@ -297,7 +302,7 @@ func ensure_thumb() -> void:
 	_thumb_requested = true
 	var url := str(pkg.get("thumbnail_url", ""))
 	if not url.is_empty():
-		MarketThumbs.request(url, _on_thumb)
+		MarketThumbs.request_card(url, W / THUMB_H, corner_radius() / W, _on_thumb)
 
 
 func _on_thumb(tex: Texture2D) -> void:
@@ -305,6 +310,11 @@ func _on_thumb(tex: Texture2D) -> void:
 		return
 	_thumb.texture = tex
 	_placeholder.visible = false
+
+
+## Corner radius of the card (logical px), as the card's frame draws it.
+static func corner_radius() -> float:
+	return 8.0 if AppDesign.radius < 0.0 else minf(8.0, AppDesign.radius)
 
 
 func _apply_style() -> void:

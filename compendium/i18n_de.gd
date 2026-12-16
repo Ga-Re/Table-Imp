@@ -7,7 +7,6 @@ const DATA := {
 	# ---- view: header, first start, not loaded
 	"Compendium": "Kompendium",
 	"Manage sources": "Quellen verwalten",
-	"Back to compendium": "Zurück zum Kompendium",
 	"Rulebooks from external, freely licensed sources – loaded once, available offline": "Regelwerke aus externen, frei lizenzierten Quellen – einmal geladen, offline verfügbar",
 	"This entry is not (or no longer) in the compendium.": "Dieser Eintrag ist nicht (mehr) im Kompendium.",
 	"Your compendium is still empty": "Dein Kompendium ist noch leer",

@@ -28,7 +28,7 @@ func build() -> void:
 	new_camp.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var more := UI.icon_button("ellipsis", tr("More actions"), func() -> void: view.show_menu(view.meta_for("world", doc)))
 	more.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	tab_page(UI.hbox([titles, new_camp, more], 8))
+	tab_page(UI.header_with(titles, [new_camp, more]))
 
 	# ---- overview
 	var body := add_tab("overview", tr("Overview"), "layout-dashboard")

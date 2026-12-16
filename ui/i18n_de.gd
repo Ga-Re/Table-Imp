@@ -134,4 +134,8 @@ const DATA := {
 	# design preview
 	"A fortress town above the ferry.": "Eine Festungsstadt über der Fähre.",
 	"Start": "Start",
+	# safe links (package 1)
+	"Only web and mail links can be opened.": "Nur Web- und Mail-Links können geöffnet werden.",
+	# package 2: side panel grip
+	"Drag to change the width of the side panel": "Ziehen, um die Breite der Seitenleiste zu ändern",
 }

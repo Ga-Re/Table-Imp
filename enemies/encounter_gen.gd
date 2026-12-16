@@ -24,7 +24,7 @@ const BUDGET := [
 ]
 const DIFFICULTIES := ["low", "moderate", "high"]
 ## key -> English label (translate at display)
-const DIFFICULTY_LABELS := {"low": "Low##difficulty", "moderate": "Moderate##difficulty", "high": "High##difficulty", "over": "Over budget", "": "—"}
+const DIFFICULTY_LABELS := {"low": "Low##difficulty", "moderate": "Moderate##difficulty", "high": "High##difficulty", "over": "Over budget", "unknown": "Unknown##difficulty", "": "—"}
 
 # ================================================================ budget
 

@@ -119,17 +119,16 @@ static func choose(owner: Node, p_cid: String, map_id: String, pos: Vector2, cb:
 	var roll := func(_v: Variant = null) -> void:
 		table_result["r"] = AtlasMeet.from_table(p_cid, str(UI.option_value(tables)))
 		rolled.text = CampaignTableRoll.summary(table_result["r"]) if not (table_result["r"] as Dictionary).is_empty() else I18n.t("There are no encounter tables yet.")
-	var tabs := TabContainer.new()
+	var tabs := AppTabPages.new()
 	tabs.custom_minimum_size = UI.sv(560, 420)
 	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var hint := UI.muted(I18n.t("Nothing prepared yet. Prepare encounters in the card of the world map under “Encounters on the road”."), true)
 	hint.visible = mine.is_empty()
-	var pages: Array = [[I18n.t("Prepared"), UI.vbox([hint, list], 8)], [I18n.t("Generator"), gen],
-		[I18n.t("Table"), UI.vbox([UI.hbox([UI.expand(tables, true, false), UI.button(I18n.t("Roll"), "dices", roll)], 6), rolled], 10)]]
+	var pages: Array = [["prepared", I18n.t("Prepared"), "list-checks", UI.vbox([hint, list], 8)], ["generator", I18n.t("Generator"), "wand-sparkles", gen],
+		["table", I18n.t("Table"), "dices", UI.vbox([UI.hbox([UI.expand(tables, true, false), UI.button(I18n.t("Roll"), "dices", roll)], 6), rolled], 10)]]
 	for p: Array in pages:
-		tabs.add_child(UI.margin(p[1], 10))
-		tabs.set_tab_title(tabs.get_tab_count() - 1, p[0])
-	tabs.current_tab = 1 if fits.is_empty() else 0
+		tabs.add_page(str(p[0]), str(p[1]), str(p[2]), UI.margin(p[3], 10))
+	tabs.select("generator" if fits.is_empty() else "prepared")
 	if not mine.is_empty():
 		list.select(0)
 	if tables.item_count > 0:
@@ -137,10 +136,10 @@ static func choose(owner: Node, p_cid: String, map_id: String, pos: Vector2, cb:
 	else:
 		rolled.text = I18n.t("There are no encounter tables yet.")
 	var done := func() -> void:
-		match tabs.current_tab:
-			0: pick["result"] = AtlasMeet.as_result(mine[list.get_selected_items()[0]]) if not list.get_selected_items().is_empty() else {}
-			1: pick["result"] = gen.result
-			2: pick["result"] = table_result["r"]
+		match tabs.current_key():
+			"prepared": pick["result"] = AtlasMeet.as_result(mine[list.get_selected_items()[0]]) if not list.get_selected_items().is_empty() else {}
+			"generator": pick["result"] = gen.result
+			"table": pick["result"] = table_result["r"]
 		if not (pick["result"] as Dictionary).is_empty():
 			cb.call(pick["result"])
 	var dlg := UI.dialog(owner, I18n.t("What happens here?"), tabs, done, I18n.t("It happens"), 600, 520)

@@ -51,7 +51,11 @@ var _shown_ids: Array[String] = []
 var _cards: Dictionary = {}            # package id -> MarketCard
 var _rows: Dictionary = {}             # source id ("" = all) -> {panel, status, check}
 
-var _tabs: TabBar
+var _tabs: AppTabs
+## Grid rebuilds so far (tests: at most one per frame).
+var grid_builds := 0
+var _refresh_queued := false
+const TAB_KEYS := ["browse", "downloads", "sources", "packages"]
 var _packages: PkgPage                   # wiki stage 6: "My packages"
 var _browse: Control
 var _downloads: MarketDownloadsPanel
@@ -145,13 +149,13 @@ func _make_timer(wait: float, one_shot: bool, cb: Callable) -> Timer:
 func open(args: Dictionary) -> void:
 	var tab := str(args.get("tab", ""))
 	if tab == "downloads":
-		_tabs.current_tab = 1
+		_go_tab(1)
 	elif tab == "sources":
-		_tabs.current_tab = 2
+		_go_tab(2)
 	elif tab == "packages":
-		_tabs.current_tab = 3
+		_go_tab(3)
 	elif args.has("source_id") or args.has("query") or args.has("category"):
-		_tabs.current_tab = 0
+		_go_tab(0)
 	if args.has("category"):
 		_select_category(str(args["category"]))
 	if args.has("source_id") and not MarketSources.find(_sources, str(args["source_id"])).is_empty():
@@ -164,10 +168,10 @@ func open(args: Dictionary) -> void:
 ## Files dropped on the window while a package is selected: offer to import them attributed
 ## to that package (login / paywall fallback without the watched folder).
 func handle_files_dropped(files: PackedStringArray) -> bool:
-	if _tabs.current_tab == 2 and not files.is_empty() and Array(files).all(func(f: String) -> bool: return f.get_extension().to_lower() == "json"):
+	if _tab() == 2 and not files.is_empty() and Array(files).all(func(f: String) -> bool: return f.get_extension().to_lower() == "json"):
 		_sources_page.import_files(files)
 		return true
-	if _selected.is_empty() or _tabs.current_tab != 0 or files.is_empty():
+	if _selected.is_empty() or _tab() != 0 or files.is_empty():
 		return false
 	var pkg := _selected
 	UI.confirm(self, tr("Import files"),
@@ -185,19 +189,19 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if cmd and not e.shift_pressed and not e.alt_pressed:
 		match e.keycode:
 			KEY_F:
-				_tabs.current_tab = 0
+				_go_tab(0)
 				_search.grab_focus()
 				_search.select_all()
 				accept_event()
 			KEY_R:
-				if _tabs.current_tab == 0:
+				if _tab() == 0:
 					_refresh_scope(true)
 					accept_event()
 			KEY_D:
-				_tabs.current_tab = 1 if _tabs.current_tab == 0 else 0
+				_go_tab(1 if _tab() == 0 else 0)
 				accept_event()
 		return
-	if cmd or e.alt_pressed or _tabs.current_tab != 0:
+	if cmd or e.alt_pressed or _tab() != 0:
 		return
 	match e.keycode:
 		KEY_ESCAPE:
@@ -219,17 +223,13 @@ func _unhandled_key_input(event: InputEvent) -> void:
 # ================================================================ layout
 
 func _build() -> void:
-	_tabs = TabBar.new()
-	_tabs.add_tab(tr("Browse"))
-	_tabs.add_tab(tr("Downloads"))
-	_tabs.add_tab(tr("Sources"))
-	_tabs.add_tab(tr("My packages"))         # wiki stage 6: .timp packages
-	_tabs.focus_mode = Control.FOCUS_NONE
-	_tabs.clip_tabs = false                # never collapse a tab into the "…" overflow
-	_tabs.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	_tabs.tab_changed.connect(func(_i: int) -> void: _on_tab_changed())
+	_tabs = AppTabs.new()
+	_tabs.add_tab("browse", tr("Browse"), "store")
+	_tabs.add_tab("downloads", tr("Downloads"), "download")
+	_tabs.add_tab("sources", tr("Sources"), "database")
+	_tabs.add_tab("packages", tr("My packages"), "package")         # wiki stage 6: .timp packages
+	_tabs.tab_selected.connect(func(_k: String) -> void: _on_tab_changed())
 	var header := UI.header(tr("Marketplace"), [
-		_tabs,
 		UI.button(tr("Export credits …"), "file-text", _export_credits, "", tr("Save the creators and licenses of all library content as a Markdown file")),
 	], tr("Find and download maps, textures, assets, characters, designs and sounds from your sources."))
 	# minimum window: the subtitle gives way (ellipsis) instead of pushing the actions out of the view
@@ -374,7 +374,7 @@ func _build() -> void:
 	_add_source_btn = _sources_page.add_btn
 	_packages = PkgPage.new()
 	_packages.visible = false
-	var body := UI.vbox([header, _browse, _downloads, _sources_page, _packages], 14)
+	var body := UI.vbox([header, _tabs, _browse, _downloads, _sources_page, _packages], 14)
 	add_child(UI.full_rect(UI.margin(body, AppDesign.view_margin(20))))
 	resized.connect(_update_responsive)
 
@@ -394,11 +394,11 @@ static func _left(c: Control) -> Control:
 
 
 func _on_tab_changed() -> void:
-	_browse.visible = _tabs.current_tab == 0
-	_downloads.visible = _tabs.current_tab == 1
-	_sources_page.visible = _tabs.current_tab == 2
-	_packages.visible = _tabs.current_tab == 3
-	if _tabs.current_tab == 0:
+	_browse.visible = _tab() == 0
+	_downloads.visible = _tab() == 1
+	_sources_page.visible = _tab() == 2
+	_packages.visible = _tab() == 3
+	if _tab() == 0:
 		_thumb_timer.start()
 
 
@@ -406,9 +406,18 @@ func _on_job_added_or_finished(_j: Dictionary) -> void:
 	_update_tab_titles()
 
 
+## Index of the current tab (TAB_KEYS order).
+func _tab() -> int:
+	return TAB_KEYS.find(_tabs.current_key())
+
+
+func _go_tab(i: int) -> void:
+	_tabs.select(TAB_KEYS[i], true)
+
+
 func _update_tab_titles() -> void:
 	var n: int = Downloads.active_count()
-	_tabs.set_tab_title(1, tr("Downloads (%d)") % n if n > 0 else tr("Downloads"))
+	_tabs.set_badge("downloads", str(n) if n > 0 else "")
 
 
 func _on_visibility_changed() -> void:
@@ -593,7 +602,7 @@ func _make_source_row(src: Dictionary) -> Control:
 		if e is InputEventMouseButton and e.pressed:
 			if e.button_index == MOUSE_BUTTON_LEFT:
 				_select_source(sid)          # show what this source offers
-				_tabs.current_tab = 0
+				_go_tab(0)
 			elif e.button_index == MOUSE_BUTTON_RIGHT and not all:
 				_source_menu(sid))
 	_rows[sid] = {"panel": panel, "status": status, "check": check, "name": name}
@@ -781,7 +790,7 @@ func _after_source_saved(s: Dictionary, key: String) -> void:
 	_build_categories()
 	_sel_source = ""
 	_select_source(sid)
-	_tabs.current_tab = 0
+	_go_tab(0)
 	_load(sid, true)
 	App.toast(tr("Source “%s” saved.") % s["name"], "success")
 
@@ -1060,7 +1069,20 @@ func _gallery_tile(s: Dictionary, card: Dictionary) -> Dictionary:
 	return _tiles[sid]
 
 
+## Rebuild the card grid – at most once per frame (several sources can finish in the same frame; package 3).
+func queue_refresh() -> void:
+	if _refresh_queued:
+		return
+	_refresh_queued = true
+	_build_grid.call_deferred()
+
+
 func _refresh_grid() -> void:
+	queue_refresh()
+
+
+func _build_grid() -> void:
+	_refresh_queued = false
 	if _flow == null:
 		return
 	if not is_visible_in_tree():
@@ -1071,30 +1093,49 @@ func _refresh_grid() -> void:
 		_update_notices()
 		return
 	var all := _filtered()
+	# one card per package id: a second entry with the same id (two feed items with the same title) is not shown, it
+	# would replace the first card in _cards and leave that one behind in the grid
 	var ids: Array[String] = []
+	var pkgs: Array[Dictionary] = []
+	var placed := {}
 	for i in mini(all.size(), _limit):
-		ids.append(str(all[i]["id"]))
-	# keep existing cards when the new list only extends the old one
-	var keep := _shown_ids.size() <= ids.size() and not _shown_ids.is_empty()
-	if keep:
-		for i in _shown_ids.size():
-			if _shown_ids[i] != ids[i] or (_cards[ids[i]] as MarketCard).pkg != all[i]:
-				keep = false
-				break
-	if not keep:
-		UI.clear(_flow)
-		_cards.clear()
-		_shown_ids.clear()
+		var pid := str(all[i]["id"])
+		if not placed.has(pid):
+			placed[pid] = true
+			ids.append(pid)
+			pkgs.append(all[i])
+	# cards are kept by package id (unchanged data = same card); changed ones are made anew, gone ones removed
+	var old := _cards
+	_cards = {}
+	var removed := false
+	var width := _card_width()
+	for i in ids.size():
+		var id := ids[i]
+		var card: MarketCard = old.get(id)
+		if card != null and card.pkg != pkgs[i]:
+			_flow.remove_child(card)
+			card.queue_free()
+			card = null
+		if card == null:
+			card = MarketCard.create(pkgs[i])
+			card.set_card_width(width)
+			card.chosen.connect(_on_card_chosen)
+			card.chosen_multi.connect(_on_card_multi)
+			_flow.add_child(card)
+		old.erase(id)
+		_cards[id] = card
+		if card.get_index() != i:
+			_flow.move_child(card, i)
+		card.set_selected(id == str(_selected.get("id", "")) or _multi.has(id))
+	for id: String in old:
+		removed = true
+		var gone: Node = old[id]
+		_flow.remove_child(gone)
+		gone.queue_free()
+	if removed:
 		MarketThumbs.drop_stale.call_deferred()
-	for i in range(_shown_ids.size(), ids.size()):
-		var card := MarketCard.create(all[i])
-		card.set_card_width(_card_width())
-		card.chosen.connect(_on_card_chosen)
-		card.chosen_multi.connect(_on_card_multi)
-		_flow.add_child(card)
-		_cards[ids[i]] = card
-		card.set_selected(ids[i] == str(_selected.get("id", "")) or _multi.has(ids[i]))
 	_shown_ids = ids
+	grid_builds += 1
 	var shown := ids.size()
 	_count.text = (tr("%d package(s)") % shown) if shown == all.size() else (tr("%d of %d") % [shown, all.size()])
 	_update_more(all.size())
@@ -1147,7 +1188,7 @@ func _update_empty(total: int) -> void:
 		return
 	var es: Control
 	if scope.is_empty() and _category != "galleries":
-		es = UI.empty_state("store", tr("No active source"), tr("Switch on a source in the Sources tab, or add your own website, feed, file or GitHub repository."), tr("Open sources"), func() -> void: _tabs.current_tab = 2)
+		es = UI.empty_state("store", tr("No active source"), tr("Switch on a source in the Sources tab, or add your own website, feed, file or GitHub repository."), tr("Open sources"), func() -> void: _go_tab(2))
 	elif loading:
 		es = UI.empty_state("loader", tr("Loading …"), tr("Fetching the package list."))
 	elif not _query.is_empty() or not _type_filter.is_empty() or not _license_filter.is_empty() or not _biome.is_empty():
@@ -1159,7 +1200,7 @@ func _update_empty(total: int) -> void:
 		# the reason and "Try again" are in the notice above the grid
 		es = UI.empty_state("triangle-alert", tr("Source unreachable"), tr("The package list could not be loaded."))
 	elif not _category.is_empty() and _sel_source.is_empty():
-		es = UI.empty_state(str(MarketRules.category(_category)[2]), tr("Nothing in this category yet"), tr("Your sources offer nothing for it. Add a source that does."), tr("Open sources"), func() -> void: _tabs.current_tab = 2)
+		es = UI.empty_state(str(MarketRules.category(_category)[2]), tr("Nothing in this category yet"), tr("Your sources offer nothing for it. Add a source that does."), tr("Open sources"), func() -> void: _go_tab(2))
 	else:
 		es = UI.empty_state("package", tr("No packages"), tr("This source currently has no entries."))
 	_empty_holder.add_child(UI.full_rect(es))

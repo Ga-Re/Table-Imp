@@ -102,7 +102,7 @@ func _t_people_plain_open() -> void:
 	view.call("open", {"tab": "enemies"})
 	_leave_and_return(view, {})
 	check(str(view.get("_tab")) == "party", "... for the last people tab (party): %s" % view.get("_tab"))
-	(view.get("_tab_buttons")["enemies"] as Button).emit_signal("pressed")
+	(view.get("_tabs") as AppTabs).select("enemies", true)
 	check(str(view.get("_tab")) == "enemies", "the Enemies tab button still works")
 	_leave_and_return(view, {"tab": "enemies"})
 	check(str(view.get("_tab")) == "enemies", "explicit {tab = enemies} from another view still lands on the bestiary")
@@ -201,8 +201,8 @@ func _t_shell_legacy_tab(tab: float, section: String) -> void:
 		var enc: GenEncounters = gv.call("encounters") if gv != null else null
 		check(cur == "generators", "shell: saved last_view 'enemies' with old tab %d opens Generators: %s" % [int(tab), cur])
 		check(enc != null and enc.current_section() == section, "shell: ... Encounters → %s: %s" % [section, enc.current_section() if enc != null else "-"])
-		var tabs: TabBar = gv.get("_tabs") if gv != null else null
-		check(tabs != null and tabs.get_tab_title(tabs.current_tab) == I18n.t("Encounters"), "shell: ... on the Encounters tab")
+		var tabs: AppTabs = gv.get("_tabs") if gv != null else null
+		check(tabs != null and tabs.current_key() == "encounter", "shell: ... on the Encounters tab")
 	check(str(App.get_setting("last_view", "")) == cur, "shell: last_view migrated to %s" % cur)
 	check(not (App.get_setting("enemies_view", {}) as Dictionary).has("tab"), "shell: old tab key consumed")
 	check(not (main.get("_nav_buttons") as Dictionary).has("enemies"), "shell: no Enemies sidebar entry")

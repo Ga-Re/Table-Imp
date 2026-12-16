@@ -96,7 +96,7 @@ func refresh() -> void:
 		var label := str(t["name"])
 		if not str(t.get("category", "")).is_empty():
 			label = "%s · %s" % [t["category"], t["name"]]
-		_list.add_item(label, UI.icon("table", 16))
+		_list.add_item(label, UI.icon("table", 16, AppTheme.MUTED))
 		_list.set_item_tooltip(_list.item_count - 1, "%s · %s" % [GenTables.die_label(t), I18n.t("%d rows") % (t["rows"] as Array).size()])
 	for e in GenTables.encounter_tables():
 		_entries.append({"kind": "encounter", "id": str(e.get("id", "")), "name": str(e.get("name", ""))})

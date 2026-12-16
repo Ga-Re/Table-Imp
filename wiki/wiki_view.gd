@@ -60,16 +60,18 @@ func _ready() -> void:
 	_view_opt.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	_view_opt.tooltip_text = tr("Whose view: yours (everything) or what the players of a campaign know")
 	_view_opt.custom_minimum_size.x = UI.s(190)
+	# long world / campaign names do not widen the header beyond the smallest window: the text is cut, the tooltip helps
+	for o: OptionButton in [_world_opt, _view_opt]:
+		o.fit_to_longest_item = false
+		o.clip_text = true
 	_phones = UI.toggle(tr("On the phones"), false, func(on: bool) -> void:
 		if not _cid.is_empty():
 			Wiki.set_phones(_cid, on))
 	_phones.tooltip_text = tr("The players' phones show “What we know”: the pages this campaign knows (rumours by title only), never the parts only for you")
 	var more := UI.icon_button("ellipsis", tr("More actions"), _header_menu)
 	var new_btn := UI.primary(tr("New page"), "plus", func() -> void: _new_menu())
-	var header := UI.hbox([UI.vbox([UI.h1(tr("Wiki")), _subtitle], 2), UI.spacer(), UI.icon_rect("globe", 16, AppTheme.MUTED), _world_opt,
-		UI.icon_rect("eye", 16, AppTheme.MUTED), _view_opt, more, new_btn], 8)
-	for c: Node in header.get_children():
-		(c as Control).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var header := UI.header_with(UI.header_titles(tr("Wiki"), _subtitle), [UI.icon_rect("globe", 16, AppTheme.MUTED), _world_opt,
+		UI.icon_rect("eye", 16, AppTheme.MUTED), _view_opt, more, new_btn])
 	# ---- tree
 	_search = UI.search_box(tr("Search pages …"), func(_t: String) -> void: _search_timer.start())
 	_tree = Tree.new()
