@@ -612,6 +612,12 @@ func _show_detail() -> void:
 			rt.text = "[color=#%s]%s[/color]" % [AppTheme.MUTED.to_html(false), I18n.t("The stat block is not in the local compendium cache. Sync the source in the compendium.")]
 		else:
 			rt.text = CompRender.bbcode(entry, Compendium.get_source(str(entry.get("source", ""))))
+			var foot := CompRender.attribution_bb(entry)     # a translation pack's attribution (licence requirement)
+			if not foot.is_empty():
+				rt.text += "\n\n" + foot
+				rt.meta_clicked.connect(func(m: Variant) -> void:
+					if str(m).begins_with("http"):
+						UI.open_link(str(m)))
 	_detail.add_child(UI.panel(rt, "Card"))
 	_detail_scroll.scroll_vertical = 0
 

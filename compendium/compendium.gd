@@ -29,9 +29,16 @@ extends Node
 ##          resistances, immunities, vulnerabilities, condition_immunities, init_bonus,
 ##          actions[{name, desc, kind: action|bonus|reaction|legendary}], traits[{name, desc}]),
 ##    body_md: String, license, url, fetched_at}
-## Index row (returned by search, READ-ONLY): {id, source, system, type, name, summary, tags, num, license}.
+## Index row (returned by search, READ-ONLY): {id, source, system, srd, type, name, name_en, translated, summary, tags,
+## num, license}. name = the translated name when a translation pack applies (see below), name_en = the source's name,
+## srd = the source is an SRD (is_srd_source; packs marked srd_only – like the official one – apply to SRD sources only).
 ## Facet tags: "level:3", "school:evocation", "class:wizard", "concentration", "ritual", "type:fey",
 ## "size:small", "cr:1/4", "rarity:rare", "attunement", "category:weapon", "feat:general".
+##
+## Translations (compendium_translations.gd, class CompTranslations): packs in compendium/translations/ put a
+## German name + text over the English entries. Index rows carry the translated name, search() matches both
+## names, get_entry() returns the overlaid entry (opts.original = the source text). Packs come from the app's
+## repository (official-packages/, install_official_translation) or from a file (import_translation).
 
 ## Emitted when sources or cached data changed.
 signal changed
@@ -78,6 +85,7 @@ var _src_rows: Dictionary = {}         # source id -> Array of row dictionaries
 var _src_ids: Dictionary = {}          # source id -> {entry id: row}
 var _rows: Array[Dictionary] = []      # rows of all ENABLED sources, sorted by name
 var _names := PackedStringArray()      # lower-case names parallel to _rows
+var _names_en := PackedStringArray()   # lower-case source names parallel to _rows ("" = same as the name)
 var _buckets: Dictionary = {}          # bucket file path -> {id: entry}
 var _bucket_order: Array[String] = []
 var _queue: Array[String] = []
@@ -85,12 +93,17 @@ var _cancel: Dictionary = {}
 var _fetcher: Callable = Callable()
 var _presets_cache: Array[Dictionary] = []
 var _results: Dictionary = {}          # id -> {ok, cancelled, partial, message} of the last sync
+var _tr_unmatched: Dictionary = {}     # pack id -> unmatched list (cache, cleared on every rebuild)
 
 
 func _ready() -> void:
 	App.workspace_changed.connect(reload)
 	App.language_changed.connect(_rebuild_outdated)
+	App.setting_changed.connect(func(key: String) -> void:
+		if key == CompTranslations.SETTING:
+			refresh_translations())
 	reload()
+
 
 # ================================================================ paths
 
@@ -115,6 +128,7 @@ func reload() -> void:
 	_src_ids.clear()
 	_buckets.clear()
 	_bucket_order.clear()
+	CompTranslations.reload_packs()
 	Store.ensure_dir(_sources_dir())
 	var st: Variant = Store.read_json(_root().path_join("state.json"), {})
 	_state = st if st is Dictionary else {}
@@ -160,19 +174,29 @@ func _load_index(source_id: String) -> void:
 	if idx is Dictionary and int(idx.get("v", 0)) == SCHEMA_VERSION and idx.get("rows") is Array:
 		var system := str(man.get("system", ""))
 		var license := str(man.get("license", ""))
+		var srd := is_srd_source(source_id)
 		for r: Variant in idx["rows"]:
 			if not (r is Array) or (r as Array).size() < 7:
 				continue
 			var row := {
 				"id": "%s:%s:%s" % [source_id, r[1], r[0]],
-				"source": source_id, "system": system, "type": str(r[1]), "name": str(r[2]),
-				"summary": str(r[3]), "tags": r[4] if r[4] is Array else [], "num": float(r[5]),
+				"source": source_id, "system": system, "srd": srd, "type": str(r[1]), "name": str(r[2]), "name_en": str(r[2]),
+				"translated": false, "summary": str(r[3]), "tags": r[4] if r[4] is Array else [], "num": float(r[5]),
 				"license": license, "_b": int(r[6]),
 			}
+			_translate_row(row)
 			rows.append(row)
 			ids[row["id"]] = row
 	_src_rows[source_id] = rows
 	_src_ids[source_id] = ids
+
+
+## Row name from the translation packs (name = translated or source name, translated = true when a pack applies).
+func _translate_row(row: Dictionary) -> void:
+	var en := str(row["name_en"])
+	var t := CompTranslations.translated_name(str(row["system"]), str(row["type"]), en, bool(row.get("srd", false)))
+	row["name"] = t if not t.is_empty() else en
+	row["translated"] = not t.is_empty()
 
 
 func _rebuild() -> void:
@@ -189,9 +213,13 @@ func _rebuild() -> void:
 		return a[0] < b[0] if a[0] != b[0] else str(a[1]["id"]) < str(b[1]["id"]))
 	_rows.clear()
 	_names.resize(keyed.size())
+	_names_en.resize(keyed.size())
 	for i in keyed.size():
 		_rows.append(keyed[i][1])
 		_names[i] = keyed[i][0]
+		var en := str(keyed[i][1]["name_en"]).to_lower()
+		_names_en[i] = en if en != keyed[i][0] else ""
+	_tr_unmatched.clear()
 
 
 func _save_state() -> void:
@@ -200,8 +228,8 @@ func _save_state() -> void:
 
 # ================================================================ query
 
-## Index rows matching text (all words must occur in the name, case-insensitive; names starting
-## with the text come first). types = [] means all. limit <= 0 = unlimited.
+## Index rows matching text (all words must occur in the name – the translated or the source name –,
+## case-insensitive; names starting with the text come first). types = [] means all. limit <= 0 = unlimited.
 ## opts: system (String), source (String), tags (Array, all must match), num_min / num_max (float,
 ##       spell level / CR / rarity rank), favorites (bool), sort ("name" default | "num")
 func search(text: String, types: Array = [], limit: int = 100, opts: Dictionary = {}) -> Array[Dictionary]:
@@ -253,14 +281,10 @@ func search(text: String, types: Array = [], limit: int = 100, opts: Dictionary 
 				break
 			continue
 		var name := _names[i]
-		var hit := true
-		for w in words:
-			if not name.contains(w):
-				hit = false
-				break
-		if not hit:
+		var name_en := _names_en[i]
+		if not _has_words(name, words) and (name_en.is_empty() or not _has_words(name_en, words)):
 			continue
-		if name.begins_with(first):
+		if name.begins_with(first) or (not name_en.is_empty() and name_en.begins_with(first)):
 			head.append(row)
 		else:
 			tail.append(row)
@@ -271,6 +295,13 @@ func search(text: String, types: Array = [], limit: int = 100, opts: Dictionary 
 	if limit > 0 and head.size() > limit:
 		head.resize(limit)
 	return head
+
+
+func _has_words(name: String, words: PackedStringArray) -> bool:
+	for w in words:
+		if not name.contains(w):
+			return false
+	return true
 
 
 ## Number of cached entries of enabled sources. opts: system, source.
@@ -316,8 +347,11 @@ func get_row(id: String) -> Dictionary:
 	return (_src_ids.get(parts[0], {}) as Dictionary).get(id, {})
 
 
-## Full normalized entry ({} if unknown / not cached). Returns a copy.
-func get_entry(id: String) -> Dictionary:
+## Full normalized entry ({} if unknown / not cached). Returns a copy. With a translation pack the entry
+## comes translated (CompTranslations.apply: name, name_en, body_md, data.traits / data.actions, tr).
+## opts: original (bool) = the untranslated source entry; cid (String) = campaign for distance units
+## ("" = the current one, CompTranslations.NO_CAMPAIGN = feet).
+func get_entry(id: String, opts: Dictionary = {}) -> Dictionary:
 	var row := get_row(id)
 	if row.is_empty():
 		return {}
@@ -329,7 +363,41 @@ func get_entry(id: String) -> Dictionary:
 		while _bucket_order.size() > 24:
 			_buckets.erase(_bucket_order.pop_front())
 	var e: Variant = (_buckets[path] as Dictionary).get(id)
-	return (e as Dictionary).duplicate(true) if e is Dictionary else {}
+	if not (e is Dictionary):
+		return {}
+	var out := (e as Dictionary).duplicate(true)
+	if bool(opts.get("original", false)) or not bool(row.get("translated", false)):
+		return out
+	return CompTranslations.apply(out, str(row["system"]), str(opts.get("cid", "")), bool(row.get("srd", false)))
+
+
+## True when a translation pack applies to this entry.
+func is_translated(id: String) -> bool:
+	return bool(get_row(id).get("translated", false))
+
+
+## Pack id + version of the translation that applies to an entry ("" if none); changes when the pack
+## is switched, updated or removed (the view re-shows the entry then).
+func translation_stamp(id: String) -> String:
+	var row := get_row(id)
+	if not bool(row.get("translated", false)):
+		return ""
+	return CompTranslations.stamp(str(row["system"]), str(row["type"]), str(row["name_en"]), bool(row.get("srd", false)))
+
+
+## True when a source holds SRD content (translation packs marked srd_only apply to such sources only):
+## its manifest says so ("srd": true / false), else the shipped preset of the same id does
+## (SRD 5.1 / 5.2 presets: yes; Tome of Beasts, Level Up …: no). Custom sources: no unless "srd": true.
+func is_srd_source(source_id: String) -> bool:
+	var m: Dictionary = _manifests.get(source_id, {})
+	if m.has("srd"):
+		return bool(m["srd"])
+	if _presets_cache.is_empty():
+		presets()
+	for p in _presets_cache:
+		if str(p.get("id", "")) == source_id:
+			return bool(p.get("srd", false))
+	return false
 
 
 ## Convert a monster entry to a Model.creature() document (for the library / encounters).
@@ -398,6 +466,13 @@ func to_creature(entry: Dictionary) -> Dictionary:
 	var src := get_source(str(entry.get("source", "")))
 	if not src.is_empty():
 		notes.append("*%s*" % (tr("Source: %s (%s)") % [src.get("name", ""), src.get("license", "")]))
+	var trd: Dictionary = entry["tr"] if entry.get("tr") is Dictionary else {}
+	if not trd.is_empty():
+		# the translation pack's licence (CC BY …) asks for its attribution wherever its text goes: the notes are
+		# stored with library creatures and shown on tokens
+		notes.append("*%s*" % (tr("Translation: %s (%s)") % [trd.get("pack_name", ""), trd.get("license", "")]).replace("*", ""))
+		if not str(trd.get("attribution", "")).strip_edges().is_empty():
+			notes.append("*%s*" % str(trd["attribution"]).strip_edges().replace("\n", " ").replace("*", ""))
 	c["notes"] = "\n\n".join(notes)
 	c["token_size"] = {"tiny": 0.5, "large": 2.0, "huge": 3.0, "gargantuan": 4.0}.get(str(c["size"]).to_lower(), 1.0)
 	c["compendium_id"] = str(entry.get("id", ""))
@@ -414,6 +489,7 @@ func library_item_for(entry_id: String) -> String:
 	var row := get_row(entry_id)
 	var legacy_src := "compendium:" + str(row.get("source", ""))
 	var want_name := str(row.get("name", "")).to_lower()
+	var want_en := str(row.get("name_en", want_name)).to_lower()   # items made before a translation pack
 	var best := ""
 	var best_rank := ""
 	var fallback := ""
@@ -422,13 +498,15 @@ func library_item_for(entry_id: String) -> String:
 		var cid := str((meta as Dictionary).get("compendium_id", "")) if meta is Dictionary else ""
 		if cid == entry_id:
 			# several copies (add_to_library duplicate): the one still named like the entry, then the oldest
-			var rank := ("0" if str(it.get("name", "")).to_lower() == want_name else "1") + str(it.get("created", ""))
+			var nm := str(it.get("name", "")).to_lower()
+			var rank := ("0" if nm == want_name or nm == want_en else "1") + str(it.get("created", ""))
 			if best.is_empty() or rank < best_rank:
 				best = str(it["id"])
 				best_rank = rank
 		elif fallback.is_empty() and cid.is_empty() and not row.is_empty():
 			var src: Variant = it.get("source", {})
-			if src is Dictionary and str((src as Dictionary).get("source_id", "")) == legacy_src and str(it.get("name", "")).to_lower() == want_name:
+			var nm2 := str(it.get("name", "")).to_lower()
+			if src is Dictionary and str((src as Dictionary).get("source_id", "")) == legacy_src and (nm2 == want_name or nm2 == want_en):
 				fallback = str(it["id"])
 	return best if not best.is_empty() else fallback
 
@@ -442,7 +520,7 @@ func add_to_library(entry_id: String, opts: Dictionary = {}) -> Dictionary:
 		var existing := library_item_for(entry_id)
 		if not existing.is_empty():
 			return _library().call("get_item", existing)
-	var e := get_entry(entry_id)
+	var e := get_entry(entry_id, {"cid": CompTranslations.NO_CAMPAIGN})   # stored: plain feet, not one campaign's units
 	var lib := _library()
 	if e.is_empty() or str(e.get("type", "")) != "monster" or lib == null or not lib.has_method("create_item"):
 		return {}
@@ -459,13 +537,25 @@ func add_to_library(entry_id: String, opts: Dictionary = {}) -> Dictionary:
 	var doc := to_creature(e)
 	var name := str(opts.get("name", e["name"]))
 	doc["name"] = name
+	var attribution := str(src.get("attribution", ""))
+	var license := str(src.get("license", e.get("license", "")))
+	var trd: Dictionary = e["tr"] if e.get("tr") is Dictionary else {}
+	if not trd.is_empty():
+		# a translated creature carries the translation pack's licence and attribution as well
+		var ta := str(trd.get("attribution", "")).strip_edges()
+		if ta.is_empty():
+			ta = tr("Translation: %s (%s)") % [trd.get("pack_name", ""), trd.get("license", "")]
+		attribution = (attribution + "\n\n" if not attribution.is_empty() else "") + ta
+		var tl := str(trd.get("license", ""))
+		if not tl.is_empty() and tl != license:
+			license = (license + " / " if not license.is_empty() else "") + tl
 	var item: Variant = lib.call("create_item", "creature", name, {
 		"doc": doc,
 		"tags": tags,
 		"meta": {"compendium_id": entry_id},
 		"source": {
 			"source_id": "compendium:" + str(e.get("source", "")), "page_url": str(e.get("url", "")),
-			"author": "", "license": str(src.get("license", e.get("license", ""))), "attribution": str(src.get("attribution", "")),
+			"author": "", "license": license, "attribution": attribution,
 		},
 	})
 	return item if item is Dictionary else {}
@@ -1295,3 +1385,136 @@ static func _normalize_source(src: Dictionary, dir: String, fetched_at: int, can
 		if not written.has(fn):
 			DirAccess.remove_absolute(entries_dir.path_join(fn))
 	return {"ok": true, "error": "", "count": rows.size(), "counts": counts, "lang": lang}
+
+# ================================================================ translation packs
+
+## Re-apply the translation packs to the index (after a pack or the global switch changed). Emits changed.
+func refresh_translations() -> void:
+	for sid: String in _src_rows:
+		for row: Dictionary in _src_rows[sid]:
+			_translate_row(row)
+	_rebuild()
+	changed.emit()
+
+
+## Installed packs: CompTranslations.packs() headers plus has_source (an installed source of one of the pack's
+## systems has entries; SRD sources only for srd_only packs).
+func translations() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for h in CompTranslations.packs():
+		h["has_source"] = has_source_for(h["systems"], bool(h.get("srd_only", false)))
+		out.append(h)
+	return out
+
+
+## True if an installed, enabled source of one of these systems has entries. srd_only: SRD sources only.
+## (Translations work on the enabled sources only: a switched-off source does not count.)
+func has_source_for(systems: Array, srd_only: bool = false) -> bool:
+	for id: String in _manifests:
+		if systems.has(str(_manifests[id].get("system", ""))) and bool(_manifests[id].get("enabled", true)) \
+				and not (_src_rows.get(id, []) as Array).is_empty() and (not srd_only or is_srd_source(id)):
+			return true
+	return false
+
+
+## An installed source of one of these systems that has entries but is switched off ("" if none) – the
+## missing-source hint offers to switch it on. srd_only: SRD sources only.
+func disabled_source_for(systems: Array, srd_only: bool = false) -> String:
+	for id: String in _manifests:
+		if systems.has(str(_manifests[id].get("system", ""))) and not bool(_manifests[id].get("enabled", true)) \
+				and not (_src_rows.get(id, []) as Array).is_empty() and (not srd_only or is_srd_source(id)):
+			return id
+	return ""
+
+
+## The shipped preset that provides content for a translation pack of this system ("" if none):
+## SRD 5.2 (Open5e) for "dnd5e-2024", SRD 5.1 (Open5e) for "dnd5e-2014".
+func preset_for_system(system: String) -> String:
+	var want := str({"dnd5e-2024": "open5e-srd-2024", "dnd5e-2014": "open5e-srd-2014"}.get(system, ""))
+	for p in presets():
+		if str(p["id"]) == want:
+			return want
+	return ""
+
+
+## Entries of a pack that no installed (enabled) English entry finds: [{type, en, name}]. Cached.
+func translation_unmatched(pack_id: String) -> Array:
+	if not _tr_unmatched.has(pack_id):
+		_tr_unmatched[pack_id] = CompTranslations.unmatched(pack_id, _rows)
+	return (_tr_unmatched[pack_id] as Array).duplicate(true)
+
+
+## Translation packs offered in the app's repository (await; OfficialPacks entries of type "compendium_translation")
+## plus {installed: version of the installed pack of that id ("" = not installed; "?" = installed without a version),
+## update: bool (the offer is newer than the installed pack)}. [] = the list could not be loaded.
+func official_translations() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for e: Variant in await OfficialPacks.entries(CompTranslations.OFFICIAL_TYPE):
+		if not (e is Dictionary) or str((e as Dictionary).get("id", "")).is_empty():
+			continue
+		var o: Dictionary = (e as Dictionary).duplicate(true)
+		mark_offer(o)
+		out.append(o)
+	return out
+
+
+## Fill an offer's installed state from the installed packs: installed (version, "?" without one, "" = not
+## installed), update (the offer is newer than the installed official pack) and own (an own pack – provider not
+## "official" – uses the offer's id: installing the offer replaces it, so ask first).
+func mark_offer(o: Dictionary) -> void:
+	var have := CompTranslations.get_pack(str(o.get("id", "")).to_lower())
+	var ver := str(have.get("version", "")) if not have.is_empty() else ""
+	var own := not have.is_empty() and str(have.get("provider", "")) != "official"
+	o["installed"] = ("?" if ver.is_empty() else ver) if not have.is_empty() else ""
+	o["own"] = own
+	o["update"] = not have.is_empty() and not own and OfficialPacks.is_newer(str(o.get("version", "")), ver)
+
+
+## Download a pack offered in the app's repository and install it (await). The download is checked against the
+## sha256 of the index (OfficialPacks.download). -> {ok, id, error (translated), replaced}
+func install_official_translation(entry: Dictionary) -> Dictionary:
+	var d: Dictionary = await OfficialPacks.download(entry)
+	if not bool(d.get("ok", false)):
+		return {"ok": false, "id": "", "error": I18n.t(str(d.get("error", ""))), "replaced": false}
+	var r := import_translation(str(d["path"]), "official")
+	DirAccess.remove_absolute(str(d["path"]))
+	return r
+
+
+## Install a translation pack from a JSON file (pack format, see compendium_translations.gd); keeps its "version".
+## origin: "file" (picked by the user) | "official" (downloaded from the app's repository).
+## Returns {ok, id, error (translated), replaced (bool: a pack with this id existed)}.
+func import_translation(path: String, origin: String = "file") -> Dictionary:
+	var r := CompTranslations.install_file(path, origin)
+	if not bool(r["ok"]):
+		return {"ok": false, "id": str(r["id"]), "error": I18n.t(str(r["error"])), "replaced": bool(r["replaced"])}
+	_tr_after_install(str(r["id"]))
+	return {"ok": true, "id": str(r["id"]), "error": "", "replaced": bool(r["replaced"])}
+
+
+## Delete a pack. Returns "" or a translated error.
+func remove_translation(pack_id: String) -> String:
+	var err := CompTranslations.remove_pack(pack_id)
+	refresh_translations()
+	return I18n.t(err) if not err.is_empty() else ""
+
+
+## Switch one pack on or off. Returns "" or a translated error.
+func set_translation_enabled(pack_id: String, on: bool) -> String:
+	var err := CompTranslations.set_enabled(pack_id, on)
+	refresh_translations()
+	return I18n.t(err) if not err.is_empty() else ""
+
+
+## After a pack was saved: re-translate the index, record the unmatched entries. Returns [entries, unmatched].
+func _tr_after_install(id: String) -> Array:
+	refresh_translations()
+	var total := 0
+	for v: Variant in (CompTranslations.get_pack(id).get("counts", {}) as Dictionary).values():
+		total += int(v)
+	var pack := CompTranslations.packs().filter(func(h: Dictionary) -> bool: return str(h["id"]) == id)
+	if pack.is_empty() or not has_source_for((pack[0] as Dictionary)["systems"], bool((pack[0] as Dictionary).get("srd_only", false))):
+		return [total, 0]
+	var un := translation_unmatched(id)
+	CompTranslations.set_unmatched(id, un)
+	return [total, un.size()]

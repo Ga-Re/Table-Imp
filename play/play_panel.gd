@@ -214,7 +214,9 @@ static func stat_block_md(creature_id: String, compendium_id: String, character_
 		if not entry.is_empty():
 			var render: Variant = load("res://compendium/compendium_render.gd")
 			if render is GDScript and (render as GDScript).has_method("markdown"):
-				return str((render as GDScript).call("markdown", entry))
+				# a translated entry carries its translation pack's attribution (licence requirement)
+				var foot := str((render as GDScript).call("attribution_md", entry))
+				return str((render as GDScript).call("markdown", entry)) + ("\n\n---\n\n" + foot if not foot.is_empty() else "")
 			return str(entry.get("body_md", entry.get("summary", "")))
 	return ""
 

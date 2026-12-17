@@ -1090,7 +1090,8 @@ static func magic_items(rarity: String, categories: Array = [], source: String =
 					cat = str(t).substr(9).to_lower()
 			if not categories.is_empty() and not _cat_match(cat, categories):
 				continue
-			var nm := str(row.get("name", ""))
+			# the source's (English) name: German names come from GenItems, not from a compendium translation pack
+			var nm := str(row.get("name_en", row.get("name", "")))
 			var ce := {"name": nm, "rarity": rarity, "category": cat, "consumable": is_consumable(nm, cat),
 				"id": str(row.get("id", "")), "source": "compendium", "source_id": str(row.get("source", ""))}
 			# gengap-fix (wave 8): SRD 5.2.1 value overrides (Spell Scrolls) of the same bundled item

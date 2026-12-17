@@ -333,7 +333,7 @@ static func known_names() -> Array[Dictionary]:
 	if comp != null and comp.has_method("search"):
 		for row: Dictionary in comp.call("search", "", ["magic_item"], 0, {}):
 			if str(row.get("system", "")) in GenEngine.MAGIC_SYSTEMS:
-				_add_known(out, seen, str(row.get("name", "")), str(row.get("source", "")))
+				_add_known(out, seen, str(row.get("name_en", row.get("name", ""))), str(row.get("source", "")))   # English: translation packs aside
 	for k: String in _overrides_raw:
 		_add_known(out, seen, k, "own")
 	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a["name"]).naturalnocasecmp_to(str(b["name"])) < 0)

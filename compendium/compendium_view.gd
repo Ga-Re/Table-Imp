@@ -1,11 +1,12 @@
 extends Control
 ## View "compendium": browse the cached rules compendium (spells, monsters, species, classes ...)
 ## of all attached sources, with type tabs, quick filters and dedicated detail renderers, plus the
-## source manager (installed sources, preset gallery, custom sources).
+## source manager (installed sources, translation packs, preset gallery, custom sources).
 ## Navigation args: {entry_id} | {query, type} | {tab = "sources"}.
 
 const Render := preload("res://compendium/compendium_render.gd")
 const Norm := preload("res://compendium/compendium_normalize.gd")
+const TrDialog := preload("res://compendium/comp_tr_dialog.gd")
 
 const MAX_ROWS := 6000
 const RECOMMENDED := "open5e-srd-2024"
@@ -17,8 +18,8 @@ const CR_STEPS := [["0", 0.0], ["1/8", 0.125], ["1/4", 0.25], ["1/2", 0.5], ["1"
 ## English catalog keys, translated at display (I18n.t).
 const TYPE_SHORT := {"magic_item": "Magic items##short", "item": "Equipment"}
 const SIZE_RANK := {"tiny": 1, "small": 2, "medium": 3, "large": 4, "huge": 5, "gargantuan": 6}
-const DE_LOOKUP_URL := "https://www.dnddeutsch.de/tools/json.php?apiv=0.7&o=dict&mi=on&mo=on&sp=on&it=on&misc=on&s="
-const DE_HOME := "https://www.dnddeutsch.de"
+## Unmatched entries listed in a pack card at most.
+const UNMATCHED_LIMIT := 400
 const LABEL_W := 150                 # label column of the custom source form
 ## Languages of source content: [English name (catalog key), code]. Other codes show upper-case.
 const CONTENT_LANGUAGES := [["English", "en"], ["German", "de"], ["French", "fr"], ["Spanish", "es"], ["Italian", "it"],
@@ -41,9 +42,12 @@ var _list_dirty := true
 var _struct_dirty := true
 var _sources_dirty := true
 var _pending_args: Dictionary = {}
-var _de_names: Dictionary = {}        # entry id -> {text, backlink} (session only, never persisted)
 var _lib_items: Dictionary = {}       # entry id -> library item id created in this session
 var _src_widgets: Dictionary = {}     # source id -> {bar: ProgressBar, label: Label}
+var _tr_offers: Array[Dictionary] = []  # official translation packs of the repository (for "Update" on installed cards)
+var _tr_offers_asked := false         # the repository was asked (or is being asked); reset when it could not be read
+var _show_original: Dictionary = {}   # entry id -> true: show the untranslated text (session only)
+var _entry_sig := ""                 # translation state the shown entry was built with (see _entry_signature)
 
 # ---- nodes
 var _tabs: AppTabs
@@ -70,15 +74,15 @@ var _title: Label
 var _subtitle: Label
 var _fav_btn: Button
 var _actions: HFlowContainer
-var _de_line: RichTextLabel
 var _text: RichTextLabel
 var _detail_scroll: ScrollContainer
 var _stat_head: VBoxContainer          # monster value tiles + ability row (real controls)
 var _attribution: Label
+var _tr_line: Label                   # translated entry: "Translation: <pack> (<licence>)", never cut off
+var _tr_attribution: Label            # translated entry: the pack's attribution (two lines, whole text in the tooltip)
 var _sync_bar: PanelContainer
 var _sync_fold: Collapsible            # animated wrapper of the sync bar
 var _filter_fold: Collapsible          # animated wrapper of the quick filter row
-var _de_fold: Collapsible              # animated wrapper of the German name line
 var _sync_label: Label
 var _sync_progress: ProgressBar
 var _search_timer: Timer
@@ -120,6 +124,9 @@ func _ready() -> void:
 	Compendium.changed.connect(_on_compendium_changed)
 	Compendium.sync_progress.connect(_on_sync_progress)
 	Compendium.sync_finished.connect(_on_sync_finished)
+	App.setting_changed.connect(func(key: String) -> void:
+		if key == "campaigns_selection":       # distances of a translated entry follow the campaign's units
+			_refresh_if_needed.call_deferred())
 	visibility_changed.connect(_refresh_if_needed)
 	_refresh_if_needed()
 
@@ -147,6 +154,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 # ================================================================ refresh plumbing
 
 func _on_compendium_changed() -> void:
+	# a translation pack was switched / added / updated / removed: show the selected entry again
+	_drop_stale_entry()
 	_struct_dirty = true
 	_list_dirty = true
 	_sources_dirty = true
@@ -157,6 +166,8 @@ func _refresh_if_needed() -> void:
 	if not is_visible_in_tree():
 		return
 	_update_mode()
+	if _browse.visible and _drop_stale_entry() and not _list_dirty and not _struct_dirty:
+		_show_entry(_selected_id)          # e.g. another campaign (units) while the view was hidden
 	if _sources_panel.visible and _sources_dirty:
 		_sources_dirty = false
 		_rebuild_sources()
@@ -348,10 +359,6 @@ func _build_browse() -> Control:
 	_fav_btn = UI.icon_button("star", tr("Add to favorites"), _toggle_favorite, 18)
 	_subtitle = UI.muted("")
 	_actions = UI.flow([], 8)
-	_de_line = _rich()
-	_de_line.fit_content = true
-	_de_line.scroll_active = false
-	_de_fold = UI.collapsible(_de_line, false)
 	_text = _rich()
 	_text.selection_enabled = true
 	_text.context_menu_enabled = true
@@ -366,7 +373,21 @@ func _build_browse() -> Control:
 	_attribution.max_lines_visible = 2
 	_attribution.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_attribution.mouse_filter = Control.MOUSE_FILTER_STOP
-	_detail = UI.vbox([UI.hbox([_title, _fav_btn]), _subtitle, _actions, _de_fold, UI.sep(), _detail_scroll, _attribution], 8)
+	_attribution.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	# the translation pack's licence asks for its attribution next to its text: its own lines, so the (long) source
+	# attribution can never push it out of sight
+	_tr_line = UI.label("", "Small")
+	_tr_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tr_line.mouse_filter = Control.MOUSE_FILTER_STOP
+	_tr_line.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	_tr_attribution = UI.label("", "Small")
+	_tr_attribution.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tr_attribution.max_lines_visible = 2
+	_tr_attribution.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_tr_attribution.mouse_filter = Control.MOUSE_FILTER_STOP
+	_tr_attribution.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	var foot := UI.vbox([_tr_line, _tr_attribution, _attribution], 2)
+	_detail = UI.vbox([UI.hbox([_title, _fav_btn]), _subtitle, _actions, UI.sep(), _detail_scroll, foot], 8)
 	_detail.visible = false
 	UI.expand(_detail)
 	var right_stack := UI.vbox([_detail_empty, _detail], 0)
@@ -713,7 +734,8 @@ func _refresh_list() -> void:
 			summary = Compendium.type_label(str(row["type"])) + (" · " + summary if not summary.is_empty() else "")
 		it.set_text(1, summary)
 		it.set_custom_color(1, AppTheme.MUTED)
-		it.set_tooltip_text(0, str(row["name"]))
+		var en := str(row.get("name_en", row["name"]))
+		it.set_tooltip_text(0, str(row["name"]) if en == str(row["name"]) else "%s\n%s" % [row["name"], en])
 		it.set_tooltip_text(1, summary)
 		if id == _selected_id:
 			selected = it
@@ -808,9 +830,29 @@ func _on_tree_mouse(_pos: Vector2, button: int) -> void:
 
 # ================================================================ detail pane
 
+## What the shown entry depends on besides its id: translated or not, original text or not, which pack in
+## which version, and the campaign whose units the distances use.
+func _entry_signature(id: String) -> String:
+	if id.is_empty():
+		return ""
+	var stamp := Compendium.translation_stamp(id)
+	if stamp.is_empty() or _show_original.has(id):
+		return "-" if stamp.is_empty() else "original"
+	return "%s|%s" % [stamp, CompTranslations.current_campaign()]
+
+
+## Forget the shown entry when its translation state changed (the list refresh shows it again). True if dropped.
+func _drop_stale_entry() -> bool:
+	if _selected_id.is_empty() or _entry.is_empty() or _entry_signature(_selected_id) == _entry_sig:
+		return false
+	_entry = {}
+	return true
+
+
 func _show_entry(id: String) -> void:
 	_selected_id = id
-	_entry = Compendium.get_entry(id) if not id.is_empty() else {}
+	_entry = Compendium.get_entry(id, {"original": _show_original.has(id)}) if not id.is_empty() else {}
+	_entry_sig = _entry_signature(id)
 	var has := not _entry.is_empty()
 	_detail.visible = has
 	_detail_empty.visible = not has
@@ -845,10 +887,13 @@ func _show_entry(id: String) -> void:
 	var url := str(_entry.get("url", ""))
 	if url.begins_with("http"):
 		_actions.add_child(UI.button(tr("Source"), "external-link", func() -> void: OS.shell_open(url), "", tr("Open the entry at its source: %s") % url))
-	if str(src.get("language", "en")) != "de":
-		_actions.add_child(UI.button(tr("German name"), "globe", func() -> void: _lookup_german(id), "",
-			tr("Optional online helper: looks up the German name at dnddeutsch.de (not stored).")))
-	_update_de_line()
+	var translated := Compendium.is_translated(id)
+	if translated:
+		var orig := _show_original.has(id)
+		var b := UI.button(language_name(_tr_language(id)) if orig else tr("Original"), "globe", func() -> void: _toggle_original(id), "",
+			tr("Show the translation") if orig else tr("Show the text of the source (English)"))
+		b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		_actions.add_child(b)
 	_build_stat_head()
 	_text.text = Render.bbcode(_entry, src, false)
 	_detail_scroll.scroll_vertical = 0
@@ -857,6 +902,39 @@ func _show_entry(id: String) -> void:
 	_attribution.text = ("%s · %s" % [lic, attr]) if not attr.is_empty() else lic
 	_attribution.tooltip_text = attr
 	_attribution.visible = not _attribution.text.is_empty()
+	# translated entry: pack + licence always in full, the pack's attribution below it (the whole text in the tooltip)
+	var trd := Render.tr_of(_entry)
+	var tl := Render.translation_line(_entry)
+	var ta := str(trd.get("attribution", "")).strip_edges()
+	var tip := tl + ("\n\n" + ta if not ta.is_empty() else "")
+	if not str(trd.get("license_url", "")).is_empty():
+		tip += "\n" + str(trd["license_url"])
+	_tr_line.text = tl
+	_tr_line.tooltip_text = tip
+	_tr_line.visible = not tl.is_empty()
+	_tr_attribution.text = ta.replace("\n", " ")
+	_tr_attribution.tooltip_text = tip
+	_tr_attribution.visible = not tl.is_empty() and not ta.is_empty()
+
+
+## Language of the pack that translates an entry ("" if none).
+func _tr_language(id: String) -> String:
+	var row := Compendium.get_row(id)
+	var hit := CompTranslations.lookup(str(row.get("system", "")), str(row.get("type", "")), str(row.get("name_en", "")))
+	for h in CompTranslations.packs():
+		if str(h["id"]) == str(hit.get("pack", "")):
+			return str(h["language"])
+	return ""
+
+
+## Detail pane: switch between the translation and the source text of an entry (session only).
+func _toggle_original(id: String) -> void:
+	if _show_original.has(id):
+		_show_original.erase(id)
+	else:
+		_show_original[id] = true
+	if id == _selected_id:
+		_show_entry(id)
 
 
 ## Monster head as controls: kind line, value tiles (AC, HP, initiative, CR) and the ability row.
@@ -866,9 +944,10 @@ func _build_stat_head() -> void:
 	if not _stat_head.visible:
 		return
 	var d: Dictionary = _entry.get("data", {}) if _entry.get("data") is Dictionary else {}
-	var mh := Render.monster_head(d)
+	var mh := Render.monster_head(d, _entry)
 	if not str(mh["kind_line"]).is_empty():
 		var kind := UI.label(str(mh["kind_line"]), "Muted")
+		kind.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED     # may be a translation pack's type line (rules text)
 		kind.add_theme_font_override("font", _rich_fonts()["italics_font"])
 		kind.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_stat_head.add_child(kind)
@@ -977,8 +1056,9 @@ func _set_favorite(id: String, on: bool) -> void:
 		it = it.get_next()
 
 
+## Markdown of the entry as shown (translation or original); a translated entry ends with the pack's attribution.
 func _copy_markdown(id: String) -> void:
-	var e := Compendium.get_entry(id)
+	var e := Compendium.get_entry(id, {"original": _show_original.has(id)})
 	if e.is_empty():
 		return
 	DisplayServer.clipboard_set(Render.markdown(e, Compendium.get_source(str(e.get("source", ""))), true))
@@ -1006,61 +1086,6 @@ func _add_to_library(id: String) -> void:
 			_show_entry(id)
 	else:
 		App.toast(tr("“%s” could not be added to the library.") % e["name"], "error")
-
-# ---------------------------------------------------------------- German name lookup (opt-in, online)
-
-func _update_de_line() -> void:
-	var info: Variant = _de_names.get(_selected_id)
-	if info is Dictionary:
-		var link := "[url=%s][color=#%s]%s[/color][/url]" % [info["backlink"], AppTheme.INFO.to_html(false), tr("Translation: dnddeutsch.de")]
-		_de_line.text = "[color=#%s]%s[/color]  ·  %s" % [AppTheme.MUTED.to_html(false), info["text"], link]
-	_de_fold.expanded = info is Dictionary
-
-
-func _lookup_german(id: String) -> void:
-	if not bool(App.get_setting("compendium.dnddeutsch", false)):
-		UI.confirm(self, tr("Look up the German name online?"),
-			tr("This optional helper sends the English name of the entry to dnddeutsch.de and shows the German term used there. The data comes from the 2014 books, is released for non-commercial use with a backlink only, and is not stored in the compendium."),
-			func() -> void:
-				App.set_setting("compendium.dnddeutsch", true)
-				_lookup_german(id), tr("Enable"))
-		return
-	if _de_names.has(id):
-		_update_de_line()
-		return
-	var row := Compendium.get_row(id)
-	if row.is_empty():
-		return
-	var name := str(row["name"])
-	var res: Dictionary = await Http.fetch(DE_LOOKUP_URL + name.uri_encode(), {"timeout": 15.0, "min_interval_ms": 1000})
-	var data: Variant = Http.json(res) if bool(res.get("ok", false)) else null
-	if not (data is Dictionary):
-		App.toast(tr("dnddeutsch.de cannot be reached right now."), "warning")
-		return
-	var backlink := str(data.get("backlink", DE_HOME))
-	if not backlink.begins_with("http"):
-		backlink = DE_HOME
-	var best := ""
-	var page := ""
-	var results: Variant = data.get("result", [])
-	if results is Array:
-		for r: Variant in results:
-			if not (r is Dictionary) or str(r.get("name_de", "")).is_empty():
-				continue
-			if str(r.get("name_en", "")).to_lower() == name.to_lower():
-				best = str(r["name_de"])
-				var sd: Variant = r.get("src_de")
-				if sd is Dictionary and not str(sd.get("book", "")).is_empty():
-					page = (tr("%s p. %s") % [sd["book"], sd["p"]]) if not str(sd.get("p", "")).is_empty() else str(sd["book"])
-				break
-	var text := ""
-	if best.is_empty():
-		text = tr("No German name found for “%s”") % name.replace("[", "(")
-	else:
-		text = tr("German: [b]%s[/b]%s") % [best.replace("[", "("), (" (%s)" % page.replace("[", "(")) if not page.is_empty() else ""]
-	_de_names[id] = {"text": text, "backlink": backlink}
-	if id == _selected_id:
-		_update_de_line()
 
 # ================================================================ sync bar
 
@@ -1268,13 +1293,14 @@ func _rebuild_sources() -> void:
 		_sources_box.add_child(UI.panel(_wrap_label(tr("No source installed yet. Pick a preset below – “SRD 5.2 (Open5e)” is recommended for 5E (2024).")), "Inset"))
 	for s in installed:
 		_sources_box.add_child(_source_card(s))
+	_build_translations()
 
 	_sources_box.add_child(UI.hbox([UI.h2(tr("Add a source")), UI.spacer(),
 		UI.button(tr("Custom source …"), "plus", func() -> void: _custom_dialog({}))]))
 	_sources_box.add_child(_wrap_label(tr("Presets only describe where the content lives. Nothing is downloaded until you click, and then directly from that source; it is stored in your workspace only.")))
 	for p in Compendium.presets():
 		_sources_box.add_child(_preset_card(p))
-	_sources_box.add_child(_wrap_label(tr("German: the official German SRD 5.2.1 exists as a PDF only; there are currently no machine-readable German rules texts. You can add your own translations as a local JSON file via “Custom source”. For single names, the detail view offers the optional online helper “German name”."), "Small"))
+	_sources_box.add_child(_wrap_label(tr("German: the sources above are English. For SRD 5.2 sources (2024) there is the official German translation pack: “Translations” → “More translations …”. For other sources you can install your own translation pack as a JSON file (“Choose file …”)."), "Small"))
 
 
 func _source_card(s: Dictionary) -> Control:
@@ -1348,6 +1374,230 @@ func _source_card(s: Dictionary) -> Control:
 			func() -> void: Compendium.remove_source(id), tr("Remove")), "Flat"))
 	v.add_child(row)
 	return UI.panel(v, "Card")
+
+
+# ---------------------------------------------------------------- translation packs
+
+func _build_translations() -> void:
+	_sources_box.add_child(UI.hbox([UI.h2(tr("Translations")), UI.spacer(),
+		UI.primary(tr("More translations …"), "globe", _open_translation_dialog),
+		UI.button(tr("Choose file …"), "file-text", _pick_translation_file, "", tr("Install your own translation pack (JSON file in the pack format)")),
+		UI.button(tr("Folder"), "folder-open", func() -> void:
+			Store.ensure_dir(CompTranslations.dir())
+			OS.shell_open(CompTranslations.dir()), "Flat", tr("Translation packs are JSON files in your workspace."))]))
+	_sources_box.add_child(_wrap_label(tr("A translation pack lays German names and texts over the English entries; numbers and values stay those of the English source. Install the official pack under “More translations …” or your own pack file; packs are stored in your workspace.")))
+	if not CompTranslations.enabled():
+		var off := _wrap_label(tr("Translations are switched off (Settings → Content). The entries are shown in English."), "Small")
+		off.add_theme_color_override("font_color", AppTheme.WARNING)
+		_sources_box.add_child(off)
+	var packs := Compendium.translations()
+	for h in packs:
+		_sources_box.add_child(_translation_card(h))
+	if packs.is_empty():
+		_sources_box.add_child(UI.panel(_wrap_label(tr("No translation installed yet. Use “More translations …” to install one.")), "Inset"))
+	for f: String in CompTranslations.load_errors():
+		var err := _wrap_label(tr("“%s” could not be read: %s") % [f, I18n.t(str(CompTranslations.load_errors()[f]))], "Small")
+		err.add_theme_color_override("font_color", AppTheme.DANGER)
+		_sources_box.add_child(_plain(err))
+	_ask_tr_offers(packs)
+
+
+## Installed official packs: ask the repository whether a newer version is offered (the card shows "Update").
+## Asked once per view life when the index could be read; after a failure (offline) the next rebuild asks again.
+func _ask_tr_offers(packs: Array[Dictionary]) -> void:
+	if _tr_offers_asked or not packs.any(func(h: Dictionary) -> bool: return str(h.get("provider", "")) == "official"):
+		return
+	_tr_offers_asked = true
+	var offers: Array[Dictionary] = await Compendium.official_translations()
+	if not OfficialPacks.is_loaded():
+		_tr_offers_asked = false
+	_set_tr_offers(offers)
+
+
+## New offers of the repository (from _ask_tr_offers or the "More translations …" dialog): rebuild the cards.
+func _set_tr_offers(offers: Array[Dictionary]) -> void:
+	if offers.is_empty():
+		return
+	_tr_offers = offers
+	_tr_offers_asked = true
+	if is_inside_tree():
+		_sources_dirty = true
+		_refresh_if_needed()
+
+
+## The repository's offer of a pack id ({} if none / not asked).
+func _tr_offer(id: String) -> Dictionary:
+	for o in _tr_offers:
+		if str(o.get("id", "")) == id:
+			return o
+	return {}
+
+
+## Card of an installed pack: name, language, systems, licence, version, counts, the full attribution (links
+## clickable, text selectable), unmatched entries, the missing-source hint, Update / Website / License / Remove.
+func _translation_card(h: Dictionary) -> Control:
+	var id := str(h["id"])
+	var provider := str(h.get("provider", "file"))
+	var systems: Array = h.get("systems", [])
+	var title_flow := UI.flow([_plain(UI.h3(str(h.get("name", id)))), _badge(language_name(str(h.get("language", "de"))))], 8)
+	for sys: Variant in systems:
+		title_flow.add_child(_badge(Compendium.system_label(str(sys)), AppTheme.ACCENT))
+	if not str(h.get("license", "")).is_empty():
+		title_flow.add_child(_plain(_badge(str(h["license"]), AppTheme.SUCCESS)))
+	if provider == "official":
+		title_flow.add_child(_badge(tr("Official"), AppTheme.INFO))
+	title_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var head := UI.hbox([title_flow], 8)
+	var enable := UI.toggle(I18n.t("Enabled##source"), bool(h["enabled"]), func(on: bool) -> void:
+		var e := Compendium.set_translation_enabled(id, on)
+		if not e.is_empty():
+			App.toast(e, "error"))
+	enable.tooltip_text = tr("Switched off, the entries are shown in English again.")
+	enable.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	head.add_child(enable)
+	var v := UI.vbox([head], 6)
+	var status := tr("Version %s") % str(h["version"]) if not str(h.get("version", "")).is_empty() else tr("Updated %s") % _iso_date(str(h.get("updated", "")))
+	var ct := _counts_text(h.get("counts", {}))
+	v.add_child(_wrap_label(status + (" · " + ct if not ct.is_empty() else ""), "Small"))
+	if not bool(h.get("has_source", Compendium.has_source_for(systems, bool(h.get("srd_only", false))))):
+		v.add_child(_missing_source_hint(systems, bool(h.get("srd_only", false))))
+	else:
+		var un := Compendium.translation_unmatched(id)
+		if not un.is_empty():
+			var lines := PackedStringArray()
+			for u: Dictionary in un.slice(0, UNMATCHED_LIMIT):
+				lines.append("%s: %s → %s" % [Compendium.type_label(str(u["type"])), u["en"], u["name"]])
+			if un.size() > UNMATCHED_LIMIT:
+				lines.append("…")
+			var list := _plain(_wrap_label("\n".join(lines), "Small"))
+			v.add_child(UI.fold(tr("%d without an English counterpart") % un.size(), list, false))
+	var attribution := str(h.get("attribution", "")).strip_edges()
+	if not attribution.is_empty():
+		# the whole attribution, readable and selectable, its web addresses clickable (licence requirement)
+		var at := _rich()
+		at.fit_content = true
+		at.scroll_active = false
+		at.selection_enabled = true
+		at.context_menu_enabled = true
+		at.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		at.add_theme_font_size_override("normal_font_size", UI.s(12))
+		at.text = "[color=#%s]%s[/color]" % [AppTheme.MUTED.to_html(false), Render.linked_bb(attribution)]
+		var cap := UI.label(tr("Attribution"), "Small")
+		v.add_child(UI.vbox([cap, at], 2))
+	var row := UI.hbox([], 8)
+	var offer := _tr_offer(id)
+	if provider == "official" and not offer.is_empty() and OfficialPacks.is_newer(str(offer.get("version", "")), str(h.get("version", ""))):
+		row.add_child(UI.primary(tr("Update to %s") % str(offer["version"]), "download", func() -> void: _install_offer(offer)))
+	elif provider != "official":
+		row.add_child(UI.button(tr("Update"), "refresh-cw", _pick_translation_file, "", tr("Replace the pack with a newer file")))
+	if not str(h.get("homepage", "")).is_empty():
+		row.add_child(UI.button(tr("Website"), "external-link", func() -> void: UI.open_link(str(h["homepage"])), "Flat", str(h["homepage"])))
+	row.add_child(UI.button(tr("License"), "info", func() -> void: _license_dialog(h), "Flat"))
+	row.add_child(UI.spacer())
+	row.add_child(UI.button(tr("Remove"), "trash-2", func() -> void:
+		UI.confirm(self, tr("Remove translation?"), tr("“%s” will be deleted from the workspace. The entries are shown in English again.") % h["name"],
+			func() -> void:
+				var e := Compendium.remove_translation(id)
+				if not e.is_empty():
+					App.toast(e, "error"), tr("Remove")), "Flat"))
+	v.add_child(row)
+	return UI.panel(v, "Card")
+
+
+## "For this translation you need a source with SRD 5.2 (2024)." plus a button that adds (or loads) the matching
+## shipped SRD preset.
+func _missing_source_hint(systems: Array, srd_only: bool = false) -> Control:
+	var need := PackedStringArray()
+	var preset := ""
+	for sys: Variant in systems:
+		need.append(TrDialog.system_short(str(sys)))
+		if preset.is_empty():
+			preset = Compendium.preset_for_system(str(sys))
+	var hint := _wrap_label(tr("For this translation you need a source with %s.") % " / ".join(need), "Small")
+	hint.add_theme_color_override("font_color", AppTheme.WARNING)
+	var box := UI.vbox([hint], 4)
+	var off := Compendium.disabled_source_for(systems, srd_only)
+	if not off.is_empty():
+		# the source is there but switched off: translations only work on enabled sources
+		var on := UI.button(tr("Switch on “%s”") % str(Compendium.get_source(off).get("name", off)), "power", func() -> void:
+			Compendium.set_source_enabled(off, true))
+		on.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		on.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		box.add_child(on)
+	elif not preset.is_empty():
+		var installed := not Compendium.get_source(preset).is_empty()
+		var label := tr("Load “%s”") if installed else tr("Add “%s”")
+		var pname := ""
+		for p in Compendium.presets():
+			if str(p["id"]) == preset:
+				pname = tr(str(p.get("name", preset)))
+		var b := UI.button(label % pname, "cloud-download", func() -> void:
+			if installed:
+				_sync(preset)
+			else:
+				_add_preset(preset))
+		b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		box.add_child(b)
+	return box
+
+
+## Local ISO time ("2026-12-17T10:30:00", Store.now_iso) in the style of _date_text.
+func _iso_date(iso: String) -> String:
+	if iso.length() < 16 or iso[4] != "-" or iso[10] != "T":
+		return iso
+	if I18n.language == "de":
+		return "%s.%s.%s %s" % [iso.substr(8, 2), iso.substr(5, 2), iso.substr(0, 4), iso.substr(11, 5)]
+	return "%s %s" % [iso.substr(0, 10), iso.substr(11, 5)]
+
+
+## "More translations …": the packs of the app's repository (and "Choose file …").
+func _open_translation_dialog() -> void:
+	var box: Control = TrDialog.new()
+	box.set("on_pick_file", _pick_translation_file)
+	box.connect("offers_loaded", _set_tr_offers)     # installed cards learn of updates the dialog found
+	UI.dialog(self, tr("Translations"), box, Callable(), tr("Close"), 720, 560)
+	box.call_deferred("load_offers")
+
+
+## Update an installed official pack from its card.
+func _install_offer(offer: Dictionary) -> void:
+	App.toast(tr("Downloading “%s” …") % str(offer.get("title", offer.get("id", ""))), "info")
+	var r: Dictionary = await Compendium.install_official_translation(offer)
+	if bool(r["ok"]):
+		App.toast(tr("Translation “%s” installed.") % str(CompTranslations.get_pack(str(r["id"])).get("name", r["id"])), "success")
+	else:
+		App.toast(str(r["error"]), "error")
+
+
+## "Choose file …": pick an own pack file and install it. owner: the node whose window hosts the file picker, the
+## replace question and the error (the "More translations …" dialog passes itself: a window can have only one
+## exclusive child, so these must not open on the main window while that dialog is up). null = this view.
+func _pick_translation_file(owner: Node = null) -> void:
+	var host: Node = owner if owner != null and is_instance_valid(owner) else self
+	UI.pick_file(host, func(path: String) -> void: _install_picked(path, host),
+		"open", ["*.json;" + tr("JSON files")], tr("Choose a translation pack"))
+
+
+## A picked pack file: ask before it replaces an installed pack of the same id, then install it.
+func _install_picked(path: String, host: Node = null) -> void:
+	var h: Node = host if host != null and is_instance_valid(host) else self
+	var data: Variant = CompTranslations.read_file(path)
+	var id := str((data as Dictionary).get("id", "")).to_lower() if data is Dictionary else ""
+	if not id.is_empty() and not CompTranslations.get_pack(id).is_empty():
+		UI.confirm(h, tr("Replace translation?"), tr("A translation pack with the id “%s” is installed already. Replace it with this file?") % id,
+			func() -> void: _import_translation(path, h), tr("Replace"))
+		return
+	_import_translation(path, h)
+
+
+## Install an own pack file; a broken file says what is wrong with it (in a window of host).
+func _import_translation(path: String, host: Node = null) -> void:
+	var r := Compendium.import_translation(path)
+	if bool(r["ok"]):
+		App.toast(tr("Translation “%s” installed.") % str(CompTranslations.get_pack(str(r["id"])).get("name", r["id"])), "success")
+	else:
+		var h: Node = host if host != null and is_instance_valid(host) else self
+		UI.alert(h, tr("Choose a translation pack"), tr("“%s” could not be read: %s") % [path.get_file(), str(r["error"])])
 
 
 func _renormalize(id: String) -> void:

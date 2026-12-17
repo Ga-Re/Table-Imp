@@ -3,6 +3,7 @@
 	"name": "SRD 5.1 (Open5e)",
 	"order": 3,
 	"system": "dnd5e-2014",
+	"srd": true,
 	"language": "en",
 	"version": 1,
 	"description": "The older SRD 5.1 for groups playing by the 2014 5E rules. Content is in English.",

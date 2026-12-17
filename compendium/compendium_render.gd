@@ -4,6 +4,9 @@ extends RefCounted
 ## Dedicated layouts: spell card, monster stat block, class / subclass / species pages, feats,
 ## backgrounds, items; everything else falls back to a key/value table + the markdown body.
 ## Pure static, no scene tree. Labels are translated (I18n.t), rules text stays in the source language.
+## Translated entries (Compendium.get_entry with a translation pack, key "tr"): the pack's type line and
+## facts replace the fact list of non-monsters; monsters keep their stat block (values from the source)
+## with the translated traits / actions and the pack's type line.
 
 const Norm := preload("res://compendium/compendium_normalize.gd")
 const Map := preload("res://compendium/compendium_map.gd")
@@ -34,6 +37,8 @@ const TILE_LABELS := {
 }
 
 
+static var _url_re: RegEx   # web addresses in attributions (linked_bb)
+
 ## Markdown page of an entry. `source` = Compendium.get_source(entry.source) (may be {}).
 ## with_title adds a "# Name" heading and a source/attribution footer (clipboard export).
 static func markdown(entry: Dictionary, source: Dictionary = {}, with_title: bool = false) -> String:
@@ -44,7 +49,11 @@ static func markdown(entry: Dictionary, source: Dictionary = {}, with_title: boo
 	if with_title:
 		parts.append("# " + str(entry.get("name", "")))
 	var body := ""
-	match str(entry.get("type", "")):
+	var trd := tr_of(entry)
+	var tr_facts: Array = trd.get("facts", []) if trd.get("facts") is Array else []
+	match "translated" if not tr_facts.is_empty() and str(entry.get("type", "")) != "monster" else str(entry.get("type", "")):
+		"translated":
+			body = _translated(entry, trd)
 		"spell":
 			body = _spell(entry, d)
 		"monster":
@@ -80,7 +89,88 @@ static func markdown(entry: Dictionary, source: Dictionary = {}, with_title: boo
 			parts.append("---\n*%s*" % " · ".join(foot))
 		if not str(source.get("attribution", "")).is_empty():
 			parts.append("*%s*" % str(source["attribution"]).replace("\n", " ").replace("*", ""))
+		if not trd.is_empty():
+			parts.append(attribution_md(entry))
 	return "\n\n".join(parts).strip_edges()
+
+
+## The translation part of an entry ({} when it is not translated).
+static func tr_of(entry: Dictionary) -> Dictionary:
+	return entry["tr"] if entry.get("tr") is Dictionary else {}
+
+
+## Short translation line of a translated entry ("" if it is not translated): "Translation: <pack> (<licence>)".
+static func translation_line(entry: Dictionary) -> String:
+	var trd := tr_of(entry)
+	if trd.is_empty():
+		return ""
+	return I18n.t("Translation: %s (%s)") % [trd.get("pack_name", ""), trd.get("license", "")]
+
+
+## Translation footer of a translated entry as Markdown ("" if it is not translated): pack name, licence and the
+## entry's address, then the pack's whole attribution. The pack's licence (e.g. CC BY 4.0) asks for it wherever
+## its text is shown or goes (detail pane, link windows, stat blocks, the Markdown copy).
+static func attribution_md(entry: Dictionary) -> String:
+	var trd := tr_of(entry)
+	if trd.is_empty():
+		return ""
+	var tl := translation_line(entry)
+	if not str(trd.get("url", "")).is_empty():
+		tl += " · " + str(trd["url"])
+	var parts := PackedStringArray(["*%s*" % tl.replace("*", "")])
+	var ta := str(trd.get("attribution", "")).strip_edges()
+	if not ta.is_empty():
+		parts.append("*%s*" % ta.replace("\n", " ").replace("*", ""))
+	return "\n\n".join(parts)
+
+
+## The translation footer as BBCode for a RichTextLabel ("" if not translated): muted, web addresses as links.
+static func attribution_bb(entry: Dictionary) -> String:
+	var trd := tr_of(entry)
+	if trd.is_empty():
+		return ""
+	var lines := PackedStringArray([linked_bb(translation_line(entry))])
+	var ta := str(trd.get("attribution", "")).strip_edges()
+	if not ta.is_empty():
+		lines.append(linked_bb(ta.replace("\n", " ")))
+	return "[color=#%s]%s[/color]" % [AppTheme.MUTED.to_html(false), "\n".join(lines)]
+
+
+## BBCode of a plain text (a licence attribution) with its web addresses as links: "[" is escaped, every http(s)
+## address becomes [url]; a full stop, comma or bracket right after an address stays outside the link.
+static func linked_bb(text: String) -> String:
+	if _url_re == null:
+		_url_re = RegEx.create_from_string("https?://[^\\s<>\"“”„‚‘’»«\\[\\]]+")
+	var out := ""
+	var pos := 0
+	for m in _url_re.search_all(text):
+		var url := m.get_string()
+		var tail := ""
+		while not url.is_empty() and ".,;:!?)".contains(url.right(1)):
+			tail = url.right(1) + tail
+			url = url.left(-1)
+		out += text.substr(pos, m.get_start() - pos).replace("[", "[lb]")
+		out += "[url=%s][color=#%s]%s[/color][/url]" % [url, AppTheme.INFO.to_html(false), url] + tail.replace("[", "[lb]")
+		pos = m.get_end()
+	return out + text.substr(pos).replace("[", "[lb]")
+
+
+## Page of a translated entry: the pack's type line, its facts (label / value pairs) and the translated text.
+static func _translated(entry: Dictionary, trd: Dictionary) -> String:
+	var lines := PackedStringArray()
+	if not str(trd.get("subtitle", "")).is_empty():
+		lines.append("*%s*" % str(trd["subtitle"]).replace("*", ""))
+		lines.append("")
+	for f: Variant in trd.get("facts", []):
+		if f is Array and (f as Array).size() >= 2 and not str(f[1]).strip_edges().is_empty():
+			lines.append("**%s:** %s" % [str(f[0]).trim_suffix(":"), str(f[1]).replace("\n", " ").strip_edges()])
+	var body := str(entry.get("body_md", ""))
+	if not body.is_empty():
+		lines.append("")
+		lines.append("---")
+		lines.append("")
+		lines.append(body)
+	return "\n".join(lines).strip_edges()
 
 
 ## One-line subtitle for the detail header: "Spell · SRD 5.2 (Open5e)".
@@ -181,6 +271,8 @@ static func _monster(entry: Dictionary, d: Dictionary) -> String:
 	var head := st
 	if not align.is_empty():
 		head += (", " if not head.is_empty() else "") + align
+	if not str(tr_of(entry).get("subtitle", "")).is_empty():
+		head = str(tr_of(entry)["subtitle"])
 	if not head.is_empty():
 		lines.append("*%s*" % head)
 		lines.append("")
@@ -507,11 +599,14 @@ static func _named_bb(lines: PackedStringArray, el: Dictionary, first: bool, who
 ## Head values of a monster stat block:
 ## {kind_line, tiles: [{key, caption, short, value, detail}], abilities: [{label, score, mod, save, proficient}], with_saves}.
 ## Tile keys: ac | hp | init | perception | cr | level; caption / short are translated.
-static func monster_head(d: Dictionary) -> Dictionary:
+## entry (optional): a translated entry's type line ("tr.subtitle") replaces the kind line.
+static func monster_head(d: Dictionary, entry: Dictionary = {}) -> Dictionary:
 	var head := Norm.size_type_label(str(d.get("size", "")), str(d.get("type", "")))
 	var align := str(d.get("alignment", ""))
 	if not align.is_empty():
 		head += (", " if not head.is_empty() else "") + align
+	if not str(tr_of(entry).get("subtitle", "")).is_empty():
+		head = str(tr_of(entry)["subtitle"])
 	var tiles: Array[Dictionary] = []
 	tiles.append(_tile_info("ac", "%d" % Store.i(d.get("ac", 10)), str(d.get("ac_detail", ""))))
 	tiles.append(_tile_info("hp", "%d" % Store.i(d.get("hp", 0)), str(d.get("hit_dice", ""))))
@@ -543,7 +638,7 @@ static func _tile_info(key: String, value: String, detail: String = "") -> Dicti
 static func _monster_bb(entry: Dictionary, d: Dictionary, with_head: bool = true) -> String:
 	var k := UI.scale
 	var lines := PackedStringArray()
-	var mh := monster_head(d)
+	var mh := monster_head(d, entry)
 	var who := str(entry.get("name", ""))   # dice (wave 7): roll labels
 	if with_head:
 		if not str(mh["kind_line"]).is_empty():

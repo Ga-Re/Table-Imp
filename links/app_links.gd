@@ -66,7 +66,8 @@ static func search(text: String, cid: String = "", limit: int = 24) -> Array:
 	var out: Array = []
 	var add := func(kind: String, id: String, title: String, sub: String) -> void:
 		var t := title.strip_edges()
-		if t.is_empty() or (not q.is_empty() and not _fits(t, q)):
+		# compendium hits are filtered by Compendium.search already (it also matches the English name of a translated entry)
+		if t.is_empty() or (not q.is_empty() and kind != "cmp" and not _fits(t, q)):
 			return
 		var h := href(kind, id) if kind != "note" else "note:" + t
 		out.append({"href": h, "title": t, "kind": kind, "icon": kind_icon(kind), "sub": sub, "md": "[[%s]]" % t if kind == "note" else "[%s](%s)" % [t.replace("]", ")"), h],
@@ -168,8 +169,13 @@ static func resolve(meta: String) -> Dictionary:
 			var e := Compendium.get_entry(id)
 			if not e.is_empty():
 				out.merge({"exists": true, "title": str(e.get("name", "")), "sub": Compendium.type_label(str(e.get("type", ""))), "go": App.navigate.bind("compendium", {"entry_id": id})}, true)
-				out["md"] = (load("res://compendium/compendium_render.gd") as GDScript).call("markdown", e, Compendium.get_source(str(e.get("source", ""))), false)
+				var render := load("res://compendium/compendium_render.gd") as GDScript
+				out["md"] = render.call("markdown", e, Compendium.get_source(str(e.get("source", ""))), false)
 				out["short"] = Markdown.summary(out["md"], 220)
+				# a translated entry carries its translation pack's attribution (licence requirement)
+				var foot := str(render.call("attribution_md", e))
+				if not foot.is_empty():
+					out["md"] = str(out["md"]) + "\n\n---\n\n" + foot
 		"enemy":
 			if id.begins_with("name:"):
 				var c := {}

@@ -3,6 +3,7 @@
 	"name": "SRD 5.2 (5e-bits, raw data)",
 	"order": 2,
 	"system": "dnd5e-2024",
+	"srd": true,
 	"language": "en",
 	"version": 1,
 	"description": "The same SRD 5.2 content as a few large JSON files from the 5e-bits project (GitHub). A good alternative if Open5e is unreachable; also provides conditions. No rules chapters. Content is in English.",

@@ -354,4 +354,9 @@ const DATA := {
 	"Developer settings": "Entwickler-Einstellungen",
 	"Show developer settings": "Entwickler-Einstellungen anzeigen",
 	"Shows the tools for making your own designs and for publishing packages on GitHub: the Accounts tab, “Own designs”, “My packages” in the marketplace.": "Zeigt die Werkzeuge zum Erstellen eigener Designs und zum Veröffentlichen von Paketen auf GitHub: den Reiter „Konten“, „Eigene Designs“ und „Meine Pakete“ im Marktplatz.",
+	# compendium translations (December 2026)
+	"Compendium translations": "Übersetzungen im Kompendium",
+	"Use translations in the compendium": "Übersetzungen im Kompendium verwenden",
+	"Installed translation packs show German names and texts instead of the English ones; numbers and values stay those of the English source. You install the packs in the compendium under Sources → Translations.": "Installierte Übersetzungspakete zeigen deutsche Namen und Texte statt der englischen; Zahlen und Werte bleiben die der englischen Quelle. Die Pakete installierst du im Kompendium unter Quellen → Übersetzungen.",
+	"Manage translations …": "Übersetzungen verwalten …",
 }

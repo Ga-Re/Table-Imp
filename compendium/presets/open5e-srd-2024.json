@@ -4,6 +4,7 @@
 	"order": 1,
 	"recommended": true,
 	"system": "dnd5e-2024",
+	"srd": true,
 	"language": "en",
 	"version": 1,
 	"description": "Recommended foundation for 5E (2024): spells, monsters, species, classes, feats, backgrounds, equipment, magic items and rules from the freely licensed SRD 5.2, loaded through the Open5e API. Conditions come from the 5e-bits dataset of the same SRD. Content is in English.",
