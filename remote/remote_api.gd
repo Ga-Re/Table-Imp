@@ -21,6 +21,12 @@ extends RefCounted
 static var assume_tv_open_for_tests := false
 
 const SET_WITHOUT_TV := "remote_phones_without_tv"
+## Device setting of the sheet settings card (design 5.4): compact | full.
+const SET_SHEET_VIEW := "sheet_view_remote"
+## Campaign table setting (CampaignRules, design 5.11 / Q2): players tick their own sheet on their phones. Default off.
+const PHONE_SHEET := "phone_sheet"
+## Player commands that tick the own sheet – each needs sheet_allowed() (sheet.hit_die also allow.hp).
+const SHEET_TICKS := ["sheet.slot", "sheet.pact", "sheet.resource", "sheet.inspiration", "sheet.hit_die"]
 
 const LOG_RECENT := 8
 const MAX_FORMULA := 120
@@ -159,7 +165,21 @@ static func character_view(ch: Dictionary) -> Dictionary:
 		"abilities": abil, "conditions": conds, "portrait": has_portrait(ch),
 		"rev": str(ch.get("portrait_asset", "")) + str(ch.get("token_asset", "")),
 		"death": death_view(ch),       # remotegap-fix: death saves at 0 HP
+		# character sheets (design 6.2): the phone fetches the sheet itself (sheet.get) when this revision changes, so the
+		# pushed state stays small; sheet_view = the setting "Player phones" (compact: most sections folded)
+		"sheet_rev": sheet_rev(ch), "sheet_view": sheet_view(),
 	}
+
+
+## Revision of the character's sheet (sheet.rev; 0 without a sheet of version 1).
+static func sheet_rev(ch: Dictionary) -> int:
+	var sh: Variant = ch.get("sheet")
+	return Store.i((sh as Dictionary).get("rev", 0)) if sh is Dictionary else 0
+
+
+## How phones show the sheet: "compact" (vitals, abilities and attacks open) or "full" (every section open).
+static func sheet_view() -> String:
+	return "full" if str(App.get_setting(SET_SHEET_VIEW, "compact")) == "full" else "compact"
 
 # ================================================================ player state
 
@@ -168,7 +188,7 @@ static func player_state(character_id: String, role: String, allow: Dictionary) 
 	var own := role == "party" or in_running_campaign(character_id)
 	var st := {
 		"role": role, "running": Play.is_running(),
-		"allow": {"hp": bool(allow.get("hp", false)), "dice": bool(allow.get("dice", false))},
+		"allow": {"hp": bool(allow.get("hp", false)), "dice": bool(allow.get("dice", false)), "sheet": sheet_allowed(character_id)},
 		"campaign": str(Play.active_campaign().get("name", "")) if Play.is_running() and own else "",
 	}
 	if role == "party":
@@ -463,6 +483,14 @@ static func gm_command(cmd: String, args: Dictionary) -> Dictionary:
 			return roll(_str(args, "formula", MAX_FORMULA), str(args.get("mode", "")), "gm" if bool(args.get("hidden", true)) else "public", "")
 		"log":
 			return _cmd_log(args)
+		"sheet":
+			# the GM reads any character's sheet (read-only; ticking stays with the players and the desktop app)
+			if cmd != "sheet.get":
+				return _fail("unknown command")
+			var id := _str(args, "id", 64)
+			if Campaigns.get_character(id).is_empty():
+				return _fail("character")
+			return _sheet_get(id, false)
 	return _fail("unknown command")
 
 
@@ -671,6 +699,10 @@ static func roll(formula: String, mode: String, visibility: String, who: String)
 ## Player command for the device's own character.
 ## remotegap-fix: besides "roll" and "hp": "temp_hp" {value} and "death_save" {op: roll | success | fail | reset} —
 ## like "hp" only while the GM allows HP tracking (remote_allow_hp) and only for the device's own character.
+## Character sheets (design 6.2): "sheet.get" {id?} (own character; a party link also another party member), and the ticks
+## "sheet.slot" {level, delta}, "sheet.pact" {delta}, "sheet.resource" {id, delta}, "sheet.inspiration" {on}, "sheet.hit_die"
+## {die} – only with sheet_allowed() (campaign table setting phone_sheet, default off); sheet.hit_die heals, so it also needs
+## allow.hp. "sheet.death_save" = "death_save". Phones never rest (the GM does, in the app).
 static func player_command(character_id: String, cmd: String, args: Dictionary, allow: Dictionary, role: String = "player") -> Dictionary:
 	var ch: Dictionary = Campaigns.get_character(character_id) if not character_id.is_empty() else {}
 	match cmd:
@@ -712,7 +744,19 @@ static func player_command(character_id: String, cmd: String, args: Dictionary, 
 				ch["hp_temp"] = v
 				Campaigns.save_character(ch)
 			return _ok()
-		"death_save":
+		"sheet.get":
+			# the own character; a party link also any party member (role rules above), never anyone else
+			var want := _str(args, "id", 64)
+			if want.is_empty() or want == character_id:
+				if ch.is_empty():
+					return _fail("character")
+				return _sheet_get(character_id, sheet_allowed(character_id))
+			if role == "party" and is_party_member(want):
+				return _sheet_get(want, false)
+			return _fail("not allowed")
+		"sheet.slot", "sheet.pact", "sheet.resource", "sheet.inspiration", "sheet.hit_die":
+			return _sheet_tick(character_id, cmd, args, allow)
+		"death_save", "sheet.death_save":
 			if not bool(allow.get("hp", false)):
 				return _fail("not allowed")
 			if ch.is_empty():
@@ -724,6 +768,94 @@ static func player_command(character_id: String, cmd: String, args: Dictionary, 
 				return _fail("not dying")
 			return _ok({"death": death_save(character_id, op)})
 	return _fail("forbidden")
+
+
+# ================================================================ character sheets on the phones (design 6.2)
+
+## May this device tick its own sheet (spell slots, pact slots, class resources, hit dice, inspiration)? Only for a
+## character of the RUNNING campaign whose table setting "phone_sheet" is on (Q2: default off; nothing running → false).
+static func sheet_allowed(character_id: String) -> bool:
+	var cid := running_campaign_id()
+	return not cid.is_empty() and in_running_campaign(character_id) and CampaignRules.is_on(cid, PHONE_SHEET)
+
+
+## The phone snapshot of a sheet (≤ 64 KB; "view" tells the phone how much to unfold). The setting "All sections expanded"
+## sends the full kind (personality, notes and senses included), shrunk to the same size limit.
+static func _sheet_get(character_id: String, can_tick: bool) -> Dictionary:
+	var view := sheet_view()
+	var snap := SheetSnapshot.build(character_id, view if view == "full" else "compact", {"can_tick": can_tick})
+	if snap.is_empty():
+		return _fail("character")
+	if view == "full":
+		SheetSnapshot.fit(snap, SheetSnapshot.MAX_COMPACT)
+	return _ok({"sheet": snap, "view": view})
+
+
+## One tick on the own sheet through SheetService.apply (saved at once, rev + 1). Refused with "not allowed" unless
+## sheet_allowed(); sheet.hit_die heals and therefore also needs allow.hp (HP tracking on phones).
+static func _sheet_tick(character_id: String, cmd: String, args: Dictionary, allow: Dictionary) -> Dictionary:
+	if character_id.is_empty() or Campaigns.get_character(character_id).is_empty():
+		return _fail("character")
+	if not sheet_allowed(character_id):
+		return _fail("not allowed")
+	var delta := clampi(int(_num(args, "delta", 1.0)), -1, 1)
+	var r: Dictionary
+	match cmd:
+		"sheet.slot":
+			var level := int(_num(args, "level", 0.0))
+			if level < 1 or level > 9 or delta == 0:
+				return _fail("level")
+			r = SheetService.apply(character_id, "use_slot", {"level": level, "delta": delta})
+		"sheet.pact":
+			if delta == 0:
+				return _fail("delta")
+			r = SheetService.apply(character_id, "use_pact", {"delta": delta})
+		"sheet.resource":
+			var id := _str(args, "id", 64)
+			if id.is_empty() or delta == 0:
+				return _fail("resource")
+			r = SheetService.apply(character_id, "use_resource", {"id": id, "delta": delta})
+		"sheet.inspiration":
+			if not (args.get("on") is bool):
+				return _fail("on")
+			r = SheetService.apply(character_id, "set_inspiration", {"on": bool(args["on"])})
+		"sheet.hit_die":
+			if not bool(allow.get("hp", false)):
+				return _fail("not allowed")
+			return _hit_die(character_id, _str(args, "die", 8))
+		_:
+			return _fail("unknown command")
+	if not bool(r.get("ok", false)):
+		return _fail(str(r.get("error", "sheet")))
+	return _ok({"result": r.get("result", {})})
+
+
+## Spend one hit die from the phone: the app rolls 1dN (dice module, GM-visible, logged as the character's roll), the sheet
+## heals roll + CON modifier; a combatant of the character in the initiative heals by the same amount (it mirrors to the
+## sheet, so both stay equal).
+static func _hit_die(character_id: String, die: String) -> Dictionary:
+	if not RegEx.create_from_string("^d\\d{1,3}$").search(die):
+		return _fail("die")
+	var d := SheetService.derived(character_id)
+	var hd: Variant = (d.get("hit_dice", {}) as Dictionary).get(die) if d.get("hit_dice") is Dictionary else null
+	if not (hd is Dictionary) or Store.i((hd as Dictionary).get("spent", 0)) >= Store.i((hd as Dictionary).get("max", 0)):
+		return _fail("no hit dice left")
+	var ch: Dictionary = Campaigns.get_character(character_id)
+	var hp_before := Store.i(ch.get("hp", 0))
+	var res := DiceTray.roll("1" + die, {"who": str(ch.get("name", "")), "kind": "hit_die", "visibility": "gm", "open": false,
+		"label": I18n.t("Hit die %s") % die})
+	if not bool(res.get("ok", false)):
+		return _fail("roll")
+	var n := Store.i(res["total"])
+	var r := SheetService.apply(character_id, "spend_hit_die", {"die": die, "roll": n})
+	if not bool(r.get("ok", false)):
+		return _fail(str(r.get("error", "sheet")))
+	var healed := Store.i((r.get("result", {}) as Dictionary).get("healed", 0)) if r.get("result") is Dictionary else 0
+	var c := Play.initiative.find_by_character(character_id)
+	if healed > 0 and not c.is_empty() and Store.i(c.get("hp", 0)) == hp_before:
+		Play.initiative.heal(str(c["id"]), healed)
+	return _ok({"roll": {"total": n, "text": str(res.get("breakdown", "")), "notation": str(res.get("notation", "")),
+		"crit": false, "fumble": false, "visibility": "gm"}, "healed": healed, "die": die})
 
 
 ## HP +/- delta of a character the way the table sees it: through its token on the shown level (Play.token_add_hp →

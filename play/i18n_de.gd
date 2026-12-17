@@ -275,6 +275,7 @@ const DATA := {
 	"Temp": "Temp",
 	"Set temporary HP to the amount": "Temporäre TP auf den Betrag setzen",
 	"Stat block": "Statblock",
+	"Character sheet": "Charakterbogen",
 	"Link token": "Token verknüpfen",
 	"Link to the token selected on the map": "Mit dem auf der Karte ausgewählten Token verknüpfen",
 	"Show##play": "Zeigen",

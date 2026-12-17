@@ -1,0 +1,82 @@
+{
+	"format": "table-imp-sheet",
+	"format_version": 1,
+	"id": "dnd5e-2024",
+	"version": "1.0.0",
+	"rules": "dnd5e-2024",
+	"title": {
+		"en": "Fake built-in"
+	},
+	"fields": {},
+	"calc": {},
+	"sections": {
+		"main": {
+			"title": {
+				"en": "Main",
+				"de": "Haupt"
+			},
+			"widgets": [
+				{
+					"w": "identity"
+				},
+				{
+					"w": "hp"
+				}
+			]
+		}
+	},
+	"views": {
+		"tabs": {
+			"header": [
+				"main"
+			],
+			"strip": [],
+			"tabs": [
+				{
+					"id": "main",
+					"title": {
+						"en": "Main"
+					},
+					"sections": [
+						"main"
+					]
+				}
+			]
+		},
+		"paper": {
+			"pages": [
+				{
+					"rows": [
+						{
+							"cols": [
+								[
+									"main"
+								]
+							]
+						}
+					]
+				}
+			]
+		},
+		"table": {
+			"columns": [
+				[
+					"main"
+				]
+			]
+		},
+		"sidebar": {
+			"fixed": [
+				"main"
+			],
+			"sections": [],
+			"add_panel": false
+		},
+		"compact": {
+			"sections": [
+				"main"
+			]
+		}
+	},
+	"migrate": {}
+}

@@ -1,0 +1,62 @@
+{
+	"v": 1,
+	"rev": 7,
+	"id": "fixture-paper",
+	"name": "Bröm <script>alert(\"x\")</script> & 'Söhne'",
+	"line": "Zwerg · Kämpfer 3 / Magier 2",
+	"rules": "dnd5e-2024",
+	"template": "dnd5e-2024",
+	"can_tick": false,
+	"paper": "a4",
+	"portrait": "",
+	"pages": [
+		{"rows": [
+			{"cols": [["vitals", "abilities"], ["skills"]], "weights": [2, 1]},
+			{"cols": [["attacks"]], "weights": [1]}
+		]},
+		{"rows": [
+			{"cols": [["spell_slots", "resources"], ["features", "empty_text"]], "weights": [1, 1]},
+			{"cols": [["missing_section"]], "weights": [1]}
+		]},
+		{"rows": [
+			{"cols": [["empty_list"]], "weights": [1]}
+		]}
+	],
+	"sections": [
+		{"key": "vitals", "title": "Kampf", "kind": "grid", "rows": [
+			{"label": "Trefferpunkte", "value": "27 / 31"},
+			{"label": "Rüstungsklasse", "value": "18"},
+			{"label": "Initiative", "value": "+1", "roll": "1d20+1", "roll_label": "Initiative"},
+			{"label": "Heldenhafte Inspiration", "value": "○", "max": 1, "used": 0}
+		]},
+		{"key": "abilities", "title": "Attributswerte", "kind": "grid", "rows": [
+			{"label": "STÄ", "value": "16", "sub": "+3", "roll": "1d20+3", "prof": 0, "mark": ""},
+			{"label": "GES", "value": "12", "sub": "+1", "prof": 0, "mark": "◆"}
+		]},
+		{"key": "skills", "title": "Fertigkeiten", "kind": "list", "rows": [
+			{"label": "Athletik", "value": "+6", "roll": "1d20+6", "prof": 1},
+			{"label": "Wahrnehmung", "value": "+2", "prof": 0},
+			{"label": "Heimlichkeit \"leise\"", "value": "+4", "prof": 2}
+		]},
+		{"key": "attacks", "title": "Angriffe", "kind": "table", "cols": ["Name", "Bonus", "Schaden", "Notizen"], "rows": [
+			{"cells": ["Langschwert", "+6", "1d8+3 Hieb", "Vielseitig (1d10)"], "roll": "1d20+6", "roll2": "1d8+3"},
+			{"cells": ["Wurfaxt <b>", "+5", "1d6+3", "Wurfwaffe & leicht"]}
+		]},
+		{"key": "spell_slots", "title": "Zauberplätze", "kind": "slots", "rows": [
+			{"label": "1", "max": 4, "used": 1},
+			{"label": "2", "max": 2, "used": 0}
+		]},
+		{"key": "resources", "title": "Ressourcen", "kind": "counters", "rows": [
+			{"label": "Durchschnaufen", "max": 2, "used": 1, "sub": "Kurze Rast"}
+		]},
+		{"key": "features", "title": "Klassenmerkmale", "kind": "text", "rows": [
+			{"label": "Durchschnaufen", "sub": "Stufe 1", "md": "Du hast **Ausdauer** und *Zähigkeit*.\n\n- erster Punkt\n- zweiter Punkt\n\n| Stufe | Würfel |\n| --- | --- |\n| 1 | 1W10 |\n\nMehr unter [der Quelle](https://example.com/evil) und ![Bild](https://example.com/x.png)."},
+			{"label": "Kampfstil", "md": "<img src=\"pic.png\" onerror=\"alert(1)\"> <b onclick=\"x()\">fett</b> Text"}
+		]},
+		{"key": "empty_text", "title": "Leere Texte", "kind": "text", "rows": [
+			{"label": "", "md": "   "}
+		]},
+		{"key": "empty_list", "title": "Leere Liste", "kind": "list", "rows": []}
+	],
+	"attribution": "SRD 5.2.1 by Wizards of the Coast LLC, https://creativecommons.org/licenses/by/4.0/ – CC BY 4.0"
+}

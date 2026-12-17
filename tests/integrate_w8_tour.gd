@@ -301,10 +301,8 @@ func _views() -> void:
 	await frames(16)
 	var sheet := find_script(get_tree().root, "people/character_sheet.gd")
 	if sheet != null:
-		var box: Control = sheet.get("_death_box")
-		if box != null:
-			await frames(4)
-			(sheet as ScrollContainer).scroll_vertical = maxi(0, int(box.global_position.y - (sheet as Control).global_position.y + (sheet as ScrollContainer).scroll_vertical - UI.s(260)))
+		sheet.call("reveal_hook", "_death_box")      # sheet v1: the death saves sit on the "Combat" tab
+		await frames(4)
 	await snap("views_2_sheet_death_saves", 16)
 	# 3 people → NPCs
 	App.navigate("people", {"npc_id": str(npc["id"])})

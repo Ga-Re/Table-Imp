@@ -36,6 +36,30 @@ Almendra (Ana Sanfelippo), Pirata One (Rodrigo Fuenzalida, Nicolas Massi), Alegr
 No other rules text ships with the app: the compendium loads rules content from open sources the user enables.
 Table Imp is an unofficial, 5E-compatible tool and is not affiliated with Wizards of the Coast.
 
+## Rules packages (character sheet rules helper)
+
+The official rules packages in `official-packages/` are not part of the app; it installs them on request. Each carries
+its attribution, licence and licence URL.
+
+`official-packages/rules-dnd5e-2024.json` (5E 2024):
+
+> This work includes material from the System Reference Document 5.2.1 ("SRD 5.2.1") by Wizards of the Coast LLC,
+> available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0
+> International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.
+
+Its German names come from the German SRD 5.2.1 package (`official-packages/compendium-de-srd521-source.json`;
+German version: Bugbear Lamp, https://bugbearlamp.com, based on the official German SRD 5.2.1, CC BY 4.0).
+
+`official-packages/rules-dnd5e-2014.json` (5E 2014):
+
+> This work includes material taken from the System Reference Document 5.1 ("SRD 5.1") by Wizards of the Coast LLC,
+> available at https://dnd.wizards.com/resources/systems-reference-document. The SRD 5.1 is licensed under the Creative
+> Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.
+
+The generator `tools/rules/build_rules.py` reads SRD data from copies of the
+[5e-bits 5e-database](https://github.com/5e-bits/5e-database) project in `tools/rules/src/` (MIT License);
+only its SRD content is used, not its code.
+
 ## libarchive test files
 
 The small RAR / 7z files in `tests/fixtures/archives/` are from the test suite of

@@ -1,0 +1,75 @@
+extends RefCounted
+## German translations of rules/ (keys = exact English source strings). See core/i18n.gd.
+## Rules data (names, feature texts) are package data and never go through this catalog.
+
+const DATA := {
+	# issue messages (CharValidate.MSG)
+	"%s is above the maximum of %s.": "%s liegt über dem Maximum von %s.",
+	"Point buy: %s of %s points spent.": "Punktekauf: %s von %s Punkten ausgegeben.",
+	"Point buy: %s must be between %s and %s.": "Punktekauf: %s muss zwischen %s und %s liegen.",
+	"The scores are not the standard array (%s).": "Die Werte entsprechen nicht der Standardreihe (%s).",
+	"Multiclassing into %s needs %s.": "Für Multiklassen in %s brauchst du %s.",
+	"%s chooses a subclass at level %s.": "%s wählt die Unterklasse auf Stufe %s.",
+	"%s is not a subclass of %s.": "%s ist keine Unterklasse von %s.",
+	"%s has no ability score improvement at level %s.": "%s hat auf Stufe %s keine Attributswerterhöhung.",
+	"%s: prerequisite not met (%s).": "%s: Voraussetzung nicht erfüllt (%s).",
+	"%s can only be taken once.": "%s kann nur einmal gewählt werden.",
+	"Open choice: %s.": "Offene Auswahl: %s.",
+	"Invalid choice: %s.": "Ungültige Auswahl: %s.",
+	"From before the sheet existed: %s – choose now?": "Aus Altbestand: %s – jetzt festlegen?",
+	"%s is not on the %s spell list.": "%s steht nicht auf der Zauberliste: %s.",
+	"%s is too high a level for %s.": "%s hat einen zu hohen Grad für: %s.",
+	"%s: %s of %s prepared spells.": "%s: %s von %s vorbereiteten Zaubern.",
+	"%s: %s of %s cantrips.": "%s: %s von %s Zaubertricks.",
+	"%s: %s of %s known spells.": "%s: %s von %s bekannten Zaubern.",
+	"Level %s spell slots: %s of %s used.": "Zauberplätze Grad %s: %s von %s verbraucht.",
+	"%s of %s attuned items.": "%s von %s eingestimmten Gegenständen.",
+	"%s does not need attunement.": "%s braucht keine Einstimmung.",
+	"Not proficient with %s: disadvantage on Strength and Dexterity tests, no spellcasting.":
+		"Keine Übung mit %s: Nachteil bei Stärke- und Geschicklichkeitswürfen, kein Zauberwirken.",
+	"Not proficient with shields: no Armor Class bonus from the shield.": "Keine Übung mit Schilden: kein Rüstungsklassenbonus durch den Schild.",
+	"The old level was %s, the classes add up to %s.": "Die alte Stufe war %s, die Klassen ergeben zusammen %s.",
+	"A hit point roll must be between 1 and %s.": "Ein Trefferpunktewurf muss zwischen 1 und %s liegen.",
+	"Maximum hit points on a level-up need the campaign house rule.": "Maximale Trefferpunkte beim Stufenaufstieg brauchen die Hausregel der Kampagne.",
+	"Not in the rules package: %s.": "Nicht im Regelpaket: %s.",
+	"%s: no replacement left (%s).": "%s: kein Austausch mehr frei (%s).",
+	"%s can only be attuned by %s.": "%s kann nur eingestimmt werden von: %s.",
+	"%s: +%s is not available.": "%s: +%s gibt es nicht.",
+	"The rules package “%s” is not installed – the rules helper is unavailable.":
+		"Das Regelpaket „%s“ ist nicht installiert – die Regelhilfe ist nicht verfügbar.",
+	"Rules package updated to %s.": "Regelpaket aktualisiert auf %s.",
+	"Follows the rules now: %s.": "Folgt jetzt den Regeln: %s.",
+	"%s: rule value %s · own value %s.": "%s: Regelwert %s · Eigener Wert %s.",
+	"%s is not in the rules package (free class).": "%s ist nicht im Regelpaket (freie Klasse).",
+	"Turn the rules helper off to change this value.": "Schalte die Regelhilfe aus, um diesen Wert zu ändern.",
+	"The rules helper cannot be switched on while the character breaks rules.":
+		"Die Regelhilfe kann nicht eingeschaltet werden, solange der Charakter gegen Regeln verstößt.",
+	# spell replacement modes (CharValidate.SWAP_TEXT)
+	"one replacement per level-up": "ein Austausch pro Stufenaufstieg",
+	"one replacement after a long rest": "ein Austausch nach einer langen Rast",
+	"cannot be replaced": "kann nicht ausgetauscht werden",
+	# arguments of issue messages
+	"rolled ability scores": "gewürfelte Attributswerte",
+	"background ability increase": "Attributserhöhung des Hintergrunds",
+	"ability score improvement": "Attributswerterhöhung",
+	"a spellcaster": "einem Zauberwirker",
+	"level 20 is the highest level": "Stufe 20 ist die höchste Stufe",
+	"typed hit points": "eingetippte Trefferpunkte",
+	"manual ability scores": "frei eingetragene Attributswerte",
+	"starting equipment: %s": "Startausrüstung: %s",
+	"starting wealth": "Startvermögen",
+	"option": "Option",
+	# pickers
+	"Not in the rules package.": "Nicht im Regelpaket.",
+	"Not on your list": "nicht auf deiner Liste",
+	"Level too high": "Grad zu hoch",
+	"Already taken": "Bereits gewählt",
+	# rules packages (RuleSets)
+	"This rules package needs a newer Table Imp.": "Dieses Regelpaket braucht eine neuere Version von Table Imp.",
+	"The rules package is invalid: %s": "Das Regelpaket ist ungültig: %s",
+	"The rules id %s is reserved for the official rules packages.": "Die Regelwerk-ID %s ist den offiziellen Regelpaketen vorbehalten.",
+	"The rules package is larger than 2 MB.": "Das Regelpaket ist größer als 2 MB.",
+	"The file is not valid JSON.": "Die Datei ist kein gültiges JSON.",
+	"The downloaded package is not the rules package %s.": "Das heruntergeladene Paket ist nicht das Regelpaket %s.",
+	"**Rules package “%s”**": "**Regelpaket „%s“**",
+}

@@ -384,15 +384,59 @@
 			}
 		},
 		{
+			"title": "5E 2024 rules (SRD 5.2.1)",
+			"names": {
+				"en": "5E 2024 rules (SRD 5.2.1)",
+				"de": "5E-2024-Regeln (SRD 5.2.1)"
+			},
+			"type": "rules_data",
+			"id": "dnd5e-2024",
+			"system": "dnd5e-2024",
+			"edition": "2024",
+			"version": "1.0.0",
+			"download": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/rules-dnd5e-2024.json",
+			"license": "CC-BY-4.0",
+			"license_url": "https://creativecommons.org/licenses/by/4.0/legalcode",
+			"attribution": "This work includes material from the System Reference Document 5.2.1 (\"SRD 5.2.1\") by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.",
+			"descriptions": {
+				"en": "Rules data for the character sheet's rules helper: classes, subclasses, species, backgrounds, feats, equipment, spells and magic items of the SRD 5.2.1.",
+				"de": "Regeldaten für die Regelhilfe des Charakterbogens: Klassen, Unterklassen, Spezies, Hintergründe, Talente, Ausrüstung, Zauber und magische Gegenstände des SRD 5.2.1."
+			},
+			"size": 520799.0,
+			"sha256": "430e0675aff83c7a48b29adc3c93f853a48e0d5b6c8f8ca9ca4d68f33c43fd88"
+		},
+		{
+			"title": "5E 2014 rules (SRD 5.1)",
+			"names": {
+				"en": "5E 2014 rules (SRD 5.1)",
+				"de": "5E-2014-Regeln (SRD 5.1)"
+			},
+			"type": "rules_data",
+			"id": "dnd5e-2014",
+			"system": "dnd5e-2014",
+			"edition": "2014",
+			"version": "1.0.0",
+			"download": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/rules-dnd5e-2014.json",
+			"license": "CC-BY-4.0",
+			"license_url": "https://creativecommons.org/licenses/by/4.0/legalcode",
+			"attribution": "This work includes material taken from the System Reference Document 5.1 (\"SRD 5.1\") by Wizards of the Coast LLC, available at https://dnd.wizards.com/resources/systems-reference-document. The SRD 5.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.",
+			"descriptions": {
+				"en": "Rules data for the character sheet's rules helper: classes, subclasses, races, the background, the feat, equipment, spells and magic items of the SRD 5.1.",
+				"de": "Regeldaten für die Regelhilfe des Charakterbogens: Klassen, Unterklassen, Völker, Hintergrund, Talent, Ausrüstung, Zauber und magische Gegenstände des SRD 5.1."
+			},
+			"size": 383642.0,
+			"sha256": "c8fa92b852a31be9bd6f1e96dc6160231809649a42ee68d3f3a89a2191181e84"
+		},
+		{
 			"title": "Deutsch",
 			"type": "language",
 			"lang": "de",
 			"version": "0.1.1",
 			"app_version": "0.1.1",
-			"build": "c7763177df80",
+			"build": "cc2262283f52",
 			"download": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/language-de.timp",
-			"size": 213381,
-			"sha256": "7b1721d0c2f47b28902fade2620841bfaf00042de0cd1ef840b78f8654fd9f95"
+			"size": 229323,
+			"sha256": "984f5bd81a64beec821eb9e5710ced6487e538364ec837663a33426952b8fe0b"
 		}
 	]
 }

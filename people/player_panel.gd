@@ -249,15 +249,35 @@ func _card(ch: Dictionary) -> Control:
 	return p
 
 
+## sheet v1: with the creation assistant (WizardCreate, P13, loaded by path – design 7.0) a menu offers it next to the
+## empty sheet; without it the empty sheet is created right away.
 func _quick_create() -> void:
 	if _id.is_empty():
 		return
+	if SheetToolbar.wizard(SheetToolbar.WIZARD_CREATE) != null:
+		UI.context_menu(self, quick_create_items())
+		return
+	_quick_create_empty()
+
+
+## The entries of the quick create menu: [label, icon, Callable].
+func quick_create_items() -> Array:
 	var pid := _id
-	UI.prompt(self, tr("New character"), tr("Character name"), tr("New character"), func(name: String) -> void:
-		var ch := Model.character(name)
+	return [
+		[tr("With the assistant …"), "sparkles", func() -> void: SheetToolbar.open_create_wizard(self, {"player_id": pid, "campaign_id": ""})],
+		[tr("Empty sheet …"), "file-text", _quick_create_empty],
+	]
+
+
+func _quick_create_empty() -> void:
+	if _id.is_empty():
+		return
+	var pid := _id
+	UI.prompt(self, tr("New character"), tr("Character name"), tr("New character"), func(char_name: String) -> void:
+		var ch := Model.character(char_name)
 		ch["player_id"] = pid
 		Campaigns.save_character(ch)
-		App.toast(tr("Character “%s” created.") % name, "success"))
+		App.toast(tr("Character “%s” created.") % char_name, "success"))
 
 
 func _assign_menu() -> void:

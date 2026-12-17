@@ -147,14 +147,12 @@ func run() -> void:
 			sheet = n
 	if sheet != null:
 		await frames(4)
-		var target: Control = sheet.get("_save_hint")
-		if target != null:
-			sheet.scroll_vertical = maxi(0, int(target.get_global_rect().position.y - sheet.get_global_rect().position.y) - UI.s(260))
+		sheet.call("reveal_hook", "_save_hint")      # sheet v1: tab "Abilities & skills"
+		await frames(4)
 	await snap("9_sheet_saves")
 	if sheet != null:
-		var exh: SpinBox = sheet.get("_exh_spin")
-		if exh != null:
-			sheet.scroll_vertical = maxi(0, sheet.scroll_vertical + int(exh.get_global_rect().position.y - sheet.get_global_rect().position.y) - UI.s(200))
+		sheet.call("reveal_hook", "_exh_spin")       # sheet v1: tab "Combat"
+		await frames(4)
 	await snap("9b_sheet_exhaustion")
 	# ---- 10 roll tables after importing a Markdown file with three tables
 	var md := ("## Wetter im Moor\n\n| W4 | Wetter |\n|---|---|\n| 1 | Nieselregen |\n| 2-3 | Nebel |\n| 4 | Klare Nacht |\n\n## Gerüchte\n\n| W6 | Gerücht |\n|---|---|\n| 1-3 | Die Mühle spukt |\n| 4-6 | Der Vogt lügt |\n\n## Fundstücke\n\n| W4 | Fund |\n|---|---|\n| 1-2 | Ein rostiger Schlüssel |\n| 3 | [[4d6kh3]] Kupfermünzen |\n| 4 | Ein Brief ohne Siegel |\n" if de  # i18n-ok

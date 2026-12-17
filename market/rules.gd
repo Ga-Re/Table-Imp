@@ -19,10 +19,13 @@ const TYPE_WORDS := {
 	"light": ["light", "lights", "licht"],
 	"pack": ["pack", "packs", "bundle", "paket"],
 	"timp": ["timp", "table imp", "table-imp", "table imp package", "table imp packages"],
+	# character sheet templates (.timp packages with the area "sheets"); not "bogen" (also "bow") and not "character" (tokens)
+	"sheet": ["sheet template", "sheet templates", "character sheet", "character sheets", "charakterbogen", "charakterbögen"],  # i18n-ok
 }
 ## Content type -> label in details and the source dialog (translated at display).
 const TYPE_LABELS := {"map": "Maps", "texture": "Textures & terrain", "tileset": "Tilesets", "object": "Assets", "token": "Characters & tokens",
-	"handout": "Handouts & paper", "frame": "Token frames & icons", "prefab": "Rooms & buildings", "theme": "App looks", "sound": "Sounds", "music": "Music", "light": "Lights", "pack": "Packs", "timp": "Table Imp packages"}
+	"handout": "Handouts & paper", "frame": "Token frames & icons", "prefab": "Rooms & buildings", "theme": "App looks", "sound": "Sounds", "music": "Music", "light": "Lights", "pack": "Packs", "timp": "Table Imp packages",
+	"sheet": "Character sheets"}
 ## Left rail: [key, label, icon, content types]. "galleries" is special (sources, not packages).
 const CATEGORIES: Array = [
 	["maps", "Maps", "map", ["map"]],
@@ -31,6 +34,7 @@ const CATEGORIES: Array = [
 	["characters", "Characters & tokens", "users", ["token"]],
 	["designs", "Designs", "palette", ["handout", "frame", "prefab", "theme"]],
 	["audio", "Sounds & music", "music", ["sound", "music"]],
+	["sheets", "Character sheets", "file-text", ["sheet"]],
 	["packages", "Table Imp packages", "package", ["timp"]],
 	["galleries", "Galleries", "image", []],
 ]
@@ -190,7 +194,7 @@ static func category(key: String) -> Array:
 ## Categories of a package; a pack of unknown content counts as assets.
 static func categories_of(pkg: Dictionary) -> Array:
 	var out: Array = []
-	var types: Array = pkg.get("content_types", [])
+	var types: Array = MarketPkg.content_types_of(pkg)
 	for c: Array in CATEGORIES:
 		for t: String in c[3]:
 			if types.has(t) and not out.has(c[0]):

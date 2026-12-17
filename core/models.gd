@@ -163,6 +163,10 @@ static func character(name: String = I18n.t("New character")) -> Dictionary:
 		"purses": {},                    # money per campaign {campaign id: {coin id: amount}} (CampaignMoney)
 		"ammo": 0, "rations": 0,         # counters of the house rules (CampaignRules)
 		"status": "active",              # active | retired | dead
+		"save_proficiencies": [],        # ability keys; empty = SaveBonus falls back to the class saves (projection key of the sheet)
+		# structured character sheet (sheets/model/sheet_doc.gd SheetDoc, key version 1). Empty until SheetMigrate.ensure fills it.
+		# NO "death_saves" default: the optional top-level key means "dying"; Model.fill runs on every load and would bring it back.
+		"sheet": {},
 		"created": Store.now_iso(), "updated": Store.now_iso(),
 	}
 

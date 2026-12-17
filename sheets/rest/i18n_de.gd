@@ -1,0 +1,36 @@
+extends RefCounted
+## German translations of sheets/rest (rest dialog, rests widget). Keys = exact English source strings; see core/i18n.gd.
+
+const DATA := {
+	# rest_dialog.gd
+	"Rest##verb": "Rasten",
+	"No character.": "Kein Charakter.",
+	"Advance the campaign calendar (%s)": "Kampagnenkalender vorrücken (%s)",
+	"Spend hit dice to heal: each die heals its roll + your Constitution modifier (%+d).": "Gib Trefferwürfel aus, um zu heilen: Jeder Würfel heilt seinen Wurf + deinen Konstitutionsmodifikator (%+d).",
+	"This character has no hit dice.": "Dieser Charakter hat keine Trefferwürfel.",
+	"Roll the spent dice in the dice tray": "Die ausgegebenen Würfel in der Würfelschale würfeln",
+	"%d of %d left": "%d von %d übrig",
+	"spend": "ausgeben",
+	"Resources: %s": "Ressourcen: %s",
+	"%s (one use)": "%s (eine Anwendung)",
+	"Pact magic slots": "Paktmagie-Plätze",
+	"Also back: %s": "Außerdem zurück: %s",
+	"After the long rest:": "Nach der langen Rast:",
+	"The character ate and drank (exhaustion drops by one)": "Der Charakter hat gegessen und getrunken (Erschöpfung sinkt um eins)",
+	"Hit points: %d → %d": "Trefferpunkte: %d → %d",
+	"Temporary hit points end": "Temporäre Trefferpunkte enden",
+	"Hit dice: %d of %d spent come back": "Trefferwürfel: %d von %d ausgegebenen kommen zurück",
+	"Spell slots: %d come back": "Zauberplätze: %d kommen zurück",
+	"Pact magic slots come back": "Paktmagie-Plätze kommen zurück",
+	"Exhaustion stays at %d (no food and drink)": "Erschöpfung bleibt bei %d (ohne Essen und Trinken)",
+	"Exhaustion: %d → %d": "Erschöpfung: %d → %d",
+	"The death saving throws end": "Die Rettungswürfe gegen den Tod enden",
+	"Spells may be replaced": "Zauber dürfen getauscht werden",
+	"Nothing to restore – the rest only lets time pass.": "Nichts wiederherzustellen – die Rast lässt nur Zeit vergehen.",
+	"Roll of the die (0 = not rolled yet)": "Wurf des Würfels (0 = noch nicht gewürfelt)",
+	"Heals %d hit points (%d → %d).": "Heilt %d Trefferpunkte (%d → %d).",
+	"%d dice are not rolled yet – they are rolled when you rest.": "%d Würfel sind noch nicht gewürfelt – sie werden beim Rasten gewürfelt.",
+	"No hit dice spent.": "Keine Trefferwürfel ausgegeben.",
+	"%s finished the long rest.": "%s hat die lange Rast beendet.",
+	"%s finished the short rest (+%d hit points).": "%s hat die kurze Rast beendet (+%d Trefferpunkte).",
+}

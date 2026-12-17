@@ -1,0 +1,117 @@
+{
+	"format": "table-imp-sheet",
+	"format_version": 1,
+	"id": "free",
+	"version": "1.0.0",
+	"rules": "",
+	"title": {"en": "Free sheet", "de": "Freier Bogen"},
+	"subtitle": {"en": "Without rules", "de": "Ohne Regelwerk"},
+	"author": "Table Imp",
+	"license": "CC-BY-4.0",
+	"attribution": "",
+	"description": {
+		"en": "A sheet without a rule set: every value is typed in by hand. For other game systems and characters without rules data.",
+		"de": "Ein Bogen ohne Regelwerk: Alle Werte werden von Hand eingetragen. Für andere Spielsysteme und Charaktere ohne Regeldaten."
+	},
+	"options": {"heroic_inspiration": false, "weapon_mastery": false, "origin_feat": false, "size_choice": false, "exhaustion_model": "2024"},
+	"labels": {},
+	"fields": {},
+	"calc": {},
+	"sections": {
+		"identity": {
+			"title": {"en": "Character", "de": "Charakter"},
+			"widgets": [{"w": "identity", "fields": ["name", "player", "species", "class", "background", "level", "xp", "status", "portrait", "token"]}]
+		},
+		"abilities": {
+			"title": {"en": "Ability scores", "de": "Attributswerte"},
+			"widgets": [{"w": "ability_block", "saves": true, "layout": "column"}]
+		},
+		"skills": {
+			"title": {"en": "Skills", "de": "Fertigkeiten"},
+			"widgets": [{"w": "skills", "columns": 1}]
+		},
+		"combat": {
+			"title": {"en": "Combat", "de": "Kampf"},
+			"widgets": [
+				{"w": "combat_strip", "show": ["ac", "init", "speed", "passive", "pb"]},
+				{"w": "hp"},
+				{"w": "death_saves"}
+			]
+		},
+		"attacks": {
+			"title": {"en": "Attacks", "de": "Angriffe"},
+			"widgets": [{"w": "attacks", "columns": ["name", "bonus", "damage", "notes"]}]
+		},
+		"equipment": {
+			"title": {"en": "Equipment", "de": "Ausrüstung"},
+			"widgets": [
+				{"w": "equipment", "columns": ["name", "qty", "weight", "equipped", "notes"]},
+				{"w": "coins", "campaign": "current"},
+				{"w": "supplies"}
+			]
+		},
+		"personality": {
+			"title": {"en": "Description", "de": "Beschreibung"},
+			"widgets": [
+				{"w": "text", "key": "appearance", "lines": 4},
+				{"w": "text", "key": "backstory", "lines": 8},
+				{"w": "alignment"},
+				{"w": "languages"}
+			]
+		},
+		"notes": {
+			"title": {"en": "Notes", "de": "Notizen"},
+			"widgets": [{"w": "notes"}]
+		},
+		"table_imp": {
+			"title": {"en": "Token, senses & light", "de": "Token, Sinne & Licht"},
+			"widgets": [{"w": "senses_light"}, {"w": "campaigns"}]
+		},
+		"custom": {
+			"title": {"en": "Own fields", "de": "Eigene Felder"},
+			"widgets": [{"w": "custom_fields"}]
+		},
+		"actions": {
+			"title": {"en": "Actions", "de": "Aktionen"},
+			"widgets": [{"w": "actions", "kinds": ["attack", "check", "save"]}]
+		}
+	},
+	"views": {
+		"tabs": {
+			"header": ["identity"],
+			"strip": ["combat_strip_only"],
+			"tabs": [
+				{"id": "abilities", "title": {"en": "Abilities & skills", "de": "Attribute & Fertigkeiten"}, "sections": ["abilities", "skills"]},
+				{"id": "combat", "title": {"en": "Combat", "de": "Kampf"}, "sections": ["combat", "conditions_only", "rests_only", "attacks"]},
+				{"id": "equipment", "title": {"en": "Equipment", "de": "Ausrüstung"}, "sections": ["equipment"]},
+				{"id": "personality", "title": {"en": "Description", "de": "Beschreibung"}, "sections": ["personality", "custom"]},
+				{"id": "notes", "title": {"en": "Notes", "de": "Notizen"}, "sections": ["notes", "table_imp"]}
+			]
+		},
+		"paper": {
+			"pages": [
+				{"rows": [
+					{"cols": [["identity"]]},
+					{"cols": [["abilities", "skills"], ["combat", "attacks"], ["equipment"]], "weights": [3, 4, 3]},
+					{"cols": [["personality", "custom"], ["notes"]], "weights": [1, 1]}
+				]}
+			]
+		},
+		"table": {
+			"columns": [
+				["hp_only", "conditions_only", "combat_strip_only"],
+				["actions", "attacks"],
+				["abilities", "skills"]
+			]
+		},
+		"sidebar": {
+			"fixed": ["identity", "combat", "abilities"],
+			"sections": ["conditions_only", "rests_only", "skills", "attacks", "equipment", "personality", "custom", "notes", "table_imp"],
+			"add_panel": false
+		},
+		"compact": {
+			"sections": ["combat", "conditions_only", "abilities", "skills", "attacks", "equipment"]
+		}
+	},
+	"migrate": {}
+}

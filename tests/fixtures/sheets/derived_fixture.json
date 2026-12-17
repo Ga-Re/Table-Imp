@@ -1,0 +1,53 @@
+{
+	"rules": "dnd5e-2024", "helper": true, "free": false, "rules_state": "ok",
+	"level": 5, "pb": 3, "xp_next": 14000,
+	"classes": [
+		{"slug": "fighter", "name": "Kämpfer", "level": 3, "hd": 10, "subclass": "champion", "subclass_name": "Champion"},
+		{"slug": "wizard", "name": "Magier", "level": 2, "hd": 6, "subclass": "", "subclass_name": ""}
+	],
+	"class_text": "Kämpfer 3 / Magier 2", "species_text": "Zwerg", "background_text": "Soldat",
+	"size": "medium",
+	"abilities": {
+		"str": {"score": 16, "mod": 3, "parts": [{"src": "base", "v": 15}, {"src": "background:soldier", "v": 1}]},
+		"dex": {"score": 12, "mod": 1, "parts": []},
+		"con": {"score": 16, "mod": 3, "parts": []},
+		"int": {"score": 14, "mod": 2, "parts": []},
+		"wis": {"score": 10, "mod": 0, "parts": []},
+		"cha": {"score": 8, "mod": -1, "parts": []}
+	},
+	"saves": {
+		"str": {"bonus": 6, "prof": 1, "parts": []},
+		"dex": {"bonus": 1, "prof": 0, "parts": []},
+		"con": {"bonus": 6, "prof": 1, "parts": []},
+		"int": {"bonus": 2, "prof": 0, "parts": []},
+		"wis": {"bonus": 0, "prof": 0, "parts": []},
+		"cha": {"bonus": -1, "prof": 0, "parts": []}
+	},
+	"skills": {
+		"athletics": {"ability": "str", "bonus": 6, "prof": 1, "parts": []},
+		"perception": {"ability": "wis", "bonus": 3, "prof": 1, "parts": []},
+		"sleight_of_hand": {"ability": "dex", "bonus": 1, "prof": 0, "parts": []}
+	},
+	"checks": {"str": 3, "dex": 1, "con": 3, "int": 2, "wis": 0, "cha": -1},
+	"init": {"bonus": 1, "parts": []},
+	"passive": {"perception": 13, "insight": 10, "investigation": 12},
+	"situational": {"save.con": [{"src": "species:dwarf", "text": "Advantage against poison", "adv": "adv"}]},
+	"ac": {"value": 18, "formula": "armor", "parts": [{"src": "item:chain-mail", "v": 16}, {"src": "item:shield", "v": 2}], "candidates": []},
+	"speed": {"walk": 30, "climb": 0, "swim": 0, "fly": 0, "burrow": 0, "parts": []},
+	"darkvision_ft": 120, "senses": {"blindsight": 0, "tremorsense": 0, "truesight": 0},
+	"hp_max": {"value": 44, "parts": [{"src": "level:1", "v": 10}]},
+	"hit_dice": {"d10": {"max": 3, "spent": 0}, "d6": {"max": 2, "spent": 0}},
+	"spellcasting": [{"class": "wizard", "ability": "int", "mod": 2, "dc": 13, "attack": 5, "cantrips_max": 3, "prepared_max": 4, "known_max": -1, "list": "wizard", "max_level": 1}],
+	"spell_dc": 13, "spell_attack": 5,
+	"slots": [{"level": 1, "max": 3, "used": 0}],
+	"pact": {"level": 0, "max": 0, "used": 0},
+	"spells": [], "attacks": [], "features": [], "traits": [], "feats": [], "resources": [],
+	"profs": {"armor": ["light", "medium", "heavy", "shield"], "weapons": ["simple", "martial"], "weapon_items": [], "tools": [],
+		"languages": ["common", "dwarvish"], "languages_text": "Gemeinsprache, Zwergisch", "masteries": []},
+	"resist": ["poison"], "immune": [], "cond_immune": [],
+	"exhaustion": {"level": 0, "d20": 0, "speed": 0},
+	"attunement": {"used": 0, "max": 3},
+	"items": [], "swaps": {},
+	"carry": {"capacity": 240, "weight": 61.5},
+	"choices_open": [], "issues": []
+}

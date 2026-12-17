@@ -20,10 +20,16 @@ const AREAS := [
 	["campaign", "Adventures (campaigns)", "scroll"],
 	["designs", "Designs", "palette"],
 	["calendars", "Calendars", "calendar"],
+	# character sheets (design 4.7): templates of the workspace; ids are kept, a clash is skipped, never copied
+	["sheets", "Character sheet templates", "file-text"],
 ]
 ## Areas that come along with others but are not picked on their own.
 const HIDDEN_AREAS := [["world_maps", "World maps", "map"], ["notes", "Notes", "notebook-pen"]]
 const WORLD_AREAS := ["world", "pages", "world_maps", "maps", "campaign", "notes", "designs", "calendars"]
+## Areas whose entries keep their id (others point at them by id): no copies, a clash with another package is skipped.
+const KEEP_ID_AREAS := ["sheets"]
+## Keys of `sheet` that hold play state: cleared when a character is exported (a pregenerated character starts fresh).
+const SHEET_RUNTIME := {"slots_used": {}, "pact_used": 0, "hit_dice_spent": {}, "resources": {}, "swaps": {}, "mapped": {}}
 ## Action kinds of an NPC that make sense in another workspace (the others point at places, scenes and notes of this one).
 const PORTABLE_ACTIONS := ["quest", "give", "handout"]
 
@@ -174,6 +180,12 @@ static func items(area: String) -> Array:
 			for c: Dictionary in Campaigns.list_campaigns():
 				for e: Dictionary in AtlasMeet.list(str(c["id"])):
 					out.append({"id": "%s/%s" % [c["id"], e["id"]], "title": str(e["title"]), "sub": str(c["name"])})
+		"sheets":
+			for t: Dictionary in SheetTemplates.list():
+				if str(t["origin"]) != "builtin":
+					var rules := str(t["rules"])
+					out.append({"id": str(t["id"]), "title": str(t["title"]), "sub": "%s · %s" % [I18n.t("Version %s") % str(t["version"]),
+						RuleSets.known_title(rules) if not rules.is_empty() else I18n.t("No rules##sheet")]})
 	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a["title"]).naturalnocasecmp_to(str(b["title"])) < 0)
 	return out
 
@@ -230,8 +242,19 @@ static func export_entry(area: String, id: String, ex: Export) -> Dictionary:
 			data["conditions"] = []
 			data["hp"] = data.get("hp_max", data.get("hp", 10))
 			data["hp_temp"] = 0
+			data.erase("death_saves")             # the optional top-level "dying" key (not part of the sheet)
 			for k: String in ["portrait_asset", "token_asset"]:
 				data[k] = ex.asset(str(c.get(k, "")))
+			if data.get("sheet") is Dictionary and not (data["sheet"] as Dictionary).is_empty():
+				var sh: Dictionary = data["sheet"]
+				for k: String in SHEET_RUNTIME:
+					if sh.has(k):
+						sh[k] = (SHEET_RUNTIME[k] as Dictionary).duplicate() if SHEET_RUNTIME[k] is Dictionary else SHEET_RUNTIME[k]
+				sh["rev"] = 0
+				# an own template comes along (official rules never: they are official packages)
+				var tid := str(sh.get("template", ""))
+				if not tid.is_empty() and not SheetTemplates.is_builtin(tid) and SheetPacks.is_installed(tid):
+					ex.need("sheets", tid)
 		"roll_tables":
 			var t := GenTables.get_table(id)
 			if t.is_empty():
@@ -255,6 +278,14 @@ static func export_entry(area: String, id: String, ex: Export) -> Dictionary:
 			title = str(e["title"])
 			data = {"title": e["title"], "mood": e.get("mood", "neutral"), "text": e.get("text", ""), "repeat": bool(e.get("repeat", false)),
 				"where": str(e.get("where", "")) if str(e.get("where", "")) in ["", "route", "open"] else ""}
+		"sheets":
+			var sx := SheetPacks.export_data(id)
+			if sx.is_empty():
+				return {}
+			title = str(sx["title"])
+			data = sx["data"]
+			if not str(sx["preview_rel"]).is_empty():
+				ex.extra_files[str(sx["preview_rel"])] = sx["preview_bytes"]
 	if title.is_empty() and data.is_empty():
 		return {}
 	return {"area": area, "id": id.replace("/", "-"), "title": title, "data": data}
@@ -292,7 +323,35 @@ static func existing(area: String, pkg_id: String, entry_id: String) -> String:
 				for e: Dictionary in AtlasMeet.list(str(c["id"])):
 					if same.call(e.get("package")):
 						return "%s/%s" % [c["id"], e["id"]]
+		"sheets":
+			# ids are kept: an installed template of that id is "already there", whichever package (or file) brought it
+			if SheetPacks.is_installed(entry_id):
+				return entry_id
 	return ""
+
+
+## Why an entry of a read package cannot be made here (translated; "" = it can) – shown in the import preview.
+static func entry_error(entry: Dictionary) -> String:
+	if str(entry.get("area", "")) != "sheets":
+		return ""
+	var d: Variant = entry.get("data", {})
+	if not (d is Dictionary):
+		return I18n.t("The sheet template is invalid: %s") % I18n.t("The template is not a JSON object.")
+	return SheetPacks.error_of((d as Dictionary).get("template"))
+
+
+## A note for an entry whose id is taken by something that did NOT come from this package (translated; "" = none).
+static func clash_note(entry: Dictionary, pkg_id: String) -> String:
+	if str(entry.get("area", "")) != "sheets":
+		return ""
+	var rec := SheetPacks.record(str(entry.get("id", "")))
+	if rec.is_empty() or (str(rec["origin"]) == "package" and str(rec["package_id"]) == pkg_id):
+		return ""
+	var from := I18n.t("from a file")
+	if str(rec["origin"]) == "package":
+		var p := Packages.installed_of(str(rec["package_id"]))
+		from = I18n.t("from %s##origin") % str(p.get("title", "")) if not str(p.get("title", "")).is_empty() else I18n.t("from another package")
+	return I18n.t("Template %s is already installed (%s).") % [str(entry.get("id", "")), from]
 
 
 ## Make the entry here, with new ids. -> the new local id ("" = could not).
@@ -372,6 +431,9 @@ static func import_entry(entry: Dictionary, im: Import) -> String:
 			t["package"] = im.prov(eid)
 			EncounterTables.save(t)
 			return str(t["id"])
+		"sheets":
+			var r := SheetPacks.install_entry(d, im.files, str(im.manifest.get("id", "")))
+			return str(r["id"]) if bool(r["ok"]) else ""
 		"travel":
 			if im.campaign_id.is_empty():
 				return ""
@@ -454,7 +516,11 @@ static func update_entry(entry: Dictionary, im: Import, local_id: String) -> boo
 			var c := Campaigns.get_character(local_id)
 			if c.is_empty():
 				return false
+			# a played sheet (sheet.rev > 0) stays as it is, with every value it projects; only the description updates
+			var played := c.get("sheet") is Dictionary and Store.i((c["sheet"] as Dictionary).get("rev", 0)) > 0
 			for k: String in d:
+				if played and (k == "sheet" or SheetDoc.PROJECTION_KEYS.has(k)):
+					continue
 				if c.has(k) and not k in ["id", "player_id", "purses", "created", "updated", "package", "conditions", "hp", "hp_temp"]:
 					c[k] = d[k]
 			for k: String in ["portrait_asset", "token_asset"]:
@@ -488,6 +554,9 @@ static func update_entry(entry: Dictionary, im: Import, local_id: String) -> boo
 			t["rows"] = rows
 			EncounterTables.save(t)
 			return true
+		"sheets":
+			var r := SheetPacks.install_entry(d, im.files, str(im.manifest.get("id", "")))
+			return bool(r["ok"])
 		"travel":
 			var cid := local_id.get_slice("/", 0)
 			var e := AtlasMeet.get_one(cid, local_id.get_slice("/", 1))
@@ -501,8 +570,10 @@ static func update_entry(entry: Dictionary, im: Import, local_id: String) -> boo
 	return false
 
 
-## The entry made as a copy beside the GM's own ("… (version 1.1)").
+## The entry made as a copy beside the GM's own ("… (version 1.1)"). Not for sheet templates ("" = refused).
 static func import_copy(entry: Dictionary, im: Import, suffix: String) -> String:
+	if KEEP_ID_AREAS.has(str(entry.get("area", ""))):
+		return ""                              # a copied template id would orphan the characters that use it
 	var e := entry.duplicate(true)
 	var d: Dictionary = e.get("data", {})
 	for k: String in ["name", "title"]:

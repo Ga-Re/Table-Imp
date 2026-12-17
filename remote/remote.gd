@@ -12,6 +12,9 @@ extends Node
 ## Settings: remote_enabled (start with the app), remote_port (default 8787), remote_allow_hp (players may
 ## track their own HP), remote_allow_dice (players may show rolls on the TV), remote_phones_without_tv (phones get
 ## what the TV would show even while the player display is closed; remotegap, default off).
+## Character sheets (design 6.2): the state carries only the sheet's revision; phones fetch the sheet snapshot with
+## "sheet.get". Ticking slots / resources / hit dice / inspiration is a per-campaign table setting (CampaignRules
+## "phone_sheet", Q2, default off), not a device setting; a change of the setting "sheet_view_remote" pushes fresh states.
 ##
 ## remotegap (wave 8): a page load opens at most TWO connections — the page itself (index.html with CSS, JS and
 ## icon inlined, CSP with sha256 hashes; HTTP keep-alive) and the WebSocket, which carries everything else: boot
@@ -90,6 +93,7 @@ func _ready() -> void:
 	_pending_timer.timeout.connect(_listen_pending)
 	add_child(_pending_timer)
 	App.language_changed.connect(_on_language_changed)
+	App.setting_changed.connect(_on_setting_changed)
 	# remotegap-fix: death saves end when the character has HP again — also when the GM heals on the desktop (signals
 	# only, no polling: idle stays idle)
 	Campaigns.changed.connect(_on_campaigns_changed)
@@ -437,6 +441,12 @@ func _on_language_changed() -> void:
 	if is_running():
 		# remotegap: the new texts travel with the push (no extra HTTP request per device)
 		server.broadcast(JSON.stringify({"type": "strings", "lang": App.language(), "strings": RemoteStrings.table()}))
+		mark_dirty()
+
+
+## Phones show the sheet compact or full (setting of the sheet settings card).
+func _on_setting_changed(key: String) -> void:
+	if key == RemoteApi.SET_SHEET_VIEW:
 		mark_dirty()
 
 

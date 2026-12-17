@@ -1,0 +1,170 @@
+{
+	"format": "table-imp-sheet",
+	"format_version": 1,
+	"id": "dnd5e-2024",
+	"version": "1.0.0",
+	"rules": "dnd5e-2024",
+	"title": {"en": "5E (2024)", "de": "5E (2024)"},
+	"subtitle": {"en": "SRD 5.2.1", "de": "SRD 5.2.1"},
+	"author": "Table Imp",
+	"license": "CC-BY-4.0",
+	"attribution": "",
+	"description": {
+		"en": "Character sheet for 5E 2024 (SRD 5.2.1) in Table Imp's own look: every field of the 2024 character sheet, grouped as on paper.",
+		"de": "Charakterbogen für 5E 2024 (SRD 5.2.1) im Table-Imp-Design: alle Felder des Charakterbogens von 2024, gruppiert wie auf Papier."
+	},
+	"options": {"heroic_inspiration": true, "weapon_mastery": true, "origin_feat": true, "size_choice": true, "exhaustion_model": "2024"},
+	"labels": {
+		"species": {"en": "Species", "de": "Spezies"},
+		"lineage": {"en": "Lineage", "de": "Abstammung"},
+		"inspiration": {"en": "Heroic Inspiration", "de": "Heldenhafte Inspiration"},
+		"class_features": {"en": "Class features", "de": "Klassenmerkmale"},
+		"species_traits": {"en": "Species traits", "de": "Spezies-Merkmale"},
+		"feats": {"en": "Feats", "de": "Talente"},
+		"training": {"en": "Equipment training & proficiencies", "de": "Ausrüstungsübung & Übung"},
+		"attacks": {"en": "Weapons & damage cantrips", "de": "Waffen & Schadenszaubertricks"},
+		"mastery": {"en": "Weapon mastery", "de": "Waffenmeisterschaft"},
+		"speed": {"en": "Speed", "de": "Bewegungsrate"},
+		"ability_scores": {"en": "Ability scores", "de": "Attributswerte"}
+	},
+	"fields": {},
+	"calc": {
+		"carry": "@ability.str * 15",
+		"push": "@calc.carry * 2"
+	},
+	"sections": {
+		"identity": {
+			"title": {"en": "Character", "de": "Charakter"},
+			"widgets": [{"w": "identity", "fields": ["name", "player", "species", "class", "subclass", "background", "level", "xp", "status", "portrait", "token"]}]
+		},
+		"abilities": {
+			"title": {"en": "Ability scores", "de": "Attributswerte"},
+			"widgets": [{"w": "ability_block", "saves": true, "layout": "column"}]
+		},
+		"skills": {
+			"title": {"en": "Skills", "de": "Fertigkeiten"},
+			"widgets": [{"w": "skills", "columns": 1}]
+		},
+		"combat": {
+			"title": {"en": "Combat", "de": "Kampf"},
+			"widgets": [
+				{"w": "combat_strip", "show": ["ac", "shield", "init", "speed", "size", "passive", "pb"]},
+				{"w": "hp"},
+				{"w": "hit_dice"},
+				{"w": "death_saves"},
+				{"w": "inspiration"}
+			]
+		},
+		"attacks": {
+			"title": {"en": "Weapons & damage cantrips", "de": "Waffen & Schadenszaubertricks"},
+			"widgets": [{"w": "attacks", "columns": ["name", "bonus", "damage", "type", "range", "props", "mastery", "notes"]}]
+		},
+		"spells": {
+			"title": {"en": "Spellcasting", "de": "Zauberwirken"},
+			"show_if": "@spell.any or @helper == 0",
+			"widgets": [
+				{"w": "spellcasting"},
+				{"w": "spell_slots"},
+				{"w": "spell_list", "group": "level", "columns": ["level", "name", "time", "range", "flags", "notes"]}
+			]
+		},
+		"features": {
+			"title": {"en": "Features & feats", "de": "Merkmale & Talente"},
+			"widgets": [{"w": "features"}, {"w": "traits"}, {"w": "feats"}]
+		},
+		"training": {
+			"title": {"en": "Equipment training & proficiencies", "de": "Ausrüstungsübung & Übung"},
+			"widgets": [{"w": "profs"}]
+		},
+		"equipment": {
+			"title": {"en": "Equipment", "de": "Ausrüstung"},
+			"widgets": [
+				{"w": "equipment", "columns": ["name", "qty", "weight", "equipped", "attuned", "charges", "notes"]},
+				{"w": "attunement"},
+				{"w": "coins", "campaign": "current"},
+				{"w": "supplies"}
+			]
+		},
+		"personality": {
+			"title": {"en": "Appearance & personality", "de": "Aussehen & Persönlichkeit"},
+			"widgets": [
+				{"w": "text", "key": "appearance", "lines": 4},
+				{"w": "text", "key": "backstory", "lines": 8},
+				{"w": "text", "key": "personality", "lines": 4},
+				{"w": "alignment"},
+				{"w": "languages"}
+			]
+		},
+		"notes": {
+			"title": {"en": "Notes", "de": "Notizen"},
+			"widgets": [{"w": "notes"}]
+		},
+		"table_imp": {
+			"title": {"en": "Token, senses & light", "de": "Token, Sinne & Licht"},
+			"widgets": [{"w": "senses_light"}, {"w": "campaigns"}]
+		},
+		"carrying": {
+			"title": {"en": "Carrying", "de": "Tragen"},
+			"widgets": [
+				{"w": "stat", "label": {"en": "Carrying capacity", "de": "Traglast"}, "value": "@calc.carry", "unit": "lb"},
+				{"w": "stat", "label": {"en": "Drag, lift or push", "de": "Ziehen, Heben oder Schieben"}, "value": "@calc.push", "unit": "lb"}
+			]
+		},
+		"vitals": {
+			"title": {"en": "Hit points & conditions", "de": "Trefferpunkte & Zustände"},
+			"widgets": [{"w": "hp", "compact": true}, {"w": "conditions"}, {"w": "rests"}]
+		},
+		"actions": {
+			"title": {"en": "Actions", "de": "Aktionen"},
+			"widgets": [{"w": "actions", "kinds": ["attack", "spell", "check", "save", "feature"]}]
+		},
+		"resources": {
+			"title": {"en": "Resources", "de": "Ressourcen"},
+			"widgets": [{"w": "resources"}]
+		}
+	},
+	"views": {
+		"tabs": {
+			"header": ["identity"],
+			"strip": ["combat_strip_only"],
+			"tabs": [
+				{"id": "abilities", "title": {"en": "Abilities & skills", "de": "Attribute & Fertigkeiten"}, "sections": ["abilities", "skills", "training"]},
+				{"id": "combat", "title": {"en": "Combat", "de": "Kampf"}, "sections": ["combat", "conditions_only", "rests_only", "attacks", "resources"]},
+				{"id": "spells", "title": {"en": "Spells", "de": "Zauber"}, "sections": ["spells"], "show_if": "@spell.any or @helper == 0"},
+				{"id": "features", "title": {"en": "Features & feats", "de": "Merkmale & Talente"}, "sections": ["features"]},
+				{"id": "equipment", "title": {"en": "Equipment", "de": "Ausrüstung"}, "sections": ["equipment", "carrying"]},
+				{"id": "personality", "title": {"en": "Personality", "de": "Persönlichkeit"}, "sections": ["personality"]},
+				{"id": "notes", "title": {"en": "Notes", "de": "Notizen"}, "sections": ["notes", "table_imp"]}
+			]
+		},
+		"paper": {
+			"pages": [
+				{"rows": [
+					{"cols": [["identity"]]},
+					{"cols": [["abilities", "skills"], ["combat", "attacks"], ["features", "training"]], "weights": [3, 4, 3]}
+				]},
+				{"rows": [
+					{"cols": [["spells"]]},
+					{"cols": [["personality"], ["equipment", "carrying"]], "weights": [1, 1]},
+					{"cols": [["notes"], ["table_imp"]], "weights": [2, 1]}
+				]}
+			]
+		},
+		"table": {
+			"columns": [
+				["vitals", "combat_strip_only", "abilities"],
+				["actions", "attacks", "spell_slots_only"],
+				["skills", "resources", "features"]
+			]
+		},
+		"sidebar": {
+			"fixed": ["identity", "combat", "abilities"],
+			"sections": ["conditions_only", "rests_only", "skills", "attacks", "spells", "resources", "features", "training", "equipment", "personality", "notes", "table_imp"],
+			"add_panel": true
+		},
+		"compact": {
+			"sections": ["combat", "conditions_only", "abilities", "skills", "attacks", "spells", "resources", "features", "equipment"]
+		}
+	},
+	"migrate": {}
+}

@@ -29,6 +29,8 @@ play/                    Play autoload, play (GM control) view, player display w
 enemies/                 bestiary (people view tab "Enemies") + random encounter generator (Generators → Encounters) (wave 5, moved wave 9)
 dice/  journal/  gen/    dice roller · session log (SessionLog autoload) · random generators view (wave 7)
 calendar/  remote/       campaign calendar + weather · tablet remote / player phones (Remote autoload) (wave 7)
+rules/                   rules engine of the character sheet (RuleSet, RuleSets, CharCalc, CharBuild, …) – see §6o
+sheets/                  character sheets: templates, doc model, migration, session, views, widgets, assistants – see §6o
 tests/                   test scripts (one sub-file per module: tests/<module>_*.gd)
 ```
 
@@ -1050,3 +1052,81 @@ Plan and decisions: `docs/PLAN-campaigns-market.md`; reports: `docs/reports/camp
 * **Quick filters:** `LibFilterRow` above an `AssetBrowser` (campaign, collection, "with light / sound / walls" chips, reset). Used by the
   start lists of the map editor (`EdStart`) and asset editor (`AssetStartScreen`) and by the asset dock of the map editor.
   `Library.query()` keys for it: `has`, `ids`, `not_ids`. `AssetBrowser.recall(key)` remembers size, sort order and grid / list.
+
+## 6o. Character sheets and the rules helper ("Regelhilfe")
+
+Built December 2026 in 16 packages (design `design-v2.md`, sections 0–7). The old flat character dictionary stays; it gets
+ONE new key `sheet` (structured data, `sheet.v` = `SheetDoc.VERSION`). Everything that read flat keys before still does.
+
+**Two kinds of flat keys** (`SheetDoc`): *state keys* (`hp`, `hp_temp`, `conditions`, the OPTIONAL `death_saves` – absent
+means "not dying", never put it in a factory –, `purses`, supplies, `notes`, `status`, pictures, `light`, `name` …) are written
+by everyone as before. *Projection keys* (`abilities`, `level`, `class_name`, `subclass`, `species`, `background`, `ac`,
+`hp_max`, `init_bonus`, `speed`, `passive_perception`, `spell_save_dc`, `darkvision`, `save_proficiencies`, `languages`) are
+written ONLY by `SheetProject.write`; `sheet.proj` holds what it wrote last. A foreign change of a projection key is detected
+against `sheet.proj` (also after a restart) and becomes an override, never silently overwritten. Other modules: never write
+projection keys; read them freely.
+
+**Layers** (a file may only reference classes of LOWER layers, `class_name` / `extends` / `preload`):
+
+| Layer | Folders / classes |
+|---|---|
+| 1 | `rules/` (RuleSet, RuleSets, RulesSchema, adapters, RuleEffects, CharCalc, CharBuild, CharValidate, Multiclass) · `sheets/core/` (SheetFormula, SheetTemplate(s), RulesRefs, built-in templates) · `sheets/model/` (SheetDoc, SheetProject, SheetHistory) · `tools/rules/` + `official-packages/rules-dnd5e-2024.json` |
+| 2 | `sheets/migrate/` (SheetMigrate, SheetMapper) · `sheets/session/` (SheetSession, SheetActions, SheetService, SheetSnapshot) + `sheets/ui/` bases and factories (SheetWidget, SheetView, SheetWidgets, SheetViews) · `sheets/packs/` + `packages/`, `market/` (sheet templates in packages, rules package manager, settings card) · `official-packages/rules-dnd5e-2014.json` |
+| 3 | `sheets/print/` + `remote/` (print HTML, phone sheet) · `sheets/stats/`, `sheets/gear/` (widgets, add panel) · `sheets/rest/` + `campaign/campaign_rules.gd` (rest dialog, house rule `hp_max_level`, table setting `phone_sheet`) |
+| 4 | `sheets/wizard/` (creation + level-up assistants) · `sheets/ui/` views (tabs, paper, toolbar, issues bar) + `people/` · `sheets/play/` (table, sidebar, SheetWindow) + `play/` |
+| 5 | consumers: `dice/save_bonus.gd`, `people/people_util.gd`, `links/npc_actions.gd`; tests `sheet_integration_test`, `sheet_e2e_test`, `sheet_rules_smoke_test` |
+
+The only runtime path lookups across the rule (`load()` guarded by `ResourceLoader.exists`, graceful fallback): the widget /
+view factories of `sheets/ui/` load the widget and view scripts; `SheetSession` / `SheetService` call `SheetMigrate.ensure`;
+`people_view.gd`, `player_panel.gd` and the toolbar open `WizardCreate` / `WizardLevel`.
+
+**Entry points for other modules**
+* `SheetSession.open(id)` – the one live session of a character (migrates on first open, derives, debounced save with
+  `sheet.rev + 1`, undo/redo, listens to Play, `Campaigns.changed`, workspace and language changes). Views use it.
+* `SheetService` – headless: `derived(id)`, `apply(id, action, args)` (saves at once), `add_item_by_name(ch, name, qty)`,
+  `peek(doc)` (a derive that never migrates or saves; cached by rev + live state), `resolver()` (template formulas).
+* `SheetSnapshot.build(id, "compact" | "full" | "paper")` – template-neutral data for print and phones (`can_tick` from
+  the running campaign's `phone_sheet`).
+* `SheetPrint.write / open / save_as` – self-contained HTML for the system browser; "PDF" is the browser's save-as-PDF.
+* `RemoteApi` – `sheet.get` and the tick commands (`sheet.slot`, `sheet.pact`, `sheet.resource`, `sheet.inspiration`,
+  `sheet.hit_die`), all gated by `CampaignRules.phone_sheet` of the RUNNING campaign (default off); `sheet.hit_die` also needs
+  `allow.hp`. No rests from phones.
+* `SaveBonus.detail(ch, ab)` – for a character with a sheet whose rules package is installed (rules_state "ok") the number comes
+  from `SheetService.peek`, so a Play save equals the sheet's save (items, feats, manual profs, overrides); it adds `sheet`,
+  `other` (bonus besides modifier, proficiency, aura) and `situational` rows (shown, never added). The aura drops out while
+  Incapacitated. `class_levels()` reads `sheet.levels`. Without a sheet, for free sheets and while the rules package is missing: the old path
+  over the flat projection.
+* `PeopleUtil.class_line` – a class text with digits ("Fighter 3 / Wizard 2", written by the projection) gets no extra level.
+* `NpcActions.give_to` – items go onto the sheet (`SheetService.add_item_by_name`: rules item by English/German name or slug,
+  else compendium, else a free item; "2 Torch" = 2); without a sheet, or when the sheet refuses an item, the old notes line.
+
+**Rules packages** (Q1: never built in). `official-packages/rules-dnd5e-2024.json` (SRD 5.2.1) and `rules-dnd5e-2014.json`
+(SRD 5.1), format `table-imp-rules` v1, generated by `tools/rules/build_rules.py` (python3 -I; `--edition`, `--check`,
+`--index`), CC BY 4.0 attribution in the package, `THIRD_PARTY_NOTICES.md` and `official-packages/README.md`. Index type
+`rules_data` (`MarketSourceFile.APP_ONLY`: never offered by the marketplace). `RuleSets` installs them into
+`<workspace>/rules/<id>.json` (atomic; sha256 checked by `OfficialPacks.download`); the ids `dnd5e-2024` / `dnd5e-2014` are
+refused for package origins. Without the package a character keeps its rules id, the helper is "unavailable" (install button
+`SheetRulesOffer`), values come from `sheet.proj`, free sheets work fully. Rule data uses value specs (`@pb`, `@mod.cha`,
+`{ref, mul, div, add, min, max}`), never formulas; templates use `SheetFormula` (hand-written parser). Nothing under `rules/`
+or `sheets/` uses `Expression` or `str_to_var` (checked by `sheet_integration_test`).
+
+**Migration** (`SheetMigrate.ensure`, lazy on first open, idempotent): per-character backup in
+`<ws>/backups/sheets-v1/<id>.json` (restore from the issues bar), rule set from the campaign system or edition signals, names
+mapped by `SheetMapper` (German / English / aliases), the flat level wins, `legacy_until` turns old choice points into info,
+EVERY projection value is kept (numbers → import offset overrides that follow the rules, texts → pins released when the rules
+value moves, saves through `profs_extra` / `profs_removed`, abilities as `abilities_final`). An empty old save list becomes the
+computed one (the same list `SaveBonus` derived from the class). Blank characters are new characters (no overrides).
+
+**Templates** (`table-imp-sheet` v1): built-ins `dnd5e-2024`, `dnd5e-2014`, `free` in `sheets/core/templates/`; installed ones in
+`<ws>/sheets/<id>.json` (`SheetPacks`, package area `sheets`, marketplace category "sheet"). Closed widget whitelist; five
+view kinds (tabs, paper, table, sidebar, compact); the view per place is a setting (`sheet_view_edit/play/print/remote`,
+Settings → Content). A character's own template travels with its package export; official rules ids never do.
+
+**i18n:** modules `rules`, `sheets/core`, `sheets/model`, `sheets/migrate`, `sheets/session`, `sheets/packs`, `sheets/print`,
+`sheets/ui`, `sheets/play`, `sheets/stats`, `sheets/gear`, `sheets/rest`, `sheets/wizard` (catalogs found recursively by
+`tools/i18n_scan.py`). Rules names and texts are package data (`name: {en, de}`), never `tr()`. Exported apps exclude
+`*/i18n_??.gd`: German reaches them only through the rebuilt `official-packages/language-de.timp`.
+
+**Tests:** `tests/rules_*`, `tests/sheet_*`, `tests/remote_sheet_test.gd`, `tests/campaign_rules_sheet_test.gd`. Tests install
+the REAL rules packages into their scratch workspace (`RuleSets.install_file("res://official-packages/rules-dnd5e-2024.json",
+"official")`); `sheet_e2e_test` installs them from the repository's index (offline `OfficialPacks.fetch_override`).

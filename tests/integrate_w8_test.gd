@@ -466,6 +466,7 @@ func _test_closed_requests() -> void:
 	ok(int(dv.get("success", -1)) == 1 and int(dv.get("fail", -1)) == 2 and str(dv.get("state", "")) == "dying", "I: sheet writes death_saves the phones read (%s)" % str(dv))
 	sheet.call("_hp_change", 5)
 	sheet.call("flush")
+	box = sheet.get("_death_box")      # sheet v1: hidden tab pages refresh lazily – reading the hook refreshes its page
 	ok(not Campaigns.get_character(fx["ch"]).has("death_saves") and not box.expanded, "I: healing ends the death saves")
 	sheet.queue_free()
 	# keychain store: neutral service name, legacy name kept for migration; tests use the settings backend

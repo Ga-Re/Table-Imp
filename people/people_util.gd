@@ -173,16 +173,18 @@ static func hp_text(ch: Dictionary) -> String:
 
 # ================================================================ text helpers
 
-## "Fighter (Champion) 5" — class, optional subclass, level. Falls back to "Level 5".
+## "Fighter (Champion) 5" — class, optional subclass, level. Falls back to "Level 5". A class text that already carries
+## levels (multiclass "Kämpfer 3 / Magier 2", written by the character sheet) gets no extra level.  # i18n-ok
 static func class_line(ch: Dictionary) -> String:
 	var cls := str(ch.get("class_name", "")).strip_edges()
 	var sub := str(ch.get("subclass", "")).strip_edges()
 	var lvl := Store.i(ch.get("level", 1), 1)
 	if cls.is_empty():
 		return I18n.t("Level %d") % lvl
-	if not sub.is_empty():
+	var numbered := RegEx.create_from_string("\\d").search(cls) != null
+	if not sub.is_empty() and not numbered:
 		cls += " (%s)" % sub
-	return "%s %d" % [cls, lvl]
+	return cls if numbered else "%s %d" % [cls, lvl]
 
 
 ## "Dwarf · Fighter (Champion) 5"

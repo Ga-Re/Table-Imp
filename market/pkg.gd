@@ -7,11 +7,11 @@ extends RefCounted
 ##  download_urls: [{url, filename, size, sha256, mime, requires_login, label, name, description, type}],
 ##  alternatives: bool (true: the files are the same content in different formats / sizes),
 ##  license: {spdx, name, url, attribution_text},
-##  tags[], content_types[map|token|object|tileset|sound|music|light|pack],
+##  tags[], content_types[map|token|object|tileset|sound|music|light|pack|…|timp|sheet],
 ##  price: {amount, currency} | null, size, version, updated, installed_version,
 ##  audio_preview_url, detail_url, requires_login}
 
-const CONTENT_TYPES := ["map", "token", "object", "tileset", "sound", "music", "light", "pack", "texture", "handout", "frame", "prefab", "theme", "timp"]
+const CONTENT_TYPES := ["map", "token", "object", "tileset", "sound", "music", "light", "pack", "texture", "handout", "frame", "prefab", "theme", "timp", "sheet"]
 const AUDIO_EXTS := ["mp3", "ogg", "wav", "flac", "m4a"]
 const IMAGE_EXTS := ["png", "jpg", "jpeg", "webp", "svg", "bmp", "tga"]
 ## Animated battle maps (library kind "video", converted with ffmpeg on import).
@@ -414,6 +414,17 @@ static func provenance(pkg: Dictionary, url: String = "") -> Dictionary:
 		"version": str(pkg.get("version", "")),
 		"url": url,
 	}
+
+
+## The content types of a package, with "sheet" added for a Table Imp package that holds character sheet templates (an
+## index entry of type "timp" whose tags name the package area "sheets"): it shows under "Character sheets" AND "Table Imp
+## packages".
+static func content_types_of(pkg: Dictionary) -> Array:
+	var types: Array = (pkg.get("content_types", []) as Array).duplicate() if pkg.get("content_types") is Array else []
+	var tags: Array = pkg.get("tags", []) if pkg.get("tags") is Array else []
+	if types.has("timp") and not types.has("sheet") and tags.any(func(t: Variant) -> bool: return str(t).to_lower() == "sheets"):
+		types.append("sheet")
+	return types
 
 
 ## Case-insensitive match of every search word against title / author / tags / description.

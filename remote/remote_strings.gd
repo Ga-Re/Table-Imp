@@ -200,6 +200,13 @@ static func table() -> Dictionary:
 		"What your group learns in the game appears here.": I18n.t("What your group learns in the game appears here."),
 		"This page is not available.": I18n.t("This page is not available."),
 		"Loading …": I18n.t("Loading …"),
+		# character sheets on the phones (design 6.2)
+		"Character sheet": I18n.t("Character sheet"),
+		"The sheet is not available.": I18n.t("The sheet is not available."),
+		"Damage": I18n.t("Damage"),
+		"Hit die: rolled %d, healed %d HP": I18n.t("Hit die: rolled %d, healed %d HP"),
+		"The GM has not allowed ticking off on the phones.": I18n.t("The GM has not allowed ticking off on the phones."),
+		"Tap a free circle to use it, a filled one to get it back.": I18n.t("Tap a free circle to use it, a filled one to get it back."),
 	}
 
 

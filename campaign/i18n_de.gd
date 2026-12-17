@@ -601,4 +601,13 @@ const DATA := {
 	"Row actions": "Zeilenaktionen",
 	# package 1 task 8
 	"Challenge rating of the linked library creature": "Herausforderungsgrad der verknüpften Bibliotheks-Kreatur",
+	# character sheets (P12): house rule, table setting, rest durations
+	"Maximum hit points on level-up": "Maximale Trefferpunkte beim Stufenaufstieg",
+	"On a level-up the character sheet also offers the maximum of the hit die (besides average and roll).": "Beim Stufenaufstieg bietet der Charakterbogen auch das Maximum des Trefferwürfels an (neben Durchschnitt und Würfeln).",
+	"Players tick their sheet on their phones": "Spieler haken ihren Bogen auf dem Handy ab",
+	"Spell slots, class resources, hit dice and heroic inspiration of their own character. Off: the phone only shows them.": "Zauberplätze, Klassenressourcen, Trefferwürfel und Heldenhafte Inspiration des eigenen Charakters. Aus: Das Handy zeigt sie nur an.",
+	"Players' phones##rules": "Spieler-Handys",
+	"1 h##rest": "1 Std.",
+	"8 h##rest": "8 Std.",
+	"7 days##rest": "7 Tage",
 }

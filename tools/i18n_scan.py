@@ -11,7 +11,8 @@ USE = re.compile(r'(?:\btr|I18n\.tf?|\bT)\(\s*' + STR)
 ENTRY = re.compile(r'^\s*' + STR + r'\s*:\s*' + STR, re.M)
 GERMAN = re.compile(r'[äöüÄÖÜß]|\b(?:und|oder|nicht|kein|keine|wird|werden|wurde|löschen|speichern|hinzufügen|Karte|Karten|Szene|Kampagne|Notiz|Datei|Ordner|Fehler|wählen|öffnen|schließen|Spieler|Charakter|Einstellungen|Abbrechen|Neu|Neue|Neuer|Neues|Name|Größe|Farbe|Suchen|Bild|alle|Alle|auf|mit|für|von|zum|zur|ist|sind|ein|eine|der|die|das)\b')
 catalog = {}
-for f in glob.glob(os.path.join(ROOT, "*", "i18n_de.gd")):
+# every module catalog, also nested ones such as sheets/model/i18n_de.gd (hidden folders like .godot are skipped)
+for f in glob.glob(os.path.join(ROOT, "**", "i18n_de.gd"), recursive=True):
     for m in ENTRY.finditer(open(f, encoding="utf-8").read()):
         catalog[m.group(1)] = m.group(2)
 bad = 0

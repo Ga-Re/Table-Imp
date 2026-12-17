@@ -273,11 +273,16 @@ static func stat_card(entry: Dictionary, combatant_id: String = "") -> StatBlock
 	return g
 
 
-## Stat block of a combatant / token: a monster as the card of layout G (stat_card), a character (or nothing linked)
-## as text (show_stat_block).
-## Returns the dialog.
+## Stat block of a combatant / token: a character opens its sheet window (SheetWindow, the view of "sheet_view_play",
+## non-modal and reused per character), a monster the card of layout G (stat_card); a character whose sheet cannot be
+## opened (or nothing linked) falls back to the text of stat_block_md (show_stat_block).
+## Returns the window (the sheet window or the dialog).
 static func show_creature(owner: Node, title: String, creature_id: String, compendium_id: String, character_id: String,
-		combatant_id: String = "") -> AcceptDialog:
+		combatant_id: String = "") -> Window:
+	if not character_id.is_empty():
+		var sw := SheetWindow.open(owner, character_id, "play")
+		if sw != null:
+			return sw
 	var entry := monster_entry(creature_id, compendium_id) if character_id.is_empty() else {}
 	if entry.is_empty():
 		return show_stat_block(owner, title, stat_block_md(creature_id, compendium_id, character_id))

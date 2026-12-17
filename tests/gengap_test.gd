@@ -612,6 +612,10 @@ func _t5_people_saves_exhaustion() -> void:
 
 
 func _t5_sheet_ui() -> void:
+	# sheet v1: the class saves come from the rules package (installed for this check only; without it an old character
+	# keeps its values as a free sheet and the sheet cannot know the class saves)
+	var pkg := "res://official-packages/rules-dnd5e-2024.json"
+	check(bool(RuleSets.install_file(pkg, "official").get("ok", false)), "sheet v1: the 2024 rules package installs")
 	var ch := Model.character("Sheet saver")
 	ch["class_name"] = "Wizard"
 	Campaigns.save_character(ch)
@@ -623,28 +627,33 @@ func _t5_sheet_ui() -> void:
 	await get_tree().process_frame
 	var hint: Label = sheet.get("_save_hint")
 	check(hint != null and hint.text.contains("INT") and hint.text.contains("WIS"), "hint shows the class saves: %s" % (hint.text if hint else ""))
-	var wis_chip: Button = null
+	# sheet v1: own save proficiencies need the rules helper off (free sheet); a dot per save replaces the chips
+	var s: SheetSession = sheet.call("session")
+	check(s != null and bool(s.act("set_helper", {"on": false}).get("ok", false)), "sheet v1: rules helper off")
+	await get_tree().process_frame
+	var str_dot: Button = null
 	var exh_chip: Button = null
 	for b: Node in sheet.find_children("*", "Button", true, false):
-		if (b as Button).text == "WIS" and (b as Button).toggle_mode:
-			wis_chip = b
+		if b.name == "SaveDot" and str(b.get_parent().get_meta("save_row", "")) == "str":
+			str_dot = b
 		if (b as Button).text == "Exhaustion" and (b as Button).toggle_mode:
 			exh_chip = b
-	check(wis_chip != null and exh_chip != null, "save chip and exhaustion chip exist")
-	if wis_chip != null and exh_chip != null:
-		wis_chip.button_pressed = true
+	check(str_dot != null and exh_chip != null, "save dot and exhaustion chip exist")
+	if str_dot != null and exh_chip != null:
+		str_dot.pressed.emit()       # e.g. the Resilient feat: an extra save next to the class saves
 		exh_chip.button_pressed = true
 		var sp: SpinBox = sheet.get("_exh_spin")
 		sp.value = 4
 		sheet.call("flush")
 		var saved := Campaigns.get_character(str(ch["id"]))
-		check(saved.get("save_proficiencies", []) == ["wis"], "save_proficiencies saved: %s" % [saved.get("save_proficiencies")])
+		check(saved.get("save_proficiencies", []) == ["str", "int", "wis"], "save_proficiencies saved: %s" % [saved.get("save_proficiencies")])
 		check((saved.get("conditions", []) as Array).has("Exhaustion 4"), "exhaustion level saved: %s" % [saved.get("conditions")])
 		exh_chip.button_pressed = false
 		sheet.call("flush")
 		check(PeopleUtil.exhaustion_level(Campaigns.get_character(str(ch["id"])).get("conditions", [])) == 0, "exhaustion off")
 	sheet.queue_free()
 	await get_tree().process_frame
+	RuleSets.remove("dnd5e-2024")       # sheet v1: the rest of this test runs without rules data, as before
 
 
 func _t5_tables_link() -> void:

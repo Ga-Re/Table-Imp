@@ -31,6 +31,12 @@ extends RefCounted
 ## Not modelled (choices or position, the GM decides per roll): a paladin's aura for ALLIES (10 ft), Indomitable /
 ## Disciplined Survivor rerolls, feats and items — the picker's bonus field stays editable.
 ##
+## Characters with a structured sheet (sheet.v >= 1) whose rules package is installed (design 1.7): the number comes from the sheet's own derive
+## (SheetService.peek – never migrates or saves), so a Play save equals the save shown on the sheet, including items
+## (Ring of Protection), feats, manual save proficiencies and overrides. detail() then adds `sheet: true`, `other`
+## (bonus parts besides modifier, proficiency and aura) and `situational` ([{text, adv}] rows of the sheet, shown, never
+## added). class_levels() reads sheet.levels when the sheet has them. Without a sheet the old path above applies.
+##
 ## Game facts only (SRD 5.2, CC-BY-4.0): class saving-throw proficiencies and features, proficiency bonus by level / CR.
 
 const ABILITIES: Array[String] = ["str", "dex", "con", "int", "wis", "cha"]
@@ -87,6 +93,8 @@ static func detail(data: Dictionary, ability: String, conditions: Array = []) ->
 		return out
 	if _is_character(data):
 		_character_features(data, ab, conditions, out)
+		if _sheet_detail(data, ab, out):
+			return out
 	var feat: Array = out["features"]
 	var abilities: Variant = data.get("abilities")
 	var has_scores := abilities is Dictionary and (abilities as Dictionary).has(ab)
@@ -118,6 +126,70 @@ static func detail(data: Dictionary, ability: String, conditions: Array = []) ->
 	return out
 
 
+## Sheet characters (sheet.v >= 1): bonus, proficiency, modifier and pb from the sheet's derive (SheetService.peek), the
+## effective value (overrides) included. The Aura of Protection part is reported in `aura` and dropped while Incapacitated
+## (the sheet shows it always). false = no sheet derive for this ability (the old path runs).
+static func _sheet_detail(data: Dictionary, ab: String, out: Dictionary) -> bool:
+	if not SheetDoc.has_sheet(data):
+		return false
+	var d := SheetService.peek(data)
+	if str(d.get("rules_state", "")) != "ok":
+		# rules package not installed (3.6) or a free sheet (pf2e / own systems: no rules, the class table of the old path
+		# still applies): the flat projection and the old path are the truth
+		return false
+	var saves: Variant = d.get("saves")
+	if not (saves is Dictionary) or not ((saves as Dictionary).get(ab) is Dictionary):
+		return false
+	var row: Dictionary = saves[ab]
+	var bonus := int(row.get("bonus", 0))
+	var eff: Variant = d.get("eff")
+	if eff is Dictionary and ((eff as Dictionary).get("save." + ab) is int or (eff as Dictionary).get("save." + ab) is float):
+		bonus = int(eff["save." + ab])
+	var abil: Variant = d.get("abilities")
+	var mod := ability_mod((data.get("abilities", {}) as Dictionary).get(ab, 10)) if data.get("abilities") is Dictionary else 0
+	if abil is Dictionary and (abil as Dictionary).get(ab) is Dictionary:
+		mod = int(((abil as Dictionary)[ab] as Dictionary).get("mod", mod))
+	var prof := int(row.get("prof", 0)) > 0
+	var pb := int(d.get("pb", out["pb"]))
+	var aura := 0
+	for p: Variant in row.get("parts", []):
+		if p is Dictionary and str((p as Dictionary).get("src", "")).ends_with("aura-of-protection"):
+			aura += int((p as Dictionary).get("v", 0))
+	var feat: Array = out["features"]
+	if aura != 0 and not feat.has("Aura of Protection"):
+		bonus -= aura                          # Incapacitated (or no paladin level known): the aura does not apply
+		aura = 0
+	out["mod"] = mod
+	out["pb"] = pb
+	out["proficient"] = prof
+	out["bonus"] = bonus
+	out["aura"] = aura
+	out["source"] = "proficient" if prof else "ability"
+	out["sheet"] = true
+	out["other"] = bonus - mod - (pb if prof else 0) - aura
+	var sit: Array = []
+	var rows: Variant = d.get("situational")
+	if rows is Dictionary:
+		for key: String in ["save." + ab, "save.all"]:
+			for r: Variant in (rows as Dictionary).get(key, []):
+				if r is Dictionary and not _known_feature(feat, r):
+					sit.append({"text": str((r as Dictionary).get("text", "")), "adv": str((r as Dictionary).get("adv", ""))})
+	out["situational"] = sit
+	# Monk 14 / Rogue 15 (set semantics): their proficiency is already part of the sheet's save list – never added twice
+	return true
+
+
+## A situational row of the sheet that repeats a feature detail() already names (Danger Sense, Gnomish Cunning).
+static func _known_feature(features: Array, row: Dictionary) -> bool:
+	var src := str(row.get("src", ""))
+	var text := str(row.get("text", ""))
+	for f: Variant in features:
+		var n := str(f)
+		if src.ends_with(n.to_lower().replace(" ", "-")) or text == n or text == I18n.t(n):
+			return true
+	return false
+
+
 ## Features that only change the number (not the roll mode / damage) are meaningless when the number is given.
 static func _drop_number_features(out: Dictionary) -> void:
 	out["aura"] = 0
@@ -129,6 +201,10 @@ static func _drop_number_features(out: Dictionary) -> void:
 ## takes the character level ("Rogue", level 15 → {rogue: 15}). Several classes without numbers: the levels are unknown
 ## (→ {fighter: 0, wizard: 0}: no level-gated feature is assumed).
 static func class_levels(data: Dictionary) -> Dictionary:
+	if SheetDoc.has_sheet(data):
+		var sh: Variant = data["sheet"]
+		if sh is Dictionary and (sh as Dictionary).get("levels") is Array and not ((sh as Dictionary)["levels"] as Array).is_empty():
+			return SheetDoc.class_levels(data)
 	var out := {}
 	var text := str(data.get("class_name", ""))
 	var rx := RegEx.create_from_string("([A-Za-zÄÖÜäöüß]+)\\s*(\\d+)?")   # i18n-ok
@@ -380,9 +456,14 @@ static func explain(d: Dictionary) -> String:
 			return I18n.t("No ability scores known: enter the bonus by hand")
 	if int(d.get("aura", 0)) > 0:
 		s += " " + I18n.t("+ Aura of Protection %s") % _signed(int(d["aura"]))
+	if int(d.get("other", 0)) != 0:
+		s += " + %s %s" % [I18n.t("Bonus"), _signed(int(d["other"]))]
 	var lines := PackedStringArray([s])
 	for f: Variant in d.get("features", []):
 		lines.append("· " + feature_text(str(f)))
+	for r: Variant in d.get("situational", []):
+		if r is Dictionary and not str((r as Dictionary).get("text", "")).is_empty():
+			lines.append("· " + str(r["text"]))
 	return "\n".join(lines)
 
 

@@ -144,4 +144,10 @@ const DATA := {
 	# review fixes
 	"This repository has an index.json that is no Table Imp package list. Choose another repository or a new one.": "Dieses Repository hat eine index.json, die keine Table-Imp-Paketliste ist. Wähle ein anderes Repository oder ein neues.",
 	"The package cannot be read safely (an unusual zip file).": "Das Paket kann nicht sicher gelesen werden (eine ungewöhnliche ZIP-Datei).",
+	# character sheet templates (design 4.7)
+	"Character sheet templates": "Charakterbogen-Vorlagen",
+	"No rules##sheet": "Ohne Regelwerk",
+	"from another package": "aus einem anderen Paket",
+	"Template %s is already installed (%s).": "Die Vorlage %s ist schon installiert (%s).",
+	"Sheet templates cannot be copied (characters point at them by id). Remove the installed one first.": "Bogenvorlagen können nicht kopiert werden (Charaktere verweisen über die ID auf sie). Entferne zuerst die installierte.",
 }

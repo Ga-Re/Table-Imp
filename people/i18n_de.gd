@@ -353,4 +353,10 @@ const DATA := {
 	"Wiki page": "Wiki-Seite",
 	"The NPC's page in the wiki of its world: connections, what the players know": "Die Seite des NSC im Wiki seiner Welt: Verbindungen, was die Spieler wissen",
 	"Delete “%s” with its wiki page? Linked notes stay.": "„%s“ mit seiner Wiki-Seite löschen? Verknüpfte Notizen bleiben.",
+	# sheet v1 (people_view.gd, player_panel.gd)
+	"1 value differs from the rules": "1 Wert weicht von den Regeln ab",
+	"%d values differ from the rules": "%d Werte weichen von den Regeln ab",
+	"With the assistant …": "Mit Assistent …",
+	"Empty sheet …": "Leer …",
+	"Open sheet": "Bogen öffnen",
 }

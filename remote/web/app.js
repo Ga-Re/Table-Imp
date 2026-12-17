@@ -729,8 +729,130 @@ function playerChar() {
     h("div", { class: "stat" }, h("span", null, t(l)), h("b", null, mod(c.abilities[k])), h("i", null, String(c.abilities[k]))))));
   out.push(h("div", { class: "h" }, t("Conditions")));
   out.push(c.conditions.length ? h("div", { class: "chips" }, c.conditions.map((x) => h("span", { class: "chip sel" }, x.label))) : h("div", { class: "muted small" }, t("None")));
+  out.push(playerSheet(c));
   if (S.role === "party") out.push(h("div", { style: "margin-top:18px" }, btn(t("Switch character"), () => { pick(""); render(); }, "sm", "users")));
   return out;
+}
+
+// ================================================================== character sheet (design 6.2)
+// The state only carries the sheet's revision: the sheet itself (a template-neutral snapshot, sections by kind) is fetched
+// with "sheet.get" whenever the revision, the tick permission, the HP or the language change. Pips tick the own sheet only
+// while the GM allows it for the campaign (state.allow.sheet); otherwise they are read-only. Texts go in via textContent;
+// Markdown through the escaping markdown() helper.
+const SH = { key: "", loading: "", data: null, view: "compact", open: {} };
+const SHEET_OPEN = ["vitals", "abilities", "attacks"];
+function sheetKey(c) {
+  const d = c.death || {};
+  return [c.id, c.sheet_rev, S.state.allow && S.state.allow.sheet ? 1 : 0, c.hp, c.hp_max, c.hp_temp, d.state || "", d.success || 0, d.fail || 0, S.lang,
+    c.sheet_view || ""].join(":");
+}
+function playerSheet(c) {
+  const key = sheetKey(c);
+  if (SH.key !== key && SH.loading !== key) {
+    SH.loading = key;
+    send("sheet.get", {}, (m) => {
+      if (SH.loading === key) SH.loading = "";
+      SH.key = key; SH.data = m.ok && m.sheet ? m.sheet : null; SH.view = m.view === "full" ? "full" : "compact";
+      render();
+    });
+  }
+  const box = h("div", { class: "sheet" }, h("div", { class: "h" }, t("Character sheet")));
+  const sh = SH.data && SH.data.id === c.id ? SH.data : null;
+  if (!sh) { box.append(h("div", { class: "muted small" }, SH.key === key ? t("The sheet is not available.") : t("Loading …"))); return box; }
+  const can = !!(S.state.allow && S.state.allow.sheet && sh.can_tick);
+  for (const sec of sh.sections || []) if (sec && sec.rows && sec.rows.length) box.append(sheetSection(sec, can));
+  if (sh.attribution) box.append(h("div", { class: "small faint", style: "margin-top:6px" }, sh.attribution));
+  return box;
+}
+function sheetIsOpen(key) { const v = SH.open[key]; return v === undefined ? SH.view === "full" || SHEET_OPEN.includes(key) : v; }
+function sheetSection(sec, can) {
+  const open = sheetIsOpen(sec.key);
+  const head = h("button", { type: "button", class: "sheet-head", "aria-expanded": open ? "true" : "false", onclick: () => { SH.open[sec.key] = !open; render(); } },
+    h("b", { class: "grow" }, sec.title || sec.key), sec.more ? h("span", { class: "badge" }, "+" + sec.more) : null, h("span", { class: "chev" + (open ? " open" : "") }, "›"));
+  const fn = { grid: sheetGrid, list: sheetList, table: sheetTable, slots: sheetPips, counters: sheetPips, text: sheetText }[sec.kind] || sheetText;
+  return h("div", { class: "card sheet-sec" }, head, open ? h("div", { class: "sheet-body" }, fn(sec, can)) : null);
+}
+// A roll row: the formula goes to the app, which checks it again (DiceEngine.parse) and rolls on the phone or on the TV.
+function sheetRoll(formula, label) {
+  send("roll", { formula, mode: S.dice.mode, public: S.dice.pub }, (m) => {
+    if (!m.ok) { toast(t("That is not a dice formula.") + (m.error ? " " + m.error : ""), true); return; }
+    S.dice.results.unshift(Object.assign({}, m.roll, { notation: (label ? label + " · " : "") + m.roll.notation })); S.dice.results = S.dice.results.slice(0, 20);
+    toast((label ? label + ": " : "") + m.roll.total);
+  });
+}
+function rollable(el, row, label) {
+  if (!row.roll) return el;
+  el.classList.add("tap");
+  el.addEventListener("click", () => sheetRoll(row.roll, row.roll_label || label || row.label));
+  return el;
+}
+function sheetTick(cmd, args) {
+  send(cmd, args, (m) => {
+    if (!m.ok) { toast(t("That did not work.") + (m.error ? " (" + m.error + ")" : ""), true); return; }
+    if (m.roll) {
+      S.dice.results.unshift(Object.assign({}, m.roll, { notation: (args.die || "") + " · " + m.roll.notation })); S.dice.results = S.dice.results.slice(0, 20);
+      toast(tf("Hit die: rolled %d, healed %d HP", m.roll.total, m.healed || 0));
+    }
+  });
+}
+function sheetGrid(sec, can) {
+  return h("div", { class: "stats sheet-grid" }, sec.rows.map((r) => {
+    const el = h("div", { class: "stat" }, h("span", null, r.label), h("b", null, String(r.value === undefined ? "" : r.value), r.mark ? h("small", { class: "mark" }, " " + r.mark) : null),
+      r.sub ? h("i", null, r.sub) : null);
+    if (r.cmd && can) { el.classList.add("tap"); el.addEventListener("click", () => sheetTick(r.cmd, r.args || {})); return el; }
+    return rollable(el, r);
+  }));
+}
+function profDot(p) {
+  if (p === undefined || p === null) return null;
+  return h("span", { class: "prof" + (p >= 2 ? " exp" : p >= 1 ? " on" : p > 0 ? " half" : "") });
+}
+function sheetList(sec) {
+  return h("div", { class: "list sheet-list" }, sec.rows.map((r) => rollable(h("div", { class: "item" }, profDot(r.prof),
+    h("div", { class: "grow" }, h("div", null, r.label), r.sub ? h("div", { class: "small muted" }, r.sub) : null, r.md ? h("div", { class: "small faint md" }, markdown(r.md)) : null),
+    r.value !== undefined && r.value !== "" ? h("b", null, String(r.value)) : null), r)));
+}
+function sheetTable(sec) {
+  return h("div", { class: "list sheet-list" }, sec.rows.map((r) => {
+    const c = r.cells || [];
+    const name = c[0] || ""; const extra = c.slice(2).filter((x) => x);
+    const right = h("div", { class: "row" },
+      r.roll ? btn(c[1] || "", () => sheetRoll(r.roll, r.roll_label || name), "sm", "dices") : (c[1] ? h("b", null, c[1]) : null),
+      r.roll2 ? btn(t("Damage"), () => sheetRoll(r.roll2, name + " · " + t("Damage")), "sm") : null);
+    return h("div", { class: "item" }, h("div", { class: "grow" }, h("div", null, name),
+      extra.length ? h("div", { class: "small muted" }, extra.join(" · ")) : null), right);
+  }));
+}
+function sheetPips(sec, can) {
+  const out = [];
+  let ticks = false;
+  let anyLive = false;
+  for (const r of sec.rows) {
+    const max = Math.max(0, Math.min(60, r.max | 0)); const used = Math.max(0, Math.min(max, r.used | 0));
+    // a hit die heals: it also needs HP tracking on the phones (state.allow.hp), as the app checks
+    const live = !!(can && r.cmd && (r.cmd !== "sheet.hit_die" || (S.state.allow && S.state.allow.hp)));
+    if (live) anyLive = true;
+    if (r.cmd || sec.kind === "slots") ticks = true;
+    const pips = h("span", { class: "pips wrap" });
+    for (let i = 0; i < max; i++) {
+      const on = i < used;
+      const pip = h("span", { class: "pip use" + (on ? " on" : "") + (live ? " tap" : "") });
+      if (live) pip.addEventListener("click", () => {
+        if (r.cmd === "sheet.hit_die") { if (!on) sheetTick(r.cmd, Object.assign({}, r.args)); return; }
+        sheetTick(r.cmd, Object.assign({}, r.args, { delta: on ? -1 : 1 }));
+      });
+      pips.append(pip);
+    }
+    out.push(h("div", { class: "piprow" }, h("div", { class: "grow" }, h("div", null, r.label), r.sub ? h("div", { class: "small muted" }, r.sub) : null),
+      h("span", { class: "small muted" }, (max - used) + "/" + max), pips));
+  }
+  if (ticks && !can) out.push(h("div", { class: "small faint", style: "margin-top:6px" }, t("The GM has not allowed ticking off on the phones.")));
+  else if (anyLive) out.push(h("div", { class: "small faint", style: "margin-top:6px" }, t("Tap a free circle to use it, a filled one to get it back.")));
+  return out;
+}
+function sheetText(sec) {
+  return sec.rows.map((r) => h("div", { class: "sheet-text" }, r.label ? h("div", null, h("b", null, r.label), r.sub ? h("span", { class: "small muted" }, " · " + r.sub) : null) : null,
+    r.md ? h("div", { class: "md small" }, markdown(r.md)) : null));
 }
 // remotegap-fix: temporary HP (they do not stack: the new value replaces the old one) and death saves at 0 HP
 function hpAck(m) {

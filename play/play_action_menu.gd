@@ -429,8 +429,15 @@ func _build_token() -> void:
 			rep_cb.call())
 	_token_asset_rows(t)    # wave 10 (assets): to picture, GM note, flip, edit defaults
 	# tokens of an encounter without a library creature carry the compendium monster (compendium_id)
-	var md := PlayPanel.stat_block_md(str(t.get("creature_id", "")), str(t.get("compendium_id", "")), str(t.get("character_id", "")))
-	if not md.is_empty():
+	var chid := str(t.get("character_id", ""))
+	var md := "" if not ch.is_empty() else PlayPanel.stat_block_md(str(t.get("creature_id", "")), str(t.get("compendium_id", "")), chid)
+	if not ch.is_empty():
+		# sheet v1 (design 5.9): a character token opens its character sheet window (non-modal, reused per character)
+		_action(tr("Character sheet"), "scroll", func() -> void:
+			close()
+			if SheetWindow.open(self, chid, "play") == null:
+				PlayPanel.show_stat_block(self, str(t.get("name", "")), PlayPanel.stat_block_md("", "", chid)))
+	elif not md.is_empty():
 		_action(tr("Stat block"), "book-open", func() -> void:
 			close()
 			var c := Play.initiative.find_by_token(id)

@@ -1,7 +1,8 @@
 extends Control
 ## Global settings in tabs: General (language, interface size, workspace + backup) · Appearance (designs with preview,
 ## accent, ornament, own designs) · Table (player display, calibration, players' view, calendar weather) · Devices (phones and
-## tablet) · Notes & sync · Content (compendium and marketplace sources, packages, video maps) · About (version, licences).
+## tablet) · Notes & sync · Content (compendium and marketplace sources, packages, linked terms, character sheets, video maps) ·
+## About (version, licences incl. the installed rules packages).
 ## open(args): {tab = "general" | "appearance" | "table" | "devices" | "notes" | "content" | "accounts" | "about"}.
 
 const TABS := [["general", "General##settings", "settings"], ["appearance", "Appearance##settings", "palette"], ["table", "Table##settings", "tv"],
@@ -394,6 +395,7 @@ func _content(body: VBoxContainer) -> void:
 		_packages_link,
 	], 10), [], "library"))
 	body.add_child(_terms_card())
+	body.add_child(SheetSettingsCard.build())      # character sheets: views per place, rules packages, templates
 	_ff_label = UI.label("")
 	_ff_label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	_ff_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -532,6 +534,8 @@ func _about(body: VBoxContainer) -> void:
 	# an installed, updated or removed compendium package changes the notes (its attribution); the view lives all run
 	if not Compendium.changed.is_connected(_refresh_licenses):
 		Compendium.changed.connect(_refresh_licenses)
+	if not RuleSets.bus().changed.is_connected(_refresh_licenses):
+		RuleSets.bus().changed.connect(_refresh_licenses)
 	body.add_child(UI.panel(UI.margin(rt, 12), "Card"))
 
 
@@ -708,6 +712,7 @@ func _licenses() -> String:
 		tr("Table Imp is an unofficial, 5E-compatible tool and is not affiliated with Wizards of the Coast."),
 		tr("Assets, maps and sounds from the marketplace are subject to the licenses of their creators; the origin is stored with every library entry."),
 		Compendium.about_text(),     # one paragraph per installed compendium package (its full attribution)
+		RuleSets.about_text(),       # one paragraph per installed rules package (licence + attribution)
 	]).strip_edges()
 
 

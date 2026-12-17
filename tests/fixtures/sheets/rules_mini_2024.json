@@ -1,0 +1,4730 @@
+{
+ "aliases": {
+  "class": {
+   "kämpferin": "fighter",
+   "magierin": "wizard"
+  },
+  "species": {
+   "hochelf": "elf/high-elf",
+   "hügelzwerg": "dwarf",
+   "waldelf": "elf/wood-elf",
+   "zwerg": "dwarf"
+  }
+ },
+ "armor": {
+  "chain-mail": {
+   "base": 16,
+   "cat": "heavy",
+   "dex": false,
+   "dex_max": null,
+   "name": {
+    "de": "Kettenpanzer",
+    "en": "Chain Mail"
+   },
+   "stealth_dis": true,
+   "str": 13,
+   "weight": 55
+  },
+  "chain-shirt": {
+   "base": 13,
+   "cat": "medium",
+   "dex": true,
+   "dex_max": 2,
+   "name": {
+    "de": "Kettenhemd",
+    "en": "Chain Shirt"
+   },
+   "str": 0,
+   "weight": 20
+  },
+  "half-plate-armor": {
+   "base": 15,
+   "cat": "medium",
+   "dex": true,
+   "dex_max": 2,
+   "name": {
+    "de": "Halbplattenrüstung",
+    "en": "Half Plate Armor"
+   },
+   "stealth_dis": true,
+   "str": 0,
+   "weight": 40
+  },
+  "leather-armor": {
+   "base": 11,
+   "cat": "light",
+   "dex": true,
+   "dex_max": null,
+   "name": {
+    "de": "Lederrüstung",
+    "en": "Leather Armor"
+   },
+   "str": 0,
+   "weight": 10
+  },
+  "plate-armor": {
+   "base": 18,
+   "cat": "heavy",
+   "dex": false,
+   "dex_max": null,
+   "name": {
+    "de": "Plattenrüstung",
+    "en": "Plate Armor"
+   },
+   "stealth_dis": true,
+   "str": 15,
+   "weight": 65
+  },
+  "shield": {
+   "bonus": 2,
+   "cat": "shield",
+   "name": {
+    "de": "Schild",
+    "en": "Shield"
+   },
+   "weight": 6
+  }
+ },
+ "attribution": "This work includes material from the System Reference Document 5.2.1 by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. Licensed under the Creative Commons Attribution 4.0 International License.",
+ "backgrounds": {
+  "acolyte": {
+   "abilities": [
+    "int",
+    "wis",
+    "cha"
+   ],
+   "equip": {
+    "options": [
+     {
+      "gp": 8,
+      "id": "A",
+      "items": [
+       {
+        "ref": "calligraphers-supplies"
+       },
+       {
+        "ref": "book"
+       },
+       {
+        "ref": "holy-symbol"
+       },
+       {
+        "n": 10,
+        "ref": "parchment"
+       },
+       {
+        "ref": "robe"
+       }
+      ]
+     },
+     {
+      "gp": 50,
+      "id": "B"
+     }
+    ]
+   },
+   "feat": {
+    "args": {
+     "list": "cleric"
+    },
+    "ref": "magic-initiate"
+   },
+   "name": {
+    "de": "Akolyth",
+    "en": "Acolyte"
+   },
+   "skills": [
+    "insight",
+    "religion"
+   ],
+   "tools": [
+    "calligraphers-supplies"
+   ]
+  },
+  "soldier": {
+   "abilities": [
+    "str",
+    "dex",
+    "con"
+   ],
+   "equip": {
+    "options": [
+     {
+      "gp": 14,
+      "id": "A",
+      "items": [
+       {
+        "ref": "spear"
+       },
+       {
+        "ref": "shortbow"
+       },
+       {
+        "n": 20,
+        "ref": "arrow"
+       },
+       {
+        "pick": "gaming",
+        "same_as": "background:soldier:tool"
+       },
+       {
+        "ref": "healers-kit"
+       },
+       {
+        "ref": "quiver"
+       },
+       {
+        "ref": "travelers-clothes"
+       }
+      ]
+     },
+     {
+      "gp": 50,
+      "id": "B"
+     }
+    ]
+   },
+   "feat": {
+    "ref": "savage-attacker"
+   },
+   "name": {
+    "de": "Soldat",
+    "en": "Soldier"
+   },
+   "skills": [
+    "athletics",
+    "intimidation"
+   ],
+   "tool_choice": {
+    "from": "gaming",
+    "id": "background:soldier:tool",
+    "n": 1
+   },
+   "tools": []
+  }
+ },
+ "classes": {
+  "barbarian": {
+   "armor": [
+    "light",
+    "medium",
+    "shield"
+   ],
+   "asi": [
+    4,
+    8,
+    12,
+    16
+   ],
+   "columns": {
+    "rages": [
+     2,
+     2,
+     3,
+     3,
+     3,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     5,
+     5,
+     5,
+     5,
+     5,
+     6,
+     6,
+     6,
+     6
+    ]
+   },
+   "hd": 12,
+   "levels": [
+    {
+     "f": [
+      "unarmored-defense-barbarian",
+      "rage"
+     ]
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    }
+   ],
+   "mc": {
+    "gain": {
+     "armor": [
+      "shield"
+     ],
+     "weapons": [
+      "martial"
+     ]
+    },
+    "req": {
+     "all": {
+      "str": 13
+     }
+    }
+   },
+   "name": {
+    "de": "Barbar",
+    "en": "Barbarian"
+   },
+   "primary": [
+    "str"
+   ],
+   "saves": [
+    "str",
+    "con"
+   ],
+   "skills": {
+    "from": [
+     "animal-handling",
+     "athletics",
+     "intimidation",
+     "nature",
+     "perception",
+     "survival"
+    ],
+    "n": 2
+   },
+   "subclass_level": 3,
+   "tools": [],
+   "weapons": [
+    "simple",
+    "martial"
+   ]
+  },
+  "bard": {
+   "armor": [
+    "light"
+   ],
+   "asi": [
+    4,
+    8,
+    12,
+    16
+   ],
+   "boon": 19,
+   "cast": {
+    "ability": "cha",
+    "list": "bard",
+    "prepares": true,
+    "swap": {
+     "cantrips": "level_up_one",
+     "spells": "level_up_one"
+    },
+    "type": "full"
+   },
+   "columns": {
+    "bardic_die": [
+     6,
+     6,
+     6,
+     6,
+     8,
+     8,
+     8,
+     8,
+     8,
+     10,
+     10,
+     10,
+     10,
+     10,
+     12,
+     12,
+     12,
+     12,
+     12,
+     12
+    ]
+   },
+   "equip": {
+    "options": [
+     {
+      "gp": 19,
+      "id": "A",
+      "items": [
+       {
+        "ref": "leather-armor"
+       },
+       {
+        "n": 2,
+        "ref": "dagger"
+       },
+       {
+        "from": "instruments",
+        "n": 1,
+        "pick": "instrument"
+       },
+       {
+        "ref": "entertainers-pack"
+       }
+      ]
+     },
+     {
+      "gp": 90,
+      "id": "B"
+     }
+    ]
+   },
+   "hd": 8,
+   "levels": [
+    {
+     "c": 2,
+     "f": [
+      "bardic-inspiration"
+     ],
+     "p": 4,
+     "s": [
+      2
+     ]
+    },
+    {
+     "c": 2,
+     "f": [
+      "jack-of-all-trades",
+      "expertise-bard"
+     ],
+     "p": 5,
+     "s": [
+      3
+     ]
+    },
+    {
+     "c": 2,
+     "f": [],
+     "p": 6,
+     "s": [
+      4,
+      2
+     ]
+    },
+    {
+     "c": 3,
+     "f": [],
+     "p": 7,
+     "s": [
+      4,
+      3
+     ]
+    },
+    {
+     "c": 3,
+     "f": [],
+     "p": 9,
+     "s": [
+      4,
+      3,
+      2
+     ]
+    },
+    {
+     "c": 3,
+     "f": [],
+     "p": 10,
+     "s": [
+      4,
+      3,
+      3
+     ]
+    },
+    {
+     "c": 3,
+     "f": [],
+     "p": 11,
+     "s": [
+      4,
+      3,
+      3,
+      1
+     ]
+    },
+    {
+     "c": 3,
+     "f": [],
+     "p": 12,
+     "s": [
+      4,
+      3,
+      3,
+      2
+     ]
+    },
+    {
+     "c": 3,
+     "f": [],
+     "p": 14,
+     "s": [
+      4,
+      3,
+      3,
+      3,
+      1
+     ]
+    },
+    {
+     "c": 4,
+     "f": [],
+     "p": 15,
+     "s": [
+      4,
+      3,
+      3,
+      3,
+      2
+     ]
+    },
+    {
+     "c": 4,
+     "f": [],
+     "p": 16,
+     "s": [
+      4,
+      3,
+      3,
+      3,
+      2,
+      1
+     ]
+    },
+    {
+     "c": 4,
+     "f": [],
+     "p": 16,
+     "s": [
+      4,
+      3,
+      3,
+      3,
+      2,
+      1
+     ]
+    },
+    {
+     "c": 4,
+     "f": [],
+     "p": 17,
+     "s": [
+      4,
+      3,
+      3,
+      3,
+      2,
+      1,
+      1
+     ]
+    },
+    {
+     "c": 4,
+     "f": [],
+     "p": 17,
+     "s": [
+      4,
+      3,
+      3,
+      3,
+      2,
+      1,
+      1
+     ]
+    },
+    {
+     "c": 4,
+     "f": [],
+     "p": 18,
+     "s": [
+      4,
+      3,
+      3,
+      3,
+      2,
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "c": 4,
+     "f": [],
+     "p": 18,
+     "s": [
+      4,
+      3,
+      3,
+      3,
+      2,
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "c": 4,
+     "f": [],
+     "p": 19,
+     "s": [
+      4,
+      3,
+      3,
+      3,
+      2,
+      1,
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "c": 4,
+     "f": [],
+     "p": 20,
+     "s": [
+      4,
+      3,
+      3,
+      3,
+      3,
+      1,
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "c": 4,
+     "f": [],
+     "p": 21,
+     "s": [
+      4,
+      3,
+      3,
+      3,
+      3,
+      2,
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "c": 4,
+     "f": [],
+     "p": 22,
+     "s": [
+      4,
+      3,
+      3,
+      3,
+      3,
+      2,
+      2,
+      1,
+      1
+     ]
+    }
+   ],
+   "mc": {
+    "gain": {
+     "armor": [
+      "light"
+     ],
+     "choose": [
+      {
+       "from": "skills",
+       "id": "mc:bard:skills",
+       "kind": "skill",
+       "n": 1,
+       "op": "choose"
+      }
+     ]
+    },
+    "req": {
+     "all": {
+      "cha": 13
+     }
+    }
+   },
+   "name": {
+    "de": "Barde",
+    "en": "Bard"
+   },
+   "primary": [
+    "cha"
+   ],
+   "saves": [
+    "dex",
+    "cha"
+   ],
+   "skills": {
+    "from": "skills",
+    "n": 3
+   },
+   "subclass_level": 3,
+   "tool_choice": {
+    "from": "instruments",
+    "id": "bard:tools",
+    "n": 3
+   },
+   "tools": [],
+   "weapons": [
+    "simple"
+   ]
+  },
+  "cleric": {
+   "armor": [
+    "light",
+    "medium",
+    "shield"
+   ],
+   "asi": [
+    4,
+    8,
+    12,
+    16
+   ],
+   "boon": 19,
+   "cast": {
+    "ability": "wis",
+    "list": "cleric",
+    "prepares": true,
+    "swap": {
+     "cantrips": "level_up_one",
+     "spells": "long_rest_any"
+    },
+    "type": "full"
+   },
+   "columns": {
+    "channel_divinity": [
+     0,
+     2,
+     2,
+     2,
+     2,
+     3,
+     3,
+     3,
+     3,
+     3,
+     3,
+     3,
+     3,
+     3,
+     3,
+     3,
+     3,
+     4,
+     4,
+     4
+    ]
+   },
+   "equip": {
+    "options": [
+     {
+      "gp": 7,
+      "id": "A",
+      "items": [
+       {
+        "ref": "chain-shirt"
+       },
+       {
+        "ref": "shield"
+       },
+       {
+        "ref": "mace"
+       },
+       {
+        "ref": "holy-symbol"
+       },
+       {
+        "ref": "priests-pack"
+       }
+      ]
+     },
+     {
+      "gp": 110,
+      "id": "B"
+     }
+    ]
+   },
+   "hd": 8,
+   "levels": [
+    {
+     "c": 3,
+     "f": [
+      "spellcasting-cleric",
+      "divine-order"
+     ],
+     "p": 4,
+     "s": [
+      2
+     ]
+    },
+    {
+     "c": 3,
+     "f": [
+      "channel-divinity-cleric"
+     ],
+     "p": 5,
+     "s": [
+      3
+     ]
+    },
+    {
+     "c": 3,
+     "f": [],
+     "p": 6,
+     "s": [
+      4,
+      2
+     ]
+    },
+    {
+     "c": 4,
+     "f": [],
+     "p": 7,
+     "s": [
+      4,
+      3
+     ]
+    },
+    {
+     "c": 4,
+     "f": [],
+     "p": 9,
+     "s": [
+      4,
+      3,
+      2
+     ]
+    },
+    {
+     "c": 4,
+     "f": [],
+     "p": 10,
+     "s": [
+      4,
+      3,
+      3
+     ]
+    },
+    {
+     "c": 4,
+     "f": [],
+     "p": 11,
+     "s": [
+      4,
+      3,
+      3,
+      1
+     ]
+    },
+    {
+     "c": 4,
+     "f": [],
+     "p": 12,
+     "s": [
+      4,
+      3,
+      3,
+      2
+     ]
+    },
+    {
+     "c": 4,
+     "f": [],
+     "p": 14,
+     "s": [
+      4,
+      3,
+      3,
+      3,
+      1
+     ]
+    },
+    {
+     "c": 5,
+     "f": [],
+     "p": 15,
+     "s": [
+      4,
+      3,
+      3,
+      3,
+      2
+     ]
+    },
+    {
+     "c": 5,
+     "f": [],
+     "p": 16,
+     "s": [
+      4,
+      3,
+      3,
+      3,
+      2,
+      1
+     ]
+    },
+    {
+     "c": 5,
+     "f": [],
+     "p": 16,
+     "s": [
+      4,
+      3,
+      3,
+      3,
+      2,
+      1
+     ]
+    },
+    {
+     "c": 5,
+     "f": [],
+     "p": 17,
+     "s": [
+      4,
+      3,
+      3,
+      3,
+      2,
+      1,
+      1
+     ]
+    },
+    {
+     "c": 5,
+     "f": [],
+     "p": 17,
+     "s": [
+      4,
+      3,
+      3,
+      3,
+      2,
+      1,
+      1
+     ]
+    },
+    {
+     "c": 5,
+     "f": [],
+     "p": 18,
+     "s": [
+      4,
+      3,
+      3,
+      3,
+      2,
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "c": 5,
+     "f": [],
+     "p": 18,
+     "s": [
+      4,
+      3,
+      3,
+      3,
+      2,
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "c": 5,
+     "f": [],
+     "p": 19,
+     "s": [
+      4,
+      3,
+      3,
+      3,
+      2,
+      1,
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "c": 5,
+     "f": [],
+     "p": 20,
+     "s": [
+      4,
+      3,
+      3,
+      3,
+      3,
+      1,
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "c": 5,
+     "f": [],
+     "p": 21,
+     "s": [
+      4,
+      3,
+      3,
+      3,
+      3,
+      2,
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "c": 5,
+     "f": [],
+     "p": 22,
+     "s": [
+      4,
+      3,
+      3,
+      3,
+      3,
+      2,
+      2,
+      1,
+      1
+     ]
+    }
+   ],
+   "mc": {
+    "gain": {
+     "armor": [
+      "light",
+      "medium",
+      "shield"
+     ]
+    },
+    "req": {
+     "all": {
+      "wis": 13
+     }
+    }
+   },
+   "name": {
+    "de": "Kleriker",
+    "en": "Cleric"
+   },
+   "primary": [
+    "wis"
+   ],
+   "saves": [
+    "wis",
+    "cha"
+   ],
+   "skills": {
+    "from": [
+     "history",
+     "insight",
+     "medicine",
+     "persuasion",
+     "religion"
+    ],
+    "n": 2
+   },
+   "subclass_level": 3,
+   "tools": [],
+   "weapons": [
+    "simple"
+   ]
+  },
+  "fighter": {
+   "armor": [
+    "light",
+    "medium",
+    "heavy",
+    "shield"
+   ],
+   "asi": [
+    4,
+    6,
+    8,
+    12,
+    14,
+    16
+   ],
+   "boon": 19,
+   "columns": {
+    "second_wind": [
+     2,
+     2,
+     2,
+     3,
+     3,
+     3,
+     3,
+     3,
+     3,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4
+    ],
+    "weapon_mastery": [
+     3,
+     3,
+     3,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     5,
+     5,
+     5,
+     5,
+     5,
+     5,
+     6,
+     6,
+     6,
+     6,
+     6
+    ]
+   },
+   "equip": {
+    "options": [
+     {
+      "gp": 4,
+      "id": "A",
+      "items": [
+       {
+        "ref": "chain-mail"
+       },
+       {
+        "ref": "greatsword"
+       },
+       {
+        "ref": "flail"
+       },
+       {
+        "n": 8,
+        "ref": "javelin"
+       },
+       {
+        "ref": "dungeoneers-pack"
+       }
+      ]
+     },
+     {
+      "gp": 11,
+      "id": "B",
+      "items": [
+       {
+        "ref": "leather-armor"
+       },
+       {
+        "ref": "scimitar"
+       },
+       {
+        "ref": "shortsword"
+       },
+       {
+        "ref": "longbow"
+       },
+       {
+        "n": 20,
+        "ref": "arrow"
+       },
+       {
+        "ref": "quiver"
+       },
+       {
+        "ref": "dungeoneers-pack"
+       }
+      ]
+     },
+     {
+      "gp": 155,
+      "id": "C"
+     }
+    ]
+   },
+   "hd": 10,
+   "levels": [
+    {
+     "f": [
+      "fighting-style-fighter",
+      "second-wind",
+      "weapon-mastery-fighter"
+     ]
+    },
+    {
+     "f": [
+      "action-surge"
+     ]
+    },
+    {
+     "f": [
+      "fighter-subclass"
+     ]
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    }
+   ],
+   "mc": {
+    "gain": {
+     "armor": [
+      "light",
+      "medium",
+      "shield"
+     ],
+     "weapons": [
+      "martial"
+     ]
+    },
+    "req": {
+     "any": {
+      "dex": 13,
+      "str": 13
+     }
+    }
+   },
+   "name": {
+    "de": "Kämpfer",
+    "en": "Fighter"
+   },
+   "primary": [
+    "str",
+    "dex"
+   ],
+   "saves": [
+    "str",
+    "con"
+   ],
+   "skills": {
+    "from": [
+     "acrobatics",
+     "animal-handling",
+     "athletics",
+     "history",
+     "insight",
+     "intimidation",
+     "perception",
+     "survival"
+    ],
+    "n": 2
+   },
+   "subclass_level": 3,
+   "tools": [],
+   "weapons": [
+    "simple",
+    "martial"
+   ]
+  },
+  "monk": {
+   "armor": [],
+   "asi": [
+    4,
+    8,
+    12,
+    16
+   ],
+   "hd": 8,
+   "levels": [
+    {
+     "f": [
+      "unarmored-defense-monk"
+     ]
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    }
+   ],
+   "mc": {
+    "gain": {},
+    "req": {
+     "all": {
+      "dex": 13,
+      "wis": 13
+     }
+    }
+   },
+   "name": {
+    "de": "Mönch",
+    "en": "Monk"
+   },
+   "primary": [
+    "dex",
+    "wis"
+   ],
+   "saves": [
+    "str",
+    "dex"
+   ],
+   "skills": {
+    "from": [
+     "acrobatics",
+     "athletics",
+     "history",
+     "insight",
+     "religion",
+     "stealth"
+    ],
+    "n": 2
+   },
+   "subclass_level": 3,
+   "tools": [],
+   "weapons": [
+    "simple"
+   ]
+  },
+  "paladin": {
+   "armor": [
+    "light",
+    "medium",
+    "heavy",
+    "shield"
+   ],
+   "asi": [
+    4,
+    8,
+    12,
+    16
+   ],
+   "cast": {
+    "ability": "cha",
+    "list": "paladin",
+    "prepares": true,
+    "swap": {
+     "cantrips": "level_up_one",
+     "spells": "long_rest_one"
+    },
+    "type": "half"
+   },
+   "hd": 10,
+   "levels": [
+    {
+     "c": 0,
+     "f": [
+      "lay-on-hands"
+     ],
+     "p": 2,
+     "s": [
+      2
+     ]
+    },
+    {
+     "c": 0,
+     "f": [
+      "fighting-style-paladin"
+     ],
+     "p": 3,
+     "s": [
+      2
+     ]
+    },
+    {
+     "c": 0,
+     "f": [],
+     "p": 4,
+     "s": [
+      3
+     ]
+    },
+    {
+     "c": 0,
+     "f": [],
+     "p": 5,
+     "s": [
+      3
+     ]
+    },
+    {
+     "c": 0,
+     "f": [],
+     "p": 6,
+     "s": [
+      4,
+      2
+     ]
+    },
+    {
+     "c": 0,
+     "f": [],
+     "p": 6,
+     "s": [
+      4,
+      2
+     ]
+    },
+    {
+     "c": 0,
+     "f": [],
+     "p": 7,
+     "s": [
+      4,
+      3
+     ]
+    },
+    {
+     "c": 0,
+     "f": [],
+     "p": 7,
+     "s": [
+      4,
+      3
+     ]
+    },
+    {
+     "c": 0,
+     "f": [],
+     "p": 9,
+     "s": [
+      4,
+      3,
+      2
+     ]
+    },
+    {
+     "c": 0,
+     "f": [],
+     "p": 9,
+     "s": [
+      4,
+      3,
+      2
+     ]
+    },
+    {
+     "c": 0,
+     "f": [],
+     "p": 10,
+     "s": [
+      4,
+      3,
+      3
+     ]
+    },
+    {
+     "c": 0,
+     "f": [],
+     "p": 10,
+     "s": [
+      4,
+      3,
+      3
+     ]
+    },
+    {
+     "c": 0,
+     "f": [],
+     "p": 11,
+     "s": [
+      4,
+      3,
+      3,
+      1
+     ]
+    },
+    {
+     "c": 0,
+     "f": [],
+     "p": 11,
+     "s": [
+      4,
+      3,
+      3,
+      1
+     ]
+    },
+    {
+     "c": 0,
+     "f": [],
+     "p": 12,
+     "s": [
+      4,
+      3,
+      3,
+      2
+     ]
+    },
+    {
+     "c": 0,
+     "f": [],
+     "p": 12,
+     "s": [
+      4,
+      3,
+      3,
+      2
+     ]
+    },
+    {
+     "c": 0,
+     "f": [],
+     "p": 14,
+     "s": [
+      4,
+      3,
+      3,
+      3,
+      1
+     ]
+    },
+    {
+     "c": 0,
+     "f": [],
+     "p": 14,
+     "s": [
+      4,
+      3,
+      3,
+      3,
+      1
+     ]
+    },
+    {
+     "c": 0,
+     "f": [],
+     "p": 15,
+     "s": [
+      4,
+      3,
+      3,
+      3,
+      2
+     ]
+    },
+    {
+     "c": 0,
+     "f": [],
+     "p": 15,
+     "s": [
+      4,
+      3,
+      3,
+      3,
+      2
+     ]
+    }
+   ],
+   "mc": {
+    "gain": {
+     "armor": [
+      "light",
+      "medium",
+      "shield"
+     ],
+     "weapons": [
+      "martial"
+     ]
+    },
+    "req": {
+     "all": {
+      "cha": 13,
+      "str": 13
+     }
+    }
+   },
+   "name": {
+    "de": "Paladin",
+    "en": "Paladin"
+   },
+   "primary": [
+    "str",
+    "cha"
+   ],
+   "saves": [
+    "wis",
+    "cha"
+   ],
+   "skills": {
+    "from": [
+     "athletics",
+     "insight",
+     "intimidation",
+     "medicine",
+     "persuasion",
+     "religion"
+    ],
+    "n": 2
+   },
+   "subclass_level": 3,
+   "tools": [],
+   "weapons": [
+    "simple",
+    "martial"
+   ]
+  },
+  "rogue": {
+   "armor": [
+    "light"
+   ],
+   "asi": [
+    4,
+    8,
+    10,
+    12,
+    16
+   ],
+   "hd": 8,
+   "levels": [
+    {
+     "f": [
+      "expertise-rogue",
+      "sneak-attack"
+     ]
+    },
+    {
+     "f": [
+      "cunning-action"
+     ]
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    },
+    {
+     "f": []
+    }
+   ],
+   "mc": {
+    "gain": {
+     "armor": [
+      "light"
+     ],
+     "choose": [
+      {
+       "from": [
+        "acrobatics",
+        "athletics",
+        "deception",
+        "insight",
+        "intimidation",
+        "investigation",
+        "perception",
+        "performance",
+        "persuasion",
+        "sleight-of-hand",
+        "stealth"
+       ],
+       "id": "mc:rogue:skills",
+       "kind": "skill",
+       "n": 1,
+       "op": "choose"
+      }
+     ],
+     "tools": [
+      "thieves-tools"
+     ]
+    },
+    "req": {
+     "all": {
+      "dex": 13
+     }
+    }
+   },
+   "name": {
+    "de": "Schurke",
+    "en": "Rogue"
+   },
+   "primary": [
+    "dex"
+   ],
+   "saves": [
+    "dex",
+    "int"
+   ],
+   "skills": {
+    "from": [
+     "acrobatics",
+     "athletics",
+     "deception",
+     "insight",
+     "intimidation",
+     "investigation",
+     "perception",
+     "performance",
+     "persuasion",
+     "sleight-of-hand",
+     "stealth"
+    ],
+    "n": 4
+   },
+   "subclass_level": 3,
+   "tools": [
+    "thieves-tools"
+   ],
+   "weapon_items": [
+    "rapier",
+    "shortsword",
+    "scimitar"
+   ],
+   "weapons": [
+    "simple"
+   ]
+  },
+  "warlock": {
+   "armor": [
+    "light"
+   ],
+   "asi": [
+    4,
+    8,
+    12,
+    16
+   ],
+   "cast": {
+    "ability": "cha",
+    "list": "warlock",
+    "prepares": true,
+    "swap": {
+     "cantrips": "level_up_one",
+     "spells": "level_up_one"
+    },
+    "type": "pact"
+   },
+   "hd": 8,
+   "levels": [
+    {
+     "c": 2,
+     "f": [
+      "pact-magic"
+     ],
+     "p": 2,
+     "pact": [
+      1,
+      1
+     ]
+    },
+    {
+     "c": 2,
+     "f": [],
+     "p": 3,
+     "pact": [
+      2,
+      1
+     ]
+    },
+    {
+     "c": 2,
+     "f": [],
+     "p": 4,
+     "pact": [
+      2,
+      2
+     ]
+    },
+    {
+     "c": 3,
+     "f": [],
+     "p": 5,
+     "pact": [
+      2,
+      2
+     ]
+    },
+    {
+     "c": 3,
+     "f": [],
+     "p": 6,
+     "pact": [
+      2,
+      3
+     ]
+    },
+    {
+     "c": 3,
+     "f": [],
+     "p": 7,
+     "pact": [
+      2,
+      3
+     ]
+    },
+    {
+     "c": 3,
+     "f": [],
+     "p": 8,
+     "pact": [
+      2,
+      4
+     ]
+    },
+    {
+     "c": 3,
+     "f": [],
+     "p": 9,
+     "pact": [
+      2,
+      4
+     ]
+    },
+    {
+     "c": 3,
+     "f": [],
+     "p": 10,
+     "pact": [
+      2,
+      5
+     ]
+    },
+    {
+     "c": 4,
+     "f": [],
+     "p": 10,
+     "pact": [
+      2,
+      5
+     ]
+    },
+    {
+     "c": 4,
+     "f": [],
+     "p": 11,
+     "pact": [
+      3,
+      5
+     ]
+    },
+    {
+     "c": 4,
+     "f": [],
+     "p": 11,
+     "pact": [
+      3,
+      5
+     ]
+    },
+    {
+     "c": 4,
+     "f": [],
+     "p": 12,
+     "pact": [
+      3,
+      5
+     ]
+    },
+    {
+     "c": 4,
+     "f": [],
+     "p": 12,
+     "pact": [
+      3,
+      5
+     ]
+    },
+    {
+     "c": 4,
+     "f": [],
+     "p": 13,
+     "pact": [
+      3,
+      5
+     ]
+    },
+    {
+     "c": 4,
+     "f": [],
+     "p": 13,
+     "pact": [
+      3,
+      5
+     ]
+    },
+    {
+     "c": 4,
+     "f": [],
+     "p": 14,
+     "pact": [
+      4,
+      5
+     ]
+    },
+    {
+     "c": 4,
+     "f": [],
+     "p": 14,
+     "pact": [
+      4,
+      5
+     ]
+    },
+    {
+     "c": 4,
+     "f": [],
+     "p": 15,
+     "pact": [
+      4,
+      5
+     ]
+    },
+    {
+     "c": 4,
+     "f": [],
+     "p": 15,
+     "pact": [
+      4,
+      5
+     ]
+    }
+   ],
+   "mc": {
+    "gain": {
+     "armor": [
+      "light"
+     ]
+    },
+    "req": {
+     "all": {
+      "cha": 13
+     }
+    }
+   },
+   "name": {
+    "de": "Hexenmeister",
+    "en": "Warlock"
+   },
+   "primary": [
+    "cha"
+   ],
+   "saves": [
+    "wis",
+    "cha"
+   ],
+   "skills": {
+    "from": [
+     "arcana",
+     "deception",
+     "history",
+     "intimidation",
+     "investigation",
+     "nature",
+     "religion"
+    ],
+    "n": 2
+   },
+   "subclass_level": 3,
+   "tools": [],
+   "weapons": [
+    "simple"
+   ]
+  },
+  "wizard": {
+   "armor": [],
+   "asi": [
+    4,
+    8,
+    12,
+    16
+   ],
+   "boon": 19,
+   "cast": {
+    "ability": "int",
+    "list": "wizard",
+    "prepares": true,
+    "spellbook": true,
+    "swap": {
+     "cantrips": "long_rest_one",
+     "spells": "long_rest_any"
+    },
+    "type": "full"
+   },
+   "equip": {
+    "options": [
+     {
+      "gp": 5,
+      "id": "A",
+      "items": [
+       {
+        "n": 2,
+        "ref": "dagger"
+       },
+       {
+        "ref": "quarterstaff"
+       },
+       {
+        "ref": "robe"
+       },
+       {
+        "ref": "spellbook"
+       },
+       {
+        "ref": "scholars-pack"
+       }
+      ]
+     },
+     {
+      "gp": 55,
+      "id": "B"
+     }
+    ]
+   },
+   "hd": 6,
+   "levels": [
+    {
+     "c": 3,
+     "f": [
+      "spellcasting-wizard",
+      "arcane-recovery"
+     ],
+     "p": 4,
+     "s": [
+      2
+     ]
+    },
+    {
+     "c": 3,
+     "f": [],
+     "p": 5,
+     "s": [
+      3
+     ]
+    },
+    {
+     "c": 3,
+     "f": [],
+     "p": 6,
+     "s": [
+      4,
+      2
+     ]
+    },
+    {
+     "c": 4,
+     "f": [],
+     "p": 7,
+     "s": [
+      4,
+      3
+     ]
+    },
+    {
+     "c": 4,
+     "f": [],
+     "p": 9,
+     "s": [
+      4,
+      3,
+      2
+     ]
+    },
+    {
+     "c": 4,
+     "f": [],
+     "p": 10,
+     "s": [
+      4,
+      3,
+      3
+     ]
+    },
+    {
+     "c": 4,
+     "f": [],
+     "p": 11,
+     "s": [
+      4,
+      3,
+      3,
+      1
+     ]
+    },
+    {
+     "c": 4,
+     "f": [],
+     "p": 12,
+     "s": [
+      4,
+      3,
+      3,
+      2
+     ]
+    },
+    {
+     "c": 4,
+     "f": [],
+     "p": 14,
+     "s": [
+      4,
+      3,
+      3,
+      3,
+      1
+     ]
+    },
+    {
+     "c": 5,
+     "f": [],
+     "p": 15,
+     "s": [
+      4,
+      3,
+      3,
+      3,
+      2
+     ]
+    },
+    {
+     "c": 5,
+     "f": [],
+     "p": 16,
+     "s": [
+      4,
+      3,
+      3,
+      3,
+      2,
+      1
+     ]
+    },
+    {
+     "c": 5,
+     "f": [],
+     "p": 16,
+     "s": [
+      4,
+      3,
+      3,
+      3,
+      2,
+      1
+     ]
+    },
+    {
+     "c": 5,
+     "f": [],
+     "p": 17,
+     "s": [
+      4,
+      3,
+      3,
+      3,
+      2,
+      1,
+      1
+     ]
+    },
+    {
+     "c": 5,
+     "f": [],
+     "p": 18,
+     "s": [
+      4,
+      3,
+      3,
+      3,
+      2,
+      1,
+      1
+     ]
+    },
+    {
+     "c": 5,
+     "f": [],
+     "p": 19,
+     "s": [
+      4,
+      3,
+      3,
+      3,
+      2,
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "c": 5,
+     "f": [],
+     "p": 21,
+     "s": [
+      4,
+      3,
+      3,
+      3,
+      2,
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "c": 5,
+     "f": [],
+     "p": 22,
+     "s": [
+      4,
+      3,
+      3,
+      3,
+      2,
+      1,
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "c": 5,
+     "f": [],
+     "p": 23,
+     "s": [
+      4,
+      3,
+      3,
+      3,
+      3,
+      1,
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "c": 5,
+     "f": [],
+     "p": 24,
+     "s": [
+      4,
+      3,
+      3,
+      3,
+      3,
+      2,
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "c": 5,
+     "f": [],
+     "p": 25,
+     "s": [
+      4,
+      3,
+      3,
+      3,
+      3,
+      2,
+      2,
+      1,
+      1
+     ]
+    }
+   ],
+   "mc": {
+    "gain": {},
+    "req": {
+     "all": {
+      "int": 13
+     }
+    }
+   },
+   "name": {
+    "de": "Magier",
+    "en": "Wizard"
+   },
+   "primary": [
+    "int"
+   ],
+   "saves": [
+    "int",
+    "wis"
+   ],
+   "skills": {
+    "from": [
+     "arcana",
+     "history",
+     "insight",
+     "investigation",
+     "medicine",
+     "religion"
+    ],
+    "n": 2
+   },
+   "subclass_level": 3,
+   "tools": [],
+   "weapons": [
+    "simple"
+   ]
+  }
+ },
+ "core": {
+  "abilities": [
+   "str",
+   "dex",
+   "con",
+   "int",
+   "wis",
+   "cha"
+  ],
+  "ability_max": 20,
+  "attunement_max": 3,
+  "carry_mult": 15,
+  "languages": {
+   "rare": [
+    "abyssal",
+    "celestial",
+    "infernal",
+    "sylvan"
+   ],
+   "standard": [
+    "common",
+    "draconic",
+    "dwarvish",
+    "elvish",
+    "giant",
+    "gnomish",
+    "goblin",
+    "halfling",
+    "orc"
+   ],
+   "start": {
+    "choose": 2,
+    "fixed": [
+     "common"
+    ],
+    "from": "standard"
+   }
+  },
+  "mc_slots": [
+   [
+    2
+   ],
+   [
+    3
+   ],
+   [
+    4,
+    2
+   ],
+   [
+    4,
+    3
+   ],
+   [
+    4,
+    3,
+    2
+   ],
+   [
+    4,
+    3,
+    3
+   ],
+   [
+    4,
+    3,
+    3,
+    1
+   ],
+   [
+    4,
+    3,
+    3,
+    2
+   ],
+   [
+    4,
+    3,
+    3,
+    3,
+    1
+   ],
+   [
+    4,
+    3,
+    3,
+    3,
+    2
+   ],
+   [
+    4,
+    3,
+    3,
+    3,
+    2,
+    1
+   ],
+   [
+    4,
+    3,
+    3,
+    3,
+    2,
+    1
+   ],
+   [
+    4,
+    3,
+    3,
+    3,
+    2,
+    1,
+    1
+   ],
+   [
+    4,
+    3,
+    3,
+    3,
+    2,
+    1,
+    1
+   ],
+   [
+    4,
+    3,
+    3,
+    3,
+    2,
+    1,
+    1,
+    1
+   ],
+   [
+    4,
+    3,
+    3,
+    3,
+    2,
+    1,
+    1,
+    1
+   ],
+   [
+    4,
+    3,
+    3,
+    3,
+    2,
+    1,
+    1,
+    1,
+    1
+   ],
+   [
+    4,
+    3,
+    3,
+    3,
+    3,
+    1,
+    1,
+    1,
+    1
+   ],
+   [
+    4,
+    3,
+    3,
+    3,
+    3,
+    2,
+    1,
+    1,
+    1
+   ],
+   [
+    4,
+    3,
+    3,
+    3,
+    3,
+    2,
+    2,
+    1,
+    1
+   ]
+  ],
+  "names": {
+   "ability": {
+    "con": {
+     "de": "Konstitution",
+     "en": "Constitution"
+    },
+    "str": {
+     "de": "Stärke",
+     "en": "Strength"
+    }
+   },
+   "language": {
+    "common": {
+     "de": "Gemeinsprache",
+     "en": "Common"
+    },
+    "dwarvish": {
+     "de": "Zwergisch",
+     "en": "Dwarvish"
+    },
+    "elvish": {
+     "de": "Elfisch",
+     "en": "Elvish"
+    }
+   },
+   "skill": {
+    "athletics": {
+     "de": "Athletik",
+     "en": "Athletics"
+    },
+    "perception": {
+     "de": "Wahrnehmung",
+     "en": "Perception"
+    },
+    "stealth": {
+     "de": "Heimlichkeit",
+     "en": "Stealth"
+    }
+   }
+  },
+  "pb": [
+   2,
+   2,
+   2,
+   2,
+   3,
+   3,
+   3,
+   3,
+   4,
+   4,
+   4,
+   4,
+   5,
+   5,
+   5,
+   5,
+   6,
+   6,
+   6,
+   6
+  ],
+  "point_buy": {
+   "budget": 27,
+   "cost": {
+    "10": 2,
+    "11": 3,
+    "12": 4,
+    "13": 5,
+    "14": 7,
+    "15": 9,
+    "8": 0,
+    "9": 1
+   },
+   "max": 15,
+   "min": 8
+  },
+  "sizes": [
+   "tiny",
+   "small",
+   "medium",
+   "large",
+   "huge",
+   "gargantuan"
+  ],
+  "skills": {
+   "acrobatics": "dex",
+   "animal-handling": "wis",
+   "arcana": "int",
+   "athletics": "str",
+   "deception": "cha",
+   "history": "int",
+   "insight": "wis",
+   "intimidation": "cha",
+   "investigation": "int",
+   "medicine": "wis",
+   "nature": "int",
+   "perception": "wis",
+   "performance": "cha",
+   "persuasion": "cha",
+   "religion": "int",
+   "sleight-of-hand": "dex",
+   "stealth": "dex",
+   "survival": "wis"
+  },
+  "standard_array": [
+   15,
+   14,
+   13,
+   12,
+   10,
+   8
+  ],
+  "standard_array_by_class": {
+   "fighter": {
+    "cha": 12,
+    "con": 13,
+    "dex": 14,
+    "int": 8,
+    "str": 15,
+    "wis": 10
+   }
+  },
+  "tools": {
+   "artisan": [
+    "calligraphers-supplies",
+    "smiths-tools"
+   ],
+   "gaming": [
+    "dice-set",
+    "playing-cards"
+   ],
+   "instruments": [
+    "lute",
+    "flute"
+   ],
+   "other": [
+    "thieves-tools"
+   ]
+  },
+  "xp": [
+   0,
+   300,
+   900,
+   2700,
+   6500,
+   14000,
+   23000,
+   34000,
+   48000,
+   64000,
+   85000,
+   100000,
+   120000,
+   140000,
+   165000,
+   195000,
+   225000,
+   265000,
+   305000,
+   355000
+  ]
+ },
+ "edition": "2024",
+ "feats": {
+  "ability-score-improvement": {
+   "asi_option": true,
+   "category": "general",
+   "effects": [
+    {
+     "choose": {
+      "from": [
+       "str",
+       "dex",
+       "con",
+       "int",
+       "wis",
+       "cha"
+      ],
+      "max": 20,
+      "n": 2,
+      "same": true
+     },
+     "op": "asi"
+    }
+   ],
+   "name": {
+    "de": "Attributswerterhöhung",
+    "en": "Ability Score Improvement"
+   },
+   "prereq": {
+    "level": 4
+   },
+   "repeatable": true
+  },
+  "alert": {
+   "category": "origin",
+   "effects": [
+    {
+     "op": "bonus",
+     "target": "init",
+     "value": "@pb"
+    }
+   ],
+   "name": {
+    "de": "Wachsam",
+    "en": "Alert"
+   },
+   "prereq": {},
+   "repeatable": false
+  },
+  "archery": {
+   "category": "fighting_style",
+   "effects": [
+    {
+     "op": "bonus",
+     "target": "attack.ranged",
+     "value": 2
+    }
+   ],
+   "name": {
+    "de": "Bogenschießen",
+    "en": "Archery"
+   },
+   "prereq": {
+    "feature": "fighting_style"
+   },
+   "repeatable": false
+  },
+  "defense": {
+   "category": "fighting_style",
+   "effects": [
+    {
+     "op": "bonus",
+     "target": "ac",
+     "value": 1,
+     "when": [
+      "armor"
+     ]
+    }
+   ],
+   "name": {
+    "de": "Verteidigung",
+    "en": "Defense"
+   },
+   "prereq": {
+    "feature": "fighting_style"
+   },
+   "repeatable": false
+  },
+  "dueling": {
+   "category": "fighting_style",
+   "effects": [
+    {
+     "op": "bonus",
+     "target": "damage.melee",
+     "value": 2,
+     "when": [
+      "one_handed_melee"
+     ]
+    }
+   ],
+   "name": {
+    "de": "Duellieren",
+    "en": "Dueling"
+   },
+   "prereq": {
+    "feature": "fighting_style"
+   },
+   "repeatable": false
+  },
+  "grappler": {
+   "category": "general",
+   "effects": [
+    {
+     "choose": {
+      "from": [
+       "str",
+       "dex"
+      ],
+      "max": 20,
+      "n": 1
+     },
+     "op": "asi"
+    },
+    {
+     "op": "note",
+     "text": {
+      "de": "Besser packen.",
+      "en": "Grapple better."
+     }
+    }
+   ],
+   "name": {
+    "de": "Ringer",
+    "en": "Grappler"
+   },
+   "prereq": {
+    "any": {
+     "dex": 13,
+     "str": 13
+    },
+    "level": 4
+   },
+   "repeatable": false
+  },
+  "magic-initiate": {
+   "category": "origin",
+   "effects": [
+    {
+     "from": [
+      "cleric",
+      "wizard"
+     ],
+     "id": "feat:magic-initiate:list",
+     "kind": "list",
+     "n": 1,
+     "op": "choose"
+    },
+    {
+     "from": "spells:wizard:0",
+     "id": "feat:magic-initiate:cantrips",
+     "kind": "spell",
+     "list_from": "feat:magic-initiate:list",
+     "n": 2,
+     "op": "choose",
+     "spell_level": 0
+    },
+    {
+     "from": "spells:wizard:1",
+     "id": "feat:magic-initiate:spell",
+     "kind": "spell",
+     "list_from": "feat:magic-initiate:list",
+     "n": 1,
+     "op": "choose",
+     "spell_level": 1
+    }
+   ],
+   "name": {
+    "de": "Eingeweihter der Magie",
+    "en": "Magic Initiate"
+   },
+   "prereq": {},
+   "repeatable": true
+  },
+  "savage-attacker": {
+   "category": "origin",
+   "effects": [
+    {
+     "op": "note",
+     "text": {
+      "de": "Schaden einmal pro Zug neu würfeln.",
+      "en": "Reroll damage once per turn."
+     }
+    }
+   ],
+   "name": {
+    "de": "Wilder Angreifer",
+    "en": "Savage Attacker"
+   },
+   "prereq": {},
+   "repeatable": false
+  },
+  "tough": {
+   "category": "origin",
+   "effects": [
+    {
+     "op": "bonus",
+     "target": "hp_per_level",
+     "value": 2
+    }
+   ],
+   "name": {
+    "de": "Zäh",
+    "en": "Tough"
+   },
+   "prereq": {},
+   "repeatable": false
+  }
+ },
+ "features": {
+  "action-surge": {
+   "effects": [
+    {
+     "id": "action-surge",
+     "max": 1,
+     "op": "resource",
+     "reset": "short"
+    }
+   ],
+   "level": 2,
+   "name": {
+    "de": "Tatendrang",
+    "en": "Action Surge"
+   },
+   "owner": "class:fighter"
+  },
+  "arcane-recovery": {
+   "effects": [
+    {
+     "id": "arcane-recovery",
+     "max": 1,
+     "op": "resource",
+     "reset": "long"
+    }
+   ],
+   "level": 1,
+   "name": {
+    "de": "Arkane Erholung",
+    "en": "Arcane Recovery"
+   },
+   "owner": "class:wizard"
+  },
+  "bardic-inspiration": {
+   "effects": [
+    {
+     "id": "bardic-inspiration",
+     "max": {
+      "min": 1,
+      "ref": "@mod.cha"
+     },
+     "op": "resource",
+     "reset": "long"
+    }
+   ],
+   "level": 1,
+   "name": {
+    "de": "Bardische Inspiration",
+    "en": "Bardic Inspiration"
+   },
+   "owner": "class:bard"
+  },
+  "channel-divinity-cleric": {
+   "effects": [
+    {
+     "id": "channel-divinity",
+     "max": "@class_col.cleric.channel_divinity",
+     "op": "resource",
+     "reset": "short"
+    }
+   ],
+   "level": 2,
+   "name": {
+    "de": "Göttliche Macht fokussieren",
+    "en": "Channel Divinity"
+   },
+   "owner": "class:cleric"
+  },
+  "cunning-action": {
+   "effects": [
+    {
+     "op": "note",
+     "text": {
+      "de": "Spurt, Rückzug oder Verstecken als Bonusaktion.",
+      "en": "Dash, Disengage or Hide as a bonus action."
+     }
+    }
+   ],
+   "level": 2,
+   "name": {
+    "de": "Raffinierte Aktion",
+    "en": "Cunning Action"
+   },
+   "owner": "class:rogue"
+  },
+  "disciple-of-life": {
+   "effects": [
+    {
+     "op": "note",
+     "text": {
+      "de": "Heilzauber heilen mehr.",
+      "en": "Healing spells heal more."
+     }
+    }
+   ],
+   "level": 3,
+   "name": {
+    "de": "Jünger des Lebens",
+    "en": "Disciple of Life"
+   },
+   "owner": "subclass:life-domain"
+  },
+  "divine-order": {
+   "effects": [
+    {
+     "from": [
+      "divine-order-protector",
+      "divine-order-thaumaturge"
+     ],
+     "id": "cleric:divine-order",
+     "kind": "feature",
+     "n": 1,
+     "op": "choose"
+    }
+   ],
+   "level": 1,
+   "name": {
+    "de": "Göttliche Ordnung",
+    "en": "Divine Order"
+   },
+   "owner": "class:cleric"
+  },
+  "divine-order-protector": {
+   "effects": [
+    {
+     "key": "heavy",
+     "kind": "armor",
+     "op": "prof"
+    },
+    {
+     "key": "martial",
+     "kind": "weapon",
+     "op": "prof"
+    }
+   ],
+   "level": 1,
+   "name": {
+    "de": "Beschützer",
+    "en": "Protector"
+   },
+   "owner": "class:cleric"
+  },
+  "divine-order-thaumaturge": {
+   "effects": [
+    {
+     "op": "note",
+     "text": {
+      "de": "Ein zusätzlicher Zaubertrick.",
+      "en": "One extra cantrip."
+     }
+    }
+   ],
+   "level": 1,
+   "name": {
+    "de": "Wundertäter",
+    "en": "Thaumaturge"
+   },
+   "owner": "class:cleric"
+  },
+  "dwarven-resilience": {
+   "effects": [
+    {
+     "op": "note",
+     "text": {
+      "de": "Giftresistenz.",
+      "en": "Poison resistance."
+     }
+    }
+   ],
+   "level": 1,
+   "name": {
+    "de": "Zwergische Unverwüstlichkeit",
+    "en": "Dwarven Resilience"
+   },
+   "owner": "species:dwarf"
+  },
+  "dwarven-toughness": {
+   "effects": [
+    {
+     "op": "note",
+     "text": {
+      "de": "+1 TP pro Stufe.",
+      "en": "+1 HP per level."
+     }
+    }
+   ],
+   "level": 1,
+   "name": {
+    "de": "Zwergische Zähigkeit",
+    "en": "Dwarven Toughness"
+   },
+   "owner": "species:dwarf"
+  },
+  "expertise-bard": {
+   "effects": [
+    {
+     "from": "proficient_skills",
+     "id": "bard:expertise:2",
+     "kind": "expertise",
+     "level": 2,
+     "n": 2,
+     "op": "choose"
+    }
+   ],
+   "level": 2,
+   "name": {
+    "de": "Expertise",
+    "en": "Expertise"
+   },
+   "owner": "class:bard"
+  },
+  "expertise-rogue": {
+   "effects": [
+    {
+     "from": "proficient_skills",
+     "id": "rogue:expertise:1",
+     "kind": "expertise",
+     "level": 1,
+     "n": 2,
+     "op": "choose"
+    },
+    {
+     "from": "proficient_skills",
+     "id": "rogue:expertise:6",
+     "kind": "expertise",
+     "level": 6,
+     "n": 2,
+     "op": "choose"
+    }
+   ],
+   "level": 1,
+   "name": {
+    "de": "Expertise",
+    "en": "Expertise"
+   },
+   "owner": "class:rogue"
+  },
+  "fighter-subclass": {
+   "effects": [
+    {
+     "op": "note",
+     "text": {
+      "de": "Wähle eine Unterklasse.",
+      "en": "Choose a subclass."
+     }
+    }
+   ],
+   "level": 3,
+   "name": {
+    "de": "Kämpfer-Unterklasse",
+    "en": "Fighter Subclass"
+   },
+   "owner": "class:fighter"
+  },
+  "fighting-style-fighter": {
+   "effects": [
+    {
+     "from": "fighting_style_feats",
+     "id": "fighter:fighting-style",
+     "kind": "feat",
+     "n": 1,
+     "op": "choose"
+    }
+   ],
+   "level": 1,
+   "name": {
+    "de": "Kampfstil",
+    "en": "Fighting Style"
+   },
+   "owner": "class:fighter"
+  },
+  "fighting-style-paladin": {
+   "effects": [
+    {
+     "from": "fighting_style_feats",
+     "id": "paladin:fighting-style",
+     "kind": "feat",
+     "n": 1,
+     "op": "choose"
+    }
+   ],
+   "level": 2,
+   "name": {
+    "de": "Kampfstil",
+    "en": "Fighting Style"
+   },
+   "owner": "class:paladin"
+  },
+  "improved-critical": {
+   "effects": [
+    {
+     "op": "note",
+     "text": {
+      "de": "Kritisch bei 19-20.",
+      "en": "Crit on 19-20."
+     }
+    }
+   ],
+   "level": 3,
+   "name": {
+    "de": "Verbesserter kritischer Treffer",
+    "en": "Improved Critical"
+   },
+   "owner": "subclass:champion"
+  },
+  "jack-of-all-trades": {
+   "effects": [
+    {
+     "op": "half_prof",
+     "target": "checks_unproficient"
+    }
+   ],
+   "level": 2,
+   "name": {
+    "de": "Alleskönner",
+    "en": "Jack of All Trades"
+   },
+   "owner": "class:bard"
+  },
+  "lay-on-hands": {
+   "effects": [
+    {
+     "id": "lay-on-hands",
+     "max": {
+      "mul": 5,
+      "ref": "@class.paladin"
+     },
+     "op": "resource",
+     "reset": "long"
+    }
+   ],
+   "level": 1,
+   "name": {
+    "de": "Handauflegen",
+    "en": "Lay On Hands"
+   },
+   "owner": "class:paladin"
+  },
+  "pact-magic": {
+   "effects": [
+    {
+     "op": "note",
+     "text": {
+      "de": "Du wirkst Hexenmeisterzauber.",
+      "en": "You cast warlock spells."
+     }
+    }
+   ],
+   "level": 1,
+   "name": {
+    "de": "Paktmagie",
+    "en": "Pact Magic"
+   },
+   "owner": "class:warlock"
+  },
+  "rage": {
+   "effects": [
+    {
+     "id": "rage",
+     "max": "@class_col.barbarian.rages",
+     "op": "resource",
+     "reset": "long"
+    }
+   ],
+   "level": 1,
+   "name": {
+    "de": "Kampfrausch",
+    "en": "Rage"
+   },
+   "owner": "class:barbarian"
+  },
+  "resourceful": {
+   "effects": [
+    {
+     "op": "note",
+     "text": {
+      "de": "Heldische Inspiration nach langer Rast.",
+      "en": "Heroic Inspiration after a long rest."
+     }
+    }
+   ],
+   "level": 1,
+   "name": {
+    "de": "Einfallsreich",
+    "en": "Resourceful"
+   },
+   "owner": "species:human"
+  },
+  "second-wind": {
+   "effects": [
+    {
+     "id": "second-wind",
+     "max": "@class_col.fighter.second_wind",
+     "op": "resource",
+     "reset": "short"
+    }
+   ],
+   "level": 1,
+   "name": {
+    "de": "Durchschnaufen",
+    "en": "Second Wind"
+   },
+   "owner": "class:fighter"
+  },
+  "sneak-attack": {
+   "effects": [
+    {
+     "op": "note",
+     "text": {
+      "de": "Zusätzlicher Schaden einmal pro Zug.",
+      "en": "Extra damage once per turn."
+     }
+    }
+   ],
+   "level": 1,
+   "name": {
+    "de": "Hinterhältiger Angriff",
+    "en": "Sneak Attack"
+   },
+   "owner": "class:rogue"
+  },
+  "spellcasting-cleric": {
+   "effects": [
+    {
+     "op": "note",
+     "text": {
+      "de": "Du wirkst Klerikerzauber.",
+      "en": "You cast cleric spells."
+     }
+    }
+   ],
+   "level": 1,
+   "name": {
+    "de": "Zauberwirken",
+    "en": "Spellcasting"
+   },
+   "owner": "class:cleric"
+  },
+  "spellcasting-wizard": {
+   "effects": [
+    {
+     "op": "note",
+     "text": {
+      "de": "Du wirkst Magierzauber.",
+      "en": "You cast wizard spells."
+     }
+    }
+   ],
+   "level": 1,
+   "name": {
+    "de": "Zauberwirken",
+    "en": "Spellcasting"
+   },
+   "owner": "class:wizard"
+  },
+  "unarmored-defense-barbarian": {
+   "effects": [
+    {
+     "add": [
+      "dex",
+      "con"
+     ],
+     "base": 10,
+     "no_armor": true,
+     "op": "ac_formula",
+     "shield": true
+    }
+   ],
+   "level": 1,
+   "name": {
+    "de": "Ungerüstete Verteidigung",
+    "en": "Unarmored Defense"
+   },
+   "owner": "class:barbarian"
+  },
+  "unarmored-defense-monk": {
+   "effects": [
+    {
+     "add": [
+      "dex",
+      "wis"
+     ],
+     "base": 10,
+     "no_armor": true,
+     "op": "ac_formula",
+     "shield": false
+    }
+   ],
+   "level": 1,
+   "name": {
+    "de": "Ungerüstete Verteidigung",
+    "en": "Unarmored Defense"
+   },
+   "owner": "class:monk"
+  },
+  "weapon-mastery-fighter": {
+   "effects": [
+    {
+     "n": "@class_col.fighter.weapon_mastery",
+     "op": "mastery"
+    }
+   ],
+   "level": 1,
+   "name": {
+    "de": "Waffenbeherrschung",
+    "en": "Weapon Mastery"
+   },
+   "owner": "class:fighter"
+  }
+ },
+ "format": "table-imp-rules",
+ "format_version": 1,
+ "gear": {
+  "arrow": {
+   "cost_cp": 5,
+   "name": {
+    "de": "Pfeil",
+    "en": "Arrow"
+   },
+   "weight": 0.05
+  },
+  "book": {
+   "cost_cp": 2500,
+   "name": {
+    "de": "Buch",
+    "en": "Book"
+   },
+   "weight": 5
+  },
+  "calligraphers-supplies": {
+   "cost_cp": 1000,
+   "name": {
+    "de": "Kalligrafiewerkzeug",
+    "en": "Calligrapher's Supplies"
+   },
+   "weight": 5
+  },
+  "dice-set": {
+   "cost_cp": 10,
+   "name": {
+    "de": "Würfelspiel",
+    "en": "Dice Set"
+   },
+   "weight": 0
+  },
+  "dungeoneers-pack": {
+   "cost_cp": 1200,
+   "name": {
+    "de": "Ausrüstung für Gewölbeforscher",
+    "en": "Dungeoneer's Pack"
+   },
+   "weight": 55
+  },
+  "entertainers-pack": {
+   "cost_cp": 4000,
+   "name": {
+    "de": "Ausrüstung für Unterhalter",
+    "en": "Entertainer's Pack"
+   },
+   "weight": 58
+  },
+  "explorers-pack": {
+   "cost_cp": 1000,
+   "name": {
+    "de": "Ausrüstung für Entdecker",
+    "en": "Explorer's Pack"
+   },
+   "weight": 59
+  },
+  "flute": {
+   "cost_cp": 200,
+   "name": {
+    "de": "Flöte",
+    "en": "Flute"
+   },
+   "weight": 1
+  },
+  "healers-kit": {
+   "cost_cp": 500,
+   "name": {
+    "de": "Heilerausrüstung",
+    "en": "Healer's Kit"
+   },
+   "weight": 3
+  },
+  "holy-symbol": {
+   "cost_cp": 500,
+   "name": {
+    "de": "Heiliges Symbol",
+    "en": "Holy Symbol"
+   },
+   "weight": 1
+  },
+  "lute": {
+   "cost_cp": 3500,
+   "name": {
+    "de": "Laute",
+    "en": "Lute"
+   },
+   "weight": 2
+  },
+  "parchment": {
+   "cost_cp": 10,
+   "name": {
+    "de": "Pergament",
+    "en": "Parchment"
+   },
+   "weight": 0
+  },
+  "playing-cards": {
+   "cost_cp": 50,
+   "name": {
+    "de": "Spielkarten",
+    "en": "Playing Cards"
+   },
+   "weight": 0
+  },
+  "priests-pack": {
+   "cost_cp": 3300,
+   "name": {
+    "de": "Ausrüstung für Priester",
+    "en": "Priest's Pack"
+   },
+   "weight": 29
+  },
+  "quiver": {
+   "cost_cp": 100,
+   "name": {
+    "de": "Köcher",
+    "en": "Quiver"
+   },
+   "weight": 1
+  },
+  "robe": {
+   "cost_cp": 100,
+   "name": {
+    "de": "Robe",
+    "en": "Robe"
+   },
+   "weight": 4
+  },
+  "scholars-pack": {
+   "cost_cp": 4000,
+   "name": {
+    "de": "Ausrüstung für Gelehrte",
+    "en": "Scholar's Pack"
+   },
+   "weight": 22
+  },
+  "smiths-tools": {
+   "cost_cp": 2000,
+   "name": {
+    "de": "Schmiedewerkzeug",
+    "en": "Smith's Tools"
+   },
+   "weight": 8
+  },
+  "spellbook": {
+   "cost_cp": 5000,
+   "name": {
+    "de": "Zauberbuch",
+    "en": "Spellbook"
+   },
+   "weight": 3
+  },
+  "thieves-tools": {
+   "cost_cp": 2500,
+   "name": {
+    "de": "Diebeswerkzeug",
+    "en": "Thieves' Tools"
+   },
+   "weight": 1
+  },
+  "travelers-clothes": {
+   "cost_cp": 200,
+   "name": {
+    "de": "Reisekleidung",
+    "en": "Traveler's Clothes"
+   },
+   "weight": 4
+  }
+ },
+ "id": "mini-2024",
+ "license": "CC-BY-4.0",
+ "license_url": "https://creativecommons.org/licenses/by/4.0/legalcode",
+ "lists": {
+  "artisan_tools": [
+   "calligraphers-supplies",
+   "smiths-tools"
+  ],
+  "fighting_style_feats": [
+   "archery",
+   "defense",
+   "dueling"
+  ],
+  "gaming": [
+   "dice-set",
+   "playing-cards"
+  ],
+  "instruments": [
+   "lute",
+   "flute"
+  ]
+ },
+ "magic_items": {
+  "amulet-of-health": {
+   "attune": true,
+   "effects": [
+    {
+     "ability": "con",
+     "op": "set_score",
+     "value": 19
+    }
+   ],
+   "name": {
+    "de": "Amulett der Gesundheit",
+    "en": "Amulet of Health"
+   }
+  },
+  "bag-of-holding": {
+   "attune": false,
+   "effects": [],
+   "name": {
+    "de": "Nimmervoller Beutel",
+    "en": "Bag of Holding"
+   }
+  },
+  "bracers-of-defense": {
+   "attune": true,
+   "effects": [
+    {
+     "op": "bonus",
+     "target": "ac",
+     "value": 2,
+     "when": [
+      "no_armor",
+      "no_shield"
+     ]
+    }
+   ],
+   "name": {
+    "de": "Armschienen der Verteidigung",
+    "en": "Bracers of Defense"
+   }
+  },
+  "cloak-of-elvenkind": {
+   "attune": true,
+   "effects": [
+    {
+     "adv": "adv",
+     "op": "situational",
+     "target": "skill.stealth",
+     "text": {
+      "de": "Vorteil bei Heimlichkeit",
+      "en": "Advantage on Stealth checks"
+     }
+    }
+   ],
+   "name": {
+    "de": "Umhang der Elfen",
+    "en": "Cloak of Elvenkind"
+   }
+  },
+  "ring-of-protection": {
+   "attune": true,
+   "effects": [
+    {
+     "op": "bonus",
+     "target": "ac",
+     "value": 1
+    },
+    {
+     "op": "bonus",
+     "target": "save.all",
+     "value": 1
+    }
+   ],
+   "name": {
+    "de": "Ring des Schutzes",
+    "en": "Ring of Protection"
+   },
+   "slot": "ring"
+  },
+  "rod-of-the-pact-keeper-1": {
+   "attune": true,
+   "attune_by": [
+    "warlock"
+   ],
+   "effects": [
+    {
+     "op": "bonus",
+     "target": "spell_attack",
+     "value": 1
+    },
+    {
+     "op": "bonus",
+     "target": "spell_dc",
+     "value": 1
+    }
+   ],
+   "name": {
+    "de": "Stab des Paktbewahrers +1",
+    "en": "Rod of the Pact Keeper, +1"
+   }
+  },
+  "weapon-1-2-or-3": {
+   "attune": false,
+   "base": "weapon",
+   "effects": [
+    {
+     "op": "bonus",
+     "target": "attack.self",
+     "value": "@plus"
+    },
+    {
+     "op": "bonus",
+     "target": "damage.self",
+     "value": "@plus"
+    }
+   ],
+   "name": {
+    "de": "Waffe +1, +2 oder +3",
+    "en": "Weapon, +1, +2, or +3"
+   },
+   "plus": [
+    1,
+    2,
+    3
+   ]
+  }
+ },
+ "official": false,
+ "species": {
+  "dwarf": {
+   "darkvision": 120,
+   "effects": [
+    {
+     "key": "poison",
+     "op": "resist"
+    },
+    {
+     "adv": "adv",
+     "op": "situational",
+     "target": "save.con",
+     "text": {
+      "de": "Vorteil gegen Gift",
+      "en": "Advantage against poison"
+     }
+    },
+    {
+     "op": "bonus",
+     "target": "hp_per_level",
+     "value": 1
+    }
+   ],
+   "name": {
+    "de": "Zwerg",
+    "en": "Dwarf"
+   },
+   "size": [
+    "medium"
+   ],
+   "speed": 30,
+   "traits": [
+    "dwarven-resilience",
+    "dwarven-toughness"
+   ],
+   "type": "humanoid"
+  },
+  "elf": {
+   "darkvision": 60,
+   "effects": [
+    {
+     "from": [
+      "insight",
+      "perception",
+      "survival"
+     ],
+     "id": "species:elf:keen-senses",
+     "kind": "skill",
+     "n": 1,
+     "op": "choose"
+    },
+    {
+     "from": [
+      "int",
+      "wis",
+      "cha"
+     ],
+     "id": "species:elf:spell-ability",
+     "kind": "ability",
+     "n": 1,
+     "op": "choose"
+    }
+   ],
+   "lineages": {
+    "drow": {
+     "effects": [
+      {
+       "op": "set_min",
+       "target": "darkvision_ft",
+       "value": 120
+      },
+      {
+       "ability": "choice:species:elf:spell-ability",
+       "always": true,
+       "at": 1,
+       "op": "spell",
+       "ref": "dancing-lights"
+      }
+     ],
+     "name": {
+      "de": "Drow",
+      "en": "Drow"
+     }
+    },
+    "high-elf": {
+     "effects": [
+      {
+       "ability": "choice:species:elf:spell-ability",
+       "always": true,
+       "at": 1,
+       "op": "spell",
+       "ref": "prestidigitation"
+      }
+     ],
+     "name": {
+      "de": "Hochelf",
+      "en": "High Elf"
+     }
+    },
+    "wood-elf": {
+     "effects": [],
+     "name": {
+      "de": "Waldelf",
+      "en": "Wood Elf"
+     },
+     "speed": 35
+    }
+   },
+   "name": {
+    "de": "Elf",
+    "en": "Elf"
+   },
+   "size": [
+    "medium"
+   ],
+   "speed": 30
+  },
+  "human": {
+   "effects": [
+    {
+     "on": "long_rest",
+     "op": "rest_grant",
+     "what": "inspiration"
+    },
+    {
+     "from": "skills",
+     "id": "species:human:skillful",
+     "kind": "skill",
+     "n": 1,
+     "op": "choose"
+    },
+    {
+     "from": "origin_feats",
+     "id": "species:human:versatile",
+     "kind": "feat",
+     "n": 1,
+     "op": "choose"
+    }
+   ],
+   "name": {
+    "de": "Mensch",
+    "en": "Human"
+   },
+   "size": [
+    "medium",
+    "small"
+   ],
+   "speed": 30,
+   "traits": [
+    "resourceful"
+   ]
+  }
+ },
+ "spells": {
+  "aid": {
+   "classes": [
+    "bard",
+    "cleric",
+    "paladin"
+   ],
+   "concentration": false,
+   "level": 2,
+   "name": {
+    "de": "Beistand",
+    "en": "Aid"
+   },
+   "ritual": false,
+   "school": "abjuration"
+  },
+  "bless": {
+   "classes": [
+    "cleric",
+    "paladin"
+   ],
+   "concentration": true,
+   "level": 1,
+   "name": {
+    "de": "Segnen",
+    "en": "Bless"
+   },
+   "ritual": false,
+   "school": "enchantment"
+  },
+  "charm-person": {
+   "classes": [
+    "bard",
+    "sorcerer",
+    "warlock",
+    "wizard"
+   ],
+   "concentration": false,
+   "level": 1,
+   "name": {
+    "de": "Person bezaubern",
+    "en": "Charm Person"
+   },
+   "ritual": false,
+   "school": "enchantment"
+  },
+  "command": {
+   "classes": [
+    "bard",
+    "cleric",
+    "paladin"
+   ],
+   "concentration": false,
+   "level": 1,
+   "name": {
+    "de": "Befehl",
+    "en": "Command"
+   },
+   "ritual": false,
+   "school": "enchantment"
+  },
+  "cure-wounds": {
+   "classes": [
+    "bard",
+    "cleric",
+    "paladin"
+   ],
+   "concentration": false,
+   "level": 1,
+   "name": {
+    "de": "Wunden heilen",
+    "en": "Cure Wounds"
+   },
+   "ritual": false,
+   "school": "abjuration"
+  },
+  "dancing-lights": {
+   "classes": [
+    "bard",
+    "wizard"
+   ],
+   "concentration": true,
+   "level": 0,
+   "name": {
+    "de": "Tanzende Lichter",
+    "en": "Dancing Lights"
+   },
+   "ritual": false,
+   "school": "illusion"
+  },
+  "detect-magic": {
+   "classes": [
+    "bard",
+    "cleric",
+    "paladin",
+    "wizard"
+   ],
+   "concentration": true,
+   "level": 1,
+   "name": {
+    "de": "Magie entdecken",
+    "en": "Detect Magic"
+   },
+   "ritual": true,
+   "school": "divination"
+  },
+  "eldritch-blast": {
+   "attack": "ranged",
+   "classes": [
+    "warlock"
+   ],
+   "concentration": false,
+   "damage": {
+    "dice": "1d10",
+    "scale": "cantrip",
+    "type": "force"
+   },
+   "level": 0,
+   "name": {
+    "de": "Schauriger Strahl",
+    "en": "Eldritch Blast"
+   },
+   "ritual": false,
+   "school": "evocation"
+  },
+  "faerie-fire": {
+   "classes": [
+    "bard"
+   ],
+   "concentration": true,
+   "level": 1,
+   "name": {
+    "de": "Feenfeuer",
+    "en": "Faerie Fire"
+   },
+   "ritual": false,
+   "school": "evocation"
+  },
+  "fire-bolt": {
+   "attack": "ranged",
+   "classes": [
+    "sorcerer",
+    "wizard"
+   ],
+   "concentration": false,
+   "damage": {
+    "dice": "1d10",
+    "scale": "cantrip",
+    "type": "fire"
+   },
+   "level": 0,
+   "name": {
+    "de": "Feuerpfeil",
+    "en": "Fire Bolt"
+   },
+   "ritual": false,
+   "school": "evocation"
+  },
+  "fireball": {
+   "classes": [
+    "sorcerer",
+    "wizard"
+   ],
+   "concentration": false,
+   "damage": {
+    "dice": "8d6",
+    "scale": "slot",
+    "type": "fire"
+   },
+   "level": 3,
+   "name": {
+    "de": "Feuerball",
+    "en": "Fireball"
+   },
+   "ritual": false,
+   "save": "dex",
+   "school": "evocation"
+  },
+  "guidance": {
+   "classes": [
+    "cleric"
+   ],
+   "concentration": true,
+   "level": 0,
+   "name": {
+    "de": "Göttliche Führung",
+    "en": "Guidance"
+   },
+   "ritual": false,
+   "school": "divination"
+  },
+  "healing-word": {
+   "classes": [
+    "bard",
+    "cleric"
+   ],
+   "concentration": false,
+   "level": 1,
+   "name": {
+    "de": "Heilendes Wort",
+    "en": "Healing Word"
+   },
+   "ritual": false,
+   "school": "abjuration"
+  },
+  "heroism": {
+   "classes": [
+    "bard",
+    "paladin"
+   ],
+   "concentration": true,
+   "level": 1,
+   "name": {
+    "de": "Heldenmut",
+    "en": "Heroism"
+   },
+   "ritual": false,
+   "school": "enchantment"
+  },
+  "hex": {
+   "classes": [
+    "warlock"
+   ],
+   "concentration": true,
+   "level": 1,
+   "name": {
+    "de": "Verhexen",
+    "en": "Hex"
+   },
+   "ritual": false,
+   "school": "enchantment"
+  },
+  "lesser-restoration": {
+   "classes": [
+    "bard",
+    "cleric",
+    "paladin"
+   ],
+   "concentration": false,
+   "level": 2,
+   "name": {
+    "de": "Schwache Genesung",
+    "en": "Lesser Restoration"
+   },
+   "ritual": false,
+   "school": "abjuration"
+  },
+  "light": {
+   "classes": [
+    "bard",
+    "cleric",
+    "wizard"
+   ],
+   "concentration": false,
+   "level": 0,
+   "name": {
+    "de": "Licht",
+    "en": "Light"
+   },
+   "ritual": false,
+   "school": "evocation"
+  },
+  "mage-armor": {
+   "classes": [
+    "sorcerer",
+    "wizard"
+   ],
+   "concentration": false,
+   "level": 1,
+   "name": {
+    "de": "Magierrüstung",
+    "en": "Mage Armor"
+   },
+   "ritual": false,
+   "school": "abjuration"
+  },
+  "magic-missile": {
+   "classes": [
+    "sorcerer",
+    "wizard"
+   ],
+   "concentration": false,
+   "level": 1,
+   "name": {
+    "de": "Magisches Geschoss",
+    "en": "Magic Missile"
+   },
+   "ritual": false,
+   "school": "evocation"
+  },
+  "misty-step": {
+   "classes": [
+    "sorcerer",
+    "warlock",
+    "wizard"
+   ],
+   "concentration": false,
+   "level": 2,
+   "name": {
+    "de": "Nebelschritt",
+    "en": "Misty Step"
+   },
+   "ritual": false,
+   "school": "conjuration"
+  },
+  "prestidigitation": {
+   "classes": [
+    "bard",
+    "wizard",
+    "warlock"
+   ],
+   "concentration": false,
+   "level": 0,
+   "name": {
+    "de": "Taschenspielerei",
+    "en": "Prestidigitation"
+   },
+   "ritual": false,
+   "school": "transmutation"
+  },
+  "sacred-flame": {
+   "classes": [
+    "cleric"
+   ],
+   "concentration": false,
+   "damage": {
+    "dice": "1d8",
+    "scale": "cantrip",
+    "type": "radiant"
+   },
+   "level": 0,
+   "name": {
+    "de": "Heilige Flamme",
+    "en": "Sacred Flame"
+   },
+   "ritual": false,
+   "save": "dex",
+   "school": "evocation"
+  },
+  "shield": {
+   "classes": [
+    "sorcerer",
+    "wizard"
+   ],
+   "concentration": false,
+   "level": 1,
+   "name": {
+    "de": "Schild",
+    "en": "Shield"
+   },
+   "ritual": false,
+   "school": "abjuration"
+  },
+  "shield-of-faith": {
+   "classes": [
+    "cleric",
+    "paladin"
+   ],
+   "concentration": true,
+   "level": 1,
+   "name": {
+    "de": "Schild des Glaubens",
+    "en": "Shield of Faith"
+   },
+   "ritual": false,
+   "school": "abjuration"
+  },
+  "sleep": {
+   "classes": [
+    "bard",
+    "sorcerer",
+    "wizard"
+   ],
+   "concentration": false,
+   "level": 1,
+   "name": {
+    "de": "Schlaf",
+    "en": "Sleep"
+   },
+   "ritual": false,
+   "school": "enchantment"
+  },
+  "thunderwave": {
+   "classes": [
+    "bard",
+    "sorcerer",
+    "wizard"
+   ],
+   "concentration": false,
+   "level": 1,
+   "name": {
+    "de": "Donnerwoge",
+    "en": "Thunderwave"
+   },
+   "ritual": false,
+   "school": "evocation"
+  },
+  "vicious-mockery": {
+   "classes": [
+    "bard"
+   ],
+   "concentration": false,
+   "damage": {
+    "dice": "1d6",
+    "scale": "cantrip",
+    "type": "psychic"
+   },
+   "level": 0,
+   "name": {
+    "de": "Gehässiger Spott",
+    "en": "Vicious Mockery"
+   },
+   "ritual": false,
+   "save": "wis",
+   "school": "enchantment"
+  }
+ },
+ "subclasses": {
+  "champion": {
+   "class": "fighter",
+   "features": {
+    "3": [
+     "improved-critical"
+    ]
+   },
+   "name": {
+    "de": "Champion",
+    "en": "Champion"
+   }
+  },
+  "college-of-lore": {
+   "class": "bard",
+   "features": {},
+   "name": {
+    "de": "Schule des Wissens",
+    "en": "College of Lore"
+   }
+  },
+  "evoker": {
+   "class": "wizard",
+   "features": {},
+   "name": {
+    "de": "Hervorrufer",
+    "en": "Evoker"
+   }
+  },
+  "fiend-patron": {
+   "class": "warlock",
+   "features": {},
+   "name": {
+    "de": "Unhold-Schutzherr",
+    "en": "Fiend Patron"
+   }
+  },
+  "life-domain": {
+   "class": "cleric",
+   "features": {
+    "3": [
+     "disciple-of-life"
+    ]
+   },
+   "name": {
+    "de": "Domäne des Lebens",
+    "en": "Life Domain"
+   },
+   "spells": {
+    "3": [
+     "aid",
+     "bless",
+     "cure-wounds",
+     "lesser-restoration"
+    ]
+   }
+  },
+  "thief": {
+   "class": "rogue",
+   "features": {},
+   "name": {
+    "de": "Dieb",
+    "en": "Thief"
+   }
+  }
+ },
+ "system": "dnd5e-2024",
+ "title": {
+  "de": "Mini 2024 (Test)",
+  "en": "Mini 2024 (test)"
+ },
+ "version": "1.0.0",
+ "weapons": {
+  "dagger": {
+   "cat": "simple",
+   "die": "1d4",
+   "kind": "melee",
+   "mastery": "nick",
+   "name": {
+    "de": "Dolch",
+    "en": "Dagger"
+   },
+   "props": [
+    "finesse",
+    "light",
+    "thrown"
+   ],
+   "type": "piercing",
+   "weight": 1
+  },
+  "flail": {
+   "cat": "martial",
+   "die": "1d8",
+   "kind": "melee",
+   "mastery": "sap",
+   "name": {
+    "de": "Flegel",
+    "en": "Flail"
+   },
+   "props": [],
+   "type": "bludgeoning",
+   "weight": 2
+  },
+  "greatsword": {
+   "cat": "martial",
+   "die": "2d6",
+   "kind": "melee",
+   "mastery": "graze",
+   "name": {
+    "de": "Zweihandschwert",
+    "en": "Greatsword"
+   },
+   "props": [
+    "heavy",
+    "two-handed"
+   ],
+   "type": "slashing",
+   "weight": 6
+  },
+  "javelin": {
+   "cat": "simple",
+   "die": "1d6",
+   "kind": "melee",
+   "mastery": "slow",
+   "name": {
+    "de": "Wurfspeer",
+    "en": "Javelin"
+   },
+   "props": [
+    "thrown"
+   ],
+   "type": "piercing",
+   "weight": 2
+  },
+  "longbow": {
+   "cat": "martial",
+   "die": "1d8",
+   "kind": "ranged",
+   "mastery": "slow",
+   "name": {
+    "de": "Langbogen",
+    "en": "Longbow"
+   },
+   "props": [
+    "ammunition",
+    "heavy",
+    "two-handed"
+   ],
+   "range": [
+    150,
+    600
+   ],
+   "type": "piercing",
+   "weight": 2
+  },
+  "longsword": {
+   "cat": "martial",
+   "die": "1d8",
+   "kind": "melee",
+   "mastery": "sap",
+   "name": {
+    "de": "Langschwert",
+    "en": "Longsword"
+   },
+   "props": [
+    "versatile"
+   ],
+   "type": "slashing",
+   "versatile": "1d10",
+   "weight": 3
+  },
+  "mace": {
+   "cat": "simple",
+   "die": "1d6",
+   "kind": "melee",
+   "mastery": "sap",
+   "name": {
+    "de": "Streitkolben",
+    "en": "Mace"
+   },
+   "props": [],
+   "type": "bludgeoning",
+   "weight": 4
+  },
+  "quarterstaff": {
+   "cat": "simple",
+   "die": "1d6",
+   "kind": "melee",
+   "mastery": "topple",
+   "name": {
+    "de": "Kampfstab",
+    "en": "Quarterstaff"
+   },
+   "props": [
+    "versatile"
+   ],
+   "type": "bludgeoning",
+   "versatile": "1d8",
+   "weight": 4
+  },
+  "rapier": {
+   "cat": "martial",
+   "die": "1d8",
+   "kind": "melee",
+   "mastery": "vex",
+   "name": {
+    "de": "Rapier",
+    "en": "Rapier"
+   },
+   "props": [
+    "finesse"
+   ],
+   "type": "piercing",
+   "weight": 2
+  },
+  "scimitar": {
+   "cat": "martial",
+   "die": "1d6",
+   "kind": "melee",
+   "mastery": "nick",
+   "name": {
+    "de": "Krummsäbel",
+    "en": "Scimitar"
+   },
+   "props": [
+    "finesse",
+    "light"
+   ],
+   "type": "slashing",
+   "weight": 3
+  },
+  "shortbow": {
+   "cat": "simple",
+   "die": "1d6",
+   "kind": "ranged",
+   "mastery": "vex",
+   "name": {
+    "de": "Kurzbogen",
+    "en": "Shortbow"
+   },
+   "props": [
+    "ammunition",
+    "two-handed"
+   ],
+   "range": [
+    80,
+    320
+   ],
+   "type": "piercing",
+   "weight": 2
+  },
+  "shortsword": {
+   "cat": "martial",
+   "die": "1d6",
+   "kind": "melee",
+   "mastery": "vex",
+   "name": {
+    "de": "Kurzschwert",
+    "en": "Shortsword"
+   },
+   "props": [
+    "finesse",
+    "light"
+   ],
+   "type": "piercing",
+   "weight": 2
+  },
+  "spear": {
+   "cat": "simple",
+   "die": "1d6",
+   "kind": "melee",
+   "mastery": "sap",
+   "name": {
+    "de": "Speer",
+    "en": "Spear"
+   },
+   "props": [
+    "thrown",
+    "versatile"
+   ],
+   "type": "piercing",
+   "versatile": "1d8",
+   "weight": 3
+  }
+ }
+}

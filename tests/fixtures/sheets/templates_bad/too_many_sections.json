@@ -1,0 +1,723 @@
+{
+	"format": "table-imp-sheet",
+	"format_version": 1,
+	"id": "bad-many-sections",
+	"version": "1.0.0",
+	"rules": "",
+	"title": {
+		"en": "Bad fixture",
+		"de": "Fehlerhafte Vorlage"
+	},
+	"fields": {},
+	"calc": {},
+	"sections": {
+		"main": {
+			"title": {
+				"en": "Main",
+				"de": "Haupt"
+			},
+			"widgets": [
+				{
+					"w": "identity"
+				},
+				{
+					"w": "hp"
+				}
+			]
+		},
+		"s00": {
+			"title": {
+				"en": "S0"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s01": {
+			"title": {
+				"en": "S1"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s02": {
+			"title": {
+				"en": "S2"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s03": {
+			"title": {
+				"en": "S3"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s04": {
+			"title": {
+				"en": "S4"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s05": {
+			"title": {
+				"en": "S5"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s06": {
+			"title": {
+				"en": "S6"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s07": {
+			"title": {
+				"en": "S7"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s08": {
+			"title": {
+				"en": "S8"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s09": {
+			"title": {
+				"en": "S9"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s10": {
+			"title": {
+				"en": "S10"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s11": {
+			"title": {
+				"en": "S11"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s12": {
+			"title": {
+				"en": "S12"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s13": {
+			"title": {
+				"en": "S13"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s14": {
+			"title": {
+				"en": "S14"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s15": {
+			"title": {
+				"en": "S15"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s16": {
+			"title": {
+				"en": "S16"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s17": {
+			"title": {
+				"en": "S17"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s18": {
+			"title": {
+				"en": "S18"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s19": {
+			"title": {
+				"en": "S19"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s20": {
+			"title": {
+				"en": "S20"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s21": {
+			"title": {
+				"en": "S21"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s22": {
+			"title": {
+				"en": "S22"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s23": {
+			"title": {
+				"en": "S23"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s24": {
+			"title": {
+				"en": "S24"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s25": {
+			"title": {
+				"en": "S25"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s26": {
+			"title": {
+				"en": "S26"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s27": {
+			"title": {
+				"en": "S27"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s28": {
+			"title": {
+				"en": "S28"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s29": {
+			"title": {
+				"en": "S29"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s30": {
+			"title": {
+				"en": "S30"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s31": {
+			"title": {
+				"en": "S31"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s32": {
+			"title": {
+				"en": "S32"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s33": {
+			"title": {
+				"en": "S33"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s34": {
+			"title": {
+				"en": "S34"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s35": {
+			"title": {
+				"en": "S35"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s36": {
+			"title": {
+				"en": "S36"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s37": {
+			"title": {
+				"en": "S37"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s38": {
+			"title": {
+				"en": "S38"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s39": {
+			"title": {
+				"en": "S39"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s40": {
+			"title": {
+				"en": "S40"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s41": {
+			"title": {
+				"en": "S41"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s42": {
+			"title": {
+				"en": "S42"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s43": {
+			"title": {
+				"en": "S43"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s44": {
+			"title": {
+				"en": "S44"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s45": {
+			"title": {
+				"en": "S45"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s46": {
+			"title": {
+				"en": "S46"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s47": {
+			"title": {
+				"en": "S47"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s48": {
+			"title": {
+				"en": "S48"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s49": {
+			"title": {
+				"en": "S49"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s50": {
+			"title": {
+				"en": "S50"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s51": {
+			"title": {
+				"en": "S51"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s52": {
+			"title": {
+				"en": "S52"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s53": {
+			"title": {
+				"en": "S53"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s54": {
+			"title": {
+				"en": "S54"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s55": {
+			"title": {
+				"en": "S55"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s56": {
+			"title": {
+				"en": "S56"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s57": {
+			"title": {
+				"en": "S57"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s58": {
+			"title": {
+				"en": "S58"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s59": {
+			"title": {
+				"en": "S59"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s60": {
+			"title": {
+				"en": "S60"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s61": {
+			"title": {
+				"en": "S61"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s62": {
+			"title": {
+				"en": "S62"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		},
+		"s63": {
+			"title": {
+				"en": "S63"
+			},
+			"widgets": [
+				{
+					"w": "notes"
+				}
+			]
+		}
+	},
+	"views": {
+		"tabs": {
+			"header": [
+				"main"
+			],
+			"strip": [],
+			"tabs": [
+				{
+					"id": "main",
+					"title": {
+						"en": "Main"
+					},
+					"sections": [
+						"main"
+					]
+				}
+			]
+		},
+		"paper": {
+			"pages": [
+				{
+					"rows": [
+						{
+							"cols": [
+								[
+									"main"
+								]
+							]
+						}
+					]
+				}
+			]
+		},
+		"table": {
+			"columns": [
+				[
+					"main"
+				]
+			]
+		},
+		"sidebar": {
+			"fixed": [
+				"main"
+			],
+			"sections": [],
+			"add_panel": false
+		},
+		"compact": {
+			"sections": [
+				"main"
+			]
+		}
+	},
+	"migrate": {}
+}

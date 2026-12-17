@@ -183,4 +183,12 @@ const DATA := {
 	"Nothing known yet": "Noch nichts bekannt",
 	"What your group learns in the game appears here.": "Was eure Gruppe im Spiel erfährt, erscheint hier.",
 	"This page is not available.": "Diese Seite ist nicht verfügbar.",
+	# character sheets on the phones (design 6.2)
+	"Ticking off spell slots, class resources, hit dice and inspiration on the phones is allowed per campaign: campaign → house rules → “Player phones”.": "Ob Spieler Zauberplätze, Klassenressourcen, Trefferwürfel und Inspiration auf ihren Handys abhaken dürfen, legst du je Kampagne fest: Kampagne → Hausregeln → „Spieler-Handys“.",
+	"Character sheet": "Charakterbogen",
+	"The sheet is not available.": "Der Bogen ist nicht verfügbar.",
+	"Hit die: rolled %d, healed %d HP": "Trefferwürfel: %d gewürfelt, %d TP geheilt",
+	"The GM has not allowed ticking off on the phones.": "Die Spielleitung hat das Abhaken nicht freigegeben.",
+	"Tap a free circle to use it, a filled one to get it back.": "Tippe einen freien Kreis an, um ihn zu verbrauchen, einen gefüllten, um ihn zurückzubekommen.",
+	"Hit die %s": "Trefferwürfel %s",
 }

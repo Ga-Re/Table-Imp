@@ -1,7 +1,9 @@
 class_name CampaignRules
 extends RefCounted
 ## House rules of a campaign, campaign.settings.rules: {on: {key: true}, own: [text]}. Rules marked with an effect change
-## the app (counters, rest lengths, flanking marks); every rule is listed in Play ("House rules").
+## the app (counters, rest lengths, flanking marks, the maximum on level-up); every rule is listed in Play ("House rules").
+## Table settings (TABLE_SETTINGS, e.g. phone_sheet) are stored in the same `on` dict but are permissions, not game rules:
+## active() and markdown() never list them.
 
 ## [key, label, what it does, has an effect]
 const RULES: Array = [
@@ -15,6 +17,13 @@ const RULES: Array = [
 	["secret_death", "Secret death saves", "Only the GM sees the death saving throws.", false],
 	["exhausted_down", "Exhaustion at 0 hit points", "Whoever drops to 0 hit points gains one level of exhaustion.", false],
 	["encumbrance", "Weight counts", "Characters who carry too much are slowed.", false],
+	["hp_max_level", "Maximum hit points on level-up", "On a level-up the character sheet also offers the maximum of the hit die (besides average and roll).", true],
+]
+
+## Per-campaign table settings, [key, label, what it does, has an effect]. Stored in settings.rules.on like the rules (absent
+## = off), shown in form() under "Players' phones", never listed as house rules.
+const TABLE_SETTINGS: Array = [
+	["phone_sheet", "Players tick their sheet on their phones", "Spell slots, class resources, hit dice and heroic inspiration of their own character. Off: the phone only shows them.", true],
 ]
 
 
@@ -28,6 +37,16 @@ static func of(cid: String) -> Dictionary:
 
 static func is_on(cid: String, key: String) -> bool:
 	return not cid.is_empty() and bool((of(cid)["on"] as Dictionary).get(key, false))
+
+
+## House rule: a level-up also offers the maximum of the hit die (Q3).
+static func hp_max_level(cid: String) -> bool:
+	return is_on(cid, "hp_max_level")
+
+
+## Table setting: players may tick slots, resources, hit dice and inspiration of their sheet on their phones (Q2, default off).
+static func phone_sheet(cid: String) -> bool:
+	return is_on(cid, "phone_sheet")
 
 
 ## [[title, text]] of the active rules, own rules last (title only).
@@ -72,6 +91,13 @@ static func rest_label(cid: String, long: bool) -> String:
 	if is_on(cid, "gritty"):
 		return I18n.t("Long rest (7 days)") if long else I18n.t("Short rest (8 h)")
 	return I18n.t("Long rest (8 h)") if long else I18n.t("Short rest (1 h)")
+
+
+## How long a rest takes, as text ("1 h", "8 h", "7 days"; gritty rests: "8 h" / "7 days").
+static func rest_duration(cid: String, long: bool) -> String:
+	if is_on(cid, "gritty"):
+		return I18n.t("7 days##rest") if long else I18n.t("8 h##rest")
+	return I18n.t("8 h##rest") if long else I18n.t("1 h##rest")
 
 
 ## Calendar moved on: every active character eats one ration per day that began. Not when the date is set by hand or
@@ -167,24 +193,36 @@ static func form(rules: Dictionary, changed: Callable) -> Control:
 	Model.fill(rules, defaults())
 	var box := UI.vbox([], 10)
 	for d: Array in RULES:
-		var key := str(d[0])
-		var cb := UI.check(I18n.t(str(d[1])), bool((rules["on"] as Dictionary).get(key, false)), func(on: bool) -> void:
-			if on:
-				rules["on"][key] = true
-			else:
-				(rules["on"] as Dictionary).erase(key)
-			changed.call())
-		cb.name = "Rule_" + key
-		var info := UI.muted(I18n.t(str(d[2])), true)
-		var m := UI.margin(info, 0, 0, 0)
-		m.add_theme_constant_override("margin_left", UI.s(28))
-		var head := UI.hbox([cb], 6)
-		if bool(d[3]):
-			head.add_child(CampaignUi.badge(I18n.t("works in the app"), AppTheme.SUCCESS))
-		box.add_child(UI.vbox([head, m], 0))
+		box.add_child(_row(rules, d, "Rule_", changed))
 	var own := UI.text_edit("\n".join(PackedStringArray((rules["own"] as Array).map(func(x: Variant) -> String: return str(x)))), I18n.t("One rule per line, e.g. “Rerolling a 1 on initiative is allowed”"), 90, func(t: String) -> void:
 		rules["own"] = Array(t.split("\n", false)).filter(func(x: String) -> bool: return not x.strip_edges().is_empty())
 		changed.call())
 	own.name = "OwnRules"
 	box.add_child(UI.section(I18n.t("Own rules"), own))
+	var table := UI.vbox([], 10)
+	for d: Array in TABLE_SETTINGS:
+		table.add_child(_row(rules, d, "Setting_", changed))
+	table.name = "TableSettings"
+	box.add_child(UI.section(I18n.t("Players' phones##rules"), table))
 	return box
+
+
+## One check box with its note and the "works in the app" badge; edits rules.on[key] (absent = off).
+static func _row(rules: Dictionary, d: Array, prefix: String, changed: Callable) -> Control:
+	var key := str(d[0])
+	if not (rules["on"] is Dictionary):
+		rules["on"] = {}
+	var cb := UI.check(I18n.t(str(d[1])), bool((rules["on"] as Dictionary).get(key, false)), func(on: bool) -> void:
+		if on:
+			rules["on"][key] = true
+		else:
+			(rules["on"] as Dictionary).erase(key)
+		changed.call())
+	cb.name = prefix + key
+	var info := UI.muted(I18n.t(str(d[2])), true)
+	var m := UI.margin(info, 0, 0, 0)
+	m.add_theme_constant_override("margin_left", UI.s(28))
+	var head := UI.hbox([cb], 6)
+	if bool(d[3]):
+		head.add_child(CampaignUi.badge(I18n.t("works in the app"), AppTheme.SUCCESS))
+	return UI.vbox([head, m], 0)

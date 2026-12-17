@@ -155,24 +155,49 @@ static func gift_text(a: Dictionary, cid: String) -> String:
 	return ", ".join(parts)
 
 
+## Gold into the character's purse of the campaign; items onto the character sheet (sheet.v >= 1: SheetService.add_item_by_name
+## – a rules or compendium item when the name matches, else a free item; "2 Torches" / "2x Torch" give 2) or, without a
+## sheet, as "- item" lines into the notes. An item the sheet refuses still lands in the notes.
 static func give_to(ch: Dictionary, a: Dictionary, cid: String) -> void:
 	if ch.is_empty():
 		return
 	if Store.f(a["gold"]) > 0.0:
 		CampaignMoney.give(CampaignMoney.coins(cid), CampaignMoney.character_purse(ch, cid), Store.f(a["gold"]) * 100.0)
-	var items := PackedStringArray()
+	var lines := PackedStringArray()
 	for line in str(a["items"]).split("\n", false):
 		if not line.strip_edges().is_empty():
-			items.append("- " + line.strip_edges())
-	if not items.is_empty():
-		ch["notes"] = (str(ch.get("notes", "")).strip_edges() + "\n\n" + "\n".join(items)).strip_edges()
+			lines.append(line.strip_edges())
+	var on_sheet := SheetDoc.has_sheet(ch) and not str(ch.get("id", "")).is_empty()
+	var notes := PackedStringArray() if on_sheet else lines
 	Campaigns.save_character(ch)
+	if on_sheet:
+		for line: String in lines:
+			var q := item_qty(line)
+			var r := SheetService.add_item_by_name(Campaigns.get_character(str(ch["id"])), str(q["name"]), int(q["qty"]))
+			if not bool(r.get("ok", false)):
+				notes.append(line)
+	if notes.is_empty():
+		return
+	var cur: Dictionary = Campaigns.get_character(str(ch.get("id", ""))) if on_sheet else ch
+	var items := PackedStringArray()
+	for line: String in notes:
+		items.append("- " + line)
+	cur["notes"] = (str(cur.get("notes", "")).strip_edges() + "\n\n" + "\n".join(items)).strip_edges()
+	Campaigns.save_character(cur)
+
+
+## "2 Torches" / "2x Torch" / "Torch" -> {name, qty}.
+static func item_qty(line: String) -> Dictionary:
+	var m := RegEx.create_from_string("^(\\d{1,3})\\s*[x×]?\\s+(.+)$").search(line.strip_edges())
+	if m != null and m.get_string(1).to_int() > 0:
+		return {"name": m.get_string(2).strip_edges(), "qty": m.get_string(1).to_int()}
+	return {"name": line.strip_edges(), "qty": 1}
 
 
 static func _log(kind: String, text: String) -> void:
-	var log := (Engine.get_main_loop() as SceneTree).root.get_node_or_null("/root/SessionLog")
-	if log != null:
-		log.call("add", kind, text)
+	var session_log := (Engine.get_main_loop() as SceneTree).root.get_node_or_null("/root/SessionLog")
+	if session_log != null:
+		session_log.call("add", kind, text)
 
 # ================================================================ in windows and menus
 

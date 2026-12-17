@@ -218,7 +218,7 @@ func _build() -> void:
 		_tabs.add_tab(str(def[0]), tr(str(def[1])), str(def[2]))
 	_tabs.tab_selected.connect(_set_tab)
 	var new_player := UI.button(tr("New player"), "user-plus", _new_player)
-	var new_char := UI.primary(tr("New character"), "plus", _new_character)
+	var new_char := UI.primary(tr("New character") + " ▾", "plus", _new_character_menu)   # sheet v1: with assistant / empty
 	var new_npc := UI.primary(tr("New NPC"), "plus", _new_npc)
 	var new_enemy := UI.primary(tr("New enemy"), "plus", func() -> void:
 		show_enemies()
@@ -335,6 +335,11 @@ func _build_characters_page() -> Control:
 		var it := _char_tree.get_selected()
 		if it != null:
 			_select_character(str(it.get_metadata(0))))
+	_char_tree.allow_rmb_select = true
+	_char_tree.item_mouse_selected.connect(func(_pos: Vector2, button: int) -> void:
+		var it := _char_tree.get_selected()
+		if button == MOUSE_BUTTON_RIGHT and it != null:
+			UI.context_menu(self, character_menu(str(it.get_metadata(0)))))
 	_char_tree.column_title_clicked.connect(func(column: int, button: int) -> void:
 		if button != MOUSE_BUTTON_LEFT:
 			return
@@ -366,7 +371,7 @@ func _build_characters_page() -> Control:
 	right.add_child(_sheet_empty)
 
 	_char_split = UI.hsplit(left, right, 520)
-	_char_empty = UI.panel(UI.empty_state("users-round", tr("No characters yet"), tr("Create your party's player characters: stats, senses, light and a token for the map."), tr("Create character"), _new_character), "Card")
+	_char_empty = UI.panel(UI.empty_state("users-round", tr("No characters yet"), tr("Create your party's player characters: stats, senses, light and a token for the map."), tr("Create character"), _new_character_menu), "Card")
 	var page := Control.new()
 	page.add_child(UI.full_rect(_char_split))
 	page.add_child(UI.full_rect(_char_empty))
@@ -610,6 +615,10 @@ func _refresh_characters() -> void:
 				it.set_custom_color(0, AppTheme.MUTED)
 				it.set_icon(3, UI.icon("moon", 14, AppTheme.MUTED))
 		it.set_tooltip_text(0, "%s — %s" % [ch.get("name", ""), PeopleUtil.summary_line(ch)])
+		var dev := deviation_count(ch)       # sheet v1: own values that differ from the rules
+		if dev > 0:
+			it.set_icon(1, UI.disc_texture(UI.s(8), AppTheme.WARNING))
+			it.set_tooltip_text(1, tr("1 value differs from the rules") if dev == 1 else tr("%d values differ from the rules") % dev)
 		if id == _char_id:
 			selected = it
 	if selected != null:
@@ -643,25 +652,89 @@ func _select_character(id: String) -> void:
 	_sheet.visible = not _sheet.current_id().is_empty()
 
 
+## sheet v1: "New character ▾" → "With the assistant …" (WizardCreate, P13, loaded by path – design 7.0) / "Empty sheet …".
+## Without the assistant the empty sheet is created right away.
+func _new_character_menu() -> void:
+	if SheetToolbar.wizard(SheetToolbar.WIZARD_CREATE) == null:
+		_new_character()
+		return
+	UI.context_menu(self, new_character_items())
+
+
+## The entries of the "New character" menu: [label, icon, Callable].
+func new_character_items() -> Array:
+	return [
+		[tr("With the assistant …"), "sparkles", func() -> void: SheetToolbar.open_create_wizard(self, _new_context())],
+		[tr("Empty sheet …"), "file-text", _new_character],
+	]
+
+
+## Player and campaign a new character gets from the current context: selected player / active filters / shown campaign.
+func _new_context() -> Dictionary:
+	var out := {"player_id": "", "campaign_id": ""}
+	if _tab == "players" and not Campaigns.get_player(_player_id).is_empty():
+		out["player_id"] = _player_id
+	if _tab == "party":
+		out["campaign_id"] = _party.current_campaign()
+	if _tab == "characters":
+		var f := _char_filter()
+		if not Campaigns.get_player(str(f["player_id"])).is_empty():
+			out["player_id"] = str(f["player_id"])
+		if not Campaigns.get_campaign(str(f["campaign_id"])).is_empty():
+			out["campaign_id"] = str(f["campaign_id"])
+	return out
+
+
 func _new_character() -> void:
-	UI.prompt(self, tr("New character"), tr("Character name"), "", func(name: String) -> void:
-		var ch := Model.character(name)
-		# sensible defaults from the current context: selected player / active filters / shown campaign
-		if _tab == "players" and not Campaigns.get_player(_player_id).is_empty():
-			ch["player_id"] = _player_id
-		var campaign_id := _party.current_campaign() if _tab == "party" else ""
-		if _tab == "characters":
-			var f := _char_filter()
-			if not Campaigns.get_player(str(f["player_id"])).is_empty():
-				ch["player_id"] = f["player_id"]
-			if not Campaigns.get_campaign(str(f["campaign_id"])).is_empty():
-				campaign_id = str(f["campaign_id"])
+	UI.prompt(self, tr("New character"), tr("Character name"), "", func(char_name: String) -> void:
+		var ch := Model.character(char_name)
+		var ctx := _new_context()
+		if not str(ctx["player_id"]).is_empty():
+			ch["player_id"] = ctx["player_id"]
+		var campaign_id := str(ctx["campaign_id"])
 		Campaigns.save_character(ch)
 		if not campaign_id.is_empty():
 			var c: Dictionary = Campaigns.get_campaign(campaign_id)
 			if PeopleUtil.set_membership(c, str(ch["id"]), true):
 				Campaigns.save_campaign(c)
 		show_character(str(ch["id"])))
+
+
+## sheet v1: the right-click menu of a character row: open, print / PDF.
+func character_menu(id: String) -> Array:
+	return [
+		[tr("Open sheet"), "file-text", func() -> void: show_character(id)],
+		[tr("Print / PDF …"), "download", func() -> void:
+			if _sheet != null and _sheet.current_id() == id:
+				_sheet.flush()
+			SheetPrint.open(id)],
+	]
+
+
+## sheet v1: how many values of a character differ from the rules (imported / foreign own values, imported proficiency
+## changes) – read from the file, without deriving. 0 for characters without a sheet or in free mode.
+static func deviation_count(ch: Dictionary) -> int:
+	var sh: Variant = ch.get("sheet")
+	if not (sh is Dictionary) or not bool((sh as Dictionary).get("helper", false)):
+		return 0
+	var n := 0
+	var ov: Variant = (sh as Dictionary).get("overrides")
+	if ov is Dictionary:
+		for k: Variant in ov:
+			if ov[k] is Dictionary and str((ov[k] as Dictionary).get("origin", "manual")) != "manual":
+				n += 1
+	var rem: Variant = (sh as Dictionary).get("profs_removed")
+	if rem is Dictionary and (rem as Dictionary).get("saves") is Array:
+		n += ((rem as Dictionary)["saves"] as Array).size()
+	var extra: Variant = (sh as Dictionary).get("profs_extra")
+	if extra is Dictionary:
+		for kind: Variant in extra:
+			var v: Variant = extra[kind]
+			var entries: Array = v if v is Array else ((v as Dictionary).values() if v is Dictionary else [])
+			for e: Variant in entries:
+				if e is Dictionary and str((e as Dictionary).get("origin", "")) == "import":
+					n += 1
+	return n
 
 
 ## Cmd/Ctrl+F jumps into the character / NPC search (on those tabs).

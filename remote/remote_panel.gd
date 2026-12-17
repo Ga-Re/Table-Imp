@@ -37,6 +37,10 @@ func _ready() -> void:
 	inner.add_child(_hp)
 	_dice = UI.toggle(tr("Players may show dice rolls on the TV"), bool(Remote.allow()["dice"]), func(on: bool) -> void: Remote.set_allow("dice", on))
 	inner.add_child(_dice)
+	# character sheets (design 6.2, Q2): ticking on the phones is a per-campaign permission, not a device setting
+	var sheet_hint := UI.muted(tr("Ticking off spell slots, class resources, hit dice and inspiration on the phones is allowed per campaign: campaign → house rules → “Player phones”."), true)
+	sheet_hint.name = "SheetPermissionHint"
+	inner.add_child(sheet_hint)
 	# remotegap (wave 8): phones may get the TV content while the player display is closed
 	_no_tv = UI.toggle(tr("Phones also without the player display"), Remote.phones_without_tv(), func(on: bool) -> void:
 		Remote.set_phones_without_tv(on))

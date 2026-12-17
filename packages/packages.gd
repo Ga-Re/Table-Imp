@@ -5,8 +5,9 @@ extends RefCounted
 ## entries: [{area, entry, local, title}]}]).
 
 ## Import order: monsters and maps first (others point at them), the world before its pages, pages before NPCs (an NPC takes
-## its page) and world maps (places point at pages), the campaign before its notes and travel encounters.
-const ORDER := ["designs", "calendars", "monsters", "maps", "world", "pages", "npcs", "world_maps", "characters", "roll_tables", "encounter_tables",
+## its page) and world maps (places point at pages), the campaign before its notes and travel encounters, sheet templates
+## (and the rule sets they bring) before the characters that use them.
+const ORDER := ["designs", "calendars", "monsters", "maps", "world", "pages", "npcs", "world_maps", "sheets", "characters", "roll_tables", "encounter_tables",
 	"campaign", "notes", "travel"]
 
 static var _bus: Bus
@@ -139,7 +140,8 @@ static func scan(picks: Array, overrides: Dictionary = {}) -> Dictionary:
 # ================================================================ read
 
 ## What a package holds, for the import preview: {ok, error, manifest, files, entries: [{area, id, title, file, existing,
-## data}]} – `existing` = local id of the same entry from an earlier import ("" = new).
+## data, error, note}]} – `existing` = local id of the same entry from an earlier import ("" = new); `error` (translated, ""
+## = none): the entry cannot be made (a broken sheet template); `note` (translated): an id taken by something else.
 static func inspect(path: String) -> Dictionary:
 	var r := DmcPack.read(path)
 	if not bool(r["ok"]):
@@ -156,7 +158,8 @@ static func inspect(path: String) -> Dictionary:
 		if full.is_empty() or str(full.get("area", "")) != area:
 			continue
 		out.append({"area": area, "id": str(full.get("id", "")), "title": str(full.get("title", e.get("title", ""))), "file": str(e.get("file", "")),
-			"existing": PkgAreas.existing(area, str(m.get("id", "")), str(full.get("id", ""))), "data": full})
+			"existing": PkgAreas.existing(area, str(m.get("id", "")), str(full.get("id", ""))), "data": full,
+			"error": PkgAreas.entry_error(full), "note": PkgAreas.clash_note(full, str(m.get("id", "")))})
 	r["entries"] = out
 	r["path"] = path
 	return r
@@ -165,7 +168,8 @@ static func inspect(path: String) -> Dictionary:
 
 ## Install the chosen entries of an inspected package. opts: {skip: {entry id: true} (not ticked), copy: {entry id: true}
 ## (already there, but make a copy), world_id, campaign_id}. An entry that is already there and not "copy" is skipped (its
-## local id still serves the entries that point at it). -> {ok, made: n, skipped: n, failed: n, entries: [...]}
+## local id still serves the entries that point at it). Sheet templates keep their ids: one that is there is always skipped
+## (a copy is refused), a broken one fails. -> {ok, made: n, skipped: n, failed: n, entries: [...], notes: [translated]}
 static func install(pre: Dictionary, opts: Dictionary = {}) -> Dictionary:
 	var m: Dictionary = pre.get("manifest", {})
 	var im := new_import(pre, opts)
@@ -175,12 +179,28 @@ static func install(pre: Dictionary, opts: Dictionary = {}) -> Dictionary:
 	var skipped := 0
 	var failed := 0
 	var done_log: Array = []
+	var notes: Array = []
 	for area: String in ORDER:
 		for e: Dictionary in pre.get("entries", []):
 			if str(e["area"]) != area:
 				continue
 			var eid := str(e["id"])
 			var have := str(e.get("existing", ""))
+			if PkgAreas.KEEP_ID_AREAS.has(area) and not skip.has(eid):
+				if not str(e.get("error", "")).is_empty():
+					failed += 1
+					notes.append(str(e["error"]))
+					continue
+				if not have.is_empty():
+					skipped += 1
+					if copy.has(eid):
+						notes.append(I18n.t("Sheet templates cannot be copied (characters point at them by id). Remove the installed one first."))
+					var note := PkgAreas.clash_note(e["data"], str(m.get("id", "")))
+					if not note.is_empty():
+						notes.append(note)
+					else:
+						done_log.append(log_row(e, have))   # this package's own template: it stays this package's
+					continue
 			if skip.has(eid):
 				if not have.is_empty():
 					_reuse(im, area, eid, have)
@@ -199,7 +219,7 @@ static func install(pre: Dictionary, opts: Dictionary = {}) -> Dictionary:
 	PkgWorld.finish(im)
 	if made > 0 or skipped > 0:
 		record(pre, done_log, [])
-	return {"ok": failed == 0, "made": made, "skipped": skipped, "failed": failed, "entries": done_log}
+	return {"ok": failed == 0, "made": made, "skipped": skipped, "failed": failed, "entries": done_log, "notes": notes}
 
 
 ## The importer of a read package, with its target.
