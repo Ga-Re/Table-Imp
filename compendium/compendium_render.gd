@@ -4,9 +4,10 @@ extends RefCounted
 ## Dedicated layouts: spell card, monster stat block, class / subclass / species pages, feats,
 ## backgrounds, items; everything else falls back to a key/value table + the markdown body.
 ## Pure static, no scene tree. Labels are translated (I18n.t), rules text stays in the source language.
-## Translated entries (Compendium.get_entry with a translation pack, key "tr"): the pack's type line and
-## facts replace the fact list of non-monsters; monsters keep their stat block (values from the source)
-## with the translated traits / actions and the pack's type line.
+## Entries of packaged sources (e.g. the German SRD 5.2.1) carry their own type line and facts (data.kind_line,
+## data.facts [[label, value]]): those replace the fact list built from code values for non-monsters; monsters
+## keep their stat block with the package's type line. Their attribution (entry.attr, set by Compendium.get_entry)
+## goes with them: attribution_md / attribution_bb.
 
 const Norm := preload("res://compendium/compendium_normalize.gd")
 const Map := preload("res://compendium/compendium_map.gd")
@@ -49,11 +50,12 @@ static func markdown(entry: Dictionary, source: Dictionary = {}, with_title: boo
 	if with_title:
 		parts.append("# " + str(entry.get("name", "")))
 	var body := ""
-	var trd := tr_of(entry)
-	var tr_facts: Array = trd.get("facts", []) if trd.get("facts") is Array else []
-	match "translated" if not tr_facts.is_empty() and str(entry.get("type", "")) != "monster" else str(entry.get("type", "")):
-		"translated":
-			body = _translated(entry, trd)
+	var type := str(entry.get("type", ""))
+	var own_facts := not (type in ["monster", "rule", "condition"]) and (d.get("facts") is Array and not (d["facts"] as Array).is_empty() \
+		or not str(d.get("kind_line", "")).is_empty())
+	match "facts" if own_facts else type:
+		"facts":
+			body = _facts_md(entry, d)
 		"spell":
 			body = _spell(entry, d)
 		"monster":
@@ -89,48 +91,52 @@ static func markdown(entry: Dictionary, source: Dictionary = {}, with_title: boo
 			parts.append("---\n*%s*" % " · ".join(foot))
 		if not str(source.get("attribution", "")).is_empty():
 			parts.append("*%s*" % str(source["attribution"]).replace("\n", " ").replace("*", ""))
-		if not trd.is_empty():
+		elif not attribution_md(entry).is_empty():
 			parts.append(attribution_md(entry))
 	return "\n\n".join(parts).strip_edges()
 
 
-## The translation part of an entry ({} when it is not translated).
+## Type line and facts of a packaged entry ({subtitle: data.kind_line, facts: data.facts}; {} when it has neither).
 static func tr_of(entry: Dictionary) -> Dictionary:
-	return entry["tr"] if entry.get("tr") is Dictionary else {}
+	var d: Dictionary = entry.get("data", {}) if entry.get("data") is Dictionary else {}
+	var facts: Array = d["facts"] if d.get("facts") is Array else []
+	if str(d.get("kind_line", "")).is_empty() and facts.is_empty():
+		return {}
+	return {"subtitle": str(d.get("kind_line", "")), "facts": facts}
 
 
-## Short translation line of a translated entry ("" if it is not translated): "Translation: <pack> (<licence>)".
-static func translation_line(entry: Dictionary) -> String:
-	var trd := tr_of(entry)
-	if trd.is_empty():
+## Short source line of an entry that carries an attribution ("" if it has none): "Source: <name> (<licence>)".
+static func attribution_line(entry: Dictionary) -> String:
+	var at: Dictionary = entry["attr"] if entry.get("attr") is Dictionary else {}
+	if at.is_empty():
 		return ""
-	return I18n.t("Translation: %s (%s)") % [trd.get("pack_name", ""), trd.get("license", "")]
+	return I18n.t("Source: %s (%s)") % [at.get("name", ""), at.get("license", "")]
 
 
-## Translation footer of a translated entry as Markdown ("" if it is not translated): pack name, licence and the
-## entry's address, then the pack's whole attribution. The pack's licence (e.g. CC BY 4.0) asks for it wherever
+## Attribution footer of an entry of a packaged source as Markdown ("" for other entries): source name, licence and
+## the entry's address, then the whole attribution. The package's licence (e.g. CC BY 4.0) asks for it wherever
 ## its text is shown or goes (detail pane, link windows, stat blocks, the Markdown copy).
 static func attribution_md(entry: Dictionary) -> String:
-	var trd := tr_of(entry)
-	if trd.is_empty():
+	var at: Dictionary = entry["attr"] if entry.get("attr") is Dictionary else {}
+	if at.is_empty():
 		return ""
-	var tl := translation_line(entry)
-	if not str(trd.get("url", "")).is_empty():
-		tl += " · " + str(trd["url"])
+	var tl := attribution_line(entry)
+	if not str(at.get("url", "")).is_empty():
+		tl += " · " + str(at["url"])
 	var parts := PackedStringArray(["*%s*" % tl.replace("*", "")])
-	var ta := str(trd.get("attribution", "")).strip_edges()
+	var ta := str(at.get("attribution", "")).strip_edges()
 	if not ta.is_empty():
 		parts.append("*%s*" % ta.replace("\n", " ").replace("*", ""))
 	return "\n\n".join(parts)
 
 
-## The translation footer as BBCode for a RichTextLabel ("" if not translated): muted, web addresses as links.
+## The attribution footer as BBCode for a RichTextLabel ("" for entries without one): muted, web addresses as links.
 static func attribution_bb(entry: Dictionary) -> String:
-	var trd := tr_of(entry)
-	if trd.is_empty():
+	var at: Dictionary = entry["attr"] if entry.get("attr") is Dictionary else {}
+	if at.is_empty():
 		return ""
-	var lines := PackedStringArray([linked_bb(translation_line(entry))])
-	var ta := str(trd.get("attribution", "")).strip_edges()
+	var lines := PackedStringArray([linked_bb(attribution_line(entry))])
+	var ta := str(at.get("attribution", "")).strip_edges()
 	if not ta.is_empty():
 		lines.append(linked_bb(ta.replace("\n", " ")))
 	return "[color=#%s]%s[/color]" % [AppTheme.MUTED.to_html(false), "\n".join(lines)]
@@ -155,13 +161,13 @@ static func linked_bb(text: String) -> String:
 	return out + text.substr(pos).replace("[", "[lb]")
 
 
-## Page of a translated entry: the pack's type line, its facts (label / value pairs) and the translated text.
-static func _translated(entry: Dictionary, trd: Dictionary) -> String:
+## Page of a packaged entry: its own type line, its facts (label / value pairs) and the text.
+static func _facts_md(entry: Dictionary, d: Dictionary) -> String:
 	var lines := PackedStringArray()
-	if not str(trd.get("subtitle", "")).is_empty():
-		lines.append("*%s*" % str(trd["subtitle"]).replace("*", ""))
+	if not str(d.get("kind_line", "")).is_empty():
+		lines.append("*%s*" % str(d["kind_line"]).replace("*", ""))
 		lines.append("")
-	for f: Variant in trd.get("facts", []):
+	for f: Variant in d.get("facts", []):
 		if f is Array and (f as Array).size() >= 2 and not str(f[1]).strip_edges().is_empty():
 			lines.append("**%s:** %s" % [str(f[0]).trim_suffix(":"), str(f[1]).replace("\n", " ").strip_edges()])
 	var body := str(entry.get("body_md", ""))
@@ -285,7 +291,9 @@ static func _monster(entry: Dictionary, d: Dictionary) -> String:
 		hp += " (%s)" % d["hit_dice"]
 	lines.append("**%s:** %s" % [I18n.t("Hit Points"), hp])
 	var speed: Variant = d.get("speed", {})
-	if speed is Dictionary:
+	if not str(d.get("speed_text", "")).is_empty():   # packaged entries: localized text
+		_fact(lines, I18n.t("Speed##creature"), d["speed_text"])
+	elif speed is Dictionary:
 		_fact(lines, I18n.t("Speed##creature"), Norm.speed_text(speed, true))
 	else:
 		_fact(lines, I18n.t("Speed##creature"), speed)
@@ -314,7 +322,9 @@ static func _monster(entry: Dictionary, d: Dictionary) -> String:
 		lines.append("")
 	_fact(lines, I18n.t("Saving throws"), d.get("saves_text", ""))
 	var skills: Variant = d.get("skills", {})
-	if skills is Dictionary and not (skills as Dictionary).is_empty():
+	if not str(d.get("skills_text", "")).is_empty():
+		lines.append("**%s:** %s" % [I18n.t("Skills"), d["skills_text"]])
+	elif skills is Dictionary and not (skills as Dictionary).is_empty():
 		lines.append("**%s:** %s" % [I18n.t("Skills"), Norm.bonus_list(skills)])
 	if d.has("perception"):
 		lines.append("**%s:** %s" % [I18n.t("Perception"), Norm.signed(Store.i(d["perception"]))])
@@ -324,11 +334,15 @@ static func _monster(entry: Dictionary, d: Dictionary) -> String:
 	_fact(lines, I18n.t("Condition immunities"), Norm.cap(str(d.get("condition_immunities", ""))))
 	_fact(lines, I18n.t("Gear"), d.get("gear", ""))
 	var senses: Variant = d.get("senses", {})
-	if senses is Dictionary:
+	if not str(d.get("senses_text", "")).is_empty():
+		_fact(lines, I18n.t("Senses"), d["senses_text"])
+	elif senses is Dictionary:
 		_fact(lines, I18n.t("Senses"), Norm.senses_text(senses, true))
 	var langs := str(d.get("languages", ""))
 	lines.append("**%s:** %s" % [I18n.t("Languages"), langs if not langs.is_empty() else "—"])
-	if not str(d.get("cr", "")).is_empty():
+	if not str(d.get("cr_text", "")).is_empty():
+		lines.append("**%s:** %s" % [I18n.t("Challenge rating"), d["cr_text"]])
+	elif not str(d.get("cr", "")).is_empty():
 		var cr := str(d["cr"])
 		var extra := _cr_extra(d)
 		lines.append("**%s:** %s%s" % [I18n.t("Challenge rating"), cr, (" (%s)" % ", ".join(extra)) if not extra.is_empty() else ""])
@@ -463,7 +477,7 @@ static func _rule(entry: Dictionary, d: Dictionary) -> String:
 		lines.append("*%s*" % (I18n.t("Chapter: %s") % str(d["ruleset"])))
 		lines.append("")
 	for k: Variant in d:
-		if str(k) != "ruleset":
+		if not (str(k) in ["ruleset", "chapter", "effects", "en"]):
 			_fact(lines, key_label(str(k)), d[k])
 	var body := str(entry.get("body_md", ""))
 	if not body.is_empty():
@@ -599,7 +613,7 @@ static func _named_bb(lines: PackedStringArray, el: Dictionary, first: bool, who
 ## Head values of a monster stat block:
 ## {kind_line, tiles: [{key, caption, short, value, detail}], abilities: [{label, score, mod, save, proficient}], with_saves}.
 ## Tile keys: ac | hp | init | perception | cr | level; caption / short are translated.
-## entry (optional): a translated entry's type line ("tr.subtitle") replaces the kind line.
+## entry (optional): a packaged entry's own type line (data.kind_line, see tr_of) replaces the kind line.
 static func monster_head(d: Dictionary, entry: Dictionary = {}) -> Dictionary:
 	var head := Norm.size_type_label(str(d.get("size", "")), str(d.get("type", "")))
 	var align := str(d.get("alignment", ""))
@@ -667,7 +681,9 @@ static func _monster_bb(entry: Dictionary, d: Dictionary, with_head: bool = true
 		lines.append("[font_size=%d] [/font_size]" % int(4 * k))
 	# ---- fact lines
 	var speed: Variant = d.get("speed", {})
-	if speed is Dictionary:
+	if not str(d.get("speed_text", "")).is_empty():   # packaged entries: localized text
+		_bb_fact(lines, I18n.t("Speed##creature"), d["speed_text"])
+	elif speed is Dictionary:
 		_bb_fact(lines, I18n.t("Speed##creature"), Norm.speed_text(speed, true))
 	else:
 		_bb_fact(lines, I18n.t("Speed##creature"), speed)
@@ -676,9 +692,9 @@ static func _monster_bb(entry: Dictionary, d: Dictionary, with_head: bool = true
 	if lines.size() > nf:   # dice (wave 7): "Dex +4" rolls the save
 		lines[nf] = DiceText.link_bonuses(lines[nf], "save", who)
 	var skills: Variant = d.get("skills", {})
-	if skills is Dictionary and not (skills as Dictionary).is_empty():
+	if not str(d.get("skills_text", "")).is_empty() or (skills is Dictionary and not (skills as Dictionary).is_empty()):
 		nf = lines.size()
-		_bb_fact(lines, I18n.t("Skills"), Norm.bonus_list(skills))
+		_bb_fact(lines, I18n.t("Skills"), d["skills_text"] if not str(d.get("skills_text", "")).is_empty() else Norm.bonus_list(skills))
 		if lines.size() > nf:
 			lines[nf] = DiceText.link_bonuses(lines[nf], "check", who)
 	if d.has("perception") and d.has("init_bonus"):
@@ -689,7 +705,9 @@ static func _monster_bb(entry: Dictionary, d: Dictionary, with_head: bool = true
 	_bb_fact(lines, I18n.t("Condition immunities"), Norm.cap(str(d.get("condition_immunities", ""))))
 	_bb_fact(lines, I18n.t("Gear"), d.get("gear", ""))
 	var senses: Variant = d.get("senses", {})
-	if senses is Dictionary:
+	if not str(d.get("senses_text", "")).is_empty():
+		_bb_fact(lines, I18n.t("Senses"), d["senses_text"])
+	elif senses is Dictionary:
 		_bb_fact(lines, I18n.t("Senses"), Norm.senses_text(senses, true))
 	var langs := str(d.get("languages", ""))
 	_bb_fact(lines, I18n.t("Languages"), langs if not langs.is_empty() else "—")

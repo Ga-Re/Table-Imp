@@ -26,11 +26,17 @@ static func parse(meta: String) -> Dictionary:
 	if not meta.begins_with(SCHEME):
 		return {}
 	var rest := meta.substr(SCHEME.length()).trim_prefix("//")
+	# a term link can name a part of its entry after "#" (TermLinker: "#dmg:fire" = one damage type of the rule)
+	var frag := ""
+	var hash := rest.find("#")
+	if hash >= 0:
+		frag = rest.substr(hash + 1)
+		rest = rest.substr(0, hash)
 	var kind := rest.get_slice("/", 0)
 	var id := rest.substr(kind.length() + 1).uri_decode()
 	if kind == "place":
 		return {"kind": kind, "cid": id.get_slice("/", 0), "id": id.get_slice("/", 1)}
-	return {"kind": kind, "id": id}
+	return {"kind": kind, "id": id, "frag": frag} if not frag.is_empty() else {"kind": kind, "id": id}
 
 
 static func is_link(meta: String) -> bool:
@@ -66,7 +72,7 @@ static func search(text: String, cid: String = "", limit: int = 24) -> Array:
 	var out: Array = []
 	var add := func(kind: String, id: String, title: String, sub: String) -> void:
 		var t := title.strip_edges()
-		# compendium hits are filtered by Compendium.search already (it also matches the English name of a translated entry)
+		# compendium hits are filtered by Compendium.search already (it also matches the English name of a packaged entry)
 		if t.is_empty() or (not q.is_empty() and kind != "cmp" and not _fits(t, q)):
 			return
 		var h := href(kind, id) if kind != "note" else "note:" + t
@@ -172,7 +178,7 @@ static func resolve(meta: String) -> Dictionary:
 				var render := load("res://compendium/compendium_render.gd") as GDScript
 				out["md"] = render.call("markdown", e, Compendium.get_source(str(e.get("source", ""))), false)
 				out["short"] = Markdown.summary(out["md"], 220)
-				# a translated entry carries its translation pack's attribution (licence requirement)
+				# an entry of a compendium package carries the package's attribution (licence requirement)
 				var foot := str(render.call("attribution_md", e))
 				if not foot.is_empty():
 					out["md"] = str(out["md"]) + "\n\n---\n\n" + foot
@@ -197,9 +203,12 @@ static func resolve(meta: String) -> Dictionary:
 # ================================================================ hover and click
 
 ## Small card for the tooltip of a link. null = not a link of the app (Godot shows the plain tooltip).
+## Compendium links get the card of the linked terms (TermCard), so all of them look alike.
 static func card(meta: String) -> Control:
 	if not is_link(meta):
 		return null
+	if str(parse(meta).get("kind", "")) == "cmp" and Compendium.get_row(str(parse(meta)["id"])).size() > 0:
+		return TermCard.build(meta, "tooltip")
 	var r := resolve(meta)
 	var title := UI.label(str(r["title"]) if bool(r["exists"]) else I18n.t("Not found"), "H3")
 	var lines := UI.vbox([UI.hbox([UI.icon_rect(kind_icon(str(r["kind"])), 16, AppTheme.ACCENT), title], 6)], 4)
@@ -244,7 +253,7 @@ static func show(owner: Node, meta: String) -> AcceptDialog:
 	body.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	MarkdownEditor.ensure_styles(body)
-	body.text = Markdown.to_bbcode(str(r["md"])) if not str(r["md"]).is_empty() else "[i]%s[/i]" % I18n.t("Nothing written yet.")
+	body.text = TermLinker.markdown_bb(str(r["md"]), term_opts(meta)) if not str(r["md"]).is_empty() else "[i]%s[/i]" % I18n.t("Nothing written yet.")
 	var head := UI.vbox([UI.h2(str(r["title"])), UI.muted(str(r["sub"]), true)], 2)
 	head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var top := UI.hbox([head], 12)
@@ -279,6 +288,16 @@ static func show(owner: Node, meta: String) -> AcceptDialog:
 	return d
 
 
+## Term link options (TermLinker) for the text of a link's window / card: a compendium entry links the terms of its
+## text like the compendium does (never itself), anything else (notes, places, NPCs, scenes) like the wiki.
+static func term_opts(meta: String) -> Dictionary:
+	var l := parse(meta)
+	if str(l.get("kind", "")) == "cmp":
+		var row := Compendium.get_row(str(l.get("id", "")))
+		return {"place": "compendium", "self_id": str(l.get("id", "")), "system": str(row.get("system", ""))}
+	return {"place": "wiki"}
+
+
 ## Jump to it at once.
 static func go(meta: String) -> bool:
 	var r := resolve(meta)
@@ -297,10 +316,12 @@ static func handle(owner: Node, meta: String) -> bool:
 	return true
 
 
-## A RichTextLabel that shows Markdown: links of the app get their card on hover and their window on click.
+## A RichTextLabel that shows Markdown: links of the app get their card on hover and their window on click
+## (compendium links: the hover card of TermLinker, which can be pinned).
 static func wire(rt: RichTextLabel, owner: Node = null) -> void:
 	if rt.get_script() == null:
 		rt.set_script(load("res://links/link_label.gd"))
+	TermLinker.attach(rt, owner)
 	if not rt.meta_clicked.is_connected(_on_meta.bind(rt, owner)):
 		rt.meta_clicked.connect(_on_meta.bind(rt, owner))
 

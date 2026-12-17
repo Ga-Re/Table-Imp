@@ -1,7 +1,8 @@
 # compendium/ — rules compendium (autoload `Compendium`)
 
 External, license-aware rules sources (Open5e, 5e-bits SRD, custom JSON) fetched by JSON manifests and
-cached in the workspace (`compendium/`). No rules content ships with the app. Full file/format
+cached in the workspace (`compendium/`), plus compendium packages with ready-made entries (e.g. the German
+SRD 5.2.1). No rules content ships with the app. Full file/format
 description: header of `compendium/compendium.gd`. View: `compendium_view.gd` (view id `compendium`).
 
 ## Public API for other modules (stable; signatures will not change)
@@ -12,23 +13,28 @@ cached bucket file of ≤ 200 entries, LRU of 24 buckets). Headless-safe.
 ### Query
 
 ```gdscript
-## Index rows matching text (all words in the name – translated OR source name –, case-insensitive; prefix hits first).
+## Index rows matching text (all words in the name – or the English name of a packaged entry –, case-insensitive; prefix hits first).
 ## types = [] → all. limit <= 0 → unlimited.
 ## opts: system, source, tags (Array, all must match), num_min / num_max (float: spell level, CR, rarity rank),
 ##       favorites (bool), sort ("name" | "num")
 func search(text: String, types: Array = [], limit: int = 100, opts: Dictionary = {}) -> Array[Dictionary]
-## Row (READ-ONLY): {id, source, system, srd: bool, type, name, name_en, translated: bool, summary, tags: Array, num, license}
-##   name = translated name when a translation pack applies (sorting follows it), name_en = the source's name
+## Row (READ-ONLY): {id, source, system, srd: bool, type, name, name_en, summary, tags: Array, num, license}
+##   name_en = the English name of a packaged entry (German package: "Fireball" for "Feuerball"), else the name
 func count(types: Array = [], opts: Dictionary = {}) -> int
 func type_counts(opts: Dictionary = {}) -> Dictionary                 # {type: n}
 func tag_values(prefix: String, types: Array = [], opts: Dictionary = {}) -> PackedStringArray
 func get_row(id: String) -> Dictionary                                  # {} if unknown
 func get_entry(id: String, opts: Dictionary = {}) -> Dictionary         # full normalized entry (copy), {} if unknown
-##   translated when a pack applies (see "Translations"); opts.original = true → the source entry,
-##   opts.cid = campaign for distance units ("" = current, CompTranslations.NO_CAMPAIGN = feet)
-func is_translated(id: String) -> bool
-func translation_stamp(id: String) -> String       # "<pack id>@<updated>" of the applying translation, "" if none
+##   metric sources (manifest distance_unit "m"): texts in the campaign's unit (CompUnits.convert_entry);
+##   packaged sources: entry.attr = {source, name, license, license_url, attribution, url}.
+##   opts.cid = campaign for distance units ("" = current, CompUnits.NO_CAMPAIGN = feet); opts.raw = as cached
+func uses_units(id: String) -> bool               # the shown text depends on the campaign's unit (metric source)
 func is_srd_source(source_id: String) -> bool     # manifest "srd", else the shipped preset of the same id
+func is_packaged(source_id: String) -> bool       # installed from a compendium package
+func row_summary(row: Dictionary, cid: String = "") -> String   # a row's summary as shown (metric sources: campaign unit)
+func attr_for(id: String) -> Dictionary           # entry.attr of a packaged entry, {} otherwise
+func creature_attr(doc: Dictionary, item: Dictionary = {}) -> Dictionary   # attr of a library copy (compendium_id / item source)
+func switched_off_by(id: String) -> Array         # sources a package switched off on install (remove_source switches them on)
 func type_label(type: String, plural: bool = false) -> String           # translated
 func system_label(system: String) -> String
 func sources() -> Array[Dictionary]                                      # installed sources with status
@@ -81,53 +87,70 @@ Encounter-table references (`Model.encounter_table_row().enemies[].ref = "cmp:<e
 The detail pane of a monster offers "Add to library as enemy" / "Open in library" and — when
 `res://enemies/enemies_view.gd` exists — "Open in Enemies" (`App.navigate("enemies", {"entry_id": id})`).
 
-## Translations (December 2026)
+## Compendium packages (December 2026)
 
-A translation LAYER over the English entries (`compendium_translations.gd`, static class `CompTranslations`):
-a pack supplies German name, type line, facts, text and – for monsters – traits / actions one by one; all
-numbers and values stay from the English source. Distances in metres are shown in the campaign's unit
-(1.5 m = 5 ft, `CampaignUnits.text`). No pack ships inside the app; packs are stored in
-`<workspace>/compendium/translations/<pack id>.json`. Two ways in:
+A package is a complete source with ready-made, normalized entries: `{format: 1, kind: "compendium_source",
+manifest: {id, name, system, language, license, license_url, attribution, homepage, source_url, version,
+distance_unit, srd, updated, description: {de, en}}, counts, entries: [normalized entries]}` (header of
+`compendium.gd`). Installing writes the manifest (`type: "packaged"`, `package_version`, `provider` "official" |
+"file") to `sources/<id>.json` and the cache (index, buckets, meta) from the entries – no sync, no normalizing,
+no language rebuild; `sync()` / `renormalize()` refuse it, an update installs the package again (keeps the switch).
 
-- **Official packs** in the app's repository: `official-packages/compendium-de-srd521.json` ("Deutsch – SRD 5.2.1",
-  `dnd5e-2024`, srd_only, CC BY 4.0: SRD 5.2.1 by Wizards of the Coast LLC, German version Bugbear Lamp) with its
-  entry of type `compendium_translation` in `official-packages/index.json` (title, id, lang, systems, version,
-  download, size, sha256, license, license_url, attribution, counts, descriptions {de, en}). Sources tab → Translations → "More translations …"
-  (`comp_tr_dialog.gd`) lists them: Install / "Update to <version>" / Installed; the card of an installed official
-  pack offers the update too. Downloads go through `OfficialPacks.download` (sha256 checked).
-- **Own pack files** ("Choose file …"): validated, an error says what is wrong. Ids are stored in lower case; an own
-  file is never an official pack (a claimed provider "official" becomes "file"), and an offer whose id an own pack
-  uses asks before it replaces it.
+- **Official packages** in the app's repository: `official-packages/compendium-de-srd521-source.json`
+  ("SRD 5.2.1 (Deutsch)", id `srd521-de`, `dnd5e-2024`, 1898 entries incl. 166 rules / glossary and 15 conditions;
+  German texts by Bugbear Lamp, game values from the English SRD 5.2 of Open5e, CC BY 4.0) with its entry of type
+  `compendium_source` in `official-packages/index.json` (title, id, lang, system, version, download, size, sha256,
+  license, license_url, attribution, counts, descriptions {de, en}). Sources tab → "Add a source": a card per offer
+  (Install / "Update to <version>" / Installed; offline: a message and "Try again"); the card of an installed
+  official package offers the update too. Downloads go through `OfficialPacks.download` (sha256 checked).
+- **Package files**: "Install from file …" (validated, an error says what is wrong; replacing an installed source
+  of the same id asks first; a package never replaces a source that is not a package).
 
-Pack format: header of `compendium_translations.gd`. Packs with `srd_only` (the official one) apply only to SRD
-sources (`is_srd_source`: manifest key `"srd": true`, or the shipped preset of the same id – the SRD 5.1 / 5.2
-presets have it, Tome of Beasts and Level Up do not); own files apply to every source of their systems unless they
-say `"srd_only": true`. Anything that is stored (library creatures, `EnemyDB.creature_doc`) is built with
-`cid = NO_CAMPAIGN` (plain feet); only what is shown uses the current campaign's unit.
-Global switch: App setting `compendium_translations` (Settings → Content), default on.
+On the first install of an SRD package the enabled SRD sources of the same system in another language are switched
+off (not deleted; result `switched_off`, the view tells how to switch them on again) – otherwise every entry
+would appear twice.
 
-**Attribution** (the packs' licences ask for it) travels with translated text: the offer card and the installed pack
-card show the full attribution (links clickable, text selectable), the detail pane has its own line for pack + licence
-(never cut off) with the attribution below it (full text in the tooltip), "Copy" (Markdown) ends with it, the link
-window / wiki card (`AppLinks.resolve`), Play's stat block (`PlayPanel.stat_block_md`) and the bestiary append
-`Render.attribution_md` / `attribution_bb`, `to_creature` notes and `add_to_library` (item `source.attribution` /
-`license`) carry it, and Settings → About lists one paragraph per installed pack (`CompTranslations.about_text()`,
-refreshed on `Compendium.changed`). A pack only counts as having a source when that source is enabled
-(`has_source_for`); a switched-off one is offered to be switched on (`disabled_source_for`).
+**Distances**: a manifest with `"distance_unit": "m"` (the German package) has metres in its texts; `get_entry`
+converts body, facts, traits / actions / effects, type line, languages, senses / speed texts, weapon properties to
+the campaign's unit (`CompUnits`: 1.5 m = 5 ft, nearest 5 ft, `CampaignUnits.text(cid, cells, "<n> ft", "sheet")`;
+"9 m", "neun Metern", "Reichweite 6/18", "das 1,5-Fache … in Metern"; kilometres stay). Anything that is stored
+(library creatures, `EnemyDB.creature_doc`) is built with `cid = CompUnits.NO_CAMPAIGN` (plain feet). Texts from
+`get_entry` are converted already – never run them through `CompUnits.convert_distances` again.
+
+**Attribution** (CC BY) travels with a package's content: the offer card and the installed source card show the full
+attribution (links clickable, text selectable); the detail pane has its own line for package + licence (never cut
+off) with the attribution below it (full text in the tooltip); "Copy" (Markdown) ends with it; the link window /
+wiki card (`AppLinks.resolve`) and Play's text stat block (`PlayPanel.stat_block_md`) append
+`Render.attribution_md` / `attribution_bb` (from `entry.attr`); the stat block widgets (`StatBlockD` / `StatBlockG`)
+show it in their footer; `to_creature` notes and `add_to_library` (item `source.attribution` / `license`) carry it;
+the encounter generator's copied text ends with `Compendium.credits_for(ids)`; Settings → About lists one paragraph
+per installed package (`Compendium.about_text()`, refreshed on `Compendium.changed`).
+
+**Stat blocks** (monsters): `StatBlockD` (compendium/statblock_d.gd, layout D: header, four tiles, ability column,
+details, sections with recharge chips, footer) in the compendium detail pane (`show_name: false`) and the bestiary
+(compendium monsters and custom enemies via `StatBlockD.from_creature(doc)`); `StatBlockG` (statblock_g.gd, narrow
+card with roll buttons) in Play (`PlayPanel.show_creature` / `stat_card`: initiative "Stat block", token menu).
+Both take `opts.linkify = TermLinker.linker({place, self_id, system})`; their `text_labels()` get hover cards
+(`TermLinker.attach_all`). Other entry types: the detail text goes through `TermLinker.linkify_bbcode` (never the
+entry itself); a click on a term opens its entry here.
 
 ```gdscript
-func translations() -> Array[Dictionary]          # pack headers (+ version, provider "official" | "file") + {has_source}
-func translation_unmatched(pack_id: String) -> Array                     # [{type, en, name}] without an English entry
-func official_translations() -> Array[Dictionary] # (await) index entries + {installed: version | "", update: bool, own: bool}; [] offline
-func install_official_translation(entry: Dictionary) -> Dictionary       # (await) {ok, id, error, replaced}
-func import_translation(path: String, origin: String = "file") -> Dictionary  # {ok, id, error, replaced}
-func remove_translation(pack_id: String) -> String                       # "" or translated error
-func set_translation_enabled(pack_id: String, on: bool) -> String
-func refresh_translations() -> void                                      # re-apply packs to the index, emits changed
-func preset_for_system(system: String) -> String  # shipped SRD preset for a pack's system ("" none)
+func validate_package(data: Variant) -> String                      # "" or an English error (PACKAGE_ERRORS)
+func install_package(path: String, origin: String = "file") -> Dictionary   # (await) {ok, id, name, error, replaced, switched_off}
+func official_packages() -> Array[Dictionary]     # (await) index entries + {installed, update, own}; [] offline
+func install_official_package(entry: Dictionary) -> Dictionary      # (await) download (sha256) + install_package
+func mark_package_offer(o: Dictionary) -> void
+func about_text() -> String                       # Settings → About paragraphs of the installed packages
+
+class_name CompUnits                              # compendium/comp_units.gd
+static func applies(source: Dictionary) -> bool  # manifest distance_unit is metres
+static func current_campaign() -> String
+static func convert_distances(text: String, cid: String = "") -> String     # "" = current campaign, NO_CAMPAIGN = feet
+static func convert_entry(entry: Dictionary, cid: String = "") -> Dictionary
 ```
 
-`OfficialPacks.fetch_override` (+ `reset()`) is the test seam for the index and the downloads.
+`OfficialPacks.fetch_override` (+ `reset()`) is the test seam for the index and the downloads
+(`tests/comp_packaged_source_test.gd`).
 
 ## Licensing
 

@@ -14,7 +14,6 @@ extends Control
 ## The compendium is read (EnemyDB.records()) when the panel enters the tree for the first time: hosts create
 ## it lazily (people view: when the Enemies tab is opened for the first time).
 
-const CompRender := preload("res://compendium/compendium_render.gd")
 ## Settings key (unchanged from the former view: sort, filters and split survive the move).
 const SETTING := "enemies_view"
 const SORTS := [["Name", "name"], ["CR ascending", "cr"], ["CR descending", "cr_desc"], ["Type##sort", "type"], ["Source", "source"]]
@@ -51,6 +50,7 @@ var _form: EnemyForm
 var _editing_ref := ""
 var _art: TextureRect
 var _dirty := false
+var _detail_stale := false           # the shown stat block was built with other settings (term links)
 var _building := false
 var _pending: Dictionary = {}          # open() args that arrived before _ready
 
@@ -60,12 +60,23 @@ func _ready() -> void:
 	Library.changed.connect(_schedule_refresh)
 	Library.item_changed.connect(_on_item_changed)
 	Compendium.changed.connect(_schedule_refresh)
+	App.setting_changed.connect(func(key: String) -> void:
+		if key == TermLinker.SETTING:          # term links on / off: the stat block is built again
+			_detail_stale = true
+			if is_visible_in_tree():
+				_detail_stale = false
+				_flush_form()
+				_show_detail())
 	App.workspace_changed.connect(func() -> void:
 		EnemyDB.reset_cache()
 		_schedule_refresh())
 	visibility_changed.connect(func() -> void:
 		if is_visible_in_tree() and _dirty:
-			_refresh_list())
+			_refresh_list()
+		if is_visible_in_tree() and _detail_stale:
+			_detail_stale = false
+			_flush_form()
+			_show_detail())
 	_refresh_list()
 	if not _pending.is_empty():
 		var p := _pending
@@ -602,23 +613,41 @@ func _show_detail() -> void:
 		_detail.add_child(chips)
 	if not mine:
 		_detail.add_child(_env_editor(ref, rec))
-	# ---- stat block
-	var rt := EnemyRender.rich_label()
+	# ---- stat block (layout D): dice links roll in the dice tray, terms get their hover card, a click opens their window
+	var sb: StatBlockD = null
+	var term := {"place": "bestiary"}
 	if mine:
-		rt.text = EnemyRender.bbcode(EnemyDB.creature_doc(ref))
+		var doc := EnemyDB.creature_doc(ref)
+		var entry := StatBlockD.from_creature(doc)
+		if Store.i(entry["data"].get("xp", 0)) <= 0 and not str(entry["data"].get("cr", "")).is_empty():
+			entry["data"]["xp"] = EnemyDB.cr_xp(str(entry["data"]["cr"]))
+		var envs := PackedStringArray()
+		for e: Variant in doc.get("environments", []):
+			envs.append(EnemyDB.env_label(str(e)))
+		entry["data"]["habitat"] = ", ".join(envs)
+		StatBlockD.set_attr(entry, Compendium.creature_attr(doc, Library.get_item(EnemyDB.ref_id(ref))))   # copied from a package: its attribution in the footer
+		var o1 := TermLinker.statblock_opts(term)
+		o1["show_name"] = false
+		sb = StatBlockD.create(entry, {}, o1)
 	else:
 		var entry := Compendium.get_entry(str(rec["id"]))
 		if entry.is_empty():
+			var rt := EnemyRender.rich_label()
 			rt.text = "[color=#%s]%s[/color]" % [AppTheme.MUTED.to_html(false), I18n.t("The stat block is not in the local compendium cache. Sync the source in the compendium.")]
+			_detail.add_child(UI.panel(rt, "Card"))
 		else:
-			rt.text = CompRender.bbcode(entry, Compendium.get_source(str(entry.get("source", ""))))
-			var foot := CompRender.attribution_bb(entry)     # a translation pack's attribution (licence requirement)
-			if not foot.is_empty():
-				rt.text += "\n\n" + foot
-				rt.meta_clicked.connect(func(m: Variant) -> void:
-					if str(m).begins_with("http"):
-						UI.open_link(str(m)))
-	_detail.add_child(UI.panel(rt, "Card"))
+			# a packaged source's attribution is in the block's footer (licence requirement); distances are converted already
+			var csrc := Compendium.get_source(str(entry.get("source", "")))
+			term["self_id"] = str(entry.get("id", ""))
+			term["system"] = str(csrc.get("system", ""))
+			var o2 := TermLinker.statblock_opts(term)
+			o2["show_name"] = false
+			sb = StatBlockD.create(entry, csrc, o2)
+	if sb != null:
+		sb.name = "StatBlock"
+		sb.link_clicked.connect(func(m: Variant) -> void: AppLinks.handle(self, str(m)))
+		TermLinker.attach_all(sb.text_labels(), self)
+		_detail.add_child(sb)
 	_detail_scroll.scroll_vertical = 0
 
 

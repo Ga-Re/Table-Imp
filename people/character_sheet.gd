@@ -920,6 +920,7 @@ func _set_campaign(campaign_id: String, on: bool) -> void:
 
 func _build_notes() -> Control:
 	_notes = MarkdownEditor.new()
+	_notes.term_place = "sheet"
 	_notes.custom_minimum_size.y = UI.s(300)
 	_notes.text = str(_doc.get("notes", ""))
 	_notes.set_mode("edit" if str(_doc.get("notes", "")).is_empty() else "split")

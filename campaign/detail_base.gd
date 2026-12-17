@@ -155,6 +155,7 @@ func bind_spin(key: String, min_v: float, max_v: float) -> SpinBox:
 
 func bind_markdown(key: String, min_height: float = 240.0, mode: String = "split") -> MarkdownEditor:
 	var ed := MarkdownEditor.new()
+	ed.term_place = "scenes"     # campaign texts (scene, session, world …): term links in the preview
 	ed.text = str(doc.get(key, ""))
 	ed.custom_minimum_size.y = UI.s(min_height)
 	ed.set_mode(mode)

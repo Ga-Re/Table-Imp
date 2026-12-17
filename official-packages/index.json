@@ -349,34 +349,38 @@
 			}
 		},
 		{
-			"title": "Deutsch – SRD 5.2.1",
-			"type": "compendium_translation",
-			"id": "de-srd521",
+			"title": "SRD 5.2.1 (Deutsch)",
+			"names": {
+				"en": "SRD 5.2.1 (German)",
+				"de": "SRD 5.2.1 (Deutsch)"
+			},
+			"type": "compendium_source",
+			"id": "srd521-de",
 			"lang": "de",
-			"systems": [
-				"dnd5e-2024"
-			],
+			"system": "dnd5e-2024",
 			"version": "1.0.0",
-			"download": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/compendium-de-srd521.json",
-			"size": 1443455.0,
-			"sha256": "8cb0288a8c528cc1e51b8e3f4a5b7c2f1ac1eb51cabdf7cd01084a899bdcd817",
+			"download": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/compendium-de-srd521-source.json",
+			"size": 3219988.0,
+			"sha256": "6308f6d35d78da629589818684f03a8b04d4e764ef5272a081484214d5270995",
 			"license": "CC-BY-4.0",
 			"license_url": "https://creativecommons.org/licenses/by/4.0/legalcode",
-			"attribution": "Die Inhalte stammen aus dem „System Reference Document 5.2.1“ („SRD 5.2.1“) von Wizards of the Coast LLC, verfügbar unter https://www.dndbeyond.com/srd, lizenziert unter der Creative-Commons-Lizenz Namensnennung 4.0 International (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/legalcode. Deutsche Fassung: Bugbear Lamp (https://bugbearlamp.com), auf Grundlage des offiziellen deutschen SRD 5.2.1, ebenfalls unter CC BY 4.0. Für Table Imp zusammengestellt; Eintragsnamen den englischen Einträgen zugeordnet.",
+			"attribution": "Die Inhalte stammen aus dem „System Reference Document 5.2.1“ („SRD 5.2.1“) von Wizards of the Coast LLC, verfügbar unter https://www.dndbeyond.com/srd, lizenziert unter der Creative-Commons-Lizenz Namensnennung 4.0 International (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/legalcode. Deutsche Fassung: Bugbear Lamp (https://bugbearlamp.com), auf Grundlage des offiziellen deutschen SRD 5.2.1, ebenfalls unter CC BY 4.0. Für Table Imp zusammengestellt.",
 			"counts": {
-				"item": 194.0,
-				"species": 9.0,
-				"feat": 17.0,
-				"background": 4.0,
 				"spell": 339.0,
 				"monster": 331.0,
-				"magic_item": 258.0,
+				"species": 9.0,
 				"class": 12.0,
-				"subclass": 12.0
+				"subclass": 12.0,
+				"feat": 17.0,
+				"background": 4.0,
+				"item": 218.0,
+				"magic_item": 775.0,
+				"condition": 15.0,
+				"rule": 166.0
 			},
 			"descriptions": {
-				"de": "Deutsche Namen und Texte für Kompendium-Quellen nach SRD 5.2.1 (2024): 339 Zauber, 331 Monster, 258 magische Gegenstände, 194 Ausrüstungsgegenstände, Klassen, Unterklassen, Völker, Talente und Hintergründe. Inhalte aus dem SRD 5.2.1 von Wizards of the Coast LLC (CC BY 4.0), deutsche Fassung: Bugbear Lamp.",
-				"en": "German names and texts for compendium sources following SRD 5.2.1 (2024): 339 spells, 331 monsters, 258 magic items, 194 pieces of equipment, classes, subclasses, species, feats and backgrounds. Content from the SRD 5.2.1 by Wizards of the Coast LLC (CC BY 4.0), German version: Bugbear Lamp."
+				"de": "Eigenständiges deutsches Kompendium für 5E (2024) auf Grundlage des SRD 5.2.1: Zauber, Monster, Spezies, Klassen, Unterklassen, Talente, Hintergründe, Ausrüstung, magische Gegenstände sowie Regeln, Glossar und Zustände. Deutsche Texte von Bugbear Lamp, Spielwerte aus dem englischen SRD 5.2 (Open5e).",
+				"en": "Standalone German compendium for 5E (2024) based on the SRD 5.2.1: spells, monsters, species, classes, subclasses, feats, backgrounds, equipment, magic items plus rules, glossary and conditions. German texts by Bugbear Lamp, game values from the English SRD 5.2 (Open5e)."
 			}
 		},
 		{
@@ -384,9 +388,11 @@
 			"type": "language",
 			"lang": "de",
 			"version": "0.1.1",
+			"app_version": "0.1.1",
+			"build": "c7763177df80",
 			"download": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/language-de.timp",
-			"size": 213227,
-			"sha256": "c407b838a685eea8a21bd88a766f03d32f3abae09ef0790ff688659c9d1114a6"
+			"size": 213381,
+			"sha256": "7b1721d0c2f47b28902fade2620841bfaf00042de0cd1ef840b78f8654fd9f95"
 		}
 	]
 }

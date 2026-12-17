@@ -254,7 +254,8 @@ func _fill_link() -> void:
 	rt.selection_enabled = true
 	rt.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	rt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	rt.text = Markdown.to_bbcode(str(r.get("md", ""))) if not str(r.get("md", "")).is_empty() else "[i]%s[/i]" % tr("Nothing written yet.")
+	rt.text = TermLinker.markdown_bb(str(r["md"]), AppLinks.term_opts(href)) if not str(r.get("md", "")).is_empty() else "[i]%s[/i]" % tr("Nothing written yet.")
+	TermLinker.attach(rt, self)
 	rt.meta_clicked.connect(func(meta: Variant) -> void:
 		if not AppLinks.handle(self, str(meta)) and AppLinks.is_link(str(meta)):
 			WikiCard.show_link(self, str(meta)))

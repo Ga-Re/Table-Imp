@@ -165,8 +165,10 @@ func _rich(md: String) -> RichTextLabel:
 	rt.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	rt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rt.meta_underlined = true                  # links stand out in every design (silver accent ≈ text colour)
-	rt.text = Markdown.to_bbcode(md, {"base_dir": Notes.note_dir(note)})
+	# terms of the rules (compendium) get their hover card (Settings → Content: "… also in notes, wiki and scenes")
+	rt.text = TermLinker.markdown_bb(md, {"place": "wiki"}, {"base_dir": Notes.note_dir(note)})
 	rt.meta_clicked.connect(func(meta: Variant) -> void: _on_link(str(meta)))
+	TermLinker.attach(rt, self)
 	rt.tree_entered.connect(func() -> void: MarkdownEditor.ensure_styles(rt), CONNECT_ONE_SHOT)
 	return rt
 

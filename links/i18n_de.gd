@@ -55,4 +55,10 @@ const DATA := {
 	"Nothing written yet.": "Noch nichts geschrieben.",
 	"Go there": "Dorthin springen",
 	"Gives %s": "Gibt %s",
+	# term links and their cards (term_linker.gd, term_card.gd)
+	"Weapon mastery": "Waffenmeisterschaft",
+	"Pin##card": "Anheften",
+	"Keep this card open": "Diese Karte offen lassen",
+	"Open the entry in the compendium": "Den Eintrag im Kompendium öffnen",
+	"AC %s · %s HP · CR %s": "RK %s · %s TP · HG %s",
 }

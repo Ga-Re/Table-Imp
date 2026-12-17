@@ -472,6 +472,7 @@ func _build_editor() -> Control:
 	# The shared editor brings its own toolbar and modes (Markdown / rich text); this view only
 	# feeds it text and gives it all remaining room.
 	_md = MarkdownEditor.new()
+	_md.term_place = "notes"
 	_md.text_changed.connect(_on_body_changed)
 	_md.link_clicked.connect(_on_link)
 	var hint := tr("Write here …\n[[Title]] links another note, - [ ] adds a task.")

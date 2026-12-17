@@ -10,7 +10,7 @@ extends RefCounted
 ##   {ref, src: "mine" | "compendium", id, name, cr: "1/4", cr_num: float (-1 unknown), xp: int,
 ##    type: creature type key ("humanoid", "" unknown), type_text: display text, size: "Medium" | "",
 ##    envs: Array[String] (ENVIRONMENTS keys), token_asset, portrait_asset, source_name, summary, hp, ac,
-##    name_en (compendium only: the source's name when a translation pack renamed the monster; searched too)}
+##    name_en (compendium only: the English name of a packaged entry, e.g. the German SRD 5.2.1; searched too)}
 ## Pure static; headless-safe (works without any scene tree besides the autoloads).
 
 ## [key, English label] — keys are stored in files, labels translated at display (I18n.t).
@@ -374,7 +374,7 @@ static func _cmp_record(row: Dictionary, sources: Dictionary) -> Dictionary:
 	var od: Dictionary = o if o is Dictionary else {}
 	var r := {
 		"ref": "cmp:" + id, "src": "compendium", "id": id, "name": str(row["name"]),
-		"name_en": str(row.get("name_en", row["name"])),   # source name when a translation pack renamed it
+		"name_en": str(row.get("name_en", row["name"])),   # English name of a packaged (e.g. German) entry
 		"cr": cr, "cr_num": cr_value(cr) if not cr.is_empty() else -1.0, "xp": cr_xp(cr),
 		"type": type_key(type), "type_text": type.capitalize(), "size": size,
 		"envs": (od.get("environments", []) as Array).duplicate() if od.get("environments") is Array else [],
@@ -520,7 +520,7 @@ static func creature_doc(ref: String) -> Dictionary:
 			return Model.fill(d, Model.creature(str(Library.get_item(id).get("name", ""))))
 		"compendium":
 			# plain feet in the texts: the doc is stored (library copies, tokens), not shown for one campaign
-			var e := Compendium.get_entry(id, {"cid": CompTranslations.NO_CAMPAIGN})
+			var e := Compendium.get_entry(id, {"cid": CompUnits.NO_CAMPAIGN})
 			if e.is_empty():
 				return {}
 			var c := Compendium.to_creature(e)

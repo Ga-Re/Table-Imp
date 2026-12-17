@@ -120,7 +120,10 @@ API: `follow()`, `set_follow(on)`, `is_multi()`, `active()`, `party_level()`, `s
   public rolls (`DiceHub.tv_requested`) appear on the TV, `PlayWindow.clear_dice()` on every scene load. Top bar dice button
   = `DiceTray.toggle()` (⌘⇧D). Initiative rolls go through `DiceEngine` (`PlayInitiative.roll_d20(bonus) -> {total, text,
   natural}`; combatants keep `init_roll` = the breakdown, shown as tooltip of the initiative number). Stat-block dialogs
-  (`PlayPanel.show_stat_block`) carry `DiceText.linkify` links → `DiceTray.handle_meta`.
+  (`PlayPanel.show_stat_block`) carry `DiceText.linkify` links → `DiceTray.handle_meta`. Monsters (library creature or
+  compendium entry) open as the narrow card `StatBlockG` (`PlayPanel.show_creature` / `stat_card`): roll buttons →
+  `PlaySaves.handle_meta` (saves for targeted tokens, else the tray), term links with hover cards (place "play"),
+  recharge states kept on the combatant (`recharge` {action: ready}) for the session.
 * **Session log (F2)**: dock tab "log" = `SessionLogPanel` (follows the live session). `PlayJournal` (`Play.journal`,
   play/play_journal.gd) writes automatic entries: scene / map / level switches, doors (opened / closed / locked, secret
   doors), combat start / end, enemy defeated, character down, bloodied (GM only for enemies), token removed (GM only),

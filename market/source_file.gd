@@ -21,8 +21,9 @@ const HEAD := {"name": "name", "description": "description", "link": "homepage",
 	"login_required": "requires_login", "api_key": "needs_key", "api_key_link": "key_help_url", "api_key_header": "key_header",
 	"license_notice": "license_notice", "license_confirm": "license_confirm", "image": "thumbnail_url"}
 ## descriptor keys that are not part of the file (state of the app) or written separately
-## Entries the app installs in its own dialogs (Settings → General → More languages), not in the marketplace.
-const APP_ONLY := ["language", "look", "icons"]
+## Entries the app installs in its own dialogs (Settings → General → More languages, Compendium → Sources), not in the
+## marketplace.
+const APP_ONLY := ["language", "look", "icons", "compendium_source", "compendium_translation"]
 const NOT_IN_FETCH := ["id", "enabled", "builtin", "license", "defaults", "rules", "unpack", "entries", "content_types", "tags", "repo", "file_url"]
 
 # ================================================================ write

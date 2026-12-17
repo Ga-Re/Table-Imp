@@ -61,6 +61,13 @@ var base_dir := "":
 		if _rich != null:
 			_rich.base_dir = value
 
+## Term links of the rules (TermLinker: rules, conditions, spells … with a hover card) in the rendered preview, for
+## this place ("notes", "wiki", "scenes", "sheet"; Settings → Content). "" = none.
+var term_place := "":
+	set(value):
+		term_place = value
+		_refresh_preview()
+
 ## Hint shown in the rich view while the document is empty.
 var placeholder := "":
 	set(value):
@@ -200,6 +207,7 @@ func _init() -> void:
 	_preview.custom_minimum_size = UI.sv(200, 120)
 	_preview.meta_clicked.connect(func(meta: Variant) -> void: _on_link(str(meta)))
 	_preview.set_script(load("res://links/link_label.gd"))
+	TermLinker.attach(_preview, self)
 	_preview.theme_changed.connect(func() -> void: ensure_styles(_preview))
 	_preview.ready.connect(func() -> void: ensure_styles(_preview))
 	var preview_panel := UI.panel(_preview, "Inset")
@@ -411,7 +419,8 @@ func _flush() -> void:
 func _refresh_preview() -> void:
 	if _preview == null or _view != "markdown" or _mode == "edit":
 		return
-	_preview.text = Markdown.to_bbcode(_edit.text, {"base_dir": base_dir, "images": "async"})
+	var bb := Markdown.to_bbcode(_edit.text, {"base_dir": base_dir, "images": "async"})
+	_preview.text = TermLinker.linkify_bbcode(bb, {"place": term_place}) if not term_place.is_empty() else bb
 
 # ---------------------------------------------------------------- toolbar actions
 

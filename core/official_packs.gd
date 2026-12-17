@@ -1,7 +1,7 @@
 class_name OfficialPacks
 extends RefCounted
 ## The packages Table Imp offers itself: official-packages/index.json in the app's repository (languages, designs, icon
-## sets, compendium translations). Read once per app run; downloads are checked against the sha256 of the index.
+## sets, compendium packages). Read once per app run; downloads are checked against the sha256 of the index.
 
 const INDEX_URL := "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/index.json"
 
@@ -59,7 +59,7 @@ static func cache_dir() -> String:
 	return d
 
 
-## Entries of the index of one type ("language", "look", "icons", "compendium_translation") (await). [] = not reachable.
+## Entries of the index of one type ("language", "look", "icons", "compendium_source") (await). [] = not reachable.
 static func entries(type: String, fresh: bool = false) -> Array:
 	if not _loaded or fresh:
 		var res: Dictionary = await _fetch(INDEX_URL, {"timeout": 15})

@@ -4,7 +4,8 @@ extends Node
 ## Writes
 ##   core/i18n_keys.json                       every English key by module (the app's translation template uses it)
 ##   official-packages/language-<lang>.timp    one language package per catalog language (not English)
-##   official-packages/index.json              its "language" entries (download URL, size, sha256, version)
+##   official-packages/index.json              its "language" entries (download URL, size, sha256, version, app_version, build);
+##                                             the other entries (designs, icons, compendium packages) stay as they are
 ## Run it before a release; the packages are pushed with the release.
 
 const RAW := "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/"
@@ -49,7 +50,9 @@ func run() -> void:
 		var ctx := HashingContext.new()
 		ctx.start(HashingContext.HASH_SHA256)
 		ctx.update(bytes)
+		# build: fingerprint of the translations – a rebuilt package for the same app version reaches installed apps
 		entries.append({"title": str(data["name"]), "type": "language", "lang": lang, "version": str(data["version"]),
+			"app_version": str(data["app_version"]), "build": str(data["build"]),
 			"download": RAW + file, "size": bytes.size(), "sha256": ctx.finish().hex_encode()})
 		var n := 0
 		for m: Variant in data["modules"]:

@@ -210,7 +210,7 @@ func _details(c: Dictionary) -> Control:
 	var actions := UI.flow([], 6)
 	if not str(c["creature_id"]).is_empty() or not str(c["compendium_id"]).is_empty() or not str(c["character_id"]).is_empty():
 		actions.add_child(UI.button(tr("Stat block"), "book-open", func() -> void:
-			PlayPanel.show_stat_block(self, str(c["name"]), PlayPanel.stat_block_md(str(c["creature_id"]), str(c["compendium_id"]), str(c["character_id"])))))
+			PlayPanel.show_creature(self, str(c["name"]), str(c["creature_id"]), str(c["compendium_id"]), str(c["character_id"]), id)))
 	if Play.has_map():
 		if str(c["token_id"]).is_empty():
 			actions.add_child(UI.button(tr("Link token"), "link", func() -> void: _link_token(c), "", tr("Link to the token selected on the map")))

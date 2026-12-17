@@ -151,9 +151,11 @@ func _row(lang: String, name: String, inst: Dictionary, offer: Dictionary) -> Co
 	var text := UI.vbox([title, UI.muted(info)], 2)
 	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var row := UI.hbox([text], 8)
-	var update := not inst.is_empty() and not offer.is_empty() and str(offer["version"]) != str(inst["version"])
+	var same := not inst.is_empty() and not offer.is_empty() and str(offer["version"]) == str(inst["version"])
+	# a rebuilt package of the same version (another build: fixed or new texts) is an update too
+	var update := not inst.is_empty() and not offer.is_empty() and (not same or LanguagePacks.is_outdated(inst, offer))
 	if update:
-		row.add_child(UI.button(tr("Update to %s") % str(offer["version"]), "download", func() -> void: _download(offer)))
+		row.add_child(UI.button(tr("Update") if same else tr("Update to %s") % str(offer["version"]), "download", func() -> void: _download(offer)))
 	elif inst.is_empty() and not offer.is_empty() and lang != I18n.DEFAULT and not I18n.available(lang):
 		row.add_child(UI.primary(tr("Install"), "download", func() -> void: _download(offer)))
 	if I18n.available(lang):

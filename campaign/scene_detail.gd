@@ -595,7 +595,8 @@ func _preview_handout(h: Dictionary) -> void:
 			return
 		var rt := RichTextLabel.new()
 		rt.bbcode_enabled = true
-		rt.text = Markdown.to_bbcode(str(note.get("body", "")))
+		rt.text = TermLinker.markdown_bb(str(note.get("body", "")), {"place": "notes"})
+		rt.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		AppLinks.wire(rt, self)
 		rt.custom_minimum_size = UI.sv(600, 420)
 		rt.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1016,6 +1017,7 @@ func _stop_audio() -> void:
 
 func _build_notes(box: VBoxContainer) -> void:
 	_note_ed = MarkdownEditor.new()
+	_note_ed.term_place = "scenes"
 	_note_ed.custom_minimum_size.y = UI.s(300)
 	_note_ed.text_changed.connect(_on_primary_note_changed)
 	_note_ed.link_clicked.connect(open_link)

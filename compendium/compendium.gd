@@ -17,9 +17,19 @@ extends Node
 ##
 ## Manifest (see docs/research/dnd-sources.md §6 and compendium_map.gd for the mapping language):
 ##   {id, name, system, language, license, license_url, attribution, description,
-##    type: "open5e_v2" | "json_file" | "json_index", map_preset, base_url, params, rate_limit_rps,
+##    type: "open5e_v2" | "json_file" | "json_index" | "packaged", map_preset, base_url, params, rate_limit_rps,
 ##    refresh_days, enabled, collections: [{type, endpoint | url | path | index_url, adapter, params,
 ##    filter, filter_not, map, root_path, entry_url, match, max_entries, web_base}]}
+##
+## Packaged sources (type "packaged"): the normalized entries come ready-made from a compendium package file
+## ({format: 1, kind: "compendium_source", manifest: {id, name, system, language, license, license_url,
+## attribution, homepage, source_url, version, distance_unit, srd, updated, description: {de, en}}, counts,
+## entries: [normalized entries]}) – offered in the app's repository (official-packages/, index type
+## "compendium_source", install_official_source) or picked as a file (install_package). Installing writes the
+## manifest (type "packaged", package_version, provider "official" | "file") and the cache; there is no sync,
+## normalizing or language rebuild for them – an update installs the package again. Their attribution goes with
+## their content wherever it is shown or leaves the app (entry.attr, see get_entry). Distances of manifests with
+## "distance_unit": "m" are converted at display time (CompUnits).
 ##
 ## Normalized entry:
 ##   {id: "<source>:<type>:<key>", source, system, type, name, name_local, summary, tags: Array, num,
@@ -29,16 +39,14 @@ extends Node
 ##          resistances, immunities, vulnerabilities, condition_immunities, init_bonus,
 ##          actions[{name, desc, kind: action|bonus|reaction|legendary}], traits[{name, desc}]),
 ##    body_md: String, license, url, fetched_at}
-## Index row (returned by search, READ-ONLY): {id, source, system, srd, type, name, name_en, translated, summary, tags,
-## num, license}. name = the translated name when a translation pack applies (see below), name_en = the source's name,
-## srd = the source is an SRD (is_srd_source; packs marked srd_only – like the official one – apply to SRD sources only).
+##   Packaged German entries add name_en (English name) and data.facts [[label, value]], data.kind_line
+##   (type line), data.en {field: English original}; monsters data.senses_text / speed_text / skills_text /
+##   cr_text, conditions data.effects [{name, desc}], rules data.ruleset / chapter.
+## Index row (returned by search, READ-ONLY): {id, source, system, srd, type, name, name_en, summary, tags,
+## num, license}. name_en = the English name of a packaged entry (searched too), else the name;
+## srd = the source is an SRD (is_srd_source).
 ## Facet tags: "level:3", "school:evocation", "class:wizard", "concentration", "ritual", "type:fey",
 ## "size:small", "cr:1/4", "rarity:rare", "attunement", "category:weapon", "feat:general".
-##
-## Translations (compendium_translations.gd, class CompTranslations): packs in compendium/translations/ put a
-## German name + text over the English entries. Index rows carry the translated name, search() matches both
-## names, get_entry() returns the overlaid entry (opts.original = the source text). Packs come from the app's
-## repository (official-packages/, install_official_translation) or from a file (import_translation).
 
 ## Emitted when sources or cached data changed.
 signal changed
@@ -67,6 +75,23 @@ const SYSTEM_LABELS := {
 	"pf2e": "PF2E (Remaster) compatible",
 }
 const PRESET_DIR := "res://compendium/presets"
+## Manifest type of a source installed from a compendium package.
+const PACKAGED := "packaged"
+## "kind" of a compendium package file and index type of the official ones (OfficialPacks.entries).
+const PACKAGE_KIND := "compendium_source"
+const PACKAGE_FORMAT := 1
+## Every error text validate_package() / install_package() can return (English catalog keys, shown with I18n.t()).
+const PACKAGE_ERRORS := [
+	"Not a compendium package.",
+	"Unsupported compendium package format.",
+	"The compendium package has no valid id.",
+	"The compendium package has no name.",
+	"The compendium package contains no entries.",
+	"The compendium package contains an invalid entry.",
+	"The file could not be read.",
+	"The compendium package could not be saved.",
+	"A source with the id “%s” that is not a package is installed already.",
+]
 # 4: Open5e document filter fixed (items of foreign documents were cached)
 # 5: labels follow the UI language (meta.lang), hit dice stored as "d8"
 const SCHEMA_VERSION := 5
@@ -93,15 +118,12 @@ var _cancel: Dictionary = {}
 var _fetcher: Callable = Callable()
 var _presets_cache: Array[Dictionary] = []
 var _results: Dictionary = {}          # id -> {ok, cancelled, partial, message} of the last sync
-var _tr_unmatched: Dictionary = {}     # pack id -> unmatched list (cache, cleared on every rebuild)
+var _pkg_re: RegEx                     # valid package ids
 
 
 func _ready() -> void:
 	App.workspace_changed.connect(reload)
 	App.language_changed.connect(_rebuild_outdated)
-	App.setting_changed.connect(func(key: String) -> void:
-		if key == CompTranslations.SETTING:
-			refresh_translations())
 	reload()
 
 
@@ -128,7 +150,6 @@ func reload() -> void:
 	_src_ids.clear()
 	_buckets.clear()
 	_bucket_order.clear()
-	CompTranslations.reload_packs()
 	Store.ensure_dir(_sources_dir())
 	var st: Variant = Store.read_json(_root().path_join("state.json"), {})
 	_state = st if st is Dictionary else {}
@@ -157,10 +178,11 @@ func reload() -> void:
 
 ## Caches normalized in another UI language or with an older schema are rebuilt from their raw
 ## data (background, no network). Caches from before the language was recorded are German.
+## Packaged sources have no raw data: their entries stay as the package wrote them.
 func _rebuild_outdated() -> void:
 	for id: String in _manifests.keys():
 		var meta: Dictionary = _meta.get(id, {})
-		if int(meta.get("count", 0)) <= 0 or _queue.has(id):
+		if int(meta.get("count", 0)) <= 0 or _queue.has(id) or is_packaged(id):
 			continue
 		if int(meta.get("schema_version", 0)) != SCHEMA_VERSION or str(meta.get("lang", "de")) != I18n.language:
 			renormalize(id)
@@ -171,32 +193,27 @@ func _load_index(source_id: String) -> void:
 	var ids := {}
 	var man: Dictionary = _manifests.get(source_id, {})
 	var idx: Variant = Store.read_json(_cache_dir(source_id).path_join("index.json"))
-	if idx is Dictionary and int(idx.get("v", 0)) == SCHEMA_VERSION and idx.get("rows") is Array:
+	# a package's index cannot be rebuilt from raw data: it counts whatever schema it was written with
+	var packaged := str(man.get("type", "")) == PACKAGED
+	if idx is Dictionary and (int(idx.get("v", 0)) == SCHEMA_VERSION or packaged) and idx.get("rows") is Array:
 		var system := str(man.get("system", ""))
 		var license := str(man.get("license", ""))
 		var srd := is_srd_source(source_id)
 		for r: Variant in idx["rows"]:
 			if not (r is Array) or (r as Array).size() < 7:
 				continue
+			var name := str(r[2])
+			var en := str(r[7]) if (r as Array).size() > 7 and not str(r[7]).is_empty() else name
 			var row := {
 				"id": "%s:%s:%s" % [source_id, r[1], r[0]],
-				"source": source_id, "system": system, "srd": srd, "type": str(r[1]), "name": str(r[2]), "name_en": str(r[2]),
-				"translated": false, "summary": str(r[3]), "tags": r[4] if r[4] is Array else [], "num": float(r[5]),
+				"source": source_id, "system": system, "srd": srd, "type": str(r[1]), "name": name, "name_en": en,
+				"summary": str(r[3]), "tags": r[4] if r[4] is Array else [], "num": float(r[5]),
 				"license": license, "_b": int(r[6]),
 			}
-			_translate_row(row)
 			rows.append(row)
 			ids[row["id"]] = row
 	_src_rows[source_id] = rows
 	_src_ids[source_id] = ids
-
-
-## Row name from the translation packs (name = translated or source name, translated = true when a pack applies).
-func _translate_row(row: Dictionary) -> void:
-	var en := str(row["name_en"])
-	var t := CompTranslations.translated_name(str(row["system"]), str(row["type"]), en, bool(row.get("srd", false)))
-	row["name"] = t if not t.is_empty() else en
-	row["translated"] = not t.is_empty()
 
 
 func _rebuild() -> void:
@@ -219,7 +236,6 @@ func _rebuild() -> void:
 		_names[i] = keyed[i][0]
 		var en := str(keyed[i][1]["name_en"]).to_lower()
 		_names_en[i] = en if en != keyed[i][0] else ""
-	_tr_unmatched.clear()
 
 
 func _save_state() -> void:
@@ -228,7 +244,7 @@ func _save_state() -> void:
 
 # ================================================================ query
 
-## Index rows matching text (all words must occur in the name – the translated or the source name –,
+## Index rows matching text (all words must occur in the name – or the English name of a packaged entry –,
 ## case-insensitive; names starting with the text come first). types = [] means all. limit <= 0 = unlimited.
 ## opts: system (String), source (String), tags (Array, all must match), num_min / num_max (float,
 ##       spell level / CR / rarity rank), favorites (bool), sort ("name" default | "num")
@@ -347,10 +363,13 @@ func get_row(id: String) -> Dictionary:
 	return (_src_ids.get(parts[0], {}) as Dictionary).get(id, {})
 
 
-## Full normalized entry ({} if unknown / not cached). Returns a copy. With a translation pack the entry
-## comes translated (CompTranslations.apply: name, name_en, body_md, data.traits / data.actions, tr).
-## opts: original (bool) = the untranslated source entry; cid (String) = campaign for distance units
-## ("" = the current one, CompTranslations.NO_CAMPAIGN = feet).
+## Full normalized entry ({} if unknown / not cached). Returns a copy. Entries of a source whose distances are
+## metres (manifest "distance_unit": "m", CompUnits.applies) come with their texts in the campaign's unit
+## (CompUnits.convert_entry); entries of a packaged source carry attr = {source, name, license, license_url,
+## attribution, url} – its licence asks for the attribution wherever the text is shown or goes (see
+## CompRender.attribution_md / attribution_bb).
+## opts: cid (String) = campaign for distance units ("" = the current one, CompUnits.NO_CAMPAIGN = feet:
+##       use that for anything that is stored); raw (bool) = the entry as cached (metres stay, no attr).
 func get_entry(id: String, opts: Dictionary = {}) -> Dictionary:
 	var row := get_row(id)
 	if row.is_empty():
@@ -366,28 +385,69 @@ func get_entry(id: String, opts: Dictionary = {}) -> Dictionary:
 	if not (e is Dictionary):
 		return {}
 	var out := (e as Dictionary).duplicate(true)
-	if bool(opts.get("original", false)) or not bool(row.get("translated", false)):
+	if bool(opts.get("raw", false)):
 		return out
-	return CompTranslations.apply(out, str(row["system"]), str(opts.get("cid", "")), bool(row.get("srd", false)))
+	var man: Dictionary = _manifests.get(str(row["source"]), {})
+	if CompUnits.applies(man):
+		out = CompUnits.convert_entry(out, str(opts.get("cid", "")))
+	if str(man.get("type", "")) == PACKAGED:
+		out["attr"] = _attr(str(row["source"]), str(out.get("url", "")))
+	return out
 
 
-## True when a translation pack applies to this entry.
-func is_translated(id: String) -> bool:
-	return bool(get_row(id).get("translated", false))
-
-
-## Pack id + version of the translation that applies to an entry ("" if none); changes when the pack
-## is switched, updated or removed (the view re-shows the entry then).
-func translation_stamp(id: String) -> String:
+## attr of an entry of a packaged source ({source, name, license, license_url, attribution, url}; {} for other sources
+## and unknown ids) – see get_entry().
+func attr_for(id: String) -> Dictionary:
 	var row := get_row(id)
-	if not bool(row.get("translated", false)):
-		return ""
-	return CompTranslations.stamp(str(row["system"]), str(row["type"]), str(row["name_en"]), bool(row.get("srd", false)))
+	if row.is_empty() or not is_packaged(str(row["source"])):
+		return {}
+	return _attr(str(row["source"]), "")
 
 
-## True when a source holds SRD content (translation packs marked srd_only apply to such sources only):
-## its manifest says so ("srd": true / false), else the shipped preset of the same id does
-## (SRD 5.1 / 5.2 presets: yes; Tome of Beasts, Level Up …: no). Custom sources: no unless "srd": true.
+func _attr(source_id: String, url: String) -> Dictionary:
+	var man: Dictionary = _manifests.get(source_id, {})
+	return {"source": source_id, "name": str(man.get("name", source_id)), "license": str(man.get("license", "")),
+		"license_url": str(man.get("license_url", "")), "attribution": str(man.get("attribution", "")), "url": url}
+
+
+## attr for a creature document made from a compendium entry (library creature, own enemy): from its compendium_id
+## (doc or library item meta) when that entry's package is installed, else from the licence + attribution stored with
+## the library item (its "source"). {} when there is no attribution.
+func creature_attr(doc: Dictionary, item: Dictionary = {}) -> Dictionary:
+	var cid := str(doc.get("compendium_id", ""))
+	var meta: Variant = item.get("meta", {})
+	if cid.is_empty() and meta is Dictionary:
+		cid = str((meta as Dictionary).get("compendium_id", ""))
+	if not cid.is_empty():
+		var at := attr_for(cid)
+		if not at.is_empty():
+			return at
+	var src: Variant = item.get("source", {})
+	if src is Dictionary and not str((src as Dictionary).get("attribution", "")).strip_edges().is_empty():
+		var sid := str((src as Dictionary).get("source_id", "")).trim_prefix("compendium:")
+		return {"source": sid, "name": str(get_source(sid).get("name", sid)), "license": str((src as Dictionary).get("license", "")),
+			"license_url": "", "attribution": str(src["attribution"]), "url": str((src as Dictionary).get("page_url", ""))}
+	return {}
+
+
+## The summary of an index row as shown: distances of a source written in metres in the campaign's unit
+## (CompUnits.convert_distances; rows of other sources unchanged).
+func row_summary(row: Dictionary, cid: String = "") -> String:
+	var s := str(row.get("summary", ""))
+	if s.is_empty() or not uses_units(str(row.get("id", ""))):
+		return s
+	return CompUnits.convert_distances(s, cid)
+
+
+## True when the shown text of an entry depends on the campaign's distance unit (its source writes metres):
+## views show such an entry again when the campaign changes.
+func uses_units(id: String) -> bool:
+	var row := get_row(id)
+	return not row.is_empty() and CompUnits.applies(_manifests.get(str(row["source"]), {}))
+
+
+## True when a source holds SRD content: its manifest says so ("srd": true / false), else the shipped preset of
+## the same id does (SRD 5.1 / 5.2 presets: yes; Tome of Beasts, Level Up …: no). Custom sources: no unless "srd": true.
 func is_srd_source(source_id: String) -> bool:
 	var m: Dictionary = _manifests.get(source_id, {})
 	if m.has("srd"):
@@ -398,6 +458,30 @@ func is_srd_source(source_id: String) -> bool:
 		if str(p.get("id", "")) == source_id:
 			return bool(p.get("srd", false))
 	return false
+
+
+## Attribution lines for text that names or quotes entries of compendium packages (copied lists, exports): one
+## "Source: <package> (<licence>). <attribution>" line per package among `ids` (entry ids; others are skipped). "" when
+## none of them comes from a package.
+func credits_for(ids: Array) -> String:
+	var seen := {}
+	var lines := PackedStringArray()
+	for id: Variant in ids:
+		var row := get_row(str(id))
+		var sid := str(row.get("source", ""))
+		if sid.is_empty() or seen.has(sid) or not is_packaged(sid):
+			continue
+		seen[sid] = true
+		var man: Dictionary = _manifests.get(sid, {})
+		var line := tr("Source: %s (%s)") % [str(man.get("name", sid)), str(man.get("license", ""))]
+		var attr := str(man.get("attribution", "")).strip_edges().replace("\n", " ")
+		lines.append(line + (". " + attr if not attr.is_empty() else ""))
+	return "\n".join(lines)
+
+
+## True when a source was installed from a compendium package (manifest type "packaged").
+func is_packaged(source_id: String) -> bool:
+	return str((_manifests.get(source_id, {}) as Dictionary).get("type", "")) == PACKAGED
 
 
 ## Convert a monster entry to a Model.creature() document (for the library / encounters).
@@ -466,13 +550,11 @@ func to_creature(entry: Dictionary) -> Dictionary:
 	var src := get_source(str(entry.get("source", "")))
 	if not src.is_empty():
 		notes.append("*%s*" % (tr("Source: %s (%s)") % [src.get("name", ""), src.get("license", "")]))
-	var trd: Dictionary = entry["tr"] if entry.get("tr") is Dictionary else {}
-	if not trd.is_empty():
-		# the translation pack's licence (CC BY …) asks for its attribution wherever its text goes: the notes are
-		# stored with library creatures and shown on tokens
-		notes.append("*%s*" % (tr("Translation: %s (%s)") % [trd.get("pack_name", ""), trd.get("license", "")]).replace("*", ""))
-		if not str(trd.get("attribution", "")).strip_edges().is_empty():
-			notes.append("*%s*" % str(trd["attribution"]).strip_edges().replace("\n", " ").replace("*", ""))
+	var attr: Dictionary = entry["attr"] if entry.get("attr") is Dictionary else {}
+	if not str(attr.get("attribution", "")).strip_edges().is_empty():
+		# a package's licence (CC BY …) asks for its attribution wherever its text goes: the notes are stored with
+		# library creatures and shown on tokens
+		notes.append("*%s*" % str(attr["attribution"]).strip_edges().replace("\n", " ").replace("*", ""))
 	c["notes"] = "\n\n".join(notes)
 	c["token_size"] = {"tiny": 0.5, "large": 2.0, "huge": 3.0, "gargantuan": 4.0}.get(str(c["size"]).to_lower(), 1.0)
 	c["compendium_id"] = str(entry.get("id", ""))
@@ -489,7 +571,7 @@ func library_item_for(entry_id: String) -> String:
 	var row := get_row(entry_id)
 	var legacy_src := "compendium:" + str(row.get("source", ""))
 	var want_name := str(row.get("name", "")).to_lower()
-	var want_en := str(row.get("name_en", want_name)).to_lower()   # items made before a translation pack
+	var want_en := str(row.get("name_en", want_name)).to_lower()   # packaged entries: also the English name
 	var best := ""
 	var best_rank := ""
 	var fallback := ""
@@ -520,7 +602,7 @@ func add_to_library(entry_id: String, opts: Dictionary = {}) -> Dictionary:
 		var existing := library_item_for(entry_id)
 		if not existing.is_empty():
 			return _library().call("get_item", existing)
-	var e := get_entry(entry_id, {"cid": CompTranslations.NO_CAMPAIGN})   # stored: plain feet, not one campaign's units
+	var e := get_entry(entry_id, {"cid": CompUnits.NO_CAMPAIGN})   # stored: plain feet, not one campaign's units
 	var lib := _library()
 	if e.is_empty() or str(e.get("type", "")) != "monster" or lib == null or not lib.has_method("create_item"):
 		return {}
@@ -537,18 +619,9 @@ func add_to_library(entry_id: String, opts: Dictionary = {}) -> Dictionary:
 	var doc := to_creature(e)
 	var name := str(opts.get("name", e["name"]))
 	doc["name"] = name
+	# the source's licence and attribution go with the creature (a package's full attribution is its manifest's)
 	var attribution := str(src.get("attribution", ""))
 	var license := str(src.get("license", e.get("license", "")))
-	var trd: Dictionary = e["tr"] if e.get("tr") is Dictionary else {}
-	if not trd.is_empty():
-		# a translated creature carries the translation pack's licence and attribution as well
-		var ta := str(trd.get("attribution", "")).strip_edges()
-		if ta.is_empty():
-			ta = tr("Translation: %s (%s)") % [trd.get("pack_name", ""), trd.get("license", "")]
-		attribution = (attribution + "\n\n" if not attribution.is_empty() else "") + ta
-		var tl := str(trd.get("license", ""))
-		if not tl.is_empty() and tl != license:
-			license = (license + " / " if not license.is_empty() else "") + tl
 	var item: Variant = lib.call("create_item", "creature", name, {
 		"doc": doc,
 		"tags": tags,
@@ -614,7 +687,8 @@ func _source_info(id: String) -> Dictionary:
 	s["counts"] = meta.get("counts", {})
 	s["fetched_at"] = int(meta.get("fetched_at", 0))
 	var days := float(s.get("refresh_days", 30))
-	s["stale"] = int(s["fetched_at"]) > 0 and days > 0.0 and Time.get_unix_time_from_system() - float(s["fetched_at"]) > days * 86400.0
+	s["packaged"] = str(s.get("type", "")) == PACKAGED
+	s["stale"] = not bool(s["packaged"]) and int(s["fetched_at"]) > 0 and days > 0.0 and Time.get_unix_time_from_system() - float(s["fetched_at"]) > days * 86400.0
 	s["syncing"] = str(st.get("state", "idle")) != "idle"
 	s["progress"] = st.get("progress", {})
 	s["error"] = str(st.get("error", "")) if st.has("error") else "; ".join(PackedStringArray(meta.get("errors", [])))
@@ -656,13 +730,25 @@ func add_preset(preset_id: String) -> Dictionary:
 
 
 ## Description of a source or preset manifest for the UI. Shipped presets (and sources installed
-## from them) show the translated preset description; custom sources show their own text.
+## from them) show the translated preset description; custom sources show their own text; packages and index
+## entries ({de: …, en: …} in "description" or "descriptions") the one of the interface language.
 func source_description(manifest: Dictionary) -> String:
 	var id := str(manifest.get("id", ""))
-	for p in presets():
-		if str(p["id"]) == id and not str(p.get("description", "")).is_empty():
-			return tr(str(p["description"]))
-	return str(manifest.get("description", ""))
+	if not (manifest.get("description") is Dictionary) and not (manifest.get("descriptions") is Dictionary):
+		for p in presets():
+			if str(p["id"]) == id and not str(p.get("description", "")).is_empty():
+				return tr(str(p["description"]))
+	for key: String in ["descriptions", "description"]:
+		var ds: Variant = manifest.get(key)
+		if ds is Dictionary:
+			var d: Dictionary = ds
+			for k: String in [I18n.language, "en"]:
+				if not str(d.get(k, "")).is_empty():
+					return str(d[k])
+			for k: Variant in d:
+				if not str(d[k]).is_empty():
+					return str(d[k])
+	return str(manifest.get("description", "")) if manifest.get("description") is String else ""
 
 
 ## Validation problems of a manifest ("" = fine). Translated, for the UI.
@@ -713,10 +799,23 @@ func add_source(manifest: Dictionary) -> Dictionary:
 	return {"ok": true, "id": id, "error": ""}
 
 
-## Remove a source: manifest and its cached data.
+## Sources a package switched off when it was installed (manifest "switched_off": ids) that are still installed and off.
+func switched_off_by(id: String) -> Array:
+	var out: Array = []
+	var ids: Variant = (_manifests.get(id, {}) as Dictionary).get("switched_off", [])
+	if ids is Array:
+		for sid: Variant in ids:
+			if _manifests.has(str(sid)) and not bool((_manifests[str(sid)] as Dictionary).get("enabled", true)):
+				out.append(str(sid))
+	return out
+
+
+## Remove a source: manifest and its cached data. The sources it switched off when it was installed (a package next to
+## the English SRD) are switched on again.
 func remove_source(id: String) -> void:
 	if not _manifests.has(id):
 		return
+	var restore := switched_off_by(id)
 	cancel_sync(id)
 	_manifests.erase(id)
 	_meta.erase(id)
@@ -731,6 +830,9 @@ func remove_source(id: String) -> void:
 			_bucket_order.erase(path)
 	DirAccess.remove_absolute(_sources_dir().path_join(id + ".json"))
 	Store.remove_recursive(_cache_dir(id))
+	for sid: String in restore:
+		_manifests[sid]["enabled"] = true
+		Store.write_json(_sources_dir().path_join(sid + ".json"), _manifests[sid])
 	_save_state()
 	_rebuild()
 	changed.emit()
@@ -868,10 +970,17 @@ func cancel_sync(source_id: String = "") -> void:
 ## Returns true on success (also when some collections failed but others are usable — see
 ## source.error). opts: force (bool, ignore conditional-request validators).
 ## Sources run one after another. Emits sync_progress / sync_finished / changed.
+## A packaged source has nothing to download: sync() refuses it (sync_finished false, last_sync_result says
+## why); its update is the package installed again.
 func sync(source_id: String, opts: Dictionary = {}) -> bool:
 	if not _manifests.has(source_id):
 		return false
 	if _queue.has(source_id):
+		return false
+	if is_packaged(source_id):
+		var pkg_msg := tr("This source comes from a package. Install the package again to update or repair it.")
+		_results[source_id] = {"ok": false, "cancelled": false, "partial": false, "message": pkg_msg}
+		sync_finished.emit(source_id, false, pkg_msg)
 		return false
 	if needs_license_ack(source_id):
 		var ack_msg := tr("The license must be confirmed first.")
@@ -905,8 +1014,9 @@ func sync(source_id: String, opts: Dictionary = {}) -> bool:
 
 
 ## Rebuild entries + index of a source from the cached raw data (no network). Awaitable.
+## Packaged sources have no raw data: false.
 func renormalize(source_id: String) -> bool:
-	if not _manifests.has(source_id) or _queue.has(source_id):
+	if not _manifests.has(source_id) or _queue.has(source_id) or is_packaged(source_id):
 		return false
 	_queue.append(source_id)
 	while _queue[0] != source_id:
@@ -1353,10 +1463,19 @@ static func _normalize_source(src: Dictionary, dir: String, fetched_at: int, can
 			(by_type[type] as Array).append(e)
 	if seen.is_empty():
 		return {"ok": false, "error": I18n.t("No entries recognized (check the field mapping or the source)."), "count": 0, "counts": {}}
+	var res := _write_cache(str(src["id"]), dir, by_type)
+	res["lang"] = lang
+	return res
+
+
+## Worker thread: normalized entries by type -> entries buckets + index.json (rows sorted by name; an English
+## name_en that differs from the name goes into the row as well). Removes buckets of an older cache.
+## Returns {ok, error, count, counts}.
+static func _write_cache(source_id: String, dir: String, by_type: Dictionary) -> Dictionary:
 	var rows: Array = []
 	var counts := {}
 	var written := {}
-	var prefix_len := str(src["id"]).length() + 1
+	var prefix_len := source_id.length() + 1
 	var entries_dir := dir.path_join("entries")
 	for type: String in by_type:
 		var list: Array = by_type[type]
@@ -1370,7 +1489,11 @@ static func _normalize_source(src: Dictionary, dir: String, fetched_at: int, can
 			var e: Dictionary = list[i]
 			var id2 := str(e["id"])
 			bucket[id2] = e
-			rows.append([id2.substr(prefix_len + type.length() + 1), type, e["name"], e["summary"], e["tags"], e["num"], bi])
+			var row: Array = [id2.substr(prefix_len + type.length() + 1), type, e["name"], e["summary"], e["tags"], e["num"], bi]
+			var en := str(e.get("name_en", ""))
+			if not en.is_empty() and en != str(e["name"]):
+				row.append(en)
+			rows.append(row)
 			e.erase("num")
 			if bucket.size() >= BUCKET_SIZE or i == list.size() - 1:
 				var fn := "%s.%d.json" % [type, bi]
@@ -1379,142 +1502,239 @@ static func _normalize_source(src: Dictionary, dir: String, fetched_at: int, can
 				written[fn] = true
 				bucket = {}
 				bi += 1
-	if not Store.write_text(dir.path_join("index.json"), JSON.stringify({"v": SCHEMA_VERSION, "source": src["id"], "rows": rows})):
+	if not Store.write_text(dir.path_join("index.json"), JSON.stringify({"v": SCHEMA_VERSION, "source": source_id, "rows": rows})):
 		return {"ok": false, "error": I18n.t("The index could not be written."), "count": 0, "counts": {}}
 	for fn in Store.list_files(entries_dir, "json"):
 		if not written.has(fn):
 			DirAccess.remove_absolute(entries_dir.path_join(fn))
-	return {"ok": true, "error": "", "count": rows.size(), "counts": counts, "lang": lang}
+	return {"ok": true, "error": "", "count": rows.size(), "counts": counts}
 
-# ================================================================ translation packs
+# ================================================================ compendium packages
 
-## Re-apply the translation packs to the index (after a pack or the global switch changed). Emits changed.
-func refresh_translations() -> void:
-	for sid: String in _src_rows:
-		for row: Dictionary in _src_rows[sid]:
-			_translate_row(row)
-	_rebuild()
+## Check a compendium package (parsed JSON). Returns "" or an English error (one of PACKAGE_ERRORS; the last
+## one is a template with the id). Every entry needs a known type and a name.
+func validate_package(data: Variant) -> String:
+	if not (data is Dictionary) or str((data as Dictionary).get("kind", "")) != PACKAGE_KIND or not ((data as Dictionary).get("manifest") is Dictionary):
+		return PACKAGE_ERRORS[0]
+	var p: Dictionary = data
+	if Store.i(p.get("format", 0)) != PACKAGE_FORMAT:
+		return PACKAGE_ERRORS[1]
+	var m: Dictionary = p["manifest"]
+	if _pkg_re == null:
+		_pkg_re = RegEx.create_from_string("^[a-z0-9][a-z0-9_-]{0,39}$")
+	if not (m.get("id") is String) or _pkg_re.search(str(m["id"])) == null:
+		return PACKAGE_ERRORS[2]
+	if not (m.get("name") is String) or str(m["name"]).strip_edges().is_empty():
+		return PACKAGE_ERRORS[3]
+	if not (p.get("entries") is Array) or (p["entries"] as Array).is_empty():
+		return PACKAGE_ERRORS[4]
+	for e: Variant in p["entries"]:
+		if not (e is Dictionary) or not TYPES.has(str((e as Dictionary).get("type", ""))) \
+				or not ((e as Dictionary).get("name") is String) or str(e["name"]).strip_edges().is_empty():
+			return PACKAGE_ERRORS[5]
+		if (e as Dictionary).has("data") and not (e["data"] is Dictionary):
+			return PACKAGE_ERRORS[5]
+	return ""
+
+
+## Parsed JSON of a package file chosen by the user (null if missing or not JSON). Unlike Store.read_json it leaves a
+## broken file alone (no backup copy next to it, no warning toast): it is not the app's own file.
+static func read_package_file(path: String) -> Variant:
+	return _read_json_file(path) if not path.is_empty() else null
+
+
+## Install a compendium package from a file (await): manifest (type "packaged") + cache from its entries. A package
+## of an installed id is replaced (an update; it keeps the source's switch). Nothing else is switched: on a first install
+## "twins" lists the enabled SRD sources of the same system in another language (both on = every entry twice) – the
+## user decides which stay active (choose_active()).
+## origin: "file" (picked by the user) | "official" (downloaded from the app's repository).
+## Returns {ok, id, name, error (translated), replaced (bool), twins: [{id, name}], switched_off: [] (kept for callers)}.
+func install_package(path: String, origin: String = "file") -> Dictionary:
+	var data: Variant = await _in_thread(read_package_file.bind(path))
+	if data == null:
+		return _pkg_fail(PACKAGE_ERRORS[6])
+	var err := validate_package(data)
+	if not err.is_empty():
+		return _pkg_fail(err)
+	var pkg: Dictionary = data
+	var pm: Dictionary = pkg["manifest"]
+	var id := str(pm["id"])
+	if _manifests.has(id) and not is_packaged(id):
+		var taken := _pkg_fail("", id)
+		taken["error"] = I18n.t(PACKAGE_ERRORS[8]) % id
+		return taken
+	if _queue.has(id):
+		return _pkg_fail(PACKAGE_ERRORS[7], id)
+	var replaced := _manifests.has(id)
+	var man := {}
+	for k: String in ["name", "system", "language", "license", "license_url", "attribution", "homepage", "source_url", "distance_unit", "updated"]:
+		man[k] = str(pm.get(k, "")) if pm.get(k) != null else ""
+	man["id"] = id
+	man["name"] = str(man["name"]).strip_edges()
+	if str(man["system"]).is_empty():
+		man["system"] = "custom"
+	if str(man["language"]).is_empty():
+		man["language"] = "en"
+	man["description"] = pm["description"] if pm.get("description") is Dictionary else str(pm.get("description", ""))
+	man["srd"] = bool(pm.get("srd", false))
+	man["type"] = PACKAGED
+	man["package_version"] = str(pm.get("version", ""))
+	man["provider"] = "official" if origin == "official" else "file"
+	man["refresh_days"] = 0
+	man["enabled"] = bool((_manifests[id] as Dictionary).get("enabled", true)) if replaced else true
+	if replaced and (_manifests[id] as Dictionary).get("switched_off") is Array:
+		man["switched_off"] = (_manifests[id] as Dictionary)["switched_off"]      # an update keeps what to switch on again
+	# normalized entries: ids of this source, defaults filled; ids that do not fit get one from the (English) name
+	var by_type := {}
+	var seen := {}
+	var license := str(man["license"])
+	for v: Variant in pkg["entries"]:
+		var e: Dictionary = (v as Dictionary).duplicate(true)
+		var type := str(e["type"])
+		var eid := str(e.get("id", ""))
+		var parts := eid.split(":", true, 2)
+		if parts.size() < 3 or parts[0] != id or parts[1] != type or parts[2].is_empty():
+			eid = "%s:%s:%s" % [id, type, Store.slugify(str(e.get("name_en", e["name"])), 80)]
+		var base := eid
+		var n := 2
+		while seen.has(eid):
+			eid = "%s-%d" % [base, n]
+			n += 1
+		seen[eid] = true
+		e["id"] = eid
+		e["source"] = id
+		e["system"] = str(man["system"])
+		e["name"] = str(e["name"]).strip_edges()
+		e["name_local"] = str(e.get("name_local", e["name"]))
+		e["summary"] = str(e.get("summary", "")) if e.get("summary") != null else ""
+		e["tags"] = (e["tags"] as Array).map(func(t: Variant) -> String: return str(t)) if e.get("tags") is Array else []
+		e["num"] = float(e.get("num", 0.0)) if (e.get("num") is float or e.get("num") is int) else 0.0
+		if not (e.get("data") is Dictionary):
+			e["data"] = {}
+		e["body_md"] = str(e.get("body_md", "")) if e.get("body_md") != null else ""
+		if str(e.get("license", "")).is_empty():
+			e["license"] = license
+		if not by_type.has(type):
+			by_type[type] = []
+		(by_type[type] as Array).append(e)
+	var dir := _cache_dir(id)
+	var res: Dictionary = await _in_thread(_write_cache.bind(id, dir, by_type))
+	if not bool(res["ok"]):
+		return _pkg_fail(PACKAGE_ERRORS[7], id)
+	if not Store.write_json(_sources_dir().path_join(id + ".json"), man):
+		return _pkg_fail(PACKAGE_ERRORS[7], id)
+	_manifests[id] = man
+	_status.erase(id)
+	_results.erase(id)
+	res["lang"] = str(man["language"])
+	_install_result(id, dir, res, {"fetched_at": int(Time.get_unix_time_from_system()), "package_version": man["package_version"], "origin": man["provider"], "errors": []})
+	var twins: Array = [] if replaced else twins_of(id)
 	changed.emit()
+	return {"ok": true, "id": id, "name": str(man["name"]), "error": "", "replaced": replaced, "twins": twins, "switched_off": []}
 
 
-## Installed packs: CompTranslations.packs() headers plus has_source (an installed source of one of the pack's
-## systems has entries; SRD sources only for srd_only packs).
-func translations() -> Array[Dictionary]:
-	var out: Array[Dictionary] = []
-	for h in CompTranslations.packs():
-		h["has_source"] = has_source_for(h["systems"], bool(h.get("srd_only", false)))
-		out.append(h)
+## Failed install result; err is an English catalog key.
+func _pkg_fail(err: String, id: String = "") -> Dictionary:
+	return {"ok": false, "id": id, "name": "", "error": I18n.t(err) if not err.is_empty() else "", "replaced": false, "twins": [], "switched_off": []}
+
+
+## The enabled SRD sources of the same system as package `id` whose content is in another language (the English SRD 5.2
+## next to the German package): with both on, every entry is listed twice. -> [{id, name}]
+func twins_of(id: String) -> Array:
+	var man: Dictionary = _manifests.get(id, {})
+	var out: Array = []
+	if not bool(man.get("srd", false)):
+		return out
+	var lang := str(man.get("language", "en")).get_slice("-", 0)
+	for sid: String in _manifests.keys():
+		var m: Dictionary = _manifests[sid]
+		if sid == id or not bool(m.get("enabled", true)) or str(m.get("system", "")) != str(man.get("system", "")) or not is_srd_source(sid):
+			continue
+		if str(m.get("language", "en")).get_slice("-", 0) != lang:
+			out.append({"id": sid, "name": str(m.get("name", sid))})
 	return out
 
 
-## True if an installed, enabled source of one of these systems has entries. srd_only: SRD sources only.
-## (Translations work on the enabled sources only: a switched-off source does not count.)
-func has_source_for(systems: Array, srd_only: bool = false) -> bool:
-	for id: String in _manifests:
-		if systems.has(str(_manifests[id].get("system", ""))) and bool(_manifests[id].get("enabled", true)) \
-				and not (_src_rows.get(id, []) as Array).is_empty() and (not srd_only or is_srd_source(id)):
-			return true
-	return false
+## The user's choice after installing package `id` next to its twins: keep "package" (twins off; removing the package
+## switches them on again), "other" (the package off) or "both" (nothing changes). Switches stay editable in the sources tab.
+func choose_active(id: String, keep: String) -> void:
+	match keep:
+		"package":
+			_switch_off_twins(id)
+			changed.emit()
+		"other":
+			set_source_enabled(id, false)
 
 
-## An installed source of one of these systems that has entries but is switched off ("" if none) – the
-## missing-source hint offers to switch it on. srd_only: SRD sources only.
-func disabled_source_for(systems: Array, srd_only: bool = false) -> String:
-	for id: String in _manifests:
-		if systems.has(str(_manifests[id].get("system", ""))) and not bool(_manifests[id].get("enabled", true)) \
-				and not (_src_rows.get(id, []) as Array).is_empty() and (not srd_only or is_srd_source(id)):
-			return id
-	return ""
+## Switch off the twins of package `id` (twins_of) and remember them in its manifest. Returns their names.
+func _switch_off_twins(id: String) -> Array:
+	var man: Dictionary = _manifests.get(id, {})
+	var out: Array = []
+	var ids: Array = []
+	for t: Dictionary in twins_of(id):
+		var sid := str(t["id"])
+		var m: Dictionary = _manifests[sid]
+		m["enabled"] = false
+		Store.write_json(_sources_dir().path_join(sid + ".json"), m)
+		out.append(str(m.get("name", sid)))
+		ids.append(sid)
+	if not out.is_empty():
+		# remembered: removing the package switches them on again
+		man["switched_off"] = ids
+		Store.write_json(_sources_dir().path_join(id + ".json"), man)
+		_rebuild()
+	return out
 
 
-## The shipped preset that provides content for a translation pack of this system ("" if none):
-## SRD 5.2 (Open5e) for "dnd5e-2024", SRD 5.1 (Open5e) for "dnd5e-2014".
-func preset_for_system(system: String) -> String:
-	var want := str({"dnd5e-2024": "open5e-srd-2024", "dnd5e-2014": "open5e-srd-2014"}.get(system, ""))
-	for p in presets():
-		if str(p["id"]) == want:
-			return want
-	return ""
-
-
-## Entries of a pack that no installed (enabled) English entry finds: [{type, en, name}]. Cached.
-func translation_unmatched(pack_id: String) -> Array:
-	if not _tr_unmatched.has(pack_id):
-		_tr_unmatched[pack_id] = CompTranslations.unmatched(pack_id, _rows)
-	return (_tr_unmatched[pack_id] as Array).duplicate(true)
-
-
-## Translation packs offered in the app's repository (await; OfficialPacks entries of type "compendium_translation")
-## plus {installed: version of the installed pack of that id ("" = not installed; "?" = installed without a version),
-## update: bool (the offer is newer than the installed pack)}. [] = the list could not be loaded.
-func official_translations() -> Array[Dictionary]:
+## Compendium packages offered in the app's repository (await; OfficialPacks entries of type "compendium_source")
+## with mark_package_offer() filled in. [] = the list could not be loaded (OfficialPacks.is_loaded() false) or none.
+func official_packages() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	for e: Variant in await OfficialPacks.entries(CompTranslations.OFFICIAL_TYPE):
+	for e: Variant in await OfficialPacks.entries(PACKAGE_KIND):
 		if not (e is Dictionary) or str((e as Dictionary).get("id", "")).is_empty():
 			continue
 		var o: Dictionary = (e as Dictionary).duplicate(true)
-		mark_offer(o)
+		mark_package_offer(o)
 		out.append(o)
 	return out
 
 
-## Fill an offer's installed state from the installed packs: installed (version, "?" without one, "" = not
-## installed), update (the offer is newer than the installed official pack) and own (an own pack – provider not
-## "official" – uses the offer's id: installing the offer replaces it, so ask first).
-func mark_offer(o: Dictionary) -> void:
-	var have := CompTranslations.get_pack(str(o.get("id", "")).to_lower())
-	var ver := str(have.get("version", "")) if not have.is_empty() else ""
-	var own := not have.is_empty() and str(have.get("provider", "")) != "official"
+## Fill an offer's installed state: installed (package version, "?" without one, "" = not installed), update (the
+## offer is newer than the installed official package) and own (a source with that id that is not the official
+## package – a package file or another source: installing the offer replaces a package file, so ask first).
+func mark_package_offer(o: Dictionary) -> void:
+	var id := str(o.get("id", ""))
+	var have: Dictionary = _manifests.get(id, {})
+	var ver := str(have.get("package_version", ""))
+	var official := not have.is_empty() and is_packaged(id) and str(have.get("provider", "")) == "official"
 	o["installed"] = ("?" if ver.is_empty() else ver) if not have.is_empty() else ""
-	o["own"] = own
-	o["update"] = not have.is_empty() and not own and OfficialPacks.is_newer(str(o.get("version", "")), ver)
+	o["own"] = not have.is_empty() and not official
+	o["update"] = official and OfficialPacks.is_newer(str(o.get("version", "")), ver)
 
 
-## Download a pack offered in the app's repository and install it (await). The download is checked against the
-## sha256 of the index (OfficialPacks.download). -> {ok, id, error (translated), replaced}
-func install_official_translation(entry: Dictionary) -> Dictionary:
+## Download a package offered in the app's repository and install it (await). The download is checked against the
+## sha256 of the index (OfficialPacks.download). -> install_package() result
+func install_official_package(entry: Dictionary) -> Dictionary:
 	var d: Dictionary = await OfficialPacks.download(entry)
 	if not bool(d.get("ok", false)):
-		return {"ok": false, "id": "", "error": I18n.t(str(d.get("error", ""))), "replaced": false}
-	var r := import_translation(str(d["path"]), "official")
+		return _pkg_fail(str(d.get("error", "")))
+	var r: Dictionary = await install_package(str(d["path"]), "official")
 	DirAccess.remove_absolute(str(d["path"]))
 	return r
 
 
-## Install a translation pack from a JSON file (pack format, see compendium_translations.gd); keeps its "version".
-## origin: "file" (picked by the user) | "official" (downloaded from the app's repository).
-## Returns {ok, id, error (translated), replaced (bool: a pack with this id existed)}.
-func import_translation(path: String, origin: String = "file") -> Dictionary:
-	var r := CompTranslations.install_file(path, origin)
-	if not bool(r["ok"]):
-		return {"ok": false, "id": str(r["id"]), "error": I18n.t(str(r["error"])), "replaced": bool(r["replaced"])}
-	_tr_after_install(str(r["id"]))
-	return {"ok": true, "id": str(r["id"]), "error": "", "replaced": bool(r["replaced"])}
-
-
-## Delete a pack. Returns "" or a translated error.
-func remove_translation(pack_id: String) -> String:
-	var err := CompTranslations.remove_pack(pack_id)
-	refresh_translations()
-	return I18n.t(err) if not err.is_empty() else ""
-
-
-## Switch one pack on or off. Returns "" or a translated error.
-func set_translation_enabled(pack_id: String, on: bool) -> String:
-	var err := CompTranslations.set_enabled(pack_id, on)
-	refresh_translations()
-	return I18n.t(err) if not err.is_empty() else ""
-
-
-## After a pack was saved: re-translate the index, record the unmatched entries. Returns [entries, unmatched].
-func _tr_after_install(id: String) -> Array:
-	refresh_translations()
-	var total := 0
-	for v: Variant in (CompTranslations.get_pack(id).get("counts", {}) as Dictionary).values():
-		total += int(v)
-	var pack := CompTranslations.packs().filter(func(h: Dictionary) -> bool: return str(h["id"]) == id)
-	if pack.is_empty() or not has_source_for((pack[0] as Dictionary)["systems"], bool((pack[0] as Dictionary).get("srd_only", false))):
-		return [total, 0]
-	var un := translation_unmatched(id)
-	CompTranslations.set_unmatched(id, un)
-	return [total, un.size()]
+## Markdown paragraphs for the licence notes (Settings → About): one per installed packaged source with its name,
+## licence and full attribution. "" without packages. Labels are translated; names and attributions are package data.
+func about_text() -> String:
+	var parts := PackedStringArray()
+	for s in sources():
+		if not bool(s.get("packaged", false)):
+			continue
+		var head := I18n.t("**Compendium package “%s”**") % str(s["name"]).replace("*", "")
+		if not str(s.get("license", "")).is_empty():
+			head += " – " + I18n.t("License: %s") % str(s["license"])
+		parts.append(head)
+		var attr := str(s.get("attribution", "")).strip_edges()
+		if not attr.is_empty():
+			parts.append("> " + attr.replace("\n", " "))
+	return "\n\n".join(parts)

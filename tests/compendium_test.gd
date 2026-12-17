@@ -723,7 +723,9 @@ func _test_view_with_data() -> void:
 		var it := tree.get_root().get_first_child()
 		while it != null:
 			view.call("_show_entry", str(it.get_metadata(0)))
-			check(not (view.get("_text") as RichTextLabel).text.is_empty(), "detail renders " + str(it.get_metadata(0)))
+			# monsters: the stat block (layout D), other entries: the text
+			check(not (view.get("_text") as RichTextLabel).text.is_empty() or (view.get("_stat_head") as Node).get_node_or_null("StatBlock") != null,
+				"detail renders " + str(it.get_metadata(0)))
 			it = it.get_next()
 	# spell filters
 	view.call("open", {"type": "spell", "query": "a"})
@@ -746,7 +748,7 @@ func _test_view_with_data() -> void:
 	view.call("open", {"entry_id": "t-srd:monster:srd-2024_adult-red-dragon"})
 	await _frames(3)
 	eq((view.get("_title") as Label).text, "Adult Red Dragon", "open({entry_id}) shows the entry")
-	check((view.get("_text") as RichTextLabel).text.contains("Legendary actions"), "stat block shown")
+	check((view.get("_stat_head") as Node).find_child("Section_legendary", true, false) != null, "stat block shown (layout D, legendary actions)")
 	check((view.get("_detail") as Control).visible, "detail visible")
 	check((view.get("_actions") as Control).get_child_count() >= 3, "detail actions")
 	view.call("_toggle_favorite")

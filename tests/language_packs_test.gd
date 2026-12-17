@@ -118,7 +118,7 @@ func _review_fixes() -> void:
 	check(LanguagePacks.placeholders("Version %s of %d (%.1f) 100%%") == PackedStringArray(["s", "d", ".1f"]), "placeholders found (%s)" % str(LanguagePacks.placeholders("Version %s of %d (%.1f) 100%%")))
 	check(LanguagePacks.install_data({"lang": "xx", "name": "X", "modules": {"app": {"Version %s": "Fassung", "Settings": "Einst-xx", "Use %s": "%s nutzen"}}}).is_empty(), "installed")
 	var msgs := LanguagePacks.messages("xx")
-	check(not msgs.has("Version %s") and msgs.get("Use %s", "") == "%s nutzen" and msgs.has("Settings"), "a translation without its %s is left out (%s)" % str(msgs.keys()))
+	check(not msgs.has("Version %s") and msgs.get("Use %s", "") == "%s nutzen" and msgs.has("Settings"), "a translation without its %%s is left out (%s)" % str(msgs.keys()))
 	check(LanguagePacks.installed().any(func(l: Dictionary) -> bool: return l["lang"] == "xx" and l["origin"] == "file"), "from a file: origin file")
 	I18n.setup("xx")
 	LanguagePacks.install_data({"lang": "xx", "name": "X", "version": "2", "modules": {"app": {"Settings": "Neu-xx"}}}, "official")

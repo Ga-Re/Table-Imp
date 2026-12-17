@@ -348,12 +348,21 @@ static func to_entries(result_or_groups: Variant) -> Array[Dictionary]:
 	return out
 
 
-## Plain text of a result (clipboard).
+## Plain text of a result (clipboard). Monsters of a compendium package (e.g. the German SRD 5.2.1) add the package's
+## attribution: its licence asks for it wherever its content goes.
 static func as_text(result: Dictionary) -> String:
 	var lines := PackedStringArray()
+	var ids: Array = []
 	for g: Dictionary in result.get("groups", []):
 		lines.append("%d × %s (%s, %d XP)" % [int(g["count"]), g["name"], I18n.t("CR %s") % str(g["cr"]), int(g["xp"]) * int(g["count"])])
+		var ref := str(g.get("ref", ""))
+		if EnemyDB.ref_src(ref) == "compendium":
+			ids.append(EnemyDB.ref_id(ref))
 	lines.append(I18n.t("Total: %d XP of %d XP (%s)") % [int(result.get("xp", 0)), int(result.get("budget", 0)), difficulty_label(str(result.get("rating", "")))])
+	var credits := Compendium.credits_for(ids) if not ids.is_empty() else ""
+	if not credits.is_empty():
+		lines.append("")
+		lines.append(credits)
 	return "\n".join(lines)
 
 # ================================================================ dice

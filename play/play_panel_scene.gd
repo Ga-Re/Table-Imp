@@ -34,7 +34,7 @@ func rebuild() -> void:
 	if desc.is_empty():
 		_body.add_child(UI.muted(tr("No read-aloud text. The scene's description and notes are edited in the campaign view."), true))
 	else:
-		_body.add_child(UI.panel(PlayPanel.rich(desc), "Inset"))
+		_body.add_child(UI.panel(PlayPanel.rich(desc, "scenes"), "Inset"))
 	# ---- notes
 	var notes: Array[Dictionary] = Notes.notes_for_scene(str(sc["id"]))
 	_body.add_child(UI.label(tr("NOTES (%d)") % notes.size(), "Small"))
@@ -73,7 +73,7 @@ func _note_row(n: Dictionary) -> Control:
 		if holder.get_child_count() == 0:
 			var full: Dictionary = Notes.get_note(id)
 			var body := str(full.get("body", "")).strip_edges()
-			holder.add_child(UI.panel(PlayPanel.rich(body if not body.is_empty() else tr("*Empty*")), "Inset"))
+			holder.add_child(UI.panel(PlayPanel.rich(body if not body.is_empty() else tr("*Empty*"), "notes"), "Inset"))
 	var head := UI.button(str(n.get("title", tr("Note"))), "chevron-right", Callable(), "Flat")
 	head.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	head.size_flags_horizontal = Control.SIZE_EXPAND_FILL

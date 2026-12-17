@@ -663,7 +663,7 @@ func _on_scene_changed() -> void:
 		var sc := Play.active_scene()
 		_nomap_title.text = str(sc.get("title", tr("Scene")))
 		var md := str(sc.get("description", ""))
-		_nomap_text.text = Markdown.to_bbcode(md) if not md.is_empty() else "[color=#9aa1b0][i]%s[/i][/color]" % tr("No description yet.")
+		_nomap_text.text = TermLinker.markdown_bb(md, {"place": "scenes"}) if not md.is_empty() else "[color=#9aa1b0][i]%s[/i][/color]" % tr("No description yet.")
 	Play.set_view_visible(is_visible_in_tree() and has_map)
 	_sync()
 
@@ -1298,7 +1298,7 @@ func _on_ui_action(kind: String, id: String, _action: String) -> void:
 		var body := str(Notes.get_note(linked).get("body", ""))
 		if not body.is_empty():
 			md = (md + "\n\n---\n\n" if not md.is_empty() else "") + body
-	PlayPanel.show_stat_block(self, str(n.get("title", tr("Note"))), md if not md.is_empty() else tr("*This note is empty.*"))
+	PlayPanel.show_stat_block(self, str(n.get("title", tr("Note"))), md if not md.is_empty() else tr("*This note is empty.*"), "notes")
 
 
 ## levels (wave 7): open the action menu of a token that was put down on stairs ("Go up / down to …").

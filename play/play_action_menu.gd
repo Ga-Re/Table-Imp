@@ -428,11 +428,14 @@ func _build_token() -> void:
 			close()
 			rep_cb.call())
 	_token_asset_rows(t)    # wave 10 (assets): to picture, GM note, flip, edit defaults
-	var md := PlayPanel.stat_block_md(str(t.get("creature_id", "")), "", str(t.get("character_id", "")))
+	# tokens of an encounter without a library creature carry the compendium monster (compendium_id)
+	var md := PlayPanel.stat_block_md(str(t.get("creature_id", "")), str(t.get("compendium_id", "")), str(t.get("character_id", "")))
 	if not md.is_empty():
 		_action(tr("Stat block"), "book-open", func() -> void:
 			close()
-			PlayPanel.show_stat_block(self, str(t.get("name", "")), md))
+			var c := Play.initiative.find_by_token(id)
+			PlayPanel.show_creature(self, str(t.get("name", "")), str(t.get("creature_id", "")), str(t.get("compendium_id", "")),
+				str(t.get("character_id", "")), str(c.get("id", ""))))
 	_action(tr("Remove token"), "trash-2", func() -> void:
 		var name := str(t.get("name", "Token"))
 		close()

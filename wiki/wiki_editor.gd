@@ -55,6 +55,7 @@ func _init() -> void:
 	_panel.insert_text.connect(_append)
 	add_child(_panel)
 	_md = MarkdownEditor.new()
+	_md.term_place = "wiki"
 	_md.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_md.custom_minimum_size.y = UI.s(440)
 	_md.text_changed.connect(func(t: String) -> void:

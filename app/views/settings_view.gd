@@ -33,7 +33,7 @@ var _tiles: Dictionary = {}              # look id -> PanelContainer (a row of t
 var _own_btn: Button
 var _packages_link: Control              # Content: the link to "My packages" (developer mode)
 var _bodies: Dictionary = {}             # tab key -> its VBoxContainer
-var _licenses_rt: RichTextLabel          # About: the licence notes (rebuilt when compendium translation packs change)
+var _licenses_rt: RichTextLabel          # About: the licence notes (rebuilt when compendium packages change)
 
 
 func _ready() -> void:
@@ -393,11 +393,7 @@ func _content(body: VBoxContainer) -> void:
 			_view_title("market"), func() -> void: App.navigate("market", {"tab": "sources"})),
 		_packages_link,
 	], 10), [], "library"))
-	body.add_child(UI.card(tr("Compendium translations"), UI.vbox([
-		UI.toggle(tr("Use translations in the compendium"), CompTranslations.enabled(), func(on: bool) -> void: App.set_setting(CompTranslations.SETTING, on)),
-		UI.muted(tr("Installed translation packs show German names and texts instead of the English ones; numbers and values stay those of the English source. You install the packs in the compendium under Sources → Translations."), true),
-		UI.flow([UI.button(tr("Manage translations …"), "globe", func() -> void: App.navigate("compendium", {"tab": "sources"}))], 8),
-	], 10), [], "globe"))
+	body.add_child(_terms_card())
 	_ff_label = UI.label("")
 	_ff_label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	_ff_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -422,6 +418,24 @@ func _content(body: VBoxContainer) -> void:
 		], 8),
 	], 10), [], "film"))
 	_update_ffmpeg()
+
+## Linked terms: rules, conditions, spells, monsters, items, damage types and weapon masteries of the compendium in texts
+## (TermLinker) – everywhere, and separately in notes, wiki pages and scene texts.
+func _terms_card() -> Control:
+	var notes := UI.toggle(tr("… also in notes, wiki and scenes"), bool(App.get_setting(TermLinker.SETTING_NOTES, true)),
+		func(on: bool) -> void: App.set_setting(TermLinker.SETTING_NOTES, on))
+	notes.name = "TermLinksNotes"
+	notes.disabled = not bool(App.get_setting(TermLinker.SETTING, true))
+	var all := UI.toggle(tr("Link terms in texts"), bool(App.get_setting(TermLinker.SETTING, true)), func(on: bool) -> void:
+		App.set_setting(TermLinker.SETTING, on)
+		notes.disabled = not on)
+	all.name = "TermLinks"
+	return UI.card(tr("Linked terms"), UI.vbox([
+		UI.muted(tr("Rules, conditions, spells, monsters, items, damage types and weapon masteries of your compendium sources are marked in texts (compendium, bestiary, Play, character sheets). Point at one for a short explanation; “Pin” keeps it open, “Open” shows the entry."), true),
+		all,
+		notes,
+		UI.muted(tr("Texts already open show the change when they are shown again."), true),
+	], 8), [], "link")
 
 # ---------------------------------------------------------------- accounts
 
@@ -515,7 +529,7 @@ func _about(body: VBoxContainer) -> void:
 	rt.meta_clicked.connect(func(meta: Variant) -> void: OS.shell_open(str(meta)))
 	_licenses_rt = rt
 	_refresh_licenses()
-	# an installed, updated or removed translation pack changes the notes (its attribution); the view lives all run
+	# an installed, updated or removed compendium package changes the notes (its attribution); the view lives all run
 	if not Compendium.changed.is_connected(_refresh_licenses):
 		Compendium.changed.connect(_refresh_licenses)
 	body.add_child(UI.panel(UI.margin(rt, 12), "Card"))
@@ -693,7 +707,7 @@ func _licenses() -> String:
 		"> This work includes material from the System Reference Document 5.2.1 (“SRD 5.2.1”) by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.",
 		tr("Table Imp is an unofficial, 5E-compatible tool and is not affiliated with Wizards of the Coast."),
 		tr("Assets, maps and sounds from the marketplace are subject to the licenses of their creators; the origin is stored with every library entry."),
-		CompTranslations.about_text(),     # one paragraph per installed compendium translation pack (its attribution)
+		Compendium.about_text(),     # one paragraph per installed compendium package (its full attribution)
 	]).strip_edges()
 
 

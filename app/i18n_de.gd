@@ -354,9 +354,11 @@ const DATA := {
 	"Developer settings": "Entwickler-Einstellungen",
 	"Show developer settings": "Entwickler-Einstellungen anzeigen",
 	"Shows the tools for making your own designs and for publishing packages on GitHub: the Accounts tab, “Own designs”, “My packages” in the marketplace.": "Zeigt die Werkzeuge zum Erstellen eigener Designs und zum Veröffentlichen von Paketen auf GitHub: den Reiter „Konten“, „Eigene Designs“ und „Meine Pakete“ im Marktplatz.",
-	# compendium translations (December 2026)
-	"Compendium translations": "Übersetzungen im Kompendium",
-	"Use translations in the compendium": "Übersetzungen im Kompendium verwenden",
-	"Installed translation packs show German names and texts instead of the English ones; numbers and values stay those of the English source. You install the packs in the compendium under Sources → Translations.": "Installierte Übersetzungspakete zeigen deutsche Namen und Texte statt der englischen; Zahlen und Werte bleiben die der englischen Quelle. Die Pakete installierst du im Kompendium unter Quellen → Übersetzungen.",
-	"Manage translations …": "Übersetzungen verwalten …",
+	# settings: linked terms (December 2026)
+	"Linked terms": "Verlinkte Begriffe",
+	"Update": "Aktualisieren",
+	"Link terms in texts": "Begriffe im Text verlinken",
+	"… also in notes, wiki and scenes": "… auch in Notizen, Wiki und Szenen",
+	"Rules, conditions, spells, monsters, items, damage types and weapon masteries of your compendium sources are marked in texts (compendium, bestiary, Play, character sheets). Point at one for a short explanation; “Pin” keeps it open, “Open” shows the entry.": "Regeln, Zustände, Zauber, Monster, Gegenstände, Schadensarten und Waffenmeisterschaften deiner Kompendium-Quellen werden in Texten hervorgehoben (Kompendium, Bestiarium, Spiel, Charakterbögen). Zeige mit der Maus darauf für eine kurze Erklärung; „Anheften“ hält sie offen, „Öffnen“ zeigt den Eintrag.",
+	"Texts already open show the change when they are shown again.": "Bereits geöffnete Texte zeigen die Änderung, wenn sie neu angezeigt werden.",
 }

@@ -91,15 +91,19 @@ static func title_label(text: String) -> Label:
 	return l
 
 
-## Markdown in a RichTextLabel that grows with its content.
-static func rich(md: String) -> RichTextLabel:
+## Markdown in a RichTextLabel that grows with its content. place: term links of that place ("scenes", "notes",
+## "play" …; TermLinker.enabled_for) – "" = none.
+static func rich(md: String, place: String = "") -> RichTextLabel:
 	var r := RichTextLabel.new()
 	r.bbcode_enabled = true
 	r.fit_content = true
 	r.scroll_active = false
 	r.selection_enabled = true
 	r.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	r.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED    # user text / rules text
 	r.text = Markdown.to_bbcode(md)
+	if not place.is_empty():
+		r.text = TermLinker.linkify_bbcode(r.text, {"place": place})
 	AppLinks.wire(r)
 	return r
 
@@ -214,11 +218,76 @@ static func stat_block_md(creature_id: String, compendium_id: String, character_
 		if not entry.is_empty():
 			var render: Variant = load("res://compendium/compendium_render.gd")
 			if render is GDScript and (render as GDScript).has_method("markdown"):
-				# a translated entry carries its translation pack's attribution (licence requirement)
+				# an entry of a compendium package carries the package's attribution (licence requirement)
 				var foot := str((render as GDScript).call("attribution_md", entry))
 				return str((render as GDScript).call("markdown", entry)) + ("\n\n---\n\n" + foot if not foot.is_empty() else "")
 			return str(entry.get("body_md", entry.get("summary", "")))
 	return ""
+
+
+## The monster of a combatant / token as a stat block entry: the library creature (StatBlockD.from_creature), else the
+## compendium monster (Compendium.get_entry: distances in the campaign's unit, a package's attribution in entry.attr).
+## {} when neither is linked or found.
+static func monster_entry(creature_id: String, compendium_id: String) -> Dictionary:
+	if not creature_id.is_empty():
+		var doc: Dictionary = Library.load_doc(creature_id)
+		if not doc.is_empty():
+			var item: Dictionary = Library.get_item(creature_id)
+			Model.fill(doc, Model.creature(str(item.get("name", ""))))
+			var e := StatBlockD.from_creature(doc)
+			if Store.i(e["data"].get("xp", 0)) <= 0 and not str(e["data"].get("cr", "")).is_empty():
+				e["data"]["xp"] = EnemyDB.cr_xp(str(e["data"]["cr"]))
+			# a creature copied from a compendium package keeps the package's attribution (licence requirement)
+			StatBlockD.set_attr(e, Compendium.creature_attr(doc, item))
+			return e
+	if not compendium_id.is_empty():
+		var entry: Dictionary = Compendium.get_entry(compendium_id)
+		if not entry.is_empty() and str(entry.get("type", "")) == "monster":
+			return entry
+	return {}
+
+
+## The narrow stat block card (layout G) of a monster entry for Play: roll buttons and dice links roll in the dice
+## tray (save links for the targeted tokens, PlaySaves), terms get their hover card, recharge states are kept on the
+## combatant (combatant_id, for this session).
+static func stat_card(entry: Dictionary, combatant_id: String = "") -> StatBlockG:
+	var src := Compendium.get_source(str(entry.get("source", "")))
+	var rc := {}
+	var c: Dictionary = Play.initiative.find(combatant_id) if not combatant_id.is_empty() else {}
+	if c.get("recharge") is Dictionary:
+		rc = (c["recharge"] as Dictionary).duplicate()
+	var o := TermLinker.statblock_opts({"place": "play", "self_id": str(entry.get("id", "")), "system": str(src.get("system", ""))})
+	o.merge({"dice": "signal", "recharge": rc}, true)
+	var g := StatBlockG.create(entry, src, o)
+	g.name = "StatCard"
+	g.dice_requested.connect(func(p: Dictionary) -> void: PlaySaves.handle_meta(DiceText.meta_for(p)))
+	if not combatant_id.is_empty():
+		g.recharge_changed.connect(func(action: String, now_ready: bool) -> void:
+			var cc: Dictionary = Play.initiative.find(combatant_id)
+			if cc.is_empty():
+				return
+			if not (cc.get("recharge") is Dictionary):
+				cc["recharge"] = {}
+			(cc["recharge"] as Dictionary)[action] = now_ready)
+	TermLinker.attach_all(g.text_labels())
+	return g
+
+
+## Stat block of a combatant / token: a monster as the card of layout G (stat_card), a character (or nothing linked)
+## as text (show_stat_block).
+## Returns the dialog.
+static func show_creature(owner: Node, title: String, creature_id: String, compendium_id: String, character_id: String,
+		combatant_id: String = "") -> AcceptDialog:
+	var entry := monster_entry(creature_id, compendium_id) if character_id.is_empty() else {}
+	if entry.is_empty():
+		return show_stat_block(owner, title, stat_block_md(creature_id, compendium_id, character_id))
+	var card := stat_card(entry, combatant_id)
+	var sc := UI.scroll(UI.margin(card, 2))
+	sc.custom_minimum_size = UI.sv(440, 560)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var d := UI.dialog(owner, title, sc, Callable(), I18n.t("Close"), 480, 640)
+	card.link_clicked.connect(func(m: Variant) -> void: AppLinks.handle(d, str(m)))
+	return d
 
 
 static func creature_md(doc: Dictionary) -> String:
@@ -286,14 +355,17 @@ static func link_dice(bb: String, who: String) -> String:
 	return "\n".join(out)
 
 
-## Stat block popup (dialog with scrollable rendered markdown).
-static func show_stat_block(owner: Node, title: String, md: String) -> void:
+## Stat block popup (dialog with scrollable rendered markdown). place: the term links' place ("play"; a map note:
+## "notes"). Returns the dialog.
+static func show_stat_block(owner: Node, title: String, md: String, place: String = "play") -> AcceptDialog:
 	var r := rich(md if not md.is_empty() else I18n.t("*No stat block linked.*"))
 	# playint (wave 7): attacks, damage, saves, abilities are dice links (DiceText) → the dice tray
 	r.text = link_dice(r.text, title)
+	# terms after the dice: dice links are [url]s, terms are never linked inside them
+	r.text = TermLinker.linkify_bbcode(r.text, {"place": place})
 	r.meta_clicked.connect(func(meta: Variant) -> void:
 		if not PlaySaves.handle_meta(meta) and str(meta).begins_with("http"):   # playgap: saves for the targeted tokens
 			OS.shell_open(str(meta)))
 	var sc := UI.scroll(UI.margin(r, 4))
 	sc.custom_minimum_size = UI.sv(520, 480)
-	UI.dialog(owner, title, sc, Callable(), I18n.t("Close"), 560, 520)
+	return UI.dialog(owner, title, sc, Callable(), I18n.t("Close"), 560, 520)
