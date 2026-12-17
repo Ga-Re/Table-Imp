@@ -24,3 +24,6 @@ tests/market_shot_w6.gd*
 tests/market_shot_fix_w6.gd*
 tests/integrate_w6_tour.gd*
 tests/research_*
+
+# internal plans and design notes stay local
+docs/superpowers/
