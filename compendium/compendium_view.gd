@@ -20,6 +20,9 @@ const SIZE_RANK := {"tiny": 1, "small": 2, "medium": 3, "large": 4, "huge": 5, "
 const DE_LOOKUP_URL := "https://www.dnddeutsch.de/tools/json.php?apiv=0.7&o=dict&mi=on&mo=on&sp=on&it=on&misc=on&s="
 const DE_HOME := "https://www.dnddeutsch.de"
 const LABEL_W := 150                 # label column of the custom source form
+## Languages of source content: [English name (catalog key), code]. Other codes show upper-case.
+const CONTENT_LANGUAGES := [["English", "en"], ["German", "de"], ["French", "fr"], ["Spanish", "es"], ["Italian", "it"],
+	["Portuguese", "pt"], ["Dutch", "nl"], ["Polish", "pl"], ["Russian", "ru"], ["Japanese", "ja"], ["Chinese", "zh"]]
 
 # ---- state
 var _mode := "browse"                 # "browse" | "sources"
@@ -1187,6 +1190,25 @@ func _badge(text: String, color: Color = AppTheme.MUTED) -> Control:
 	return p
 
 
+## Language of a source's content (manifest "language", e.g. "en"), shown by name.
+func _language_badge(manifest: Dictionary) -> Control:
+	var code := str(manifest.get("language", "en"))
+	var b := _badge(language_name(code))
+	b.tooltip_text = tr("Language of the content")
+	return b
+
+
+## Name of a language code in the interface language ("en" -> "English", "de-AT" -> "German"); unknown codes upper-case ("EO").
+static func language_name(code: String) -> String:
+	var c := code.strip_edges().to_lower().get_slice("-", 0).get_slice("_", 0)
+	if c.is_empty():
+		c = "en"                          # manifests without "language" are English (the presets' default)
+	for l: Array in CONTENT_LANGUAGES:
+		if str(l[1]) == c:
+			return I18n.t(str(l[0]))
+	return c.to_upper()
+
+
 ## User data / rule content in a Label: never run it through the translation catalog.
 func _plain(c: Control) -> Control:
 	c.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
@@ -1259,7 +1281,8 @@ func _source_card(s: Dictionary) -> Control:
 	var id := str(s["id"])
 	var syncing := bool(s["syncing"])
 	# title + badges wrap, so a long source name never forces the page wider than the window
-	var title_flow := UI.flow([_plain(UI.h3(str(s["name"]))), _badge(Compendium.system_label(str(s["system"])), AppTheme.ACCENT), _badge(str(s["license"]) if not str(s["license"]).is_empty() else tr("License unknown"), _license_color(s))], 8)
+	var title_flow := UI.flow([_plain(UI.h3(str(s["name"]))), _badge(Compendium.system_label(str(s["system"])), AppTheme.ACCENT), _badge(str(s["license"]) if not str(s["license"]).is_empty() else tr("License unknown"), _license_color(s)),
+		_language_badge(s)], 8)
 	title_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var head := UI.hbox([title_flow], 8)
 	var enable := UI.toggle(I18n.t("Enabled##source"), bool(s["enabled"]), func(on: bool) -> void: Compendium.set_source_enabled(id, on))
@@ -1342,6 +1365,7 @@ func _preset_card(p: Dictionary) -> Control:
 		title_flow.add_child(_badge(tr("Experimental"), AppTheme.WARNING))
 	title_flow.add_child(_badge(Compendium.system_label(str(p.get("system", ""))), AppTheme.ACCENT))
 	title_flow.add_child(_badge(str(p.get("license", "")), _license_color(p)))
+	title_flow.add_child(_language_badge(p))
 	var head := UI.hbox([title_flow], 8)
 	var add_btn: Button
 	if bool(p["installed"]):
@@ -1413,6 +1437,13 @@ func _custom_form(prev: Dictionary, holder: Dictionary) -> Control:
 	var root_e := UI.line_edit(tr("optional, e.g. data.items"), str(prev.get("root_path", "")))
 	var entry_url_e := UI.line_edit("https://…/{path}", str(prev.get("entry_url", "")))
 	var system_e := UI.line_edit(tr("e.g. dnd5e-2024, pf2e, my-system"), str(prev.get("system", "dnd5e-2024")))
+	var lang_items: Array = []
+	for l: Array in CONTENT_LANGUAGES:
+		lang_items.append([tr(str(l[0])), l[1]])
+	var prev_lang := str(prev.get("language", "en"))
+	if not CONTENT_LANGUAGES.any(func(l: Array) -> bool: return str(l[1]) == prev_lang):
+		lang_items.append([language_name(prev_lang), prev_lang])
+	var lang_o := UI.option(lang_items, prev_lang)
 	var license_e := UI.line_edit(tr("e.g. CC-BY-4.0, OGL-1.0a, private"), str(prev.get("license", "")))
 	var attr_e := UI.text_edit(str(prev.get("attribution", "")), tr("Notices the license requires (attribution, copyright notice)"), 54)
 	var result := _wrap_label("", "Small")
@@ -1429,7 +1460,8 @@ func _custom_form(prev: Dictionary, holder: Dictionary) -> Control:
 			"name": name_e.text.strip_edges(), "type": str(UI.option_value(type_o)), "url": url_e.text.strip_edges(),
 			"doc": doc_e.text.strip_edges(), "entry_type": str(UI.option_value(entry_o)), "map_preset": str(UI.option_value(preset_o)),
 			"root_path": root_e.text.strip_edges(), "entry_url": entry_url_e.text.strip_edges(),
-			"system": system_e.text.strip_edges(), "license": license_e.text.strip_edges(), "attribution": attr_e.text.strip_edges(),
+			"system": system_e.text.strip_edges(), "language": str(UI.option_value(lang_o)), "license": license_e.text.strip_edges(),
+			"attribution": attr_e.text.strip_edges(),
 		}
 	var hint := _wrap_label("", "Small")
 	var update_rows := func(_i: int = 0) -> void:
@@ -1477,6 +1509,7 @@ func _custom_form(prev: Dictionary, holder: Dictionary) -> Control:
 		hint,
 		rows["url"], rows["doc"], rows["entry"], rows["preset"], rows["root"], rows["entry_url"],
 		UI.form_row(tr("System key"), system_e, LABEL_W),
+		UI.form_row(tr("Content language"), lang_o, LABEL_W),
 		UI.form_row(tr("License"), license_e, LABEL_W),
 		UI.form_row(tr("Attribution"), attr_e, LABEL_W),
 		UI.hbox([test_btn, result], 10),
@@ -1506,7 +1539,7 @@ func _custom_manifest(v: Dictionary) -> Dictionary:
 	var type := str(v.get("type", "json_file"))
 	var m := {
 		"name": str(v.get("name", "")), "system": str(v.get("system", "")) if not str(v.get("system", "")).is_empty() else "custom",
-		"language": "en", "license": str(v.get("license", "")), "attribution": str(v.get("attribution", "")),
+		"language": str(v.get("language", "en")) if not str(v.get("language", "")).is_empty() else "en", "license": str(v.get("license", "")), "attribution": str(v.get("attribution", "")),
 		"type": type, "rate_limit_rps": 4, "refresh_days": 30,
 	}
 	var url := str(v.get("url", ""))

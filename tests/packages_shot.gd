@@ -4,6 +4,7 @@ extends "res://tests/atlas_land_shot.gd"
 
 
 func run() -> void:
+	App.set_setting("developer_mode", true)      # Accounts, "My packages" and "Publish on GitHub" show only then
 	App.set_language("de")
 	App.set_continuous("packages_shot", true)
 	var sz := OS.get_environment("C1_SIZE")

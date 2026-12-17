@@ -138,4 +138,7 @@ const DATA := {
 	"Only web and mail links can be opened.": "Nur Web- und Mail-Links können geöffnet werden.",
 	# package 2: side panel grip
 	"Drag to change the width of the side panel": "Ziehen, um die Breite der Seitenleiste zu ändern",
+	# tag suggestions (December 2026)
+	"Recently used": "Zuletzt benutzt",
+	"Used most": "Am häufigsten benutzt",
 }

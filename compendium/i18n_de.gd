@@ -541,4 +541,16 @@ const DATA := {
 	# wave 5
 	"Open in Enemies": "In Gegner öffnen",
 	"Show this monster in the bestiary (Players & characters → Enemies)": "Dieses Monster im Bestiarium zeigen (Spieler & Charaktere → Gegner)",   # enemiestab-fix (wave 9)
+	# sources: language of the content (December 2026); "English" and "German" are in gen/i18n_de.gd
+	"French": "Französisch",
+	"Spanish": "Spanisch",
+	"Italian": "Italienisch",
+	"Portuguese": "Portugiesisch",
+	"Dutch": "Niederländisch",
+	"Polish": "Polnisch",
+	"Russian": "Russisch",
+	"Japanese": "Japanisch",
+	"Chinese": "Chinesisch",
+	"Language of the content": "Sprache der Inhalte",
+	"Content language": "Sprache der Inhalte",
 }

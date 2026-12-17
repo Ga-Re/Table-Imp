@@ -56,6 +56,8 @@ var _tabs: AppTabs
 var grid_builds := 0
 var _refresh_queued := false
 const TAB_KEYS := ["browse", "downloads", "sources", "packages"]
+## App setting (Settings → About): the "My packages" tab shows only while it is on.
+const DEVELOPER_MODE := "developer_mode"
 var _packages: PkgPage                   # wiki stage 6: "My packages"
 var _browse: Control
 var _downloads: MarketDownloadsPanel
@@ -153,7 +155,7 @@ func open(args: Dictionary) -> void:
 	elif tab == "sources":
 		_go_tab(2)
 	elif tab == "packages":
-		_go_tab(3)
+		_go_tab(3 if not _tabs.is_tab_hidden("packages") else 0)   # hidden without developer mode: Browse instead
 	elif args.has("source_id") or args.has("query") or args.has("category"):
 		_go_tab(0)
 	if args.has("category"):
@@ -229,6 +231,8 @@ func _build() -> void:
 	_tabs.add_tab("sources", tr("Sources"), "database")
 	_tabs.add_tab("packages", tr("My packages"), "package")         # wiki stage 6: .timp packages
 	_tabs.tab_selected.connect(func(_k: String) -> void: _on_tab_changed())
+	_tabs.set_tab_hidden("packages", not bool(App.get_setting(DEVELOPER_MODE, false)))
+	App.setting_changed.connect(_on_setting_changed)
 	var header := UI.header(tr("Marketplace"), [
 		UI.button(tr("Export credits …"), "file-text", _export_credits, "", tr("Save the creators and licenses of all library content as a Markdown file")),
 	], tr("Find and download maps, textures, assets, characters, designs and sounds from your sources."))
@@ -391,6 +395,13 @@ func _update_responsive() -> void:
 static func _left(c: Control) -> Control:
 	c.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	return c
+
+
+## Developer mode (Settings → About) shows or hides "My packages"; hiding it while open shows Browse.
+func _on_setting_changed(key: String) -> void:
+	if key == DEVELOPER_MODE:
+		_tabs.set_tab_hidden("packages", not bool(App.get_setting(DEVELOPER_MODE, false)))
+		_on_tab_changed()
 
 
 func _on_tab_changed() -> void:

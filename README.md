@@ -73,8 +73,9 @@ without it.
 2. `tools/export.sh` builds `build/Table Imp.app`, `tools/export.sh dmg` a `.dmg` (universal binary, ad-hoc signed).
    Or use *Project → Export… → macOS* in the editor.
 
-The app icon is `icon.svg`; after editing it run `tools/godot.sh -s res://tools/make_icon.gd` and the `iconutil` line
-documented in `tools/make_icon.gd`.
+The app icon is `app/icon/icon.png`. For a new picture run `tools/godot.sh -s res://tools/make_icon.gd -- <picture>`
+and the `iconutil` line documented in `tools/make_icon.gd`; it writes the window icon, the boot splash and the macOS
+`icon.icns`.
 
 ## For developers
 

@@ -9,6 +9,10 @@ extends Control
 ##    droppable: bool, draggable: bool, header: bool (small caption row, not selectable),
 ##    badge: int (> 0 = highlighted row: accent icon + count pill, e.g. new notes in the inbox)}
 ##
+## LONG NAMES (label_mode, Settings → Notes & sync): "middle" shortens in the middle ("A2.S2…Taverne": names that share
+## their beginning stay apart), "end" at the end, "wrap" breaks onto as many lines as needed (rows grow). A shortened
+## name shows in full as the row's tooltip.
+##
 ## Drag data understood / produced (plain dictionaries):
 ##   {type = "dmc_notes", ids = [...]}                 notes dragged from NotesList
 ##   {type = "dmc_note_folder", key = <row key>}       a folder row dragged inside the tree
@@ -41,6 +45,11 @@ var _hover := -1
 var _drop := -1
 var _bar: VScrollBar
 var _lines: Dictionary = {}
+var _paras: Dictionary = {}              # key -> TextParagraph (label_mode "wrap")
+var _wrap_h: Dictionary = {}             # key -> row height in "wrap" mode
+var _cut: Dictionary = {}                # key -> true: the label is shown shortened (tooltip shows it in full)
+## "middle" | "end" | "wrap" (see header)
+var label_mode := "middle"
 
 
 func _init() -> void:
@@ -57,7 +66,11 @@ func _init() -> void:
 	add_child(_bar)
 	resized.connect(func() -> void:
 		_lines.clear()
-		_update_bar())
+		_paras.clear()
+		if label_mode == "wrap":
+			_layout()
+		else:
+			_update_bar())
 	mouse_exited.connect(func() -> void:
 		_hover = -1
 		_drop = -1
@@ -75,9 +88,39 @@ func set_nodes(nodes: Array[Dictionary]) -> void:
 		if not parent.is_empty():
 			_has_children[parent] = true
 	_lines.clear()
+	_paras.clear()
+	_cut.clear()
 	_hover = -1
 	_drop = -1
 	_layout()
+
+
+## How long names are shown: "middle" | "end" | "wrap".
+func set_label_mode(mode: String) -> void:
+	var m := mode if mode in ["middle", "end", "wrap"] else "middle"
+	if m == label_mode:
+		return
+	label_mode = m
+	_lines.clear()
+	_paras.clear()
+	_cut.clear()
+	_layout()
+
+
+## Width (pixels) the tree needs to show every row's name in full on one line (scroll bar included).
+func ideal_width() -> float:
+	var font := get_theme_font("font", "Label")
+	var fs := get_theme_font_size("font_size", "Label")
+	var fs_small := get_theme_font_size("font_size", "Small")
+	var best := 0.0
+	for i in _nodes.size():
+		var node := _nodes[i]
+		if node.get("header", false):
+			continue
+		var x := _label_x(i)
+		var name_w := font.get_string_size(str(node["label"]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		best = maxf(best, x + name_w + _count_w(node, font, fs_small) + UI.s(4))
+	return best + _bar.get_combined_minimum_size().x + UI.s(2)
 
 
 func node_count() -> int:
@@ -161,7 +204,79 @@ func content_height() -> float:
 # ================================================================ layout
 
 func _row_h(i: int) -> float:
-	return float(UI.s(HEADER_H if _nodes[i].get("header", false) else ROW_H))
+	if _nodes[i].get("header", false):
+		return float(UI.s(HEADER_H))
+	if label_mode == "wrap":
+		return float(_wrap_h.get(str(_nodes[i]["key"]), UI.s(ROW_H)))
+	return float(UI.s(ROW_H))
+
+
+## x of a row's name (after chevron and icon).
+func _label_x(i: int) -> float:
+	return _chevron_x(i) + UI.s(18) + UI.s(16 + 7)
+
+
+## Width taken by a row's count / "new" pill on the right (0 = none).
+func _count_w(node: Dictionary, font: Font, fs_small: int) -> float:
+	var badge := int(node.get("badge", 0))
+	if badge > 0:
+		return font.get_string_size(tr("%d new") % badge, HORIZONTAL_ALIGNMENT_LEFT, -1, fs_small).x + UI.s(12) + UI.s(8)
+	var count := int(node.get("count", -1))
+	if count >= 0:
+		return font.get_string_size(str(count), HORIZONTAL_ALIGNMENT_LEFT, -1, fs_small).x + UI.s(10)
+	return 0.0
+
+
+## Room for a row's name in a tree of width w.
+func _label_room(i: int, w: float, font: Font, fs_small: int) -> float:
+	return maxf(8.0, w - _label_x(i) - _count_w(_nodes[i], font, fs_small) - UI.s(4))
+
+
+## Content width of the rows ("wrap" always keeps the scroll bar's room so the line breaks do not depend on it).
+func _rows_w() -> float:
+	if label_mode == "wrap":
+		return size.x - _bar.get_combined_minimum_size().x - UI.s(2)
+	return size.x - (_bar.size.x + UI.s(2) if _bar.visible else 0.0)
+
+
+## The paragraph of a row's name in "wrap" mode.
+func _para(i: int, font: Font, fs: int, fs_small: int) -> TextParagraph:
+	var key := str(_nodes[i]["key"])
+	if _paras.has(key):
+		return _paras[key]
+	var tp := TextParagraph.new()
+	tp.add_string(str(_nodes[i]["label"]), font, fs)
+	tp.width = _label_room(i, _rows_w(), font, fs_small)
+	tp.break_flags = TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_GRAPHEME_BOUND | TextServer.BREAK_ADAPTIVE
+	_paras[key] = tp
+	return tp
+
+
+## "A2.S2.Taverne zum Kupferkessel" -> "A2.S2.Tav…pferkessel": as much of the beginning and the end as fits.
+static func middle_ellipsis(text: String, font: Font, fs: int, room: float) -> String:
+	if font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x <= room:
+		return text
+	var lo := 0
+	var hi := text.length() - 1
+	var best := "…"
+	while lo <= hi:
+		var k := (lo + hi) >> 1
+		var head := (k + 1) >> 1
+		var cand := text.left(head).strip_edges(false, true) + "…" + text.right(k - head).strip_edges(true, false)
+		if font.get_string_size(cand, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x <= room:
+			best = cand
+			lo = k + 1
+		else:
+			hi = k - 1
+	return best
+
+
+func _get_tooltip(at_position: Vector2) -> String:
+	var i := _index_at(at_position.y)
+	if i < 0 or _nodes[i].get("header", false):
+		return ""
+	var key := str(_nodes[i]["key"])
+	return str(_nodes[i]["label"]) if _cut.has(key) else ""
 
 
 ## Fraction (0..1) of a row's children that is unfolded right now.
@@ -176,6 +291,14 @@ func _layout() -> void:
 	_y.resize(n)
 	_f.resize(n)
 	var y := 0.0
+	if label_mode == "wrap" and n > 0:
+		_wrap_h.clear()
+		var font := get_theme_font("font", "Label")
+		var fs := get_theme_font_size("font_size", "Label")
+		var fs_small := get_theme_font_size("font_size", "Small")
+		for i in n:
+			if not _nodes[i].get("header", false):
+				_wrap_h[str(_nodes[i]["key"])] = maxf(float(UI.s(ROW_H)), _para(i, font, fs, fs_small).get_size().y + UI.s(10))
 	# pre-order: the fraction of a row = product of the open fractions of its ancestors
 	var frac := {"": 1.0}
 	for i in n:
@@ -395,7 +518,7 @@ func _line(key: String, text: String, font: Font, font_size: int, width: float) 
 func _draw() -> void:
 	if _nodes.is_empty():
 		return
-	var w := size.x - (_bar.size.x + UI.s(2) if _bar.visible else 0.0)
+	var w := _rows_w()
 	var font := get_theme_font("font", "Label")
 	var fs := get_theme_font_size("font_size", "Label")
 	var fs_small := get_theme_font_size("font_size", "Small")
@@ -431,11 +554,11 @@ func _draw() -> void:
 		elif i == _hover:
 			draw_style_box(AppTheme.sb(Color(1, 1, 1, 0.05 * alpha), 6, Color.TRANSPARENT, 0, 0, 0), rect)
 		var x := _chevron_x(i)
-		var cy := y + (rh - UI.s(icon_px)) * 0.5
+		var cy := y + (minf(rh, UI.s(ROW_H)) - UI.s(icon_px)) * 0.5 if label_mode == "wrap" else y + (rh - UI.s(icon_px)) * 0.5
 		if _has_children.has(key):
 			# rotate the chevron with the fold animation
 			var open := _open(key)
-			var center := Vector2(x + UI.s(7), y + rh * 0.5)
+			var center := Vector2(x + UI.s(7), cy + UI.s(icon_px) * 0.5)
 			draw_set_transform(center, open * PI * 0.5, Vector2.ONE)
 			draw_texture(UI.icon("chevron-right", 14, AppTheme.MUTED), Vector2(-UI.s(7), -UI.s(7)), Color(1, 1, 1, alpha))
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
@@ -454,17 +577,32 @@ func _draw() -> void:
 			var bl := _line("%s|b|%d" % [key, badge], tr("%d new") % badge, font, fs_small, 120.0 * UI.scale)
 			var bw := bl.get_line_width() + UI.s(12)
 			var bh := bl.get_size().y + UI.s(2)
-			var br := Rect2(w - UI.s(6) - bw, y + (rh - bh) * 0.5, bw, bh)
+			var br := Rect2(w - UI.s(6) - bw, cy + (UI.s(icon_px) - bh) * 0.5, bw, bh)
 			draw_style_box(AppTheme.sb(Color(AppTheme.ACCENT, alpha), bh * 0.5 / UI.scale, Color.TRANSPARENT, 0, 0, 0), br)
 			bl.draw(ci, Vector2(br.position.x + UI.s(6), br.position.y + UI.s(1)), Color(1, 1, 1, alpha))
 			count_w = bw + UI.s(8)
 		elif count >= 0:
 			var cl := _line("%s|c|%d" % [key, count], str(count), font, fs_small, 80.0 * UI.scale)
 			count_w = cl.get_line_width() + UI.s(10)
-			cl.draw(ci, Vector2(w - UI.s(8) - cl.get_line_width(), y + (rh - cl.get_size().y) * 0.5), Color(AppTheme.FAINT, alpha))
-		var tl := _line(key + "|t", str(node["label"]), font, fs, w - x - count_w - UI.s(4))
+			cl.draw(ci, Vector2(w - UI.s(8) - cl.get_line_width(), cy + (UI.s(icon_px) - cl.get_size().y) * 0.5), Color(AppTheme.FAINT, alpha))
 		var col := AppTheme.ACCENT if is_sel else (AppTheme.TEXT if str(node.get("kind", "")) != "folder" else AppTheme.TEXT.darkened(0.08))
-		tl.draw(ci, Vector2(x, y + (rh - tl.get_size().y) * 0.5), Color(col, alpha))
+		var label := str(node["label"])
+		var room := w - x - count_w - UI.s(4)
+		if label_mode == "wrap":
+			var tp := _para(i, font, fs, fs_small)
+			tp.draw(ci, Vector2(x, y + (rh - tp.get_size().y) * 0.5), Color(col, alpha))
+			_cut.erase(key)
+		else:
+			var sk := key + "|s"
+			if not _lines.has(sk):              # [shown text, shortened?] — measured once per width / label
+				var short := middle_ellipsis(label, font, fs, room) if label_mode == "middle" else label
+				_lines[sk] = [short, short != label or font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > room]
+			var tl := _line(key + "|t", str(_lines[sk][0]), font, fs, room)
+			tl.draw(ci, Vector2(x, y + (rh - tl.get_size().y) * 0.5), Color(col, alpha))
+			if bool(_lines[sk][1]):
+				_cut[key] = true
+			else:
+				_cut.erase(key)
 		i += 1
 	if has_focus():
 		draw_rect(Rect2(0, 0, w, size.y), Color(AppTheme.ACCENT, 0.2), false, 1.0)

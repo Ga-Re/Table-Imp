@@ -89,7 +89,7 @@ func _build() -> void:
 
 	# ---- sidebar
 	var side := UI.vbox([], 2)
-	var brand := UI.hbox([UI.icon_rect("dices", 22, AppTheme.ACCENT)], 10)
+	var brand := UI.hbox([AppIcon.rect(24)], 10)
 	_title_label = UI.label("Table Imp", "H3")
 	# clipped and filling the row: no minimum width, so the sidebar can animate below the width of the title
 	_title_label.clip_text = true
@@ -347,7 +347,7 @@ func _build_welcome() -> void:
 		get_tree().reload_current_scene.call_deferred())
 
 	var card := UI.panel(UI.margin(UI.vbox([
-		UI.hbox([UI.icon_rect("dices", 34, AppTheme.ACCENT), UI.h1(tr("Welcome to Table Imp"))], 14),
+		UI.hbox([AppIcon.rect(40), UI.h1(tr("Welcome to Table Imp"))], 14),
 		UI.muted(tr("Your tool for running in-person games: campaigns, maps, assets, notes and a player display with fog of war."), true),
 		UI.sep(),
 		UI.form_row(tr("Language"), UI.hbox([lang, UI.button(tr("More languages …"), "globe", func() -> void:

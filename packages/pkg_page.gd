@@ -18,6 +18,7 @@ func _init() -> void:
 	_list = UI.vbox([], 8)
 	add_child(UI.scroll(_list))
 	Packages.bus().changed.connect(refresh)
+	App.setting_changed.connect(_on_setting_changed)
 	visibility_changed.connect(func() -> void:
 		if is_visible_in_tree():
 			refresh())
@@ -43,6 +44,11 @@ func refresh() -> void:
 		_list.add_child(_card(p))
 
 
+func _on_setting_changed(key: String) -> void:
+	if key == "developer_mode":
+		refresh()
+
+
 func _built_card(b: Dictionary) -> Control:
 	var title := UI.label(str(b.get("title", "")), "Bold")
 	var sub := UI.muted("%s %s · %s · %s" % [tr("Version"), b.get("version", ""), tr("built %s") % str(b.get("built", "")).left(10), str(b.get("path", "")).get_file()])
@@ -54,6 +60,7 @@ func _built_card(b: Dictionary) -> Control:
 		tr("Same package with the next version number and “What's new”: whoever has it can update"))
 	var publish := UI.button(tr("Publish on GitHub …"), "cloud-upload", func() -> void: PkgPublishDialog.open(self, str(b.get("path", ""))), "",
 		tr("Put this version into a public GitHub repository of yours, so that others can add it to their marketplace"))
+	publish.visible = bool(App.get_setting("developer_mode", false))     # developer mode (Settings → About)
 	var row := UI.hbox([UI.icon_rect("hammer", 20, AppTheme.ACCENT), col, publish, again], 10)
 	return UI.panel(UI.margin(row, 10), "Card")
 

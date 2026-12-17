@@ -7,6 +7,15 @@ extends Control
 const TABS := [["general", "General##settings", "settings"], ["appearance", "Appearance##settings", "palette"], ["table", "Table##settings", "tv"],
 	["devices", "Devices", "cast"], ["notes", "Notes & sync", "refresh-cw"], ["content", "Content##settings", "library"], ["accounts", "Accounts", "key"], ["about", "About", "info"]]
 const SETTING_TAB := "settings_tab"
+## App setting: tools for making own designs and publishing packages on GitHub (Accounts tab, "Own designs",
+## "My packages" in the marketplace, "Publish on GitHub"). Off: hidden only – nothing is deleted or disconnected.
+const DEVELOPER_MODE := "developer_mode"
+## Tabs shown only in developer mode.
+const DEV_TABS := ["accounts"]
+## Appearance: height of the design list, width of the preview, smallest width of the two cards below (logical px).
+const LIST_H := 200.0
+const PREVIEW_W := 330.0
+const SIDE_CARD_W := 400.0
 
 var _ws_label: Label
 var _ff_label: Label
@@ -20,7 +29,9 @@ var _picked_look := ""
 var _big: TextureRect
 var _big_name: Label
 var _apply_btn: Button
-var _tiles: Dictionary = {}              # look id -> PanelContainer
+var _tiles: Dictionary = {}              # look id -> PanelContainer (a row of the design list)
+var _own_btn: Button
+var _packages_link: Control              # Content: the link to "My packages" (developer mode)
 var _bodies: Dictionary = {}             # tab key -> its VBoxContainer
 
 
@@ -32,6 +43,8 @@ func _ready() -> void:
 	for t: Array in TABS:
 		_build_tab(str(t[0]), I18n.t(str(t[1])), str(t[2]))
 	add_child(UI.full_rect(UI.margin(UI.vbox([head, _tabs], 14), AppDesign.view_margin(28))))
+	_apply_developer_mode()
+	App.setting_changed.connect(_on_setting_changed)
 	_show_tab(str(App.get_setting(SETTING_TAB, "general")))
 	_tabs.page_changed.connect(func(key: String) -> void:
 		App.set_setting(SETTING_TAB, key)
@@ -47,8 +60,32 @@ func open(args: Dictionary) -> void:
 		_show_tab(str(args["tab"]))
 
 
+## A tab that is hidden (developer mode off) or unknown opens the first tab instead.
 func _show_tab(key: String) -> void:
+	if not _tabs.keys().has(key) or _tabs.is_page_hidden(key):
+		key = str(TABS[0][0])
 	_tabs.select(key)
+
+
+## true while the developer settings are on (Settings → About).
+static func developer_mode() -> bool:
+	return bool(App.get_setting(DEVELOPER_MODE, false))
+
+
+func _on_setting_changed(key: String) -> void:
+	if key == DEVELOPER_MODE:
+		_apply_developer_mode()
+
+
+## Show or hide what only developers need (hiding the current tab opens the first one).
+func _apply_developer_mode() -> void:
+	var on := developer_mode()
+	for k: String in DEV_TABS:
+		_tabs.set_page_hidden(k, not on)
+	if is_instance_valid(_own_btn):
+		_own_btn.visible = on
+	if is_instance_valid(_packages_link):
+		_packages_link.visible = on
 
 
 func _build_tab(key: String, title: String, icon_name: String) -> void:
@@ -67,6 +104,7 @@ func _build_tab(key: String, title: String, icon_name: String) -> void:
 		"notes":
 			_intro(body, "refresh-cw", tr("Your notes and wiki pages are Markdown files. A sync target keeps a copy elsewhere – a cloud folder you can edit on your phone, a WebDAV server, a GitHub repository, Notion or Joplin – and brings changes back."))
 			body.add_child(UI.panel(UI.margin(SyncPanel.new(), 12), "Card"))
+			_notes_tree(body)
 		"content":
 			_content(body)
 		"accounts":
@@ -74,6 +112,20 @@ func _build_tab(key: String, title: String, icon_name: String) -> void:
 		"about":
 			_about(body)
 	_tabs.add_page(key, title, icon_name, UI.scroll(UI.margin(body, 0, 6, 16)))
+
+
+## Notes view: how long folder names show in the folder tree and how wide the slid-in folders are.
+func _notes_tree(body: VBoxContainer) -> void:
+	var names := UI.option([[tr("Shorten in the middle (“A2.S2…Taverne”)"), "middle"], [tr("Shorten at the end (“A2.S2.Tav…”)"), "end"],
+		[tr("Wrap onto more lines"), "wrap"]], str(App.get_setting("notes_folder_names", "middle")),
+		func(v: Variant) -> void: App.set_setting("notes_folder_names", str(v)))
+	var width := UI.option([[tr("As wide as the longest name (up to 420 px)"), "fit"], [tr("As wide as when pinned"), "docked"]],
+		str(App.get_setting("notes_flyout_width", "fit")), func(v: Variant) -> void: App.set_setting("notes_flyout_width", str(v)))
+	body.add_child(UI.card(tr("Folders in the notes"), UI.vbox([
+		UI.form_row(tr("Long folder names"), names, 200),
+		UI.form_row(tr("Slid-in folders"), width, 200),
+		UI.muted(tr("A shortened name shows in full when you point at it. Drag the right edge of the pinned folders to change their width; a double-click makes them as wide as the longest name. Unpinned (pin button at the bottom of the folders), they slide in over the list when you rest the pointer on the narrow bar."), true),
+	], 10), [], "folder"))
 
 
 ## A short explanation at the top of a tab.
@@ -126,42 +178,57 @@ func _general(body: VBoxContainer) -> void:
 
 func _appearance(body: VBoxContainer) -> void:
 	_intro(body, "palette", tr("A design changes colours, frames, buttons and ornaments of the whole app and of handouts on the player display. Click a design to see it here; “Use this design” switches the app."))
-	var grid := HFlowContainer.new()
-	grid.add_theme_constant_override("h_separation", UI.s(12))
-	grid.add_theme_constant_override("v_separation", UI.s(12))
-	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# left: the designs as a compact list (small picture, name, a check at the one in use) and the buttons below it
+	var list := UI.vbox([], 2)
 	for c: Array in AppLooks.choices():
-		grid.add_child(_tile(str(c[1]), str(c[0])))
+		list.add_child(_tile(str(c[1]), str(c[0])))
+	var list_scroll := UI.scroll(list)
+	list_scroll.custom_minimum_size.y = UI.s(LIST_H)
+	list_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var more_btn := UI.button(tr("More designs …"), "download", func() -> void: PackDialog.open(self, "look", _refresh_appearance), "", tr("Designs from the Table Imp repository: install, update, remove"))
+	_own_btn = UI.button(tr("Own designs"), "folder-open", Callable(), "", tr("Make, change, add and pass on designs"))
+	_own_btn.pressed.connect(_design_menu)
+	_own_btn.visible = developer_mode()
+	var left := UI.vbox([UI.panel(UI.margin(list_scroll, 4), "Inset"), UI.flow([more_btn, _own_btn], 8)], 8)
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.custom_minimum_size.x = UI.s(220)
+	# right: the picked design small, its name and "Use this design"
 	_big = TextureRect.new()
-	_big.custom_minimum_size = UI.sv(DesignPreview.W, DesignPreview.H)
+	_big.custom_minimum_size = UI.sv(PREVIEW_W, PREVIEW_W * DesignPreview.H / DesignPreview.W)
 	_big.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_big.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_big_name = UI.h3("")
+	_big_name = UI.label("", "Bold")
 	_big_name.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	_big_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_big_name.clip_text = true
+	_big_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_apply_btn = UI.primary(tr("Use this design"), "check", func() -> void:
 		if not _picked_look.is_empty() and _picked_look != AppLooks.current:
 			LookChoice.choose_look(self, _picked_look))
-	var own_btn := UI.button(tr("Own designs"), "folder-open", Callable(), "", tr("Make, change, add and pass on designs"))
-	own_btn.pressed.connect(_design_menu)
-	var more_btn := UI.button(tr("More designs …"), "download", func() -> void: PackDialog.open(self, "look", _refresh_appearance), "", tr("Designs from the Table Imp repository: install, update, remove"))
-	var right := UI.vbox([UI.hbox([_big_name, UI.spacer(), more_btn, own_btn, _apply_btn], 8), UI.panel(_big, "Inset")], 8)
-	body.add_child(UI.card(I18n.t("Design##look"), UI.vbox([grid, UI.sep(), right], 12), [], "palette"))
-	var look_rows := UI.vbox([], 10)
+	var right := UI.vbox([UI.panel(_big, "Inset"), UI.hbox([_big_name, _apply_btn], 8)], 8)
+	right.size_flags_horizontal = Control.SIZE_SHRINK_END
+	body.add_child(UI.card(I18n.t("Design##look"), UI.hbox([left, right], 16), [], "palette"))
+	# below: colour and ornament next to the icons (one under the other when the window is too narrow)
+	var look_rows := UI.vbox([], 8)
 	if AppLooks.tintable:
-		look_rows.add_child(UI.form_row(tr("Accent colour"), _accent_row(), 160))
+		look_rows.add_child(UI.form_row(tr("Accent colour"), _accent_row(), 120))
 		look_rows.add_child(UI.muted(tr("The accent colour of buttons, highlights and the graph. It belongs to the design in use."), true))
 	var orn_opt := UI.option(AppDesign.LEVELS.map(func(l: Array) -> Array: return [tr(str(l[0])), l[1]]), AppDesign.level, func(v: Variant) -> void: AppLooks.choose_ornament(str(v)))
 	orn_opt.disabled = AppDesign.parts.is_empty()
 	orn_opt.tooltip_text = tr("The map editor and Play never use more than “Subtle”, so that the map keeps its room")
-	look_rows.add_child(UI.form_row(tr("Ornament"), orn_opt, 160))
+	look_rows.add_child(UI.form_row(tr("Ornament"), orn_opt, 120))
 	look_rows.add_child(UI.muted(tr("How much of the frames and ornaments is drawn. Also changes handouts and waiting screens on the player display."), true))
 	for t: Array in AppLooks.troubles():
 		var l := UI.muted("%s: %s" % [t[0], t[1]], true)
 		l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		l.add_theme_color_override("font_color", AppTheme.WARNING)
 		look_rows.add_child(l)
-	body.add_child(UI.card(tr("Colour and ornament"), look_rows, [], "sparkles"))
-	body.add_child(_icons_card())
+	var colour := UI.card(tr("Colour and ornament"), look_rows, [], "sparkles")
+	var icons := _icons_card()
+	for c: Control in [colour, icons]:
+		c.custom_minimum_size.x = UI.s(SIDE_CARD_W)
+		c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_child(UI.flow([colour, icons], 18))
 	_design_stamp = DesignFolder.stamp(AppLooks.current)
 	_pick(AppLooks.current)
 
@@ -178,32 +245,36 @@ func _icons_card() -> Control:
 			LookChoice.choose_icons(self, str(v), func() -> void:
 				if is_instance_valid(opt):
 					UI.option_select(opt, IconPacks.chosen())))
-	var samples := UI.hbox([], 14)
+	opt.clip_text = true
+	var samples := UI.flow([], 12)
 	for n: String in ["house", "map", "users", "scroll-text", "dices", "swords", "sparkles", "settings", "search", "trash-2", "music", "book-open"]:
 		if UI.has_icon(n):
-			samples.add_child(UI.icon_rect(n, 22, AppTheme.TEXT))
+			samples.add_child(UI.icon_rect(n, 20, AppTheme.TEXT))
 	var more := UI.button(tr("More icon sets …"), "download", func() -> void: PackDialog.open(self, "icons", _refresh_appearance))
 	return UI.card(tr("Icons"), UI.vbox([
-		UI.form_row(tr("Icons"), UI.hbox([opt, more], 8), 160),
-		UI.panel(UI.margin(samples, 10), "Inset"),
+		UI.form_row(tr("Icons"), UI.flow([opt, more], 8), 120),
+		UI.panel(UI.margin(samples, 8), "Inset"),
 		UI.muted(tr("An icon set changes the icons of the whole app. If the design brings its own icons and you choose an icon set, the app asks which one wins."), true),
-	], 10), [], "shapes")
+	], 8), [], "shapes")
 
 
+## One row of the design list: a small picture, the name and a check at the design in use. Click = show it on the right.
 func _tile(look: String, name: String) -> Control:
 	var pic := TextureRect.new()
-	pic.custom_minimum_size = UI.sv(176, 107)
+	pic.custom_minimum_size = UI.sv(40.0, 40.0 * DesignPreview.H / DesignPreview.W)
 	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	pic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	pic.name = "Pic"
 	var l := UI.label(name)
 	l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	l.custom_minimum_size.x = UI.s(176)
-	var mark := UI.icon_rect("check", 14, AppTheme.ACCENT)
+	l.clip_text = true
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var mark := UI.icon_rect("check", 16, AppTheme.ACCENT)
 	mark.visible = look == AppLooks.current
-	var box := UI.vbox([pic, UI.hbox([mark, l], 4)], 6)
-	var p := UI.panel(UI.margin(box, 6), "")
+	mark.tooltip_text = tr("In use")
+	var p := UI.panel(UI.hbox([pic, l, mark], 8), "")
 	p.mouse_filter = Control.MOUSE_FILTER_STOP
 	p.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	p.tooltip_text = name
@@ -215,17 +286,19 @@ func _tile(look: String, name: String) -> Control:
 	return p
 
 
-## Show a design big (without switching to it).
+## Show a design in the preview (without switching to it).
 func _pick(look: String) -> void:
 	_picked_look = look
 	for id: String in _tiles:
-		(_tiles[id] as PanelContainer).add_theme_stylebox_override("panel", AppTheme.frame(AppTheme.SURFACE2 if id != look else AppTheme.SURFACE3, 8,
-			AppTheme.ACCENT if id == look else AppTheme.BORDER, 2 if id == look else 1, 6, 6))
+		var on := id == look
+		(_tiles[id] as PanelContainer).add_theme_stylebox_override("panel", AppTheme.frame(AppTheme.SURFACE3 if on else Color(AppTheme.SURFACE3, 0.0), 6,
+			AppTheme.ACCENT if on else Color.TRANSPARENT, 1 if on else 0, 6, 3))
 	var name := look
 	for c: Array in AppLooks.choices():
 		if str(c[1]) == look:
 			name = str(c[0])
 	_big_name.text = name
+	_big_name.tooltip_text = name
 	_apply_btn.disabled = look == AppLooks.current
 	_apply_btn.text = tr("In use") if look == AppLooks.current else tr("Use this design")
 	if is_inside_tree():
@@ -234,7 +307,6 @@ func _pick(look: String) -> void:
 				_big.texture = t)
 
 
-## The pictures of all designs (drawn once, then cached).
 ## Design or icon packages were installed or removed: the Appearance tab is built again.
 func _refresh_appearance() -> void:
 	if not is_inside_tree() or not _bodies.has("appearance"):
@@ -248,6 +320,7 @@ func _refresh_appearance() -> void:
 	_load_previews()
 
 
+## The pictures of all designs (drawn once, then cached).
 func _load_previews() -> void:
 	for look: String in _tiles:
 		var pic := (_tiles[look] as Node).find_child("Pic", true, false) as TextureRect
@@ -309,13 +382,15 @@ func _table(body: VBoxContainer) -> void:
 
 func _content(body: VBoxContainer) -> void:
 	_intro(body, "library", tr("Where rules, assets and packages come from: compendium sources load rules text, marketplace sources offer maps, tokens and sounds, packages bring monsters, NPCs, worlds and adventures."))
+	_packages_link = _link_row("package", tr("My packages"), tr("Build, import and update packages (.timp)"),
+		_view_title("market"), func() -> void: App.navigate("market", {"tab": "packages"}))
+	_packages_link.visible = developer_mode()
 	body.add_child(UI.card(tr("Sources"), UI.vbox([
 		_link_row("book-open", tr("Compendium sources"), tr("Which rule sources are loaded (e.g. SRD 5.2.1) and their update"),
 			_view_title("compendium"), func() -> void: App.navigate("compendium", {"tab": "sources"})),
 		_link_row("store", tr("Marketplace sources"), tr("Asset shops and feeds, downloads folder and logins"),
 			_view_title("market"), func() -> void: App.navigate("market", {"tab": "sources"})),
-		_link_row("package", tr("My packages"), tr("Build, import and update packages (.timp)"),
-			_view_title("market"), func() -> void: App.navigate("market", {"tab": "packages"})),
+		_packages_link,
 	], 10), [], "library"))
 	_ff_label = UI.label("")
 	_ff_label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
@@ -417,7 +492,7 @@ func _token_way(num: String, title: String, text: String, button: String, url: S
 # ---------------------------------------------------------------- about
 
 func _about(body: VBoxContainer) -> void:
-	var logo := UI.icon_rect("dices", 40, AppTheme.ACCENT)
+	var logo := AppIcon.rect(48)
 	var title := UI.h1("Table Imp")
 	title.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	body.add_child(UI.hbox([logo, UI.vbox([title, UI.muted(tr("Version %s") % App.VERSION)], 2)], 14))
@@ -426,6 +501,7 @@ func _about(body: VBoxContainer) -> void:
 		UI.button(tr("Report a problem"), "external-link", func() -> void: OS.shell_open("https://github.com/Ga-Re/Table-Imp/issues")),
 	], 8))
 	body.add_child(_updates_card())
+	body.add_child(_developer_card())
 	var rt := RichTextLabel.new()
 	rt.bbcode_enabled = true
 	rt.fit_content = true
@@ -483,6 +559,13 @@ func _updates_card() -> Control:
 		status,
 	], 10), [], "download")
 
+
+## Developer settings: one switch that shows the tools for own designs and for publishing packages on GitHub.
+func _developer_card() -> Control:
+	return UI.card(tr("Developer settings"), UI.vbox([
+		UI.toggle(tr("Show developer settings"), developer_mode(), func(on: bool) -> void: App.set_setting(DEVELOPER_MODE, on)),
+		UI.muted(tr("Shows the tools for making your own designs and for publishing packages on GitHub: the Accounts tab, “Own designs”, “My packages” in the marketplace."), true),
+	], 8), [], "wrench")
 
 # ---------------------------------------------------------------- designs
 

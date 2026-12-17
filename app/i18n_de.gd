@@ -167,8 +167,8 @@ const DATA := {
 	"You can change the design and the accent colour later in the settings.": "Design und Akzentfarbe kannst du später in den Einstellungen ändern.",
 	"Players follow the game on their phones (their character, handouts, turn order, dice, world maps, “What we know”); you can run the game from a tablet. Everything stays in your local network: no account, no cloud.": "Die Spieler verfolgen das Spiel auf ihren Telefonen (ihr Charakter, Handouts, Reihenfolge, Würfel, Weltkarten, „Was wir wissen“); du kannst das Spiel vom Tablet aus leiten. Alles bleibt in deinem Heimnetz: kein Konto, keine Cloud.",
 	"Your notes and wiki pages are Markdown files. A sync target keeps a copy elsewhere – a cloud folder you can edit on your phone, a WebDAV server, a GitHub repository, Notion or Joplin – and brings changes back.": "Deine Notizen und Wiki-Seiten sind Markdown-Dateien. Ein Sync-Ziel hält eine Kopie woanders – ein Cloud-Ordner, den du am Telefon bearbeiten kannst, ein WebDAV-Server, ein GitHub-Repository, Notion oder Joplin – und holt Änderungen zurück.",
-	"A design changes colours, frames, buttons and ornaments of the whole app and of handouts on the player display. Click a design to see it here; “Use this design” switches the app.": "Ein Design ändert Farben, Rahmen, Knöpfe und Verzierungen der ganzen App und der Handouts auf der Spieleranzeige. Klicke ein Design an, um es hier zu sehen; „Dieses Design verwenden“ stellt die App um.",
-	"Use this design": "Dieses Design verwenden",
+	"A design changes colours, frames, buttons and ornaments of the whole app and of handouts on the player display. Click a design to see it here; “Use this design” switches the app.": "Ein Design ändert Farben, Rahmen, Knöpfe und Verzierungen der ganzen App und der Handouts auf der Spieleranzeige. Wähle ein Design in der Liste, um es in der Vorschau zu sehen; „Design verwenden“ stellt die App um.",
+	"Use this design": "Design verwenden",
 	"The accent colour of buttons, highlights and the graph. It belongs to the design in use.": "Die Akzentfarbe von Knöpfen, Hervorhebungen und dem Graphen. Sie gehört zum aktuellen Design.",
 	"How much of the frames and ornaments is drawn. Also changes handouts and waiting screens on the player display.": "Wie viel von Rahmen und Verzierungen gezeichnet wird. Ändert auch Handouts und Wartebildschirme auf der Spieleranzeige.",
 	"Colour and ornament": "Farbe und Verzierung",
@@ -340,4 +340,18 @@ const DATA := {
 	"It replaces the installed package of the same name.": "Es ersetzt das installierte Paket mit demselben Namen.",
 	"Install packages only from sources you trust: they change texts or the look of the whole app.": "Installiere Pakete nur aus Quellen, denen du vertraust: Sie ändern Texte oder das Aussehen der ganzen App.",
 	# notice bar (package 1)
+	# notes: folder tree settings (December 2026)
+	"Shorten in the middle (“A2.S2…Taverne”)": "In der Mitte kürzen („A2.S2…Taverne“)",
+	"Shorten at the end (“A2.S2.Tav…”)": "Am Ende kürzen („A2.S2.Tav…“)",
+	"Wrap onto more lines": "In mehrere Zeilen umbrechen",
+	"As wide as the longest name (up to 420 px)": "So breit wie der längste Name (bis 420 px)",
+	"As wide as when pinned": "So breit wie fixiert",
+	"Folders in the notes": "Ordner in den Notizen",
+	"Long folder names": "Lange Ordnernamen",
+	"Slid-in folders": "Ausgefahrene Ordner",
+	"A shortened name shows in full when you point at it. Drag the right edge of the pinned folders to change their width; a double-click makes them as wide as the longest name. Unpinned (pin button at the bottom of the folders), they slide in over the list when you rest the pointer on the narrow bar.": "Ein gekürzter Name erscheint vollständig, wenn du darauf zeigst. Ziehe den rechten Rand der fixierten Ordner, um ihre Breite zu ändern; ein Doppelklick macht sie so breit wie der längste Name. Nicht fixiert (Fixier-Knopf unten in den Ordnern) fahren sie über der Liste aus, wenn der Mauszeiger kurz auf der schmalen Leiste ruht.",
+	# settings: appearance list, developer settings (December 2026)
+	"Developer settings": "Entwickler-Einstellungen",
+	"Show developer settings": "Entwickler-Einstellungen anzeigen",
+	"Shows the tools for making your own designs and for publishing packages on GitHub: the Accounts tab, “Own designs”, “My packages” in the marketplace.": "Zeigt die Werkzeuge zum Erstellen eigener Designs und zum Veröffentlichen von Paketen auf GitHub: den Reiter „Konten“, „Eigene Designs“ und „Meine Pakete“ im Marktplatz.",
 }

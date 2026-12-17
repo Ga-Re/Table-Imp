@@ -194,4 +194,11 @@ const DATA := {
 	"Shown on the player display.": "Wird auf der Spieleranzeige gezeigt.",
 	"The player display is closed – the picture appears as soon as you open it.": "Die Spieleranzeige ist geschlossen – das Bild erscheint, sobald du sie öffnest.",
 	"Note picture": "Notizbild",
+	# folder sidebar: width, pin, slide-in (December 2026)
+	"Drag to change the width – double-click: as wide as the longest name": "Ziehen ändert die Breite – Doppelklick: so breit wie der längste Name",
+	"Pin the folders (they stay open next to the list)": "Ordner fixieren (sie bleiben neben der Liste offen)",
+	"Pin the folders – off: they slide in when you point at the narrow bar": "Ordner fixieren – aus: Sie fahren aus, wenn du auf die schmale Leiste zeigst",
+	# tag filter field, pin at the bottom (December 2026)
+	"Filter by tag …": "Nach Tag filtern …",
+	"Folders are pinned – click: they slide in only when you point at the narrow bar": "Ordner sind fixiert – Klick: Sie fahren nur noch aus, wenn du auf die schmale Leiste zeigst",
 }

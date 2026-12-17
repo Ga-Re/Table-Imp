@@ -14,7 +14,12 @@ const SAVE_DELAY := 0.6
 const SEARCH_DELAY := 0.25
 const PREFS_DELAY := 0.5
 const SIDEBAR_W := 228.0
-const SIDEBAR_AUTO_HIDE_W := 980.0     # below this view width the sidebar collapses by itself
+const SIDEBAR_MIN_W := 180.0           # the sidebar's width can be dragged between these (remembered)
+const SIDEBAR_MAX_W := 480.0
+const FLY_MAX_W := 420.0               # "fit to the longest name" never gets wider than this
+const FLY_OPEN_DELAY := 0.3            # pointer resting on the folder bar before the folders slide in
+const FLY_CLOSE_DELAY := 0.5           # pointer away before they slide out again
+const SIDEBAR_AUTO_HIDE_W := 980.0     # below this view width the sidebar slides in only when needed
 const TAGS_COLLAPSED := 12             # tag chips shown in the sidebar before "show all"
 const SETTINGS_KEY := "notes_view"
 const SPLIT_DEFAULT := {"list": 320.0, "compact": 290.0, "cards": 470.0, "table": 590.0}
@@ -57,9 +62,24 @@ var _f_tags_section: Control
 var _f_tags_more: Button
 var _f_links: Collapsible
 var _tags_expanded := false
-var _filter_pane: Collapsible            # the whole sidebar (folds horizontally)
-var _filter_toggle: Button
-var _filter_user_set := false            # the user toggled the sidebar: stop auto-collapsing
+## SIDEBAR (search, folder tree, filters) – pinned: docked left of the list, its width dragged at the handle; not pinned
+## (or the view is narrow): a narrow bar of symbols, the sidebar slides in OVER the list while the pointer rests on the bar.
+var _sidebar: Control                    # the sidebar panel: in _dock_box (pinned) or in _fly (not pinned)
+var _filter_pane: Collapsible            # pinned sidebar + width handle (folds horizontally)
+var _dock_box: HBoxContainer
+var _side_handle: SideHandle
+var _rail_pane: Collapsible              # the narrow bar of symbols (not pinned)
+var _rail_btns: Dictionary = {}          # "all" | "inbox" | "folder" -> Button
+var _rail_badge: Label
+var _fly: Control                        # holds the sidebar above the list while it is slid in
+var _fly_open := false
+var _fly_tween: Tween
+var _side_tween: Tween
+var _hover_t := 0.0
+var _leave_t := 0.0
+var _narrow := false
+var _filter_toggle: Button               # pin: on = docked, off = slides in
+var _filter_user_set := false            # the user pinned / unpinned: a narrow window no longer overrides it
 var _crumbs: HBoxContainer
 var _crumb_scroll: ScrollContainer
 var _mode_buttons: Dictionary = {}
@@ -89,6 +109,9 @@ var _e_scene: OptionButton
 var _visible_check: CheckBox
 var _tag_flow: HFlowContainer
 var _tag_input: LineEdit
+var _tag_sugg: TagSuggest                # suggestions under the tag field of the editor
+var _f_tag_input: LineEdit               # tag filter: type a tag (with suggestions) instead of looking for its chip
+var _tag_counts: Dictionary = {}         # lower-case tag -> notes, in the current scope (filter suggestions)
 var _banner_inbox: Collapsible
 var _auto_selecting := false
 var _banner_conflict: Collapsible
@@ -124,14 +147,28 @@ func _ready() -> void:
 
 	# The sidebar has a fixed width (folds away); list | editor is a draggable split whose offset
 	# is remembered per display mode.
-	_filter_pane = UI.collapsible(_build_sidebar(), true, false)
+	_sidebar = _build_sidebar()
+	_side_handle = SideHandle.new()
+	_side_handle.tooltip_text = tr("Drag to change the width – double-click: as wide as the longest name")
+	_side_handle.dragged.connect(func(dx: float) -> void: _set_side_w(_side_w() + dx / maxf(1.0, UI.scale), false))
+	_side_handle.released.connect(_save_prefs_soon)
+	_side_handle.fit_requested.connect(func() -> void: _set_side_w(minf(_fit_px() / maxf(1.0, UI.scale), FLY_MAX_W), true))
+	_dock_box = UI.hbox([_sidebar, _side_handle], 0)
+	_filter_pane = UI.collapsible(_dock_box, true, false)
+	_rail_pane = UI.collapsible(_build_rail(), false, false)
 	_split = UI.hsplit(_build_list(), _build_editor(), _split_for(_mode))
 	_split.dragged.connect(func(offset: int) -> void:
 		_split_prefs()[_mode] = float(offset) / maxf(1.0, UI.scale)
 		_save_prefs_soon())
-	var body := UI.hbox([_filter_pane, _split], 6)
+	var body := UI.hbox([_filter_pane, _rail_pane, _split], 6)
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(UI.full_rect(UI.margin(UI.vbox([header, body], 14), AppDesign.view_margin(20))))
+	_fly = Control.new()                         # last child: above the list and the editor
+	_fly.visible = false
+	_fly.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_fly)
+	_tree.set_label_mode(str(App.get_setting("notes_folder_names", "middle")))
+	App.setting_changed.connect(_on_setting_changed)
 
 	Notes.changed.connect(_on_notes_changed)
 	Notes.folders_changed.connect(_on_folders_changed)
@@ -146,6 +183,7 @@ func _ready() -> void:
 	resized.connect(_auto_layout)
 	_apply_mode(false)
 	_auto_layout()
+	_apply_dock(false)
 	_fill_filter_options()
 	_update_sync_ui()
 	_show_editor(false)
@@ -195,7 +233,12 @@ func _build_sidebar() -> Control:
 	_f_tags_more.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_f_tags_more.add_theme_font_size_override("font_size", UI.s(12))
 	_f_tags_more.add_theme_color_override("font_color", AppTheme.MUTED)
-	_f_tags_section = UI.section(tr("Tags"), UI.vbox([_f_tags, _f_tags_more], 4))
+	_f_tag_input = UI.line_edit(tr("Filter by tag …"))
+	_f_tag_input.right_icon = UI.icon("tag", 14, AppTheme.MUTED)
+	_f_tag_input.text_submitted.connect(func(t: String) -> void: _filter_tags_from(t))
+	TagSuggest.attach(_f_tag_input, "notes", func() -> Dictionary: return _tag_counts.duplicate(),
+		func(t: String) -> void: _filter_tags_from(t), func() -> Array: return (_filter["tags"] as Array).duplicate())
+	_f_tags_section = UI.section(tr("Tags"), UI.vbox([_f_tag_input, _f_tags, _f_tags_more], 4))
 	# session / scene only exist inside a campaign: folded away otherwise
 	_f_links = UI.collapsible(UI.vbox([UI.section(tr("Session"), _f_session), UI.section(tr("Scene"), _f_scene)], 10), false)
 	var reset := UI.button(tr("Reset filters"), "rotate-ccw", _reset_filters, "Flat")
@@ -211,19 +254,57 @@ func _build_sidebar() -> Control:
 		_prefs["filters"] = on
 		_save_prefs_soon())
 
-	var box := UI.vbox([_search, _tree, UI.sep(), fold], 8)
+	# pin / unpin at the bottom of the panel – the same place as on the narrow bar
+	_filter_toggle = UI.tool_button("panel-left", "")
+	_filter_toggle.icon = UI.icon("panel-left", 16)
+	_filter_toggle.button_pressed = true
+	_filter_toggle.pressed.connect(func() -> void: _set_pinned(_filter_toggle.button_pressed))
+	_update_pin_tip()
+	var box := UI.vbox([_search, _tree, UI.sep(), fold, UI.hbox([_filter_toggle], 0)], 8)
 	var p := UI.panel(box, "Card")
-	p.custom_minimum_size.x = UI.s(SIDEBAR_W)
+	p.custom_minimum_size.x = UI.s(_side_w())
 	return p
 
 
+func _update_pin_tip() -> void:
+	_filter_toggle.tooltip_text = tr("Folders are pinned – click: they slide in only when you point at the narrow bar") if _filter_toggle.button_pressed \
+		else tr("Pin the folders (they stay open next to the list)")
+
+
+## The narrow bar shown instead of the sidebar while it is not pinned: search, all notes, inbox, the current folder, pin.
+func _build_rail() -> Control:
+	var col := UI.vbox([], 4)
+	var search := _rail_button("search", tr("Search …"), func() -> void: _open_fly(true), false)
+	var all := _rail_button("file-text", tr("All notes"), func() -> void: _select_key("all"), true)
+	var inbox := _rail_button("inbox", tr("Inbox"), func() -> void: _select_key("inbox"), true)
+	var holder := Control.new()                  # the inbox symbol with the count of new notes on it
+	holder.custom_minimum_size = inbox.get_combined_minimum_size()
+	holder.add_child(UI.full_rect(inbox))
+	_rail_badge = UI.label("", "Small")
+	_rail_badge.add_theme_color_override("font_color", AppTheme.ACCENT)
+	_rail_badge.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_rail_badge.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_rail_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.add_child(_rail_badge)
+	var folder := _rail_button("folder", tr("Folders"), func() -> void: _open_fly(), false)
+	_rail_btns = {"all": all, "inbox": inbox, "folder": folder}
+	var pin := _rail_button("panel-left", tr("Pin the folders (they stay open next to the list)"), func() -> void: _set_pinned(true), false)
+	for c: Control in [search, all, holder, folder, UI.spacer(), pin]:
+		col.add_child(c)
+	var p := UI.panel(col, "Card")
+	p.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	return p
+
+
+func _rail_button(icon_name: String, tip: String, on_press: Callable, toggle: bool) -> Button:
+	var b := UI.tool_button(icon_name, tip)
+	b.icon = UI.icon(icon_name, 18)
+	b.toggle_mode = toggle
+	b.pressed.connect(on_press)
+	return b
+
+
 func _build_list() -> Control:
-	_filter_toggle = UI.tool_button("panel-left", tr("Show / hide folders and filters"))
-	_filter_toggle.icon = UI.icon("panel-left", 16)
-	_filter_toggle.button_pressed = true
-	_filter_toggle.pressed.connect(func() -> void:
-		_filter_user_set = true
-		_set_filters_visible(_filter_toggle.button_pressed))
 	_crumbs = UI.hbox([], 0)
 	_crumb_scroll = ScrollContainer.new()
 	_crumb_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
@@ -239,7 +320,7 @@ func _build_list() -> Control:
 		b.pressed.connect(_set_mode.bind(str(def[0])))
 		_mode_buttons[def[0]] = b
 		modes.add_child(b)
-	var row1 := UI.hbox([_filter_toggle, _crumb_scroll], 6)
+	var row1 := UI.hbox([_crumb_scroll], 6)
 
 	_count_label = UI.muted("")
 	_count_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -375,7 +456,11 @@ func _build_editor() -> Control:
 	_tag_input.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_tag_input.custom_minimum_size.x = UI.s(140)
 	_tag_input.text_submitted.connect(func(t: String) -> void: _add_tags(t, true))
-	_tag_input.focus_exited.connect(func() -> void: _add_tags(_tag_input.text, false))
+	_tag_input.focus_exited.connect(func() -> void:
+		if _tag_sugg == null or not _tag_sugg.pointer_over():     # a click on a suggestion takes that one instead
+			_add_tags(_tag_input.text, false))
+	_tag_sugg = TagSuggest.attach(_tag_input, "notes", _all_note_tags, func(t: String) -> void: _add_tags(t, true),
+		func() -> Array: return (_current.get("tags", []) as Array).duplicate() if not _current.is_empty() else [])
 	_tag_flow.add_child(_tag_input)
 	var tag_icon := UI.icon_rect("tags", 15, AppTheme.MUTED)
 	tag_icon.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
@@ -570,16 +655,219 @@ func _update_sort_ui() -> void:
 
 # ================================================================ sidebar visibility
 
-## Collapse the sidebar when the window is too narrow for three panes.
+## A view too narrow for three panes: the sidebar slides in only when needed (unless the user pinned / unpinned it).
 func _auto_layout() -> void:
-	if _filter_pane == null or _filter_user_set:
+	if _filter_pane == null:
 		return
-	_set_filters_visible(size.x <= 0.0 or size.x >= UI.s(SIDEBAR_AUTO_HIDE_W))
+	var narrow := size.x > 0.0 and size.x < UI.s(SIDEBAR_AUTO_HIDE_W)
+	if narrow != _narrow:
+		_narrow = narrow
+		_apply_dock(true)
+	elif _fly_open:
+		_layout_fly()
 
 
-func _set_filters_visible(on: bool) -> void:
-	_filter_pane.expanded = on
-	_filter_toggle.set_pressed_no_signal(on)
+## Pinned: the sidebar sits next to the list. Not pinned: the narrow bar, the sidebar slides in over the list.
+func _docked() -> bool:
+	return bool(_prefs.get("pinned", true)) and (not _narrow or _filter_user_set)
+
+
+func _set_pinned(on: bool) -> void:
+	_filter_user_set = true
+	_prefs["pinned"] = on
+	_save_prefs_soon()
+	_apply_dock(true)
+
+
+func _apply_dock(animate: bool) -> void:
+	var dock := _docked()
+	_filter_toggle.set_pressed_no_signal(dock)
+	_update_pin_tip()
+	set_process(not dock)
+	if dock:
+		_close_fly(false)
+		_put_sidebar(true)
+		_filter_pane.set_expanded(true, animate)
+		_rail_pane.set_expanded(false, animate)
+	else:
+		_filter_pane.set_expanded(false, animate)
+		_rail_pane.set_expanded(true, animate)
+		if animate and is_visible_in_tree() and DisplayServer.get_name() != "headless":
+			await get_tree().create_timer(Collapsible.DURATION + 0.02).timeout     # fold first, then move the panel
+			if _docked():
+				return
+		_put_sidebar(false)
+	_update_rail()
+
+
+## Move the sidebar panel into the dock (pinned) or into the slide-in layer.
+func _put_sidebar(dock: bool) -> void:
+	var target: Node = _dock_box if dock else _fly
+	if _sidebar.get_parent() == target:
+		return
+	_sidebar.reparent(target, false)
+	if dock:
+		_dock_box.move_child(_sidebar, 0)
+	else:
+		_sidebar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+
+## Cmd+F: the search field, sliding the sidebar in if it is not pinned.
+func _show_search() -> void:
+	if _docked():
+		_search.grab_focus()
+		_search.select_all()
+	else:
+		_open_fly(true)
+
+
+func _side_w() -> float:
+	return clampf(float(_prefs.get("side_w", SIDEBAR_W)), SIDEBAR_MIN_W, SIDEBAR_MAX_W)
+
+
+func _set_side_w(w: float, animate: bool) -> void:
+	var v := clampf(w, SIDEBAR_MIN_W, SIDEBAR_MAX_W)
+	_prefs["side_w"] = v
+	if _side_tween != null and _side_tween.is_valid():
+		_side_tween.kill()
+	if animate and is_visible_in_tree() and DisplayServer.get_name() != "headless":
+		_side_tween = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		_side_tween.tween_property(_sidebar, "custom_minimum_size:x", float(UI.s(v)), 0.18)
+	else:
+		_sidebar.custom_minimum_size.x = UI.s(v)
+	if animate:
+		_save_prefs_soon()
+
+
+## Width (pixels) of the sidebar that shows every folder name in full: the tree's need plus the panel around it.
+func _fit_px() -> float:
+	var pad := _sidebar.size.x - _tree.size.x if _tree.size.x > 0.0 and _sidebar.size.x > _tree.size.x else float(UI.s(28))
+	return _tree.ideal_width() + pad
+
+
+## Width of the slid-in sidebar (Settings → Notes & sync): fit to the longest name, or the pinned width.
+func _fly_width() -> float:
+	var pinned := float(UI.s(_side_w()))
+	if str(App.get_setting("notes_flyout_width", "fit")) == "docked":
+		return pinned
+	return clampf(_fit_px(), pinned, float(UI.s(FLY_MAX_W)))
+
+
+func _layout_fly() -> void:
+	var r := _rail_pane.get_global_rect()
+	var origin := get_global_rect().position
+	_fly.size = Vector2(_fly_width(), r.size.y)
+	_fly.position = Vector2(r.end.x - origin.x + UI.s(6), r.position.y - origin.y)
+
+
+func _open_fly(focus_search: bool = false) -> void:
+	if _docked():
+		if focus_search:
+			_show_search()
+		return
+	_hover_t = 0.0
+	_leave_t = 0.0
+	if not _fly_open:
+		_fly_open = true
+		_put_sidebar(false)
+		_layout_fly()
+		var x := _fly.position.x
+		_fly.visible = true
+		if _fly_tween != null and _fly_tween.is_valid():
+			_fly_tween.kill()
+		if is_visible_in_tree() and DisplayServer.get_name() != "headless":
+			_fly.modulate.a = 0.0
+			_fly.position.x = x - UI.s(14)
+			_fly_tween = create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+			_fly_tween.tween_property(_fly, "modulate:a", 1.0, 0.16)
+			_fly_tween.tween_property(_fly, "position:x", x, 0.16)
+		else:
+			_fly.modulate.a = 1.0
+	if focus_search:
+		_search.grab_focus()
+		_search.select_all()
+
+
+func _close_fly(animate: bool = true) -> void:
+	if not _fly_open:
+		return
+	_fly_open = false
+	_hover_t = 0.0
+	_leave_t = 0.0
+	if _fly_tween != null and _fly_tween.is_valid():
+		_fly_tween.kill()
+	if _search.has_focus():
+		_search.release_focus()
+	if animate and is_visible_in_tree() and DisplayServer.get_name() != "headless":
+		_fly_tween = create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+		_fly_tween.tween_property(_fly, "modulate:a", 0.0, 0.12)
+		_fly_tween.tween_property(_fly, "position:x", _fly.position.x - UI.s(14), 0.12)
+		_fly_tween.chain().tween_callback(func() -> void:
+			if not _fly_open:
+				_fly.visible = false)
+	else:
+		_fly.visible = false
+
+
+## Not pinned: slide in after the pointer rested on the bar, slide out after it left bar and sidebar. Kept open while
+## typing a search, dragging notes onto a folder or while a menu / list of the sidebar is open.
+func _process(delta: float) -> void:
+	if _docked() or not is_visible_in_tree():
+		return
+	var m := get_global_mouse_position()
+	var on_rail := _rail_pane.visible and _rail_pane.get_global_rect().has_point(m)
+	if not _fly_open:
+		_hover_t = _hover_t + delta if on_rail else 0.0
+		if _hover_t >= FLY_OPEN_DELAY:
+			_open_fly()
+		return
+	var keep := on_rail or _fly.get_global_rect().grow(UI.s(4)).has_point(m) or _search.has_focus() \
+		or get_viewport().gui_is_dragging() or _popup_open()
+	_leave_t = 0.0 if keep else _leave_t + delta
+	if _leave_t >= FLY_CLOSE_DELAY:
+		_close_fly()
+
+
+## A menu, list or dialog of the view is open (the pointer is over it, not over the sidebar).
+func _popup_open() -> bool:
+	for c in get_children():
+		if c is Window and (c as Window).visible:
+			return true
+	for o: OptionButton in [_f_type, _f_session, _f_scene]:
+		if o != null and o.get_popup().visible:
+			return true
+	return false
+
+
+## The symbols of the narrow bar follow the selection; the inbox shows its new notes.
+func _update_rail() -> void:
+	if _rail_btns.is_empty():
+		return
+	var key := _filter_key()
+	(_rail_btns["all"] as Button).set_pressed_no_signal(key == "all")
+	(_rail_btns["inbox"] as Button).set_pressed_no_signal(key == "inbox")
+	var fresh := NotesSync.inbox_new_count() if NotesSync.has_method("inbox_new_count") else 0
+	_rail_badge.text = str(fresh) if fresh > 0 else ""
+	var folder := _rail_btns["folder"] as Button
+	var label := str(_tree.get_node_data(key).get("label", "")) if _tree.has_node_key(key) else ""
+	folder.tooltip_text = tr("Folders") + ("\n" + label if not label.is_empty() and key != "all" and key != "inbox" else "")
+	folder.icon = UI.icon("folder-open" if key.begins_with("f:") or key.begins_with("s:") else "folder", 18)
+
+
+func _select_key(key: String) -> void:
+	if not _tree.has_node_key(key):
+		return
+	_tree.set_selected(key, true)
+	_on_tree_selected(key)
+
+
+func _on_setting_changed(key: String) -> void:
+	match key:
+		"notes_folder_names":
+			_tree.set_label_mode(str(App.get_setting("notes_folder_names", "middle")))
+		"notes_flyout_width":
+			if _fly_open:
+				_layout_fly()
 
 # ================================================================ navigation
 
@@ -641,6 +929,10 @@ func _input(event: InputEvent) -> void:
 	var e := event as InputEventKey
 	if e == null or not e.pressed or e.echo or not is_visible_in_tree():
 		return
+	if e.keycode == KEY_ESCAPE and _fly_open:
+		_close_fly()
+		get_viewport().set_input_as_handled()
+		return
 	if not (e.meta_pressed or e.ctrl_pressed) or e.alt_pressed:
 		return
 	if e.keycode == KEY_N:
@@ -650,9 +942,7 @@ func _input(event: InputEvent) -> void:
 			_new_note()
 		get_viewport().set_input_as_handled()
 	elif e.keycode == KEY_F and not e.shift_pressed:
-		_set_filters_visible(true)
-		_search.grab_focus()
-		_search.select_all()
+		_show_search()
 		get_viewport().set_input_as_handled()
 
 
@@ -810,6 +1100,11 @@ func _on_tree_selected(key: String) -> void:
 	_fill_filter_options()
 	_refresh_list()
 	_update_breadcrumb()
+	# chosen with the mouse in the slid-in sidebar: it slides out again (arrow keys keep it open)
+	if _fly_open and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		get_tree().create_timer(0.15).timeout.connect(func() -> void:
+			if not _docked():
+				_close_fly())
 
 
 func _on_folders_changed(campaign_id: String) -> void:
@@ -819,6 +1114,7 @@ func _on_folders_changed(campaign_id: String) -> void:
 
 ## Clickable path of the current selection: scope › folder › sub-folder.
 func _update_breadcrumb() -> void:
+	_update_rail()
 	UI.clear(_crumbs)
 	var parts: Array = []                    # [label, tree key]
 	var p := key_parts(_filter_key())
@@ -1340,7 +1636,22 @@ func _n_notes(n: int) -> String:
 	return tr("1 note") if n == 1 else tr("%d notes") % n
 
 
+## Typed into the tag filter: every named tag that exists in the scope becomes an active filter.
+func _filter_tags_from(text: String) -> void:
+	var tags: Array = _filter["tags"]
+	var changed := false
+	for part in text.split(",", false):
+		var key := part.strip_edges().trim_prefix("#").strip_edges().to_lower()
+		if not key.is_empty() and _tag_counts.has(key) and not tags.has(key):
+			tags.append(key)
+			changed = true
+	_f_tag_input.text = ""
+	if changed:
+		_refresh_list()
+
+
 func _rebuild_tag_filter(counts: Dictionary) -> void:
+	_tag_counts = counts.duplicate()
 	var active: Array = _filter["tags"]
 	for t in active:
 		if not counts.has(t):
@@ -1658,6 +1969,7 @@ func _add_tags(text: String, refocus: bool) -> void:
 	_tag_input.text = ""
 	var tags: Array = _current["tags"]
 	var added := false
+	var used: Array = []
 	for part in text.split(",", false):
 		var tag := part.strip_edges().trim_prefix("#").strip_edges()
 		if tag.is_empty():
@@ -1667,13 +1979,40 @@ func _add_tags(text: String, refocus: bool) -> void:
 			if str(t).to_lower() == tag.to_lower():
 				exists = true
 		if not exists:
+			tag = _known_spelling(tag)
 			tags.append(tag)
+			used.append(tag)
 			added = true
 	if added:
+		TagSuggest.remember("notes", used)
 		_rebuild_tags()
 		_mark_dirty()
 		if refocus:
 			_tag_input.grab_focus.call_deferred()
+
+
+## Every tag of the notes with the number of notes using it (first spelling wins).
+func _all_note_tags() -> Dictionary:
+	var out := {}
+	var spelled := {}
+	for e in Notes.list_notes():
+		for t in e.get("tags", []):
+			var tag := str(t).strip_edges()
+			if tag.is_empty():
+				continue
+			var low := tag.to_lower()
+			if not spelled.has(low):
+				spelled[low] = tag
+			out[spelled[low]] = int(out.get(spelled[low], 0)) + 1
+	return out
+
+
+## A new tag takes the spelling it already has on other notes ("Taverne", not "taverne").
+func _known_spelling(tag: String) -> String:
+	for t: String in _all_note_tags():
+		if t.to_lower() == tag.to_lower():
+			return t
+	return tag
 
 
 func _update_banners() -> void:
@@ -2233,3 +2572,47 @@ func _update_sync_ui() -> void:
 	_update_subtitle(Notes.list_notes().size())
 	if not _current.is_empty():
 		_update_banners()
+
+
+## The handle on the right edge of the pinned sidebar: drag = width, double-click = as wide as the longest name.
+class SideHandle:
+	extends Control
+	signal dragged(dx: float)
+	signal released
+	signal fit_requested
+	var _down := false
+	var _over := false
+
+	func _init() -> void:
+		custom_minimum_size.x = UI.s(6)
+		size_flags_vertical = Control.SIZE_EXPAND_FILL
+		mouse_filter = Control.MOUSE_FILTER_STOP
+		mouse_default_cursor_shape = Control.CURSOR_HSIZE
+		mouse_entered.connect(func() -> void:
+			_over = true
+			queue_redraw())
+		mouse_exited.connect(func() -> void:
+			_over = false
+			queue_redraw())
+
+	func _gui_input(event: InputEvent) -> void:
+		var mb := event as InputEventMouseButton
+		if mb != null and mb.button_index == MOUSE_BUTTON_LEFT:
+			if mb.pressed and mb.double_click:
+				_down = false
+				fit_requested.emit()
+			elif mb.pressed:
+				_down = true
+			elif _down:
+				_down = false
+				released.emit()
+			queue_redraw()
+			accept_event()
+		elif event is InputEventMouseMotion and _down:
+			dragged.emit((event as InputEventMouseMotion).relative.x)
+			accept_event()
+
+	func _draw() -> void:
+		if _over or _down:
+			var x := size.x * 0.5
+			draw_line(Vector2(x, UI.s(8)), Vector2(x, size.y - UI.s(8)), Color(AppTheme.ACCENT, 0.7 if _down else 0.45), maxf(1.0, UI.s(2)))
