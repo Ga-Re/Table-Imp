@@ -81,6 +81,11 @@ func _fields() -> Array[String]:
 				out.append(str(f))
 	else:
 		out = ALL.duplicate()
+	# a template without the subclass field (free sheets) still shows a subclass the character has
+	if "class" in out and not ("subclass" in out):
+		var sub: Variant = H.eff(session, "subclass_text")
+		if sub != null and not str(sub).strip_edges().is_empty():
+			out.insert(out.find("class") + 1, "subclass")
 	return out
 
 

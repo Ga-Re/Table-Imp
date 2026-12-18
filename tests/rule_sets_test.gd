@@ -106,7 +106,7 @@ func test_refused() -> void:
 	check(not RuleSets.is_installed("broken"), "nothing installed")
 	var newer := fixture(MINI24)
 	newer["id"] = "future"
-	newer["format_version"] = 2
+	newer["format_version"] = RulesSchema.FORMAT_VERSION + 1
 	var r2 := RuleSets.install_data(newer)
 	check(not bool(r2["ok"]) and str(r2["error"]).contains("newer"), "newer format refused (%s)" % str(r2["error"]))
 	var r3 := RuleSets.install_file(scratch_file("notjson.json", "{ this is not json"))

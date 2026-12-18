@@ -118,4 +118,6 @@ func build(box: VBoxContainer, _before: Dictionary, _after: Dictionary) -> void:
 	lv.name = "Level"
 	box.add_child(UI.form_row(I18n.t("Start level"), lv))
 	if start_level() > 1:
-		box.add_child(UI.muted(I18n.t("Levels 2 to %d are added one by one after the first level, each with its hit points and choices.") % start_level(), true))
+		var later := I18n.t("Level 2 is added after the first level, with its hit points and choices.") if start_level() == 2 \
+			else I18n.t("Levels 2 to %d are added one by one after the first level, each with its hit points and choices.") % start_level()
+		box.add_child(UI.muted(later, true))

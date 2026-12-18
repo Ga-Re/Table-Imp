@@ -40,7 +40,7 @@ static func build(character_id: String, kind: String = "compact", opts: Dictiona
 	var full := kind != "compact"
 	var rules := str(sh.get("rules", ""))
 	var snap := {"v": VERSION, "rev": Store.i(sh.get("rev", 0)), "id": character_id, "name": str(doc.get("name", "")),
-		"line": _line(doc), "rules": rules, "template": s.template.id if s.template != null else str(sh.get("template", "")),
+		"line": line(doc), "rules": rules, "template": s.template.id if s.template != null else str(sh.get("template", "")),
 		"can_tick": can_tick, "sections": [], "attribution": RuleSets.attribution(rules) if not rules.is_empty() else ""}
 	var ctx := {"s": s, "doc": doc, "d": d, "sh": sh, "tick": can_tick, "full": full, "cid": s.campaign_id()}
 	var secs: Array = []
@@ -506,14 +506,23 @@ static func _senses(c: Dictionary) -> Dictionary:
 
 # ================================================================ helpers
 
-static func _line(doc: Dictionary) -> String:
+## "Species · Class 5 (Subclass) · Background" from the flat names (the sheet's projection); empty parts are left out.
+static func line(doc: Dictionary) -> String:
 	var parts := PackedStringArray()
-	for k: String in ["species"]:
-		if not str(doc.get(k, "")).strip_edges().is_empty():
-			parts.append(str(doc[k]).strip_edges())
+	var species := str(doc.get("species", "")).strip_edges()
+	if not species.is_empty():
+		parts.append(species)
 	var cls := str(doc.get("class_name", "")).strip_edges()
 	if not cls.is_empty():
-		parts.append(cls if RegEx.create_from_string("\\d").search(cls) != null else "%s %d" % [cls, Store.i(doc.get("level", 1), 1)])
+		cls = cls if RegEx.create_from_string("\\d").search(cls) != null else "%s %d" % [cls, Store.i(doc.get("level", 1), 1)]
+	var sub := str(doc.get("subclass", "")).strip_edges()
+	if not sub.is_empty():
+		cls = "%s (%s)" % [cls, sub] if not cls.is_empty() else sub
+	if not cls.is_empty():
+		parts.append(cls)
+	var bg := str(doc.get("background", "")).strip_edges()
+	if not bg.is_empty():
+		parts.append(bg)
 	return " · ".join(parts)
 
 

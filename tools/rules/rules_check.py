@@ -16,7 +16,7 @@ import re
 import sys
 
 FORMAT = "table-imp-rules"
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
 MAX_BYTES = 2 * 1024 * 1024
 LIMITS = {"classes": 64, "subclasses": 256, "features": 2000, "species": 128, "backgrounds": 256, "feats": 512,
 	"spells": 1000, "magic_items": 1500, "gear": 1000}
@@ -29,6 +29,13 @@ PROF_KINDS = ("skill", "save", "armor", "weapon", "tool", "language")
 CHOOSE_KINDS = ("skill", "save", "armor", "weapon", "tool", "language", "expertise", "feat", "spell", "ability", "feature", "damage")
 WHEN_GATES = ("armor", "no_armor", "no_shield", "shield", "no_heavy_armor", "this_worn", "one_handed_melee", "ranged")
 RESETS = ("short", "short_one", "long")
+# optional keys of option lists (RulesSchema.CHOICE_REPLACE / KNOWN_FILTERS): a choice point that may be swapped on a
+# level-up, and the "known cantrip" filter of a prerequisite or of a spell choice that only targets a known spell
+CHOICE_REPLACE = ("level_up",)
+KNOWN_FILTERS = ("damage", "attack")
+# spell damage scaling: cantrip (more dice at character levels 5/11/17), slot (higher slots), beams (a cantrip that makes
+# more separate attacks at 5/11/17, each with the base dice: Eldritch Blast)
+DAMAGE_SCALES = ("cantrip", "slot", "beams")
 FLAGS = ("ignore_armor_str",)
 HALF_PROF_TARGETS = ("checks_unproficient", "skills_unproficient")
 SWAP_MODES = ("level_up_one", "long_rest_one", "long_rest_any", "never")
@@ -166,6 +173,16 @@ class Checker:
 				if not isinstance(e.get("n"), int) or e.get("n") < 1:
 					self.err(w, "choose needs n >= 1")
 				self.from_ok(e.get("from"), w)
+				if "group" in e and (not isinstance(e["group"], str) or not e["group"]):
+					self.err(w, "choose group must be a text")
+				if "replace" in e and e["replace"] not in CHOICE_REPLACE:
+					self.err(w, "choose replace must be one of %s" % ", ".join(CHOICE_REPLACE))
+				if "grant" in e and not isinstance(e["grant"], bool):
+					self.err(w, "choose grant must be true or false")
+				if "known" in e and e["known"] not in KNOWN_FILTERS:
+					self.err(w, "choose known must be one of %s" % ", ".join(KNOWN_FILTERS))
+				if "range_min" in e and (not isinstance(e["range_min"], int) or isinstance(e["range_min"], bool) or e["range_min"] < 0):
+					self.err(w, "choose range_min must be a whole number of feet (0 or more)")
 			elif op == "expertise":
 				if not isinstance(e.get("key"), str):
 					self.err(w, "expertise needs key")
@@ -253,6 +270,40 @@ class Checker:
 					self.err(w, "rest_grant what/on")
 			elif op == "note":
 				self.text_ok(e.get("text"), w)
+				if "spell_mod" in e:
+					sm = e["spell_mod"]
+					if not isinstance(sm, dict) or not isinstance(sm.get("ref"), str) or not sm.get("ref"):
+						self.err(w, "spell_mod needs a ref")
+					else:
+						r = sm["ref"]
+						if not r.startswith("choice:") and r not in self.d.get("spells", {}):
+							self.err(w, "spell_mod: unknown spell %r" % (r,))
+						for k in sm:
+							if k not in ("ref", "damage"):
+								self.err(w, "spell_mod: unknown key %r" % (k,))
+						if "damage" in sm:
+							self.value_spec(sm["damage"], w, item)
+
+	def prereq(self, pre, where: str) -> None:
+		"""The prerequisite of an option feature: {level, feature, spell, cantrip} (RulesSchema.prereq_errors)."""
+		if not isinstance(pre, dict):
+			self.err(where, "prereq must be an object")
+			return
+		for k, v in pre.items():
+			if k == "level":
+				if not isinstance(v, int) or isinstance(v, bool) or v < 1 or v > 20:
+					self.err(where, "prereq level must be 1..20")
+			elif k == "feature":
+				if v not in self.d.get("features", {}):
+					self.err(where, "prereq: unknown feature %r" % (v,))
+			elif k == "spell":
+				if v not in self.d.get("spells", {}):
+					self.err(where, "prereq: unknown spell %r" % (v,))
+			elif k == "cantrip":
+				if v not in KNOWN_FILTERS:
+					self.err(where, "prereq cantrip must be one of %s" % ", ".join(KNOWN_FILTERS))
+			else:
+				self.err(where, "prereq: unknown key %r" % (k,))
 
 	# -- tables --------------------------------------------------------------------------------
 
@@ -404,6 +455,10 @@ class Checker:
 							self.err(w, "unknown spell %r" % (r,))
 		for fs, f in features.items():
 			self.effects(f.get("effects", []), "features." + fs)
+			if "prereq" in f:
+				self.prereq(f["prereq"], "features.%s.prereq" % fs)
+			if "repeatable" in f and not isinstance(f["repeatable"], bool):
+				self.err("features." + fs, "repeatable must be true or false")
 		for sp, s in (d.get("species") or {}).items():
 			w = "species." + sp
 			self.effects(s.get("effects", []), w)
@@ -454,8 +509,10 @@ class Checker:
 				if c not in self.classes:
 					self.err("spells." + sp, "unknown class %r" % (c,))
 			dmg = s.get("damage")
-			if dmg is not None and dmg.get("scale") not in ("cantrip", "slot"):
+			if dmg is not None and dmg.get("scale") not in DAMAGE_SCALES:
 				self.err("spells." + sp, "damage scale")
+			if "range_ft" in s and (not isinstance(s["range_ft"], int) or isinstance(s["range_ft"], bool) or s["range_ft"] < 0):
+				self.err("spells." + sp, "range_ft must be a whole number of feet (0 or more)")
 		return self.errors
 
 

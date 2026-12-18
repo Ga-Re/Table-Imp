@@ -78,23 +78,30 @@ static func show_card(meta: String, at: Vector2, win: Window = null) -> TermCard
 	_card.mouse_entered.connect(TermHover._stop_hide)
 	_card.mouse_exited.connect(TermHover.schedule_hide)
 	host.add_child(_card)
-	_card.position = at + Vector2(UI.s(12), UI.s(18))
-	_place.call_deferred(_card, at)
+	_place(_card, at)
+	# the card hugs its content (TermCard._shrink): placed again whenever its size changes
+	var c := _card
+	_card.resized.connect(func() -> void: TermHover._place(c, at))
 	return _card
 
 
-## Keep the card inside the window: left of the pointer near the right edge, above it near the bottom.
+## Keep the card inside the window: left of the pointer near the right edge, above it near the bottom, and never past
+## an edge.
 static func _place(c: TermCard, at: Vector2) -> void:
 	if not is_instance_valid(c) or not c.is_inside_tree():
 		return
 	var sz := c.get_combined_minimum_size()
-	c.size = sz
+	if c.size != sz:
+		c.size = sz
 	var vp := c.get_viewport_rect().size
+	var m := float(UI.s(8))
 	var p := at + Vector2(UI.s(12), UI.s(18))
-	if p.x + sz.x > vp.x - UI.s(8):
-		p.x = maxf(UI.s(8), at.x - sz.x - UI.s(12))
-	if p.y + sz.y > vp.y - UI.s(8):
-		p.y = maxf(UI.s(8), at.y - sz.y - UI.s(8))
+	if p.x + sz.x > vp.x - m:
+		p.x = at.x - sz.x - UI.s(12)
+	if p.y + sz.y > vp.y - m:
+		p.y = at.y - sz.y - m
+	p.x = clampf(p.x, m, maxf(m, vp.x - sz.x - m))
+	p.y = clampf(p.y, m, maxf(m, vp.y - sz.y - m))
 	c.position = p
 
 

@@ -90,7 +90,7 @@ func _ints(v: Variant) -> Array:
 
 func test_header() -> void:
 	eq(data.get("format"), "table-imp-rules", "format")
-	eq(int(data.get("format_version", 0)), 1, "format_version")
+	eq(int(data.get("format_version", 0)), 2, "format_version")
 	eq(data.get("id"), "dnd5e-2014", "id")
 	eq(data.get("edition"), "2014", "edition")
 	eq(data.get("system"), "dnd5e-2014", "system")
@@ -461,7 +461,12 @@ func test_spells() -> void:
 			check(_table("classes").has(str(c)), "spell %s: class %s exists" % [s, c])
 		var d: Variant = (spells[s] as Dictionary).get("damage")
 		if d is Dictionary:
-			eq((d as Dictionary).get("scale"), "cantrip" if int(spells[s].get("level", 0)) == 0 else "slot", "spell %s damage scale" % s)
+			var want := "slot"
+			if int(spells[s].get("level", 0)) == 0:
+				want = "beams" if str(s) == "eldritch-blast" else "cantrip"     # Eldritch Blast fires more beams, not more dice
+			eq((d as Dictionary).get("scale"), want, "spell %s damage scale" % s)
+	eq(int((spells.get("chill-touch", {}) as Dictionary).get("range_ft", -1)), 120, "2014 Chill Touch: 120 feet")
+	eq(int((spells.get("shocking-grasp", {}) as Dictionary).get("range_ft", -1)), 0, "Shocking Grasp: Touch is 0 feet")
 
 
 func test_magic_items() -> void:

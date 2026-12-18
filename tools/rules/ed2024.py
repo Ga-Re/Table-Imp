@@ -7,7 +7,9 @@ Inputs:
   (level, school, classes, ritual, concentration, save), item cost/weight, magic item attunement/rarity/variants,
   the '### Stufe N: <Name>' feature headings;
 - tools/rules/curated-2024.json: effects, choice points, equipment options, swap modes, species, backgrounds,
-  feats, magic item effects, German names missing elsewhere and documented data fixes.
+  feats, magic item effects, German names missing elsewhere and documented data fixes;
+- tools/rules/options-2024.json: the option lists the German package has no texts for (Eldritch Invocations,
+  Metamagic) with their own English and German short texts, prerequisites and the class columns that count them.
 
 Every value the sheet computes is expressed with effects (design 2.5) whose values are value specs, never
 formula strings. Features without a sheet number carry a short `note`.
@@ -16,6 +18,7 @@ formula strings. Features without a sheet number carry a short `note`.
 from __future__ import annotations
 
 import copy
+import os
 import re
 
 OUT_FILE = "rules-dnd5e-2024.json"
@@ -33,7 +36,7 @@ TOOLING_LINE = ("Data compiled with the help of the 5e-bits 5e-database project 
 INDEX_ENTRY = {
 	"title": "5E 2024 rules (SRD 5.2.1)",
 	"names": {"en": "5E 2024 rules (SRD 5.2.1)", "de": "5E-2024-Regeln (SRD 5.2.1)"},
-	"type": "rules_data", "id": "dnd5e-2024", "system": "dnd5e-2024", "edition": "2024", "version": "1.0.0",
+	"type": "rules_data", "id": "dnd5e-2024", "system": "dnd5e-2024", "edition": "2024", "version": "1.1.0",
 	"download": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/rules-dnd5e-2024.json",
 	"license": "CC-BY-4.0", "license_url": "https://creativecommons.org/licenses/by/4.0/legalcode",
 	"attribution": SRD_LINE,
@@ -60,6 +63,9 @@ class Builder:
 		self.out: dict = {}
 		self.features: dict = {}
 		self.fixes: list = list(self.cur.get("fixes", []))
+		self.opts: dict = ctx.fw.read_json(os.path.join(ctx.tools_dir, "options-2024.json"))
+		for cls, cols in self.opts.get("columns", {}).items():
+			self.cur["classes"][cls].setdefault("columns_extra", {}).update(copy.deepcopy(cols))
 
 	# -- helpers -----------------------------------------------------------------------------------
 
@@ -192,6 +198,9 @@ class Builder:
 					dtype = fw.slugify(str(d["damage_types"]).split(",")[0])
 			if dice and dtype:
 				s["damage"] = {"dice": dice.replace(" ", ""), "type": dtype, "scale": "cantrip" if lvl == 0 else "slot"}
+			rf = fw.range_ft(src.get("range") or d.get("range"))
+			if rf is not None:
+				s["range_ft"] = rf
 			patch = self.cur.get("spell_patch", {}).get(slug)
 			if patch:
 				s.update(copy.deepcopy(patch))
@@ -652,6 +661,10 @@ class Builder:
 				lists["%s_spells" % cls] = lst
 		lists["magical_secrets"] = sorted(s for s, x in sp.items() if set(x["classes"]) & {"bard", "cleric", "druid", "wizard"})
 		lists["magic_initiate_spells"] = sorted(s for s, x in sp.items() if x["level"] <= 1 and set(x["classes"]) & {"cleric", "druid", "wizard"})
+		lists["all_cantrips"] = sorted(s for s, x in sp.items() if x["classes"] and x["level"] == 0)
+		lists["ritual_spells_1"] = sorted(s for s, x in sp.items() if x["classes"] and x["level"] == 1 and x["ritual"])
+		for lid, vals in self.opts.get("lists", {}).items():
+			lists[lid] = list(vals)
 		lists["damage_types"] = sorted(self.out["core"]["names"]["damage"])
 		lists["holy_symbols"] = sorted(s for s, g in self.out["gear"].items() if g.get("variant_of") == "holy-symbol")
 		lists["druidic_foci"] = sorted(s for s, g in self.out["gear"].items() if g.get("variant_of") == "druidic-focus")
@@ -672,11 +685,58 @@ class Builder:
 		app resolves it through the parent's '### Stufe N: <Name>' heading."""
 		for pid, p in sorted(self.features.items()):
 			for e in p.get("effects", []):
-				if e.get("op") == "choose" and e.get("kind") == "feature" and isinstance(e.get("from"), list):
-					for oid in e["from"]:
+				frm = e.get("from")
+				if isinstance(frm, str):
+					frm = self.out["lists"].get(frm)
+				if e.get("op") == "choose" and e.get("kind") == "feature" and isinstance(frm, list):
+					for oid in frm:
 						o = self.features.get(oid)
-						if o is not None and o.get("kind") == "option":
+						if o is not None and o.get("kind") == "option" and "option_of" not in o:
 							o["option_of"] = pid
+		for fid, f in sorted(self.features.items()):
+			if f.get("kind") == "option" and "option_of" not in f:
+				self.warn("option feature %s is offered by no choice" % fid)
+
+	def add_options(self) -> None:
+		"""The option lists of options-2024.json: one option feature per entry (kind "option", no compendium text_ref – the
+		German package has no texts for them, so the short texts travel in their `note`), and per group one choice point
+		for each class level at which the group's class column grows (id <group>:<level>, n = the increase)."""
+		for oid, o in sorted(self.opts.get("options", {}).items()):
+			if oid in self.features:
+				self.warn("option %s already exists" % oid)
+			feat = copy.deepcopy(o)
+			feat["name"] = self.fw.name(feat.pop("en"), feat.pop("de"))
+			feat["kind"] = "option"
+			self.features[oid] = feat
+			for k in ("feature",):
+				ref = (feat.get("prereq") or {}).get(k)
+				if ref and ref not in self.opts["options"] and ref not in self.features:
+					self.warn("option %s: unknown prerequisite feature %s" % (oid, ref))
+		for lid, vals in self.opts.get("lists", {}).items():
+			for v in vals:
+				if v not in self.features:
+					self.warn("list %s: unknown option %s" % (lid, v))
+		for fid, g in sorted(self.opts.get("groups", {}).items()):
+			f = self.features.get(fid)
+			cls = self.out["classes"].get(g["class"], {})
+			col = cls.get("columns", {}).get(g["column"])
+			if f is None or not col:
+				self.warn("option group %s: feature or column %s.%s missing" % (fid, g["class"], g["column"]))
+				continue
+			effects = [e for e in f.get("effects", []) if e.get("op") != "choose"]
+			prev, total = 0, 0
+			for lv, v in enumerate(col, 1):
+				if int(v) > prev:
+					e = {"op": "choose", "id": "%s:%d" % (g["group"], lv), "kind": "feature", "n": int(v) - prev, "level": lv,
+						"from": g["from"], "group": g["group"]}
+					if g.get("replace"):
+						e["replace"] = g["replace"]
+					effects.append(e)
+					total += int(v) - prev
+				prev = int(v)
+			if total != int(col[-1]):
+				self.warn("option group %s: %d choices, the column ends at %s" % (fid, total, col[-1]))
+			f["effects"] = effects
 
 	def check_refs(self) -> None:
 		"""Cross-checks the generator can do better than the schema: German names and headings."""
@@ -741,6 +801,7 @@ class Builder:
 			feat = copy.deepcopy(f)
 			feat["name"] = self.fw.name(feat.pop("en"), feat.pop("de"))
 			self.features[fid] = feat
+		self.add_options()
 		self.out["features"] = self.features
 		self.expand_list_refs()
 		self.link_options()

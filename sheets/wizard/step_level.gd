@@ -8,13 +8,15 @@ extends WizardStep
 ##   pages show and edit parts of it. Refusals of add_level are shown on the page they belong to (by issue code).
 ##
 ## Values: class, hp_how (avg | roll | max), hp_roll, subclass, mode (asi | feat), asi ({ability: n}), feat, "choice:<id>",
-## spells_add ([add_spell args]), spells_remove ([{ref, class}]).
+## spells_add ([add_spell args]), spells_remove ([{ref, class}]), "replace:<group>" ({id, old, new}: one option of an option
+## list with replace "level_up" – Eldritch Invocations, 2024 Metamagic – swapped with this level of its class).
 
 const PARTS: Array[String] = ["all", "class", "hp", "features", "asi", "spells"]
 ## Issue code -> page of the level-up assistant.
 const CODE_PART := {"mc_prereq": "class", "unknown_ref": "class", "hp_roll_out_of_range": "hp", "hp_max_not_allowed": "hp",
 	"subclass_level": "features", "subclass_wrong_class": "features", "choice_invalid": "features", "asi_not_at_level": "asi",
 	"feat_prereq": "asi", "feat_repeat": "asi", "ability_over_max": "asi", "spell_not_on_list": "spells", "spell_level_too_high": "spells",
+	"option_prereq": "features", "option_repeat": "features",
 	"too_many_prepared": "spells", "too_many_cantrips": "spells", "too_many_known": "spells", "swap_not_allowed": "spells"}
 const HP_LABELS := {"avg": "Average", "roll": "Roll", "max": "Maximum (house rule)"}
 
@@ -139,8 +141,8 @@ func hit_die() -> int:
 	return Store.i(rs.klass(cls()).get("hd", 8), 8) if rs != null and not cls().is_empty() else 8
 
 
-## The CharBuild.add_level arguments of the plan.
-func args() -> Dictionary:
+## The CharBuild.add_level arguments of the plan (no_swap: without the option replacements).
+func args(no_swap: bool = false) -> Dictionary:
 	var a := {"class": cls(), "hp_how": hp_how() if not hp_how().is_empty() else "avg", "hp_roll": Store.i(values.get("hp_roll", 0)),
 		"house": wiz.house}
 	if subclass_due() and not str(values.get("subclass", "")).is_empty():
@@ -152,6 +154,17 @@ func args() -> Dictionary:
 		elif values.get("asi") is Dictionary and not (values["asi"] as Dictionary).is_empty():
 			a["asi"] = values["asi"]
 	var ch := StepChoices.chosen(values)
+	for k: Variant in values:
+		if str(k).begins_with("replace:") and values[k] is Dictionary and not no_swap:
+			var r: Dictionary = values[k]
+			var pid := str(r.get("id", ""))
+			if pid.is_empty() or str(r.get("old", "")).is_empty() or str(r.get("new", "")).is_empty():
+				continue
+			var now: Array = (ch.get(pid, RuleEffects.chosen(CharCalc.sheet_of(pre()), pid)) as Array).duplicate()
+			var at := now.find(str(r["old"]))
+			if at >= 0:
+				now[at] = str(r["new"])
+				ch[pid] = now
 	if not ch.is_empty():
 		a["choices"] = ch
 	var add: Array = values.get("spells_add", []) if values.get("spells_add") is Array else []
@@ -188,6 +201,9 @@ func set_value(key: String, v: Variant) -> bool:
 				values.erase(k)
 	if key == "hp_how" and str(v) != "roll":
 		values.erase("hp_roll")
+	if str(key).begins_with("replace:") and not (v is Dictionary and not str((v as Dictionary).get("old", "")).is_empty()):
+		values.erase(key)
+		return true
 	values[key] = v
 	return not (key == "hp_roll" and part == "hp")
 
@@ -288,6 +304,11 @@ func validate(_before: Dictionary, _after: Dictionary) -> Array[String]:
 				out.append(I18n.t("Increase one ability by 2 or two abilities by 1."))
 	if part in ["all", "features", "asi"]:
 		out.append_array(StepChoices.missing(wiz, after, choice_filter()))
+	if part == "features":
+		for g: Dictionary in replace_groups():
+			var r: Variant = values.get("replace:" + str(g["group"]))
+			if r is Dictionary and not str((r as Dictionary).get("old", "")).is_empty() and str((r as Dictionary).get("new", "")).is_empty():
+				out.append(I18n.t("Choose what replaces %s.") % wiz.name_of("feature", str(r["old"])))
 	return out
 
 # ================================================================ pages
@@ -314,6 +335,7 @@ func build(box: VBoxContainer, _before: Dictionary, _after: Dictionary) -> void:
 			_features_list(box, rs)
 			_subclass_form(box, rs)
 			StepChoices.add_forms(box, self, pre(), post(), choice_filter())
+			_replace_form(box)
 		"asi":
 			_asi_form(box, rs)
 			StepChoices.add_forms(box, self, pre(), post(), choice_filter())
@@ -517,6 +539,155 @@ func _features_list(box: VBoxContainer, rs: RuleSet) -> void:
 			row.add_child(WizardSteps.text(TermLinker.first_paragraph(md, 420)))
 		col.add_child(row)
 	box.add_child(WizardSteps.group(I18n.t("New features"), col))
+
+
+# ---------------------------------------------------------------- option replacement (level-up)
+
+## Option lists of the leveled class that allow one replacement per level (choose replace "level_up") and already hold
+## chosen options: [{group, label, points: [choice ids], chosen: [[value, choice id]]}] (level-up assistant only). An
+## option that another option the character has (or takes with this level) needs as its prerequisite cannot be replaced
+## (Pact of the Blade while Thirsting Blade needs it).
+func replace_groups() -> Array:
+	var out: Array = []
+	if level_no != 0 or wiz.rules() == null or cls().is_empty():
+		return out
+	var sheet := CharCalc.sheet_of(pre())
+	var dpre := wiz.derive(pre())
+	var needed := needed_options(wiz.derive(no_swap_doc()))
+	var by: Dictionary = {}
+	var order: Array = []
+	for c: Variant in dpre.get("choices", []):
+		var cp: Dictionary = c
+		if str(cp.get("replace", "")) != "level_up" or str(cp.get("class", "")) != cls() or str(cp.get("kind", "")) != "feature":
+			continue
+		var g := str(cp.get("group", cp["id"]))
+		if not by.has(g):
+			by[g] = {"group": g, "label": "", "points": [], "chosen": []}
+			order.append(g)
+		(by[g]["points"] as Array).append(str(cp["id"]))
+		for v: Variant in RuleEffects.chosen(sheet, str(cp["id"])):
+			if not needed.has(str(v)):
+				(by[g]["chosen"] as Array).append([str(v), str(cp["id"])])
+	for o: Dictionary in _feature_labels(dpre):
+		if by.has(str(o["group"])) and str(by[str(o["group"])]["label"]).is_empty():
+			by[str(o["group"])]["label"] = str(o["label"])
+	for g2: Variant in order:
+		if not (by[g2]["chosen"] as Array).is_empty():
+			if str(by[g2]["label"]).is_empty():
+				by[g2]["label"] = RuleSet.pretty(str(g2))
+			out.append(by[g2])
+	return out
+
+
+## {group, label} of the features that own option lists (their name labels the replacement).
+func _feature_labels(d: Dictionary) -> Array:
+	var out: Array = []
+	for f: Variant in d.get("features", []):
+		if not (f is Dictionary):
+			continue
+		for e: Variant in wiz.rules().feature(str((f as Dictionary).get("id", ""))).get("effects", []):
+			if e is Dictionary and str((e as Dictionary).get("op", "")) == "choose" and (e as Dictionary).has("group"):
+				out.append({"group": str(e["group"]), "label": str(f.get("name", ""))})
+				break
+	return out
+
+
+## The draft with this level but without the option replacements (CharBuild.add_level of args(true)).
+func no_swap_doc() -> Dictionary:
+	var rs := wiz.rules()
+	if rs == null or cls().is_empty():
+		return pre()
+	var r := CharBuild.apply_raw(pre(), rs, "add_level", args(true))
+	return r["doc"] if bool(r.get("ok", false)) else pre()
+
+
+## Option refs that a chosen option of the derive `d` needs as its prerequisite (prereq.feature), except by itself.
+func needed_options(d: Dictionary) -> Dictionary:
+	var out := {}
+	var rs := wiz.rules()
+	if rs == null:
+		return out
+	for o: Variant in d.get("options", []):
+		if not (o is Dictionary):
+			continue
+		var pre_d: Variant = rs.feature(str((o as Dictionary).get("ref", ""))).get("prereq", {})
+		var need := str((pre_d as Dictionary).get("feature", "")) if pre_d is Dictionary else ""
+		if not need.is_empty() and need != str(o.get("ref", "")):
+			out[need] = true
+	return out
+
+
+## The options that may replace `old` (chosen in choice point pid), judged on the draft with this level and WITHOUT old:
+## prerequisites met (an option that needs old is not offered), not taken elsewhere or already in the same choice point
+## (unless repeatable), not old.
+func replace_candidates(pid: String, old: String) -> Array:
+	var rs := wiz.rules()
+	var doc := no_swap_doc().duplicate(true)
+	var sh := CharCalc.sheet_of(doc)
+	var rest := RuleEffects.chosen(sh, pid).duplicate()
+	var at := rest.find(old)
+	if at >= 0:
+		rest.remove_at(at)
+		if sh.get("choices") is Dictionary:
+			if rest.is_empty():
+				(sh["choices"] as Dictionary).erase(pid)
+			else:
+				sh["choices"][pid] = rest
+	var d := wiz.derive(doc)
+	var universe: Array = []
+	var group := ""
+	for c: Variant in d.get("choices", []):
+		if str((c as Dictionary).get("id", "")) == pid:
+			group = str((c as Dictionary).get("group", pid))
+	for c2: Variant in d.get("choices", []):
+		var cp: Dictionary = c2
+		if str(cp.get("group", cp["id"])) != group:
+			continue
+		for v: Variant in cp.get("from", []):
+			if not v in universe:
+				universe.append(str(v))
+		for b: Variant in cp.get("blocked", []):
+			if b is Dictionary and not str(b["value"]) in universe:
+				universe.append(str(b["value"]))
+	var ctx := CharValidate.option_context(doc, rs, d, d.get("options", []), CharCalc.class_levels(doc))
+	var out: Array = []
+	for v2: String in universe:
+		if v2 == old:
+			continue
+		if v2 in rest and not bool(rs.feature(v2).get("repeatable", false)):
+			continue          # already in this choice point: taking it again would lose a slot
+		if bool(CharValidate.option_allowed(ctx, v2, {"id": pid, "class": cls()})["ok"]):
+			out.append(v2)
+	out.sort_custom(func(a: Variant, b: Variant) -> bool: return wiz.name_of("feature", str(a)).naturalnocasecmp_to(wiz.name_of("feature", str(b))) < 0)
+	return out
+
+
+func _replace_form(box: VBoxContainer) -> void:
+	for g: Dictionary in replace_groups():
+		var key := "replace:" + str(g["group"])
+		var r: Dictionary = values.get(key, {}) if values.get(key) is Dictionary else {}
+		var old := str(r.get("old", ""))
+		var items: Array = [[I18n.t("(none)"), ""]]
+		for pair: Array in g["chosen"]:
+			items.append([wiz.name_of("feature", str(pair[0])), "%s|%s" % [pair[1], pair[0]]])
+		var o1 := UI.option(items, "%s|%s" % [str(r.get("id", "")), old] if not old.is_empty() else "", func(v: Variant) -> void:
+			var sv := str(v)
+			wiz.set_step_value(id, key, {} if sv.is_empty() else {"id": sv.get_slice("|", 0), "old": sv.get_slice("|", 1), "new": ""}))
+		o1.name = "ReplaceOld_" + str(g["group"]).replace(":", "_")
+		o1.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		var row := UI.hbox([o1], 8)
+		if not old.is_empty():
+			var items2: Array = [[I18n.t("(choose)"), ""]]
+			for c: Variant in replace_candidates(str(r.get("id", "")), old):
+				items2.append([wiz.name_of("feature", str(c)), str(c)])
+			var o2 := UI.option(items2, str(r.get("new", "")), func(v: Variant) -> void:
+				wiz.set_step_value(id, key, {"id": str(r.get("id", "")), "old": old, "new": str(v)}))
+			o2.name = "ReplaceNew_" + str(g["group"]).replace(":", "_")
+			o2.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+			row.add_child(UI.label("→"))
+			row.add_child(o2)
+		box.add_child(WizardSteps.group(I18n.t("Replace one: %s") % str(g["label"]), row,
+			I18n.t("With this level you may swap one of these options for another one whose prerequisites you meet.")))
 
 
 # ---------------------------------------------------------------- spells (level-up)

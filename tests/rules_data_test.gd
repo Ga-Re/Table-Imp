@@ -88,7 +88,7 @@ func _de(entry: Variant) -> String:
 
 func test_header() -> void:
 	eq(data.get("format"), "table-imp-rules", "format")
-	eq(int(data.get("format_version", 0)), 1, "format_version")
+	eq(int(data.get("format_version", 0)), 2, "format_version")
 	eq(data.get("id"), "dnd5e-2024", "id")
 	eq(data.get("system"), "dnd5e-2024", "system")
 	eq(data.get("edition"), "2024", "edition")

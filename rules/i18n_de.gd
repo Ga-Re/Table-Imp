@@ -64,6 +64,10 @@ const DATA := {
 	"Not on your list": "nicht auf deiner Liste",
 	"Level too high": "Grad zu hoch",
 	"Already taken": "Bereits gewählt",
+	# prerequisites of options (CharValidate.option_allowed)
+	"%s level %d": "%s ab Stufe %d",
+	"a %s cantrip that deals damage": "ein Schaden verursachender Zaubertrick (%s)",
+	"a %s cantrip with an attack roll": "ein Zaubertrick mit Angriffswurf (%s)",
 	# rules packages (RuleSets)
 	"This rules package needs a newer Table Imp.": "Dieses Regelpaket braucht eine neuere Version von Table Imp.",
 	"The rules package is invalid: %s": "Das Regelpaket ist ungültig: %s",
@@ -72,4 +76,6 @@ const DATA := {
 	"The file is not valid JSON.": "Die Datei ist kein gültiges JSON.",
 	"The downloaded package is not the rules package %s.": "Das heruntergeladene Paket ist nicht das Regelpaket %s.",
 	"**Rules package “%s”**": "**Regelpaket „%s“**",
+	"The rules package is not a JSON object.": "Das Regelpaket ist kein JSON-Objekt.",
+	"This is not a Table Imp rules package (format).": "Das ist kein Regelpaket von Table Imp (Format).",
 }

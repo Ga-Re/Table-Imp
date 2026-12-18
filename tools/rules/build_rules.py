@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generator for the official Table Imp rules packages (format "table-imp-rules", format_version 1).
+"""Generator for the official Table Imp rules packages (format "table-imp-rules", format_version 2).
 
 Run with an isolated interpreter from the repository root (or anywhere):
 
@@ -34,7 +34,7 @@ PACK_DIR = os.path.join(ROOT, "official-packages")
 INDEX_FILE = os.path.join(PACK_DIR, "index.json")
 GERMAN_PACKAGE = os.path.join(PACK_DIR, "compendium-de-srd521-source.json")
 FORMAT = "table-imp-rules"
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
 
 
 # ------------------------------------------------------------------------------------------------
@@ -114,6 +114,21 @@ def weight_lb(text):
 		return num(float(m.group(1).replace(",", ".")))
 	except ValueError:
 		return 0
+
+
+def range_ft(text):
+	"""Spell range text -> feet for the rules data ('120 feet' -> 120, 'Touch' / 'Self …' -> 0, '1 mile' -> 5280);
+	None for ranges without a distance (Sight, Special, Unlimited)."""
+	t = str(text or "").strip().lower()
+	if t.startswith("self") or t.startswith("touch"):
+		return 0
+	m = re.match(r"^(\d+)\s*(feet|foot|ft)\b", t)
+	if m:
+		return int(m.group(1))
+	m = re.match(r"^(\d+)\s*miles?\b", t)
+	if m:
+		return int(m.group(1)) * 5280
+	return None
 
 
 def num(v):
@@ -354,6 +369,9 @@ def index() -> int:
 		else:
 			for k, v in template.items():
 				found.setdefault(k, v)
+			if found.get("version") != template["version"]:
+				found["version"] = template["version"]  # the edition module's INDEX_ENTRY carries the package version
+				changed = True
 		if found.get("size") != size or found.get("sha256") != sha:
 			found["size"] = size
 			found["sha256"] = sha

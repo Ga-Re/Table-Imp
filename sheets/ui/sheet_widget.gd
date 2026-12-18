@@ -18,6 +18,14 @@ var place := "edit"
 var _stale := false
 
 
+## Texts here are translated where they are made (I18n.t); Godot's automatic translation stays off below this node, so
+## names (rules data, user text) and the English fallback of a "Key##context" are never translated a second time (with an
+## outdated language package "Save##short" fell back to "Save" and showed the Save button's translation).
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_ENTER_TREE and auto_translate_mode != Node.AUTO_TRANSLATE_MODE_DISABLED:
+		auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+
+
 ## Store the inputs, build and fill the widget. Returns self for chaining.
 func setup(p_session: SheetSession, p_params: Dictionary = {}, p_place: String = "edit") -> SheetWidget:
 	session = p_session

@@ -115,6 +115,8 @@ func _row(a: Dictionary, cols: Array[String]) -> Control:
 		det.append(I18n.t("Mastery: %s") % m if bool(a.get("mastery_on", false)) else I18n.t("Mastery: %s (not chosen)") % m)
 	if kind in ["melee", "ranged"] and not bool(a.get("prof", true)):
 		det.append(I18n.t("not proficient"))
+	if int(a.get("beams", 1)) > 1:
+		det.append(I18n.t("%d beams, each rolls its own attack and damage") % int(a["beams"]))
 	if "notes" in cols and not str(a.get("notes", "")).is_empty():
 		det.append(str(a["notes"]))
 	var dl := SheetGearUI.detail(" · ".join(det))

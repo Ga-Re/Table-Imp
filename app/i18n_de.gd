@@ -34,6 +34,16 @@ const DATA := {
 	"The folder will be created.": "Der Ordner wird neu angelegt.",
 	"Please enter a complete folder path.": "Bitte gib einen vollständigen Ordnerpfad an.",
 	"This folder could not be created. Please choose another location.": "Dieser Ordner konnte nicht angelegt werden. Bitte wähle einen anderen Ort.",
+	# first start: rules package for the character sheets (FirstRules)
+	"Rules for character sheets": "Regelwerk für Charakterbögen",
+	"The rules helper of the character sheets (choices, values, level-up) works with a rules package. Which one should be downloaded after the start? New characters use it.": "Die Regelhilfe der Charakterbögen (Auswahl, Werte, Stufenaufstieg) arbeitet mit einem Regelpaket. Welches soll nach dem Start heruntergeladen werden? Neue Charaktere verwenden es.",
+	"Both##rules": "Beide",
+	"Material from the System Reference Document 5.2.1 by Wizards of the Coast LLC, licensed under CC BY 4.0.": "Inhalte aus dem System Reference Document 5.2.1 von Wizards of the Coast LLC, lizenziert unter CC BY 4.0.",
+	"Material from the System Reference Document 5.1 by Wizards of the Coast LLC, licensed under CC BY 4.0.": "Inhalte aus dem System Reference Document 5.1 von Wizards of the Coast LLC, lizenziert unter CC BY 4.0.",
+	"The compendium (spells, monsters, rules texts) is set up separately on the Compendium page.": "Das Kompendium (Zauber, Monster, Regeltexte) richtest du separat auf der Seite „Kompendium“ ein.",
+	"The rules packages could not be found (no internet connection?). They are skipped now.": "Die Regelpakete wurden nicht gefunden (keine Internetverbindung?). Sie werden jetzt übersprungen.",
+	"You can install rules packages later in Settings → Content.": "Regelpakete kannst du später unter Einstellungen → Inhalte installieren.",
+	"The rules package “%s” could not be downloaded: there is no internet connection or it is not offered.": "Das Regelpaket „%s“ konnte nicht heruntergeladen werden: Es besteht keine Internetverbindung, oder es wird nicht angeboten.",
 	# settings
 	"Version %s": "Version %s",
 	"Show in Finder": "Im Finder zeigen",

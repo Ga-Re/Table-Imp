@@ -11,21 +11,29 @@ signal open_pressed(meta: String)
 signal close_pressed(meta: String)
 
 const WIDTH := 360.0
-## Pinned cards with a longer text show it in a scrolling box of this height.
-const PINNED_TEXT_CHARS := 280
+## The text of a card hugs its content up to this height; a longer text scrolls (pinned cards stay small so several
+## fit the window). The window can make it smaller still: the whole card always fits its height.
+const TEXT_MAX_PX := 320.0
 const PINNED_TEXT_PX := 150.0
 
 var meta := ""
 var mode := "hover"
 var info: Dictionary = {}
 var _body: RichTextLabel = null
+var _title: Label = null
+var _shrink_queued := false
 
 
 static func build(link: String, card_mode: String = "hover") -> TermCard:
+	return from_info(TermLinker.describe(link), link, card_mode)
+
+
+## The card of a TermLinker.describe() result.
+static func from_info(card_info: Dictionary, link: String = "", card_mode: String = "hover") -> TermCard:
 	var c := TermCard.new()
 	c.meta = link
 	c.mode = card_mode
-	c.info = TermLinker.describe(link)
+	c.info = card_info
 	c._build()
 	return c
 
@@ -55,6 +63,7 @@ func _build() -> void:
 	var title := _label(str(info.get("title", "")) if exists else I18n.t("Not found"), AppTheme.TEXT, 0, "H3")
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_title = title
 	var titles := UI.vbox([kl, title], 0)
 	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	titles.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -83,11 +92,6 @@ func _build() -> void:
 		_body.custom_minimum_size.x = UI.s(WIDTH - 32)
 		_body.mouse_filter = Control.MOUSE_FILTER_PASS
 		_body.text = Markdown.to_bbcode(str(info["text_md"]), {"images": "off"})
-		if mode == "pinned" and str(info["text_md"]).length() > PINNED_TEXT_CHARS:
-			# a pinned card stays small: its text scrolls (several pinned cards fit the window)
-			_body.fit_content = false
-			_body.scroll_active = true
-			_body.custom_minimum_size.y = UI.s(PINNED_TEXT_PX)
 		_body.add_theme_color_override("default_color", AppTheme.TEXT.lerp(AppTheme.MUTED, 0.25))
 		box.add_child(UI.margin(_body, 14, 16, 10))
 	# footer: licence + buttons
@@ -122,6 +126,92 @@ func _build() -> void:
 func _ready() -> void:
 	if _body != null:
 		MarkdownEditor.ensure_styles(_body)
+	# A tooltip window takes the card's minimum size right after adding it – before any container has laid it out – and
+	# only ever grows. So the sizes are made right here, not after the first layout:
+	_fit_title()
+	_fit_text()
+	minimum_size_changed.connect(_queue_shrink)
+	_queue_shrink()
+
+
+## The title wraps (autowrap), and a wrapping label measures its height at its current width. Before the first layout
+## that width is ~0: every letter on a line of its own and a card several times its height. The title gets the width it
+## will have in the header instead.
+func _fit_title() -> void:
+	if _title == null:
+		return
+	var titles := _title.get_parent() as Control
+	var row := titles.get_parent() as Control if titles != null else null
+	var head := row.get_parent() as Control if row != null else null
+	if row == null or head == null:
+		return
+	var inner := float(UI.s(WIDTH)) - get_theme_stylebox("panel").get_minimum_size().x \
+		- head.get_theme_stylebox("panel").get_minimum_size().x
+	var others := row.get_combined_minimum_size().x - titles.get_combined_minimum_size().x
+	var w := maxf(float(UI.s(80)), inner - others)
+	_title.custom_minimum_size.x = w
+	_title.size = Vector2(w, _title.size.y)        # measured at this width from now on, not after the first layout
+	_title.update_minimum_size()
+
+
+## The text hugs its content up to the highest it may be (text_max_height); a longer text scrolls.
+func _fit_text() -> void:
+	if _body == null:
+		return
+	_body.fit_content = true
+	_body.scroll_active = false
+	_body.custom_minimum_size.y = 0
+	_body.size = Vector2(maxf(_body.size.x, _body.custom_minimum_size.x), _body.size.y)
+	var full := float(_body.get_content_height())
+	var cap := text_max_height()
+	if full > cap:
+		_body.fit_content = false
+		_body.scroll_active = true
+		_body.custom_minimum_size.y = cap
+
+
+## Highest the text of this card may be: TEXT_MAX_PX (pinned: PINNED_TEXT_PX), less when the window is lower than the
+## card would be.
+func text_max_height() -> float:
+	var cap := float(UI.s(PINNED_TEXT_PX if mode == "pinned" else TEXT_MAX_PX))
+	var room := _room_height()
+	if room <= 0.0 or _body == null:
+		return cap
+	var block := _body.get_parent() as Control
+	var rest := get_combined_minimum_size().y - (block.get_combined_minimum_size().y if block != null else 0.0) \
+		+ (block.get_theme_constant("margin_top") + block.get_theme_constant("margin_bottom") if block is MarginContainer else 0)
+	return clampf(room - rest - UI.s(32), float(UI.s(60)), cap)
+
+
+## Height of the window the card is shown in (a tooltip: the window of the label it belongs to).
+func _room_height() -> float:
+	if not is_inside_tree():
+		return 0.0
+	var w := get_window()
+	if mode == "tooltip" and w is Popup and w.get_parent() != null and w.get_parent().is_inside_tree():
+		return w.get_parent().get_viewport().get_visible_rect().size.y
+	return get_viewport_rect().size.y
+
+
+func _queue_shrink() -> void:
+	if _shrink_queued:
+		return
+	_shrink_queued = true
+	_shrink.call_deferred()
+
+
+## Controls and windows only ever grow to their minimum size by themselves: the card (or the tooltip window it sits in)
+## is set back to it, so it hugs its content after every change.
+func _shrink() -> void:
+	_shrink_queued = false
+	if not is_inside_tree():
+		return
+	var p := get_parent()
+	if p is Window:
+		if (p as Window).get_child_count() == 1:
+			(p as Window).reset_size()
+	elif not (p is Container):
+		size = Vector2(size.x, 0)
 
 
 func _on_open() -> void:

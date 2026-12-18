@@ -158,6 +158,10 @@ static func adopt_foreign(doc: Dictionary, derived: Dictionary, edits: Dictionar
 # ---------------------------------------------------------------- internals
 
 static func _adopt(doc: Dictionary, derived: Dictionary, key: String, value: Variant, helper: bool) -> void:
+	if key in SheetDoc.NAME_KEYS and str(value).strip_edges().is_empty():
+		# an emptied name is no own value: the name the sheet knows comes back (SheetDoc.NAME_KEYS)
+		SheetDoc.clear_override(doc, key)
+		return
 	var r: Variant = SheetDoc.computed(derived, key)
 	if str(derived.get("rules_state", "")) == "missing":
 		r = null

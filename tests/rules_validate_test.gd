@@ -379,7 +379,7 @@ func test_schema() -> void:
 	tgt["feats"]["alert"]["effects"] = [{"op": "bonus", "target": "hp.max", "value": 1}]
 	check(not RulesSchema.check(tgt).is_empty(), "unknown target rejected")
 	var newer: Dictionary = base.duplicate(true)
-	newer["format_version"] = 2
+	newer["format_version"] = RulesSchema.FORMAT_VERSION + 1
 	eq(RulesSchema.check(newer), ["This rules package needs a newer Table Imp."] as Array[String], "newer format refused")
 	var ref: Dictionary = base.duplicate(true)
 	(ref["classes"]["fighter"]["levels"][0]["f"] as Array).append("no-such-feature")

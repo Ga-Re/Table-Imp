@@ -11,7 +11,11 @@ extends RefCounted
 ##     every `when` gate is known, every value is a value spec of the closed grammar below;
 ##   * internal references: features of level rows and subclasses, subclass classes and spells, list ids of choices
 ##     and equipment picks, equipment refs in armor/weapons/gear, background feats; every caster class has cast.swap;
-##     every equip has options or groups.
+##     every equip has options or groups;
+##   * the optional keys of option lists (Eldritch Invocations, Metamagic): a feature's prereq {level, feature, spell,
+##     cantrip} and repeatable, a choose's group / replace / grant / known / range_min, a note's spell_mod {ref, damage},
+##     a spell's range_ft. They are checked only when present, so a package without them stays valid. Packages that use
+##     them carry format_version 2.
 ##
 ## Value specs (no formulas, no parser): a number, a reference "@…" of the PRE-DERIVE namespace, or an object
 ## {ref, mul, div, add, min, max} → clamp(floor(ref * mul / div) + add, min, max). The namespace is closed:
@@ -19,7 +23,10 @@ extends RefCounted
 ## (@ac, @hp.max, @calc.* …) is an error, so effects can never depend on derived values (no loops).
 
 const FORMAT := "table-imp-rules"
-const FORMAT_VERSION := 1
+## 2: option lists (Eldritch Invocations, Metamagic) with prereq / repeatable / group / replace / grant / known / range_min
+## and spell_mod, spells with range_ft and the damage scale "beams". An app that reads format 1 would misread them (a
+## target pick as a granted spell, no prerequisites), so it refuses these packages ("needs a newer Table Imp").
+const FORMAT_VERSION := 2
 const MAX_BYTES := 2 * 1024 * 1024
 const LIMITS := {"classes": 64, "subclasses": 256, "features": 2000, "species": 128, "backgrounds": 256, "feats": 512,
 	"spells": 1000, "magic_items": 1500, "gear": 1000}
@@ -48,6 +55,11 @@ const CHOICE_KINDS := ["skill", "save", "armor", "weapon", "tool", "language", "
 	"asi", "mastery", "size", "lineage", "list", "land", "item", "damage", "other"]
 const PROF_KINDS := ["skill", "save", "armor", "weapon", "tool", "language"]
 const SWAP_MODES := ["level_up_one", "long_rest_one", "long_rest_any", "never"]
+## choose.replace: when one chosen option of the choice's group may be swapped ("level_up": one per level of its class).
+const CHOICE_REPLACE := ["level_up"]
+## choose.known / prereq.cantrip: a known cantrip of the owner class that deals damage ("damage") or deals damage with an
+## attack roll ("attack").
+const KNOWN_FILTERS := ["damage", "attack"]
 const REST_GRANTS := ["inspiration"]
 const VALUE_KEYS := ["ref", "mul", "div", "add", "min", "max"]
 ## List ids every rules package understands without a `lists` entry (RuleSet.list_values).
@@ -202,6 +214,16 @@ static func effect_errors(e: Variant, path: String, data: Dictionary) -> Array[S
 				errs.append("%s: unknown choice kind \"%s\"" % [path, str(ef.get("kind", ""))])
 			_value(ef.get("n", 1), path + ".n", errs)
 			_from(ef.get("from", []), path + ".from", data, errs)
+			if ef.has("group") and (not (ef["group"] is String) or str(ef["group"]).is_empty()):
+				errs.append("%s: choose group must be a text" % path)
+			if ef.has("replace") and not (str(ef["replace"]) in CHOICE_REPLACE):
+				errs.append("%s: unknown choose replace \"%s\"" % [path, str(ef["replace"])])
+			if ef.has("grant") and not (ef["grant"] is bool):
+				errs.append("%s: choose grant must be true or false" % path)
+			if ef.has("known") and not (str(ef["known"]) in KNOWN_FILTERS):
+				errs.append("%s: choose known must be damage or attack" % path)
+			if ef.has("range_min") and (not (ef["range_min"] is int or ef["range_min"] is float) or float(ef["range_min"]) < 0.0):
+				errs.append("%s: choose range_min must be a number of feet (0 or more)" % path)
 		"expertise":
 			if str(ef.get("key", "")).is_empty():
 				errs.append("%s: expertise needs a key" % path)
@@ -293,6 +315,52 @@ static func effect_errors(e: Variant, path: String, data: Dictionary) -> Array[S
 				errs.append("%s: rest_grant needs what inspiration and on long_rest" % path)
 		"note":
 			_check_name(ef.get("text"), path + ".text", errs, false)
+			if ef.has("spell_mod"):
+				errs.append_array(spell_mod_errors(ef["spell_mod"], path + ".spell_mod", data))
+	return errs
+
+
+## Error lines of a note's spell_mod {ref: spell slug | "choice:<choice id>", damage: value spec}.
+static func spell_mod_errors(sm: Variant, path: String, data: Dictionary) -> Array[String]:
+	var errs: Array[String] = []
+	if not (sm is Dictionary) or str((sm as Dictionary).get("ref", "")).is_empty():
+		errs.append("%s needs a ref" % path)
+		return errs
+	var d: Dictionary = sm
+	var ref := str(d["ref"])
+	if not ref.begins_with("choice:") and not _dict(data, "spells").is_empty() and not _dict(data, "spells").has(ref):
+		errs.append("%s: unknown spell \"%s\"" % [path, ref])
+	for k: Variant in d:
+		if not (str(k) in ["ref", "damage"]):
+			errs.append("%s: unknown key %s" % [path, str(k)])
+	if d.has("damage"):
+		_value(d["damage"], path + ".damage", errs)
+	return errs
+
+
+## Error lines of a feature's prereq {level: 1..20, feature: feature id, spell: spell slug, cantrip: damage | attack}.
+static func prereq_errors(pre: Variant, path: String, data: Dictionary) -> Array[String]:
+	var errs: Array[String] = []
+	if not (pre is Dictionary):
+		errs.append(path + " must be an object")
+		return errs
+	for k: Variant in pre:
+		var v: Variant = pre[k]
+		match str(k):
+			"level":
+				if not (v is int or v is float) or int(v) < 1 or int(v) > 20:
+					errs.append(path + ".level must be 1..20")
+			"feature":
+				if not _dict(data, "features").has(str(v)):
+					errs.append("%s: unknown feature \"%s\"" % [path, str(v)])
+			"spell":
+				if not _dict(data, "spells").is_empty() and not _dict(data, "spells").has(str(v)):
+					errs.append("%s: unknown spell \"%s\"" % [path, str(v)])
+			"cantrip":
+				if not (str(v) in KNOWN_FILTERS):
+					errs.append(path + ".cantrip must be damage or attack")
+			_:
+				errs.append("%s: unknown key %s" % [path, str(k)])
 	return errs
 
 # ---------------------------------------------------------------- sections
@@ -476,6 +544,10 @@ static func _check_features(data: Dictionary, errs: Array[String]) -> void:
 		var effs := _arr(fs[fid], "effects")
 		for i in effs.size():
 			errs.append_array(effect_errors(effs[i], "%s.effects[%d]" % [path, i], data))
+		if (fs[fid] as Dictionary).has("prereq"):
+			errs.append_array(prereq_errors(fs[fid]["prereq"], path + ".prereq", data))
+		if (fs[fid] as Dictionary).has("repeatable") and not (fs[fid]["repeatable"] is bool):
+			errs.append(path + ".repeatable must be true or false")
 
 
 static func _check_species(data: Dictionary, errs: Array[String]) -> void:
@@ -543,6 +615,8 @@ static func _check_spells(data: Dictionary, errs: Array[String]) -> void:
 		_check_name(s.get("name"), "spells.%s.name" % str(slug), errs, false)
 		if not (s.get("level") is int or s.get("level") is float) or int(s["level"]) < 0 or int(s["level"]) > 9:
 			errs.append("spells.%s.level must be 0..9" % str(slug))
+		if s.has("range_ft") and (not (s["range_ft"] is int or s["range_ft"] is float) or float(s["range_ft"]) < 0.0):
+			errs.append("spells.%s.range_ft must be a number of feet (0 or more)" % str(slug))
 
 
 static func _check_magic_items(data: Dictionary, errs: Array[String]) -> void:

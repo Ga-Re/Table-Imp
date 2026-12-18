@@ -37,11 +37,22 @@ network (through `OfficialPacks`). Everything else takes its inputs as arguments
 - Accepted data shapes besides design 3.2 (used by the official 2024 package): class/background `weapon_items` and
   `tool_choice` `{id, n, from}`; choose entries with `list_from` / `spell_level` (Magic Initiate) and asi choices with
   `same: true` (+2 to one ability); `mc.gain.choose` entries without an `op`.
+- Option lists (Eldritch Invocations, Metamagic, see `tools/rules/README.md`): `RuleEffects.collect` lists the chosen
+  options (`options`, repeatable ones as numbered copies with their own nested choice ids, which must differ between the
+  copies; `RuleEffects.carry_option_choices`, run by `CharBuild` for `set_choice` and `add_level`, moves them along when
+  an earlier copy is replaced or removed); `CharCalc` narrows the `from`
+  of a `choose kind:"feature"` point to the options `CharValidate.option_allowed` allows (prerequisites, not taken in
+  another point) and lists the others in `blocked` with the reason; chosen values that break a prerequisite or repeat
+  are `option_prereq` / `option_repeat` errors. `derived.options` carries each chosen option's name and note text;
+  feature rows carry every choice point reached (`choices`). A note's `spell_mod` adds its damage to the spell rows; a
+  spell with damage scale `beams` keeps the dice of one beam and carries the number of beams in `beams` (spell and attack
+  rows), so the bonus counts for every beam.
 
 ## Tests
 
 `tests/rules_calc_test.gd`, `rules_build_test.gd`, `rules_validate_test.gd`, `rules_multiclass_test.gd` use the
 hand-made fixtures `tests/fixtures/sheets/rules_mini_2024.json` / `rules_mini_2014.json` (ids `mini-2024` / `mini-2014`).
-`tests/rule_sets_test.gd` needs a fresh scratch workspace:
+`tests/rules_options_test.gd` covers the option lists (invocations, metamagic) on the official packages, the assistants
+and the features widget. `tests/rule_sets_test.gd` needs a fresh scratch workspace:
 
     DMC_WORKSPACE=<fresh dir> tools/godot.sh -s res://tools/test.gd -- res://tests/rule_sets_test.gd

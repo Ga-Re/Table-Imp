@@ -224,7 +224,7 @@ func build(box: VBoxContainer, before: Dictionary, after: Dictionary) -> void:
 		var mod := CharCalc.ability_mod(score)
 		var fin := UI.label("= %d (%s)" % [score, ("+%d" % mod) if mod >= 0 else str(mod)])
 		fin.name = "Final_" + a
-		fin.tooltip_text = _parts(row)
+		fin.tooltip_text = _parts(row, wiz)
 		fin.mouse_filter = Control.MOUSE_FILTER_PASS
 		grid.add_child(fin)
 	box.add_child(grid)
@@ -253,9 +253,25 @@ func _editor(a: String, v: int) -> Control:
 	return s
 
 
-static func _parts(row: Dictionary) -> String:
+## Tooltip of a final score: one line per source in the UI language ("Base value +15", "Soldier +2").
+static func _parts(row: Dictionary, w: WizardSteps = null) -> String:
 	var out := PackedStringArray()
 	for p: Variant in row.get("parts", []):
 		if p is Dictionary:
-			out.append("%s %+d" % [str((p as Dictionary).get("src", "")), int((p as Dictionary).get("v", 0))])
+			out.append("%s %+d" % [src_name(str((p as Dictionary).get("src", "")), w), int((p as Dictionary).get("v", 0))])
 	return "\n".join(out)
+
+
+## Readable name of an ability score source ("base", "background:soldier", "feat:…", "species:dwarf" …).
+static func src_name(src: String, w: WizardSteps) -> String:
+	if src == "base":
+		return I18n.t("Base value")
+	if src.contains(":"):
+		var kind := src.get_slice(":", 0)
+		var slug := src.substr(kind.length() + 1).get_slice(":", 0)
+		if w != null and kind in ["species", "lineage", "background", "feat", "feature", "class", "subclass", "item", "magic_item"]:
+			var n := w.name_of(kind, slug)
+			if not n.is_empty():
+				return n
+		return SheetStatKit.src_label(null, src)
+	return SheetStatKit.src_label(null, src)

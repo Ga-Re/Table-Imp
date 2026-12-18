@@ -1,10 +1,12 @@
 class_name StartChecks
 extends RefCounted
 ## What the app looks at once after it started, one question after the other (never two dialogs at once):
+##   0. the rules package chosen on the first-start page is downloaded (FirstRules, once, toasts only)
 ##   1. how the last app update went ("updated to X" or "could not be installed"); a copy left by an interrupted one goes
 ##   2. the chosen language is not installed (an update moved it into a package): download it, or stay with English
 ##   3. the chosen design is not installed: download it, or use the standard design
-##   4. official language packages made for an older app version are fetched again
+##   4. official language packages made for an older app version are fetched again (right after an app update, also when
+##      the daily check already ran that day: LanguagePacks.refresh_due)
 ##   5. a newer app version (at most once a day)
 ## Static: it runs on after a scene reload (a language or design switch rebuilds the window).
 
@@ -17,6 +19,7 @@ static func run() -> void:
 	_done = true
 	var tree := Engine.get_main_loop() as SceneTree
 	await tree.process_frame
+	await FirstRules.install_pending()
 	AppUpdate.clean_leftovers()
 	var upd := AppUpdate.just_updated()
 	if not upd.is_empty():

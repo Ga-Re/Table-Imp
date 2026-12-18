@@ -9,11 +9,9 @@ var _value_box: HBoxContainer
 
 
 func _build() -> void:
-	var title := UI.label(SheetTemplate.text_of(params.get("label", ""), ""), "Small")
+	var title := H.caption(SheetTemplate.text_of(params.get("label", ""), ""))
 	title.name = "Title"
-	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.custom_minimum_size.x = UI.s(60)
 	_value_box = UI.hbox([], 4)
 	_value_box.name = "Value"
 	add_child(UI.hbox([title, _value_box], 8))

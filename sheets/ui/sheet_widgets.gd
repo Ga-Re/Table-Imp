@@ -22,7 +22,24 @@ const PATHS := {
 	"rests": "res://sheets/rest/w_rests.gd",
 }
 
+## Display name of a widget (English key; title_of() translates): used where a bare widget stands for a section, e.g. the
+## folded sections of the table view ("<w>_only").
+const TITLES := {
+	"identity": "Character", "ability_block": "Ability scores##sheet", "skills": "Skills", "combat_strip": "Combat",
+	"hp": "Hit points", "hit_dice": "Hit dice", "death_saves": "Death saves", "inspiration": "Inspiration", "conditions": "Conditions",
+	"senses_light": "Senses", "campaigns": "Campaigns", "languages": "Languages", "profs": "Proficiencies", "alignment": "Alignment",
+	"coins": "Coins", "supplies": "Supplies", "notes": "Notes", "custom_fields": "Own fields", "attacks": "Attacks##sheet",
+	"spellcasting": "Spellcasting", "spell_slots": "Spell slots", "spell_list": "Spells", "features": "Class features",
+	"traits": "Species traits", "feats": "Feats", "equipment": "Equipment", "attunement": "Attunement", "resources": "Resources##sheet",
+	"actions": "Actions", "rests": "Rests",
+}
+
 static var _scripts: Dictionary = {}     # path -> GDScript (or null: missing)
+
+
+## The translated display name of a widget ("" for an unknown w).
+static func title_of(w: String) -> String:
+	return I18n.t(str(TITLES[w])) if TITLES.has(w) else ""
 
 
 ## Script path of a widget ("" for an unknown w).

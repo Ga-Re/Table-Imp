@@ -40,6 +40,14 @@ var _offer_requested := false
 var _dismissed := {}             # issue signature -> true (released pins shown once)
 
 
+## Texts here are translated where they are made (I18n.t); Godot's automatic translation stays off below this node, so
+## names (rules data, user text) and the English fallback of a "Key##context" are never translated a second time (with an
+## outdated language package "Save##short" fell back to "Save" and showed the Save button's translation).
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_ENTER_TREE and auto_translate_mode != Node.AUTO_TRANSLATE_MODE_DISABLED:
+		auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+
+
 func setup(p_session: SheetSession) -> SheetIssuesBar:
 	session = p_session
 	name = "SheetIssuesBar"
@@ -592,7 +600,7 @@ func _choice_label(c: Dictionary) -> String:
 	var who := str(c.get("label", ""))
 	var what := _kind_label(str(c.get("kind", "")))
 	var n := Store.i(c.get("n", 1), 1) - Store.i(c.get("have", 0))
-	var text := "%s: %s" % [who, what] if not who.is_empty() else what
+	var text := "%s: %s" % [who, what] if not who.is_empty() and not what.is_empty() and who != what else (what if not what.is_empty() else who)
 	if n > 1:
 		text += " (%d)" % n
 	return text
@@ -626,7 +634,17 @@ func _kind_label(kind: String) -> String:
 			return I18n.t("Spells")
 		"fighting_style":
 			return I18n.t("Fighting style")
-	return RuleSet.pretty(kind)
+		"feat":
+			return I18n.t("Feat")
+		"mastery":
+			return I18n.t("Weapon mastery")
+		"ability":
+			return I18n.t("Ability")
+		"damage":
+			return I18n.t("Damage type")
+		"feature":
+			return I18n.t("Option")
+	return ""                                   # an unknown kind: the label alone (never an English slug)
 
 
 func _option_name(kind: String, value: String, choice: Dictionary) -> String:
@@ -640,6 +658,18 @@ func _option_name(kind: String, value: String, choice: Dictionary) -> String:
 		return RuleSet.pretty(value)
 	if kind == "size":
 		return H.size_name(session, value)
+	match kind:
+		"mastery":
+			return session.name_of("weapon", value)
+		"ability":
+			return CharValidate.ability_label(value)
+		"feature":
+			# option lists (invocations, metamagic …): features, classes or feats of the rules package
+			if session.rs != null and session.rs.feature(value).is_empty():
+				if not session.rs.klass(value).is_empty():
+					return session.name_of("class", value)
+				if not session.rs.feat(value).is_empty():
+					return session.name_of("feat", value)
 	return session.name_of(kind, value)
 
 

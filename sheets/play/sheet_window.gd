@@ -178,8 +178,12 @@ func _fitted(want: Vector2i) -> Vector2i:
 	return out
 
 
+## "Name · Species · Class 5 (Subclass) · Background – character sheet": the table view has no identity section.
 func _update_title() -> void:
 	var nm := str(session.doc.get("name", "")) if session != null else ""
+	if not nm.is_empty():
+		var who := SheetSnapshot.line(session.doc)
+		nm = nm if who.is_empty() else "%s · %s" % [nm, who]
 	title = I18n.t("%s – character sheet") % nm if not nm.is_empty() else I18n.t("Character sheet")
 
 

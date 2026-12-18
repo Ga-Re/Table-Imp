@@ -336,7 +336,38 @@ static func apply_raw(doc: Dictionary, rs: RuleSet, action: String, a: Dictionar
 		f["code"] = iss["code"]
 		f["args"] = iss["args"]
 		return f
+	if action in ["set_choice", "add_level"]:
+		_carry_options(doc, d, rs, action, a)
 	return {"ok": true, "doc": d, "changed": r.get("changed", []), "error": "", "errors": [], "result": r.get("result", {})}
+
+
+## The own choices of repeatable options follow their copy when a choice change removes or renumbers copies
+## (RuleEffects.carry_option_choices); add_level records what it moved in the level's undo so removing the level restores it.
+static func _carry_options(before: Dictionary, d: Dictionary, rs: RuleSet, action: String, a: Dictionary) -> void:
+	if rs == null:
+		return
+	var explicit := {}
+	if action == "set_choice":
+		explicit[str(a.get("id", ""))] = true
+	elif a.get("choices") is Dictionary:
+		for k: Variant in a["choices"]:
+			explicit[str(k)] = true
+	var moves := RuleEffects.carry_option_choices(before, d, rs, explicit)
+	if moves.is_empty():
+		return
+	var s := _sheet(d)
+	var undo: Dictionary = {}
+	if action == "add_level" and not (s["levels"] as Array).is_empty() and (s["levels"] as Array)[-1] is Dictionary:
+		var entry: Dictionary = (s["levels"] as Array)[-1]
+		if not (entry.get("undo") is Dictionary):
+			entry["undo"] = {}
+		if not (entry["undo"].get("choices") is Dictionary):
+			entry["undo"]["choices"] = {}
+		undo = entry["undo"]["choices"]
+	for id: Variant in moves:
+		if action == "add_level" and not undo.has(str(id)):
+			undo[str(id)] = (s["choices"] as Dictionary).get(str(id), null)
+		_put_choice(s, str(id), moves[id] if moves[id] != null else [])
 
 
 static func _refuse(doc: Dictionary, issues: Array) -> Dictionary:

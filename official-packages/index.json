@@ -393,7 +393,7 @@
 			"id": "dnd5e-2024",
 			"system": "dnd5e-2024",
 			"edition": "2024",
-			"version": "1.0.0",
+			"version": "1.1.0",
 			"download": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/rules-dnd5e-2024.json",
 			"license": "CC-BY-4.0",
 			"license_url": "https://creativecommons.org/licenses/by/4.0/legalcode",
@@ -402,8 +402,8 @@
 				"en": "Rules data for the character sheet's rules helper: classes, subclasses, species, backgrounds, feats, equipment, spells and magic items of the SRD 5.2.1.",
 				"de": "Regeldaten für die Regelhilfe des Charakterbogens: Klassen, Unterklassen, Spezies, Hintergründe, Talente, Ausrüstung, Zauber und magische Gegenstände des SRD 5.2.1."
 			},
-			"size": 520799.0,
-			"sha256": "430e0675aff83c7a48b29adc3c93f853a48e0d5b6c8f8ca9ca4d68f33c43fd88"
+			"size": 553378.0,
+			"sha256": "e58c6053c7ec533945fa4577dd3c80fb12a9e1e4165e858d1c80839afaeeddc9"
 		},
 		{
 			"title": "5E 2014 rules (SRD 5.1)",
@@ -415,7 +415,7 @@
 			"id": "dnd5e-2014",
 			"system": "dnd5e-2014",
 			"edition": "2014",
-			"version": "1.0.0",
+			"version": "1.1.0",
 			"download": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/rules-dnd5e-2014.json",
 			"license": "CC-BY-4.0",
 			"license_url": "https://creativecommons.org/licenses/by/4.0/legalcode",
@@ -424,19 +424,19 @@
 				"en": "Rules data for the character sheet's rules helper: classes, subclasses, races, the background, the feat, equipment, spells and magic items of the SRD 5.1.",
 				"de": "Regeldaten für die Regelhilfe des Charakterbogens: Klassen, Unterklassen, Völker, Hintergrund, Talent, Ausrüstung, Zauber und magische Gegenstände des SRD 5.1."
 			},
-			"size": 383642.0,
-			"sha256": "c8fa92b852a31be9bd6f1e96dc6160231809649a42ee68d3f3a89a2191181e84"
+			"size": 388573.0,
+			"sha256": "c2fd9c23c567adf6834d856f0e9f41fb4e024e1c5651f8b673a9b11066d485cd"
 		},
 		{
 			"title": "Deutsch",
 			"type": "language",
 			"lang": "de",
-			"version": "0.1.2",
-			"app_version": "0.1.2",
-			"build": "cc2262283f52",
+			"version": "0.1.3",
+			"app_version": "0.1.3",
+			"build": "3fb5488377ad",
 			"download": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/language-de.timp",
-			"size": 229320,
-			"sha256": "ff77736ae3b5f13ae3b60899e555579b91a61e2a82e75bdc982e32bc1f4301de"
+			"size": 230280,
+			"sha256": "b41750cda0150e2ec4a7c83563a4013cf44e03991a20d7b2f8e565f2e0564c58"
 		}
 	]
 }

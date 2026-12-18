@@ -150,6 +150,8 @@ func _row(r: Dictionary, cols: Array[String], issues: Dictionary, by_class: bool
 		det.append(SheetGearUI.Norm.range_text(str(card["range"])))
 	if not str(r.get("damage", "")).is_empty():
 		det.append(("%s %s" % [str(r["damage"]), SheetGearUI.damage_name(session, str(r.get("damage_type", "")))]).strip_edges())
+		if int(r.get("beams", 1)) > 1:
+			det.append(I18n.t("%d beams, each rolls its own attack and damage") % int(r["beams"]))
 	if not str(r.get("save", "")).is_empty():
 		det.append(I18n.t("%s save") % SheetDoc.ability_name(str(r["save"])))
 	if "notes" in cols:

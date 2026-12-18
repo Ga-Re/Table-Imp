@@ -2,9 +2,11 @@ class_name StepSpells
 extends WizardStep
 ## Creation step "Zauber" (design 5.7 step 8, casters only): cantrips and prepared / known spells up to the limits of each
 ## spellcasting class, picked from the rules package's spell lists in SheetAddPanel.picker (P10). Spells granted by
-## features, species or feats come by themselves and are not counted.
+## features, species or feats come by themselves and are not counted. Below the pickers: the choices that target a known
+## cantrip ("known": which cantrip Agonizing Blast or Repelling Blast improves) – they can only be made once the cantrip is
+## picked here.
 ##
-## Values: spells ([add_spell args {ref, class, state?}]).
+## Values: spells ([add_spell args {ref, class, state?}]), "choice:<id>" of those cantrip targets.
 
 
 func _init() -> void:
@@ -72,7 +74,18 @@ func apply(before: Dictionary) -> Dictionary:
 		var r := wiz.build_action(doc, "add_spell", a)
 		doc = r["doc"]
 		errs.append_array(r["errors"])
-	return {"ok": true, "doc": doc, "errors": errs}
+	var rc := StepChoices.apply_choices(wiz, doc, values, targets())
+	errs.append_array(rc["errors"])
+	return {"ok": true, "doc": rc["doc"], "errors": errs}
+
+
+## Filter of the cantrip-target choices this page offers.
+static func targets() -> Callable:
+	return func(cp: Dictionary) -> bool: return cp.has("known")
+
+
+func validate(_before: Dictionary, after: Dictionary) -> Array[String]:
+	return StepChoices.missing(wiz, after, targets())
 
 
 ## Counts per class: {class: {cantrips, cantrips_max, spells, spells_max, counted ("prepared" | "known")}}.
@@ -98,7 +111,7 @@ func counts(after: Dictionary) -> Dictionary:
 	return out
 
 
-func build(box: VBoxContainer, _before: Dictionary, after: Dictionary) -> void:
+func build(box: VBoxContainer, before: Dictionary, after: Dictionary) -> void:
 	var rs := wiz.rules()
 	var da := wiz.derive(after)
 	var cnt := counts(after)
@@ -132,3 +145,4 @@ func build(box: VBoxContainer, _before: Dictionary, after: Dictionary) -> void:
 		p.custom_minimum_size.y = UI.s(240)
 		col.add_child(p)
 		box.add_child(WizardSteps.group(wiz.name_of("class", cls), col))
+	StepChoices.add_forms(box, self, before, after, targets())

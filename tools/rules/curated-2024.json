@@ -1,6 +1,6 @@
 {
 	"_comment": "Hand-curated overlay for tools/rules/ed2024.py (5E 2024, SRD 5.2.1). Effects use value specs only (design 2.5). German names come from official-packages/compendium-de-srd521-source.json wherever it has them; the names here fill gaps.",
-	"version": "1.0.0",
+	"version": "1.1.0",
 	"fixes": [
 		"shield: armor category 'shield' (inputs say Heavy)",
 		"druid: cantrips known 2/3/4 at levels 1/4/10 (input table had 4 at level 7 and 5 at level 16)",
@@ -15,8 +15,10 @@
 		"goliath: Powerful Build doubles the carrying capacity (carry_mult bonus 1)",
 		"Rage, Second Wind, Channel Divinity and Wild Shape regain one use on a short rest (reset short_one)",
 		"bard: Font of Inspiration makes Bardic Inspiration a short-rest resource from level 5",
-		"bard: Jack of All Trades only applies to skill checks (not to raw ability checks or Initiative)"
+		"bard: Jack of All Trades only applies to skill checks (not to raw ability checks or Initiative)",
+		"Eldritch Blast: more beams at character levels 5/11/17 (damage scale \"beams\", each beam 1d10) instead of more dice in one roll"
 	],
+	"spell_patch": {"eldritch-blast": {"damage": {"dice": "1d10", "type": "force", "scale": "beams"}}},
 	"core": {
 		"abilities": ["str", "dex", "con", "int", "wis", "cha"],
 		"skills": {"acrobatics": "dex", "animal-handling": "wis", "arcana": "int", "athletics": "str", "deception": "cha", "history": "int", "insight": "wis", "intimidation": "cha", "investigation": "int", "medicine": "wis", "nature": "int", "perception": "wis", "performance": "cha", "persuasion": "cha", "religion": "int", "sleight-of-hand": "dex", "stealth": "dex", "survival": "wis"},

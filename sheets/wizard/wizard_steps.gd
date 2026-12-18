@@ -42,6 +42,15 @@ var _finish_btn: Button
 var _ui_pending := false
 var _closing := false
 
+
+## Texts here are translated where they are made (I18n.t); Godot's automatic translation stays off below this node, so
+## names (rules data, user text) and the English fallback of a "Key##context" are never translated a second time (with an
+## outdated language package "Save##short" fell back to "Save" and showed the Save button's translation).
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_ENTER_TREE and auto_translate_mode != Node.AUTO_TRANSLATE_MODE_DISABLED:
+		auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+
+
 # ================================================================ to override
 
 ## The document the first step starts from (a deep copy is used).

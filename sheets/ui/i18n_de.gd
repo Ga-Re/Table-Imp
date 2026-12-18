@@ -78,4 +78,7 @@ const DATA := {
 	"Ability score improvement or feat": "Attributswerterhöhung oder Talent",
 	"Reset the choice": "Entscheidung zurücksetzen",
 	"Fix": "Beheben",
+	"Supplies": "Vorräte",
+	"Own fields": "Eigene Felder",
+	"Rests": "Rasten",
 }

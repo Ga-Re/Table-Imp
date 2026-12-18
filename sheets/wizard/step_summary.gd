@@ -45,7 +45,7 @@ func build(box: VBoxContainer, _before: Dictionary, after: Dictionary) -> void:
 	var lines := PackedStringArray()
 	var nm := str(after.get("name", ""))
 	var d := wiz.derive(after)
-	var cls_text := str(d.get("class_text", ""))
+	var cls_text := str(d.get("class_text", "")) if d.get("class_text") != null else ""      # free derive: null, not "<null>"
 	lines.append(nm + ("  ·  " + cls_text if not cls_text.is_empty() else ""))
 	if wiz is WizardLevel:
 		var db := wiz.derive((wiz as WizardLevel).base)

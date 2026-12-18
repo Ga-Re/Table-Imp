@@ -7,7 +7,10 @@ extends RefCounted
 ## Guarantees for a legacy character:
 ##   * EVERY flat projection key keeps its value: numbers become import overrides (offset, or a pin flagged "default" when
 ##     the old value is the old factory default), texts become import pins, saves go through profs_extra / profs_removed,
-##     abilities through abilities_final, the level through "the flat level wins".
+##     abilities through abilities_final, the level through "the flat level wins". The one exception: an old name that is
+##     exactly the rule set's own name of what was mapped ("Dwarf" for the dwarf in a German UI) becomes that name in the
+##     UI language – a language-only difference, like SheetProject.foreign_edits sees it (drop_exact_names).
+##     Empty old names get no pin (an empty own name never hides the name the sheet knows, SheetDoc.NAME_KEYS).
 ##   * State keys (hp, death_saves, conditions, purses …) and unknown keys are never touched.
 ##   * Before anything changes, the unchanged JSON is written to <workspace>/backups/sheets-v1/<id>.json (once per
 ##     character; a later migration never overwrites it). restore(id) puts it back.
@@ -278,6 +281,9 @@ static func _legacy(d: Dictionary, ctx: Dictionary) -> Dictionary:
 		created = _grandfather_abilities(d, derived, before)
 		derived = CharCalc.derive(d, rs)
 		created.append_array(_grandfather(d, derived, before))
+		# an old name that is the rule set's own name (another language, the slug) shows in the UI language instead
+		for k: String in drop_exact_names(d, rs):
+			created.erase(k)
 		# 1.6 step 5: the helper
 		derived = CharCalc.derive(d, rs)
 		var errs: Array = []
@@ -318,7 +324,9 @@ static func _fill_free(d: Dictionary, level: int) -> void:
 			saves.append({"key": a, "origin": "import"})
 
 
-## Every projection value as a manual pin (nothing can be computed; 1.6 step 2). Returns the override keys.
+## Every projection value as a manual pin (nothing can be computed; 1.6 step 2). Returns the override keys. Texts the free
+## sheet already holds itself (species / background name, the free classes) and empty texts get no pin: a pin would hide
+## the names chosen later (rules package installed, species or class picked through the rules).
 static func _pin_everything(d: Dictionary, before: Dictionary) -> Array:
 	var out: Array = []
 	var derived := CharCalc.derive(d, null)
@@ -333,7 +341,11 @@ static func _pin_everything(d: Dictionary, before: Dictionary) -> Array:
 		if not before.has(pk):
 			continue
 		var key: String = TEXT_KEYS[pk]
-		SheetDoc.set_override(d, key, str(before[pk]), SheetDoc.computed(derived, key), "manual", "pin")
+		var old_t := str(before[pk])
+		var r: Variant = SheetDoc.computed(derived, key)
+		if old_t.strip_edges().is_empty() or (r != null and SheetDoc.same(old_t, str(r))):
+			continue
+		SheetDoc.set_override(d, key, old_t, r, "manual", "pin")
 		out.append(key)
 	return out
 
@@ -458,6 +470,69 @@ static func _grandfather(d: Dictionary, derived: Dictionary, before: Dictionary)
 		SheetDoc.set_override(d, key, old_t, r, "import", "pin", {"default": true} if old_t.is_empty() else {})
 		out.append(key)
 	return out
+
+
+## Name overrides (SheetDoc.NAME_KEYS) that only repeat the rule set's own name of what the sheet has picked – a data
+## name in any language or the slug ("Dwarf" or "Zwerg" for the dwarf) – are no own wording: they are dropped (in place),
+## so the sheet shows the rule set's name in the UI language. Own wordings ("Kämpferin", "Zwerg vom Berg") and names of
+## something else stay. Used by the migration and on every open of a sheet (older migrations pinned such names).
+## -> the dropped keys.
+static func drop_exact_names(doc: Dictionary, rs: RuleSet) -> Array[String]:
+	var out: Array[String] = []
+	if rs == null or not SheetDoc.has_sheet(doc):
+		return out
+	var sh: Dictionary = doc["sheet"]
+	if not (sh.get("overrides") is Dictionary):
+		return out
+	var ov: Dictionary = sh["overrides"]
+	for key: String in SheetDoc.NAME_KEYS:
+		if not (ov.get(key) is Dictionary):
+			continue
+		var text := str((ov[key] as Dictionary).get("value", "")).strip_edges()
+		if not text.is_empty() and _names_pick(sh, rs, key, text):
+			ov.erase(key)
+			out.append(key)
+	return out
+
+
+## True when `text` names exactly (SheetMapper.exact) what the sheet has for `key`.
+static func _names_pick(sh: Dictionary, rs: RuleSet, key: String, text: String) -> bool:
+	match key:
+		"species_text", "background_text":
+			var part: Dictionary = sh.get(key.trim_suffix("_text"), {}) if sh.get(key.trim_suffix("_text")) is Dictionary else {}
+			var ref := str(part.get("ref", ""))
+			var hit := SheetMapper.exact(rs, key.trim_suffix("_text"), text)
+			if ref.is_empty() or hit.is_empty() or str(hit["ref"]) != ref:
+				return false
+			if str(hit["lineage"]).is_empty():
+				return true
+			# a lineage name ("Hochelf") is only the sheet's name where the species text is the lineage's (2014); in 2024
+			# the species text is "Elf" and the old text says more
+			return rs.edition == "2014" and str(hit["lineage"]) == str(part.get("lineage", ""))
+		"subclass_text":
+			var hit2 := SheetMapper.exact(rs, "subclass", text)
+			var subs: Dictionary = sh.get("subclasses", {}) if sh.get("subclasses") is Dictionary else {}
+			return not hit2.is_empty() and str(hit2["ref"]) in subs.values().map(func(v: Variant) -> String: return str(v))
+		"class_text":
+			if sh.get("classes_free") is Array and not (sh["classes_free"] as Array).is_empty():
+				return false
+			var have := {}
+			var total := 0
+			for l: Variant in (sh.get("levels") if sh.get("levels") is Array else []):
+				var c := str((l as Dictionary).get("class", "")) if l is Dictionary else ""
+				if not c.is_empty():
+					have[c] = int(have.get(c, 0)) + 1
+					total += 1
+			if have.is_empty():
+				return false
+			var got := {}
+			for c: Dictionary in SheetMapper.parse_classes(text, total):
+				var hit3 := SheetMapper.exact(rs, "class", str(c["name"]))
+				if hit3.is_empty():
+					return false
+				got[str(hit3["ref"])] = int(got.get(str(hit3["ref"]), 0)) + int(c["level"])
+			return SheetDoc.same(got, have)
+	return false
 
 
 ## Abilities: unchanged by construction (abilities_final); anything else (an effect raising a score) is kept as a pin.

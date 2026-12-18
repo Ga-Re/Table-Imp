@@ -14,4 +14,5 @@ const DATA := {
 	# sheet_window.gd
 	"%s – character sheet": "%s – Charakterbogen",
 	"Character sheet": "Charakterbogen",
+	"Section": "Abschnitt",
 }

@@ -222,21 +222,18 @@ static func download(entry: Dictionary) -> String:
 	return str(r["error"])
 
 
-## Official languages are fetched again (at most once a day, quietly) when they were made for another app version (after
-## an app update) or when the repository has a rebuilt package for this app version (another build: fixed or new
-## texts). -> the languages that were updated (await).
+## Official languages are fetched again (quietly) when they were made for another app version (after an app update: at
+## every start until it worked, also on the day of an earlier check) or, at most once a day, when the repository has a
+## rebuilt package for this app version (another build: fixed or new texts). -> the languages that were updated (await).
 static func refresh_outdated() -> Array:
+	if not refresh_due():
+		return []
 	# only official packages: the user's own translations (or one from a file) are never replaced by themselves
 	var old := installed().filter(func(l: Dictionary) -> bool: return str(l["origin"]) == "official")
-	if old.is_empty():
-		return []
-	var today := Time.get_date_string_from_system()
-	if str(App.get_setting(CHECK_SETTING, "")) == today:
-		return []
 	var offered: Array = await available()
 	if offered.is_empty():
 		return []                          # not reachable: try again at the next start
-	App.set_setting(CHECK_SETTING, today)
+	App.set_setting(CHECK_SETTING, Time.get_date_string_from_system())
 	var done: Array = []
 	for l: Dictionary in old:
 		for e: Dictionary in offered:
@@ -244,6 +241,18 @@ static func refresh_outdated() -> Array:
 				if (await download(e)).is_empty():
 					done.append(str(l["lang"]))
 	return done
+
+
+## Should the start look for newer official language packages? Yes when one was made for another app version (the app
+## was updated: its texts are missing in that package, so it must not wait for tomorrow's check), else once a day.
+## Packages from a file are never refreshed.
+static func refresh_due() -> bool:
+	var old := installed().filter(func(l: Dictionary) -> bool: return str(l["origin"]) == "official")
+	if old.is_empty():
+		return false
+	if old.any(func(l: Dictionary) -> bool: return str(l["app_version"]) != App.VERSION):
+		return true
+	return str(App.get_setting(CHECK_SETTING, "")) != Time.get_date_string_from_system()
 
 
 ## Is an installed official package `l` older than the offered one `e` (available() entry)? Made for another app

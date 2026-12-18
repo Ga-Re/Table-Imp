@@ -78,7 +78,7 @@ func _ability_row(a: String) -> Control:
 	head.custom_minimum_size.x = UI.s(78)
 	var parts: Array = [head, _score(a), _mod(a)]
 	if _saves():
-		parts.append(_save(a))
+		parts.append(_save(a, false))
 	var f := UI.flow(parts, 10)
 	var p := UI.panel(UI.margin(f, 6, 8, 4), "Inset")
 	p.name = "Ability_" + a
@@ -95,7 +95,7 @@ func _ability_box(a: String) -> Control:
 	score.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	var v := UI.vbox([abbr, mod, score], 4)
 	if _saves():
-		var sv := _save(a)
+		var sv := _save(a, true)
 		sv.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		v.add_child(sv)
 	var p := UI.panel(UI.margin(v, 6), "Inset")
@@ -112,9 +112,7 @@ func _abbr(a: String) -> Label:
 
 
 func _name(a: String) -> Label:
-	var l := UI.label(SheetDoc.ability_name(a), "Small")
-	l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	return l
+	return H.caption(SheetDoc.ability_name(a))
 
 
 func _score(a: String) -> Control:
@@ -137,7 +135,8 @@ func _mod(a: String) -> Button:
 	return b
 
 
-func _save(a: String) -> Control:
+## The saving throw of `a`: proficiency dot, caption ("Saving throw"; in the narrow boxes the short form) and the roll.
+func _save(a: String, short: bool) -> Control:
 	var key := "save." + a
 	var prof := Store.f(SheetDoc.dig(session.derived, ["saves", a, "prof"]), 0.0) >= 1.0
 	var row := UI.hbox([], 4)
@@ -159,7 +158,10 @@ func _save(a: String) -> Control:
 		row.add_child(l)
 	if prof:
 		(row.get_child(0) as Control).add_theme_color_override("font_color", AppTheme.ACCENT)
-	var cap := UI.label(I18n.t("Save##short"), "Small")
+	var cap := UI.label(I18n.t("Save##short") if short else I18n.t("Saving throw"), "Small")
+	cap.name = "SaveCaption"
+	cap.tooltip_text = I18n.t("Saving throw")
+	cap.mouse_filter = Control.MOUSE_FILTER_STOP
 	cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(cap)
 	var bonus := H.eff_int(session, key)

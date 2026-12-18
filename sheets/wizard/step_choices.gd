@@ -7,6 +7,11 @@ extends WizardStep
 ## Values: "choice:<choice id>" → Array of chosen keys. A choice point belongs to a page when it matches the page's filter
 ## and is open before the page, new after the page, or chosen on the page. Chosen values are applied with
 ## CharBuild.set_choice (validated while the helper is on). With the helper on an unfilled choice blocks Next.
+##
+## Option lists (choose kind "feature": invocations, metamagic, fighting styles …) offer the options the derive allows
+## (prerequisites met, not taken elsewhere); options whose prerequisite is missing are shown greyed with the reason while
+## the helper is on. A choice that only targets a known cantrip ("known": Agonizing Blast) and has nothing to choose from
+## yet does not block Next: the spells page offers it once the cantrip is learned.
 
 ## Kinds of choice points that have their own controls (never in a choice list).
 const OWN_KINDS: Array[String] = ["lineage", "size", "background_asi", "subclass", "asi_or_feat", "boon"]
@@ -94,7 +99,7 @@ static func relevant(w: WizardSteps, before: Dictionary, after: Dictionary, vals
 			continue
 		seen[cid] = true
 		var row := cp.duplicate()
-		row["label"] = labels.get(cid, "")
+		row["label"] = labels.get(cid, str(cp.get("label", "")))    # a filled choice is not open any more: its own label
 		out.append(row)
 	return out
 
@@ -106,17 +111,24 @@ static func apply_choices(w: WizardSteps, before: Dictionary, vals: Dictionary, 
 	var mine := chosen(vals)
 	if mine.is_empty() or w.rules() == null:
 		return {"doc": doc, "errors": errs}
-	var ids := {}
-	for c: Variant in w.derive(doc).get("choices", []):
-		ids[str(c["id"])] = c
-	for cid: String in mine:
-		if not ids.has(cid):
-			continue
-		if f.is_valid() and not bool(f.call(ids[cid])):
-			continue
-		var r := w.build_action(doc, "set_choice", {"id": cid, "values": mine[cid]})
-		doc = r["doc"]
-		errs.append_array(r["errors"])
+	# a chosen option can open choices of its own (Pact of the Tome's spells): apply in rounds until nothing new opens
+	var pending := mine.duplicate()
+	var progress := true
+	while progress and not pending.is_empty():
+		progress = false
+		var ids := {}
+		for c: Variant in w.derive(doc).get("choices", []):
+			ids[str(c["id"])] = c
+		for cid: Variant in pending.keys():
+			if not ids.has(str(cid)):
+				continue
+			pending.erase(cid)
+			progress = true
+			if f.is_valid() and not bool(f.call(ids[str(cid)])):
+				continue
+			var r := w.build_action(doc, "set_choice", {"id": str(cid), "values": mine[cid]})
+			doc = r["doc"]
+			errs.append_array(r["errors"])
 	return {"doc": doc, "errors": errs}
 
 
@@ -131,6 +143,8 @@ static func missing(w: WizardSteps, after: Dictionary, f: Callable) -> Array[Str
 			continue
 		if f.is_valid() and not bool(f.call(cp)):
 			continue
+		if cp.has("known") and (cp.get("from", []) as Array).is_empty():
+			continue                         # a cantrip target that cannot be chosen yet (no such cantrip known)
 		out.append(I18n.t("Choose %d: %s") % [int(cp.get("n", 1)) - int(cp.get("have", 0)), choice_label(cp)])
 	return out
 
@@ -199,6 +213,57 @@ static func value_name(w: WizardSteps, kind: String, v: String) -> String:
 	return RuleSet.pretty(v)
 
 
+## What a choice point's check boxes show: the allowed values (cp.from), options whose prerequisite is missing (greyed
+## while the helper is on) and values already chosen that are no longer allowed (so they can be unticked). Option lists
+## are sorted by name. -> {values: Array, blocked: {value: reason text}}
+static func options_of(w: WizardSteps, cp: Dictionary, cur: Array) -> Dictionary:
+	var values: Array = (cp.get("from", []) as Array).duplicate() if cp.get("from") is Array else []
+	var blocked := {}
+	for b: Variant in cp.get("blocked", []):
+		if not (b is Dictionary):
+			continue
+		var v := str((b as Dictionary).get("value", ""))
+		if str((b as Dictionary).get("reason", "")) == "prereq" or v in cur:
+			blocked[v] = str((b as Dictionary).get("text", ""))
+			if not v in values:
+				values.append(v)
+	for v2: Variant in cur:
+		if not v2 in values:
+			values.append(v2)
+	var kind := str(cp.get("kind", ""))
+	if kind == "feature":
+		values.sort_custom(func(a: Variant, b: Variant) -> bool:
+			return value_name(w, kind, str(a)).naturalnocasecmp_to(value_name(w, kind, str(b))) < 0)
+	return {"values": values, "blocked": blocked}
+
+
+## The short rules text of an option (its first note in the UI language; "" for other values).
+static func option_text(w: WizardSteps, kind: String, v: String) -> String:
+	var rs := w.rules()
+	if rs == null or kind != "feature":
+		return ""
+	for e: Variant in rs.feature(v).get("effects", []):
+		if e is Dictionary and str((e as Dictionary).get("op", "")) == "note":
+			return RuleSet.localized(e.get("text", ""), "")
+	return ""
+
+
+## A tooltip text broken into lines of at most `width` characters (tooltips do not wrap by themselves; a long rules text
+## would make a very wide box).
+static func wrap_tip(t: String, width: int = 72) -> String:
+	var out := PackedStringArray()
+	for para: String in t.split("\n"):
+		var line := ""
+		for word: String in para.split(" ", false):
+			if not line.is_empty() and line.length() + 1 + word.length() > width:
+				out.append(line)
+				line = word
+			else:
+				line = word if line.is_empty() else line + " " + word
+		out.append(line)
+	return "\n".join(out)
+
+
 ## The check box lists of a page's choice points.
 static func add_forms(box: VBoxContainer, s: WizardStep, before: Dictionary, after: Dictionary, f: Callable) -> void:
 	var w := s.wiz
@@ -213,7 +278,9 @@ static func add_forms(box: VBoxContainer, s: WizardStep, before: Dictionary, aft
 		var flow := UI.flow([], 6)
 		flow.name = "Choice_" + cid.replace(":", "_")
 		var kind := str(cp.get("kind", ""))
-		for v: Variant in cp.get("from", []):
+		var shown := options_of(w, cp, cur)
+		var blocked: Dictionary = shown["blocked"]
+		for v: Variant in shown["values"]:
 			var key := str(v)
 			var on := key in cur
 			var cb := UI.check(value_name(w, kind, key), on, func(pressed: bool) -> void:
@@ -225,7 +292,13 @@ static func add_forms(box: VBoxContainer, s: WizardStep, before: Dictionary, aft
 				w.set_step_value(s.id, "choice:" + cid, now))
 			cb.name = "Opt_" + key
 			cb.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-			cb.disabled = strict_on and not on and cur.size() >= n
+			cb.disabled = strict_on and not on and (cur.size() >= n or blocked.has(key))
+			var tip := option_text(w, kind, key)
+			if blocked.has(key):
+				tip = (I18n.t("Prerequisite missing: %s") % str(blocked[key])) + ("\n\n" + tip if not tip.is_empty() else "")
+			cb.tooltip_text = wrap_tip(tip)
 			flow.add_child(cb)
 		var head := I18n.t("%s (choose %d)") % [choice_label(cp), n]
+		if (shown["values"] as Array).is_empty() and cp.has("known"):
+			flow.add_child(UI.muted(I18n.t("Learn a matching cantrip first; you choose it on the spells page."), true))
 		box.add_child(WizardSteps.group(head, flow))

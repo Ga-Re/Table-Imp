@@ -16,6 +16,14 @@ var _widgets: Array[SheetWidget] = []
 var _boxes: Array[Dictionary] = []      # {node: template section/widget dict, ctl: Control}
 
 
+## Texts here are translated where they are made (I18n.t); Godot's automatic translation stays off below this node, so
+## names (rules data, user text) and the English fallback of a "Key##context" are never translated a second time (with an
+## outdated language package "Save##short" fell back to "Save" and showed the Save button's translation).
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_ENTER_TREE and auto_translate_mode != Node.AUTO_TRANSLATE_MODE_DISABLED:
+		auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+
+
 func setup(p_session: SheetSession, p_place: String = "edit") -> SheetView:
 	session = p_session
 	place = p_place

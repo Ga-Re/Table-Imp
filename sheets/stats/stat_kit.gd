@@ -101,6 +101,15 @@ static func src_label(s: SheetSession, src: String) -> String:
 			return I18n.t("Armor")
 		"dex":
 			return SheetDoc.ability_name("dex")
+		"species":
+			var sp := str(SheetDoc.dig(s.derived, ["species_text"]) if s != null else "")
+			return sp if not sp.is_empty() and sp != "<null>" else I18n.t("Species")
+		"armor_str":
+			return I18n.t("Armor too heavy (Strength)")
+		"levels":
+			return I18n.t("Hit dice")
+		"class":
+			return I18n.t("Class")
 	if src in SheetDoc.ABILITIES:
 		return SheetDoc.ability_name(src)
 	if src.contains(":"):
@@ -258,23 +267,53 @@ static func value_field(w: SheetWidget, key: String, title: String, parts: Varia
 	return row
 
 
+## A small caption that never cuts a word: it wraps at spaces and is at least as wide as its longest word (the box
+## around it grows instead; German terms such as "Rüstungsklasse" are long single words).
+static func caption(title: String, variation: String = "Small") -> Label:
+	var cap := UI.label(title, variation)
+	cap.name = "Caption"
+	cap.autowrap_mode = TextServer.AUTOWRAP_WORD
+	cap.tooltip_text = title
+	fit_words(cap)
+	return cap
+
+
+## Keeps the minimum width of a wrapping label at its longest word (again whenever the theme changes, e.g. on entering the
+## tree or a design change). The label must wrap at words (AUTOWRAP_WORD).
+static func fit_words(l: Label) -> void:
+	var fit := func() -> void:
+		if is_instance_valid(l):
+			l.custom_minimum_size.x = ceilf(word_width(l)) + 1.0
+	l.theme_changed.connect(fit)
+	fit.call()
+
+
+## The width a wrapping caption needs at least (its longest word); 0 before it has a font.
+static func word_width(l: Label) -> float:
+	var font := l.get_theme_font("font")
+	if font == null:
+		return 0.0
+	var w := 0.0
+	for word: String in l.text.split(" ", false):
+		w = maxf(w, font.get_string_size(word.to_upper() if l.uppercase else word, HORIZONTAL_ALIGNMENT_LEFT, -1,
+			l.get_theme_font_size("font_size")).x)
+	return w
+
+
 ## A small caption above a control.
 static func field(title: String, control: Control, min_w: float = 0.0) -> VBoxContainer:
-	var cap := UI.label(title, "Small")
-	cap.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	cap.tooltip_text = title
+	var cap := caption(title)
 	var v := UI.vbox([cap, control], 3)
 	if min_w > 0.0:
 		v.custom_minimum_size.x = UI.s(min_w)
 	return v
 
 
-## A tile of the combat strip: caption + value, on an inset panel.
+## A tile of the combat strip: caption + value, on an inset panel. The caption wraps (two lines for "Passive
+## Wahrnehmung") and the tile grows to its longest word – never "Rüstungskl…".
 static func tile(title: String, content: Control, tip: String = "") -> PanelContainer:
-	var cap := UI.label(title, "Small")
+	var cap := caption(title)
 	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	cap.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	cap.tooltip_text = title
 	content.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	var p := UI.panel(UI.vbox([cap, content], 2), "Inset")
 	p.custom_minimum_size.x = UI.s(92)

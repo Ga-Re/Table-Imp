@@ -7,7 +7,18 @@ extends RefCounted
 ## An effect record: {e: effect, src: "feature:second-wind" | "species:dwarf" | "feat:alert" | "item:<uid>" …,
 ##   owner: "class:fighter" …, level: character level when gained, class: class context, plus: +N of the carrying item,
 ##   item: uid of the carrying item ("" otherwise)}.
-## A choice point: {id, kind, n (value spec), from (list id | Array), owner, src, level, preset: bool}.
+## A choice point: {id, kind, n (value spec), from (list id | Array), owner, src, level, preset: bool} plus the optional keys
+## of option lists: group (choice points that share one list: no option twice unless it is repeatable), replace
+## ("level_up": one option of the group may be swapped per level of the class), known (a spell choice that only targets a
+## known cantrip of the class: damage | attack), range_min (a spell choice that only targets spells whose range_ft is at
+## least that many feet), grant (false: a spell choice that does not grant the spell) and distinct (set by the engine on
+## the own choices of a repeatable option: the base id; every copy must choose a value no other copy chose).
+##
+## Chosen options (choose kind "feature") are listed in collect().options: {ref, choice, group, owner, class, level, copy}.
+## A repeatable option (feature.repeatable) chosen again is a new copy whose own choice ids get ":<copy>" (the second
+## Agonizing Blast chooses its cantrip in "warlock:agonizing-blast:2"); a non-repeatable option chosen twice applies once.
+## Copies are numbered in the order they are collected; when an earlier copy is removed or replaced, carry_option_choices
+## moves the own choices of the remaining copies to their new numbers (CharBuild does this for set_choice and add_level).
 ##
 ## Items: an item's effects apply only while it is ACTIVE: equipped and, when the item needs attunement, attuned (1.3).
 ## Curated items take their effects from the rules package (magic_items.<slug>.effects); `effects` stored on an item are
@@ -169,7 +180,194 @@ static func choice_from(cp: Dictionary, sheet: Dictionary, rs: RuleSet) -> Array
 	if cp.has("spell_level") and str(cp.get("kind", "")) == "spell":
 		var lv := Store.i(cp["spell_level"])
 		from = from.filter(func(x: Variant) -> bool: return Store.i(rs.spell(str(x)).get("level", -1)) == lv)
+	if cp.has("known") and str(cp.get("kind", "")) == "spell":
+		var mine := known_spells(sheet, rs, str(cp.get("class", "")), str(cp["known"]))
+		from = from.filter(func(x: Variant) -> bool: return str(x) in mine)
+	if cp.has("range_min") and str(cp.get("kind", "")) == "spell":
+		# a spell without range_ft (Sight, Special …) is not ruled out
+		var rmin := float(cp["range_min"])
+		from = from.filter(func(x: Variant) -> bool:
+			var rf: Variant = rs.spell(str(x)).get("range_ft")
+			return rf == null or float(rf) >= rmin)
+	if not str(cp.get("distinct", "")).is_empty():
+		# the copies of a repeatable option choose different values (each Agonizing Blast its own cantrip)
+		var taken := {}
+		for sid: String in sibling_ids(sheet, str(cp["distinct"])):
+			if sid != str(cp.get("id", "")):
+				for v: Variant in chosen(sheet, sid):
+					taken[str(v)] = true
+		from = from.filter(func(x: Variant) -> bool: return not taken.has(str(x)))
 	return from
+
+
+## The ids of sheet.choices that belong to the copies of one own choice of a repeatable option: the base id and
+## "<base>:<n>" (n a whole number).
+static func sibling_ids(sheet: Dictionary, base: String) -> Array[String]:
+	var out: Array[String] = []
+	var ch: Variant = sheet.get("choices", {})
+	if not (ch is Dictionary):
+		return out
+	for k: Variant in ch:
+		var key := str(k)
+		if key == base or (key.begins_with(base + ":") and key.substr(base.length() + 1).is_valid_int()):
+			out.append(key)
+	return out
+
+
+## Choice id of copy k of an option's own choice (copy 1 keeps the base id).
+static func copy_id(base: String, k: int) -> String:
+	return base if k <= 1 else "%s:%d" % [base, k]
+
+
+## The own choices of the chosen options follow their copy (see the class doc): when a choice change removes, replaces or
+## renumbers copies of an option, the own choices of every copy that stays move to its new number, and those of copies
+## that are gone are dropped. explicit: ids the change itself sets (kept as they are). A new copy keeps what its ids hold
+## unless that was the pick of a copy that is gone or moved (then it starts empty).
+## -> {choice id: values (Array) | null (erase)} to apply to `after`'s sheet.choices.
+static func carry_option_choices(before: Dictionary, after: Dictionary, rs: RuleSet, explicit: Dictionary = {}) -> Dictionary:
+	var out := {}
+	if rs == null:
+		return out
+	var hb := _holders(collect(before, rs)["options"], rs)
+	var ha := _holders(collect(after, rs)["options"], rs)
+	var sb: Dictionary = before["sheet"] if before.get("sheet") is Dictionary else {}
+	var sa: Dictionary = after["sheet"] if after.get("sheet") is Dictionary else {}
+	var refs := hb.keys()
+	for r: Variant in ha:
+		if not r in refs:
+			refs.append(r)
+	for r2: Variant in refs:
+		var ref := str(r2)
+		var b: Dictionary = hb.get(ref, {})
+		var a: Dictionary = ha.get(ref, {})
+		if SheetDoc.same(b, a):
+			continue
+		var bases: Array[String] = []
+		for e: Variant in _list(rs.feature(ref).get("effects")):
+			if e is Dictionary and str((e as Dictionary).get("op", "")) == "choose" and not str((e as Dictionary).get("id", "")).is_empty():
+				bases.append(str(e["id"]))
+		if bases.is_empty():
+			continue
+		var owned := {}          # ids that held the own choices of a copy before the change
+		for hb_k: Variant in b:
+			for base0: String in bases:
+				owned[copy_id(base0, int(b[hb_k]))] = true
+		var used := {}
+		for hk: Variant in a:
+			for base: String in bases:
+				var nid := copy_id(base, int(a[hk]))
+				used[nid] = true
+				if explicit.has(nid):
+					continue
+				if not b.has(hk):
+					if owned.has(nid):
+						out[nid] = null        # a new copy does not inherit the pick of a copy that is gone or moved
+					continue
+				if int(b[hk]) == int(a[hk]):
+					continue
+				var was := chosen(sb, copy_id(base, int(b[hk])))
+				out[nid] = was.duplicate() if not was.is_empty() else null
+		for hk2: Variant in b:
+			for base2: String in bases:
+				var oid := copy_id(base2, int(b[hk2]))
+				if not used.has(oid) and not explicit.has(oid) and not out.has(oid):
+					out[oid] = null
+	# only real changes
+	for k: Variant in out.keys():
+		var now := chosen(sa, str(k))
+		if (out[k] == null and now.is_empty()) or (out[k] != null and SheetDoc.same(out[k], now)):
+			out.erase(k)
+	return out
+
+
+## {option ref: {"<choice id>#<n-th in that choice>": copy}} of collect().options; a non-repeatable option has only copy 1
+## (its later records apply nothing).
+static func _holders(options: Array, rs: RuleSet) -> Dictionary:
+	var out := {}
+	var occ := {}
+	for o: Variant in options:
+		if not (o is Dictionary):
+			continue
+		var ref := str((o as Dictionary).get("ref", ""))
+		var ck := "%s|%s" % [ref, str(o.get("choice", ""))]
+		var n := int(occ.get(ck, 0))
+		occ[ck] = n + 1
+		var k := int(o.get("copy", 1))
+		if k > 1 and not bool(rs.feature(ref).get("repeatable", false)):
+			continue
+		if not out.has(ref):
+			out[ref] = {}
+		out[ref]["%s#%d" % [str(o.get("choice", "")), n]] = k
+	return out
+
+
+## Spells of a class on the sheet (any state, ref set) that match a known filter: "" = all, "damage" = deals damage,
+## "attack" = deals damage with an attack roll. cls "" = every class.
+static func known_spells(sheet: Dictionary, rs: RuleSet, cls: String, filter: String = "") -> Array:
+	var out: Array = []
+	for s: Variant in _list(sheet.get("spells")):
+		if not (s is Dictionary):
+			continue
+		var ref := str((s as Dictionary).get("ref", ""))
+		if ref.is_empty() or (not cls.is_empty() and str((s as Dictionary).get("class", "")) != cls) or ref in out:
+			continue
+		if rs != null and spell_matches(rs.spell(ref), filter):
+			out.append(ref)
+	return out
+
+
+## Does a spell row match a known filter ("" | "damage" | "attack")?
+static func spell_matches(sd: Dictionary, filter: String) -> bool:
+	if sd.is_empty():
+		return false
+	var dmg: bool = sd.get("damage") is Dictionary and not str((sd["damage"] as Dictionary).get("dice", "")).is_empty()
+	var atk: Variant = sd.get("attack", false)
+	var has_atk: bool = (atk is bool and bool(atk)) or (atk is String and not (atk as String).is_empty())
+	match filter:
+		"damage":
+			return dmg
+		"attack":
+			return dmg and has_atk
+	return true
+
+
+## A copy of an option's effects for its copy number k (>= 2): every id of its own choices gets ":<k>", and so do the
+## references to them (list_from, ability "choice:<id>", spell_mod ref "choice:<id>").
+static func copy_effects(effects: Array, k: int) -> Array:
+	var ids := {}
+	for e: Variant in effects:
+		if e is Dictionary and str((e as Dictionary).get("op", "")) == "choose" and not str((e as Dictionary).get("id", "")).is_empty():
+			ids[str(e["id"])] = "%s:%d" % [str(e["id"]), k]
+	var out: Array = []
+	for e: Variant in effects:
+		if not (e is Dictionary):
+			continue
+		var c: Dictionary = (e as Dictionary).duplicate(true)
+		for key: String in ["id", "list_from"]:
+			if ids.has(str(c.get(key, ""))):
+				c[key] = ids[str(c[key])]
+		var ab := str(c.get("ability", ""))
+		if ab.begins_with("choice:") and ids.has(ab.substr(7)):
+			c["ability"] = "choice:" + str(ids[ab.substr(7)])
+		if c.get("spell_mod") is Dictionary:
+			var r := str((c["spell_mod"] as Dictionary).get("ref", ""))
+			if r.begins_with("choice:") and ids.has(r.substr(7)):
+				c["spell_mod"]["ref"] = "choice:" + str(ids[r.substr(7)])
+		out.append(c)
+	return out
+
+
+## The effects of a repeatable option with `distinct` (the base id) on each own choice: every copy must choose differently.
+static func mark_distinct(effects: Array) -> Array:
+	var out: Array = []
+	for e: Variant in effects:
+		if e is Dictionary and str((e as Dictionary).get("op", "")) == "choose" and not str((e as Dictionary).get("id", "")).is_empty():
+			var c: Dictionary = (e as Dictionary).duplicate(true)
+			c["distinct"] = str(c["id"])
+			out.append(c)
+		else:
+			out.append(e)
+	return out
 
 
 ## Ordered class list [[slug, level]] and, per class, the character level at which each class level was gained.
@@ -366,12 +564,14 @@ class Collector extends RefCounted:
 	var effects: Array = []
 	var choices: Array = []
 	var feats: Array = []
+	var options: Array = []
 	var spells_extra: Dictionary = {}
 	var _choice_ids: Dictionary = {}
 	var _features_seen: Dictionary = {}
+	var _option_copies: Dictionary = {}     # option feature id -> copies chosen so far
 
 	func result() -> Dictionary:
-		return {"effects": effects, "choices": choices, "feats": feats, "spells_extra": spells_extra}
+		return {"effects": effects, "choices": choices, "feats": feats, "spells_extra": spells_extra, "options": options}
 
 	## Character level at which `cls` reached class level `cl` (1 when unknown).
 	func gained(cls: String, cl: int) -> int:
@@ -433,6 +633,8 @@ class Collector extends RefCounted:
 			var have := (gain.get(cls, []) as Array).size() if not cls.is_empty() and gain.get(cls) is Array else char_level
 			if have < Store.i(ef["level"]):
 				return
+			if op == "choose" and not cls.is_empty() and depth == 0:
+				level = gained(cls, Store.i(ef["level"]))  # the choice is gained with that class level
 		match op:
 			"choose":
 				choice(ef, src, owner, level, cls, depth)
@@ -455,6 +657,16 @@ class Collector extends RefCounted:
 				_add_choice({"id": mid, "kind": "mastery", "n": ef.get("n", 0), "from": ef.get("from", "mastery_weapons")}, src, owner, level, cls)
 				for v2: Variant in RuleEffects.chosen(sheet, mid, _preset):
 					add({"op": "_mastery", "key": str(v2)}, src, owner, level, cls)
+			"note":
+				if ef.get("spell_mod") is Dictionary:
+					# the spells a spell_mod applies to: its ref, or the values chosen in "choice:<id>"
+					var sm: Dictionary = (ef["spell_mod"] as Dictionary).duplicate()
+					var r := str(sm.get("ref", ""))
+					sm["refs"] = RuleEffects.chosen(sheet, r.substr(7), _preset).map(func(x: Variant) -> String: return str(x)) \
+						if r.begins_with("choice:") else [r]
+					ef = ef.duplicate()
+					ef["spell_mod"] = sm
+				add(ef, src, owner, level, cls)
 			_:
 				add(ef, src, owner, level, cls)
 
@@ -474,6 +686,8 @@ class Collector extends RefCounted:
 				"expertise":
 					add({"op": "expertise", "key": key}, "choice:" + id, owner, level, cls)
 				"spell":
+					if ef.get("grant", true) is bool and not bool(ef.get("grant", true)):
+						continue                                  # a target pick (Agonizing Blast), not a spell gained
 					add({"op": "spell", "ref": key, "always": true, "ability": _spell_ability(ef, id), "uses": ef.get("uses", null)},
 						"choice:" + id, owner, level, cls)
 				"asi", "ability_inc":
@@ -485,7 +699,20 @@ class Collector extends RefCounted:
 						feat(key, "choice:" + id, {}, level, cls, depth + 1)
 				"feature":
 					if depth < RuleEffects.MAX_DEPTH:
-						for e: Variant in RuleEffects._list(rs.feature(key).get("effects")):
+						var fd := rs.feature(key)
+						var effs := RuleEffects._list(fd.get("effects"))
+						if not fd.is_empty():
+							var k := int(_option_copies.get(key, 0)) + 1
+							_option_copies[key] = k
+							options.append({"ref": key, "choice": id, "group": str(ef.get("group", id)), "owner": owner, "class": cls,
+								"level": level, "copy": k, "repeatable": bool(fd.get("repeatable", false))})
+							if bool(fd.get("repeatable", false)):
+								effs = RuleEffects.mark_distinct(effs)
+							if k > 1:
+								if not bool(fd.get("repeatable", false)):
+									continue                          # chosen twice: its effects count once
+								effs = RuleEffects.copy_effects(effs, k)
+						for e: Variant in effs:
 							effect(e, "feature:" + key, owner, level, cls, 0, depth + 1)
 
 	## Spellcasting ability of spells from a choice: the entry's own `ability` (an ability or "choice:<id>", resolved here so
@@ -509,7 +736,7 @@ class Collector extends RefCounted:
 		_choice_ids[id] = true
 		var cp := {"id": id, "kind": str(ef.get("kind", "")), "n": ef.get("n", 1), "from": ef.get("from", []), "owner": owner,
 			"src": src, "level": level, "class": cls, "preset": _preset.has(id)}
-		for k: String in ["max", "same", "list_from", "spell_level"]:
+		for k: String in ["max", "same", "list_from", "spell_level", "group", "replace", "known", "grant", "range_min", "distinct"]:
 			if ef.has(k):
 				cp[k] = ef[k]
 		choices.append(cp)

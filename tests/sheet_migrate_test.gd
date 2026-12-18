@@ -127,6 +127,12 @@ func ctx_for(fx: String) -> Dictionary:
 	return ctx24()
 
 
+## The rule set a fixture was migrated with.
+func _rs_for(d: Dictionary, fx: String) -> RuleSet:
+	var id := str(sheet(d).get("rules", ""))
+	return rs14g if id == "dnd5e-2014" and fx == "rockgnome" else rs_of(id)
+
+
 func rs_of(id: String) -> RuleSet:
 	match id:
 		"dnd5e-2024":
@@ -138,6 +144,32 @@ func rs_of(id: String) -> RuleSet:
 
 func sheet(doc: Dictionary) -> Dictionary:
 	return doc["sheet"] if doc.get("sheet") is Dictionary else {}
+
+
+## Flat name key -> rules kind (the names that may change by language only, SheetMigrate.drop_exact_names).
+const NAME_KINDS := {"species": "species", "class_name": "class", "subclass": "subclass", "background": "background"}
+
+
+## True when `old` -> `now` of a flat name key is a language-only change: both texts name exactly the same rules keys
+## (an old name that is the rule set's own name shows in the UI language).
+func same_names(k: String, old: Variant, now: Variant, rs: RuleSet) -> bool:
+	if not NAME_KINDS.has(k) or rs == null:
+		return false
+	var a := exact_refs(rs, str(NAME_KINDS[k]), str(old))
+	return not a.is_empty() and a == exact_refs(rs, str(NAME_KINDS[k]), str(now))
+
+
+func exact_refs(rs: RuleSet, kind: String, text: String) -> Array:
+	var out: Array = []
+	if kind == "class":
+		for c: Dictionary in SheetMapper.parse_classes(text, 0):
+			var h := SheetMapper.exact(rs, "class", str(c["name"]))
+			if h.is_empty():
+				return []
+			out.append("%s:%d" % [h["ref"], int(c["level"]) if bool(c.get("numbered", false)) else 0])
+		return out
+	var h2 := SheetMapper.exact(rs, kind, text)
+	return [str(h2["ref"]) + "/" + str(h2["lineage"])] if not h2.is_empty() else []
 
 
 func saves_of(doc: Dictionary) -> Array:
@@ -277,7 +309,8 @@ func test_every_fixture(lang: String) -> void:
 				continue
 			check(d.has(k) == snap.has(k), "%s: key %s present as before" % [tag, k])
 			if snap.has(k) and d.has(k):
-				check(SheetDoc.same(snap[k], d[k]), "%s: %s kept (%s -> %s)" % [tag, k, snap[k], d[k]])
+				check(SheetDoc.same(snap[k], d[k]) or same_names(k, snap[k], d[k], _rs_for(d, fx)),
+					"%s: %s kept (%s -> %s)" % [tag, k, snap[k], d[k]])
 		# SaveBonus gives the same numbers for all six abilities
 		eq(saves_of(d), saves_of(snap), tag + ": SaveBonus.detail unchanged")
 		# state and unknown keys untouched
@@ -413,8 +446,11 @@ func test_missing_package_and_remap() -> void:
 	check(bool(s["mapped"]["pending_rules"]), "missing: pending_rules")
 	eq(r["report"]["helper_off"]["why"], "rules_missing", "missing: why")
 	var keys: Array = (s["overrides"] as Dictionary).keys()
-	for k: String in ["ac", "hp_max", "init", "speed", "passive_perception", "spell_dc", "darkvision_ft", "class_text", "subclass_text",
-			"species_text", "background_text", "languages_text"]:
+	# the free sheet holds species, background and class itself (no pin: a pin would hide a name picked later); the empty
+	# subclass is no own value
+	for k: String in ["class_text", "subclass_text", "species_text", "background_text"]:
+		check(not (k in keys), "missing: no %s pin" % k)
+	for k: String in ["ac", "hp_max", "init", "speed", "passive_perception", "spell_dc", "darkvision_ft", "languages_text"]:
 		check(k in keys, "missing: %s pinned" % k)
 		if k in keys:
 			eq(s["overrides"][k]["mode"], "pin", "missing: %s is a pin" % k)
@@ -445,7 +481,8 @@ func test_missing_package_and_remap() -> void:
 	for k: String in SheetDoc.PROJECTION_KEYS:
 		if k == "save_proficiencies":
 			continue
-		check(SheetDoc.same(before.get(k), d.get(k)), "remap: %s kept (%s -> %s)" % [k, before.get(k), d.get(k)])
+		check(SheetDoc.same(before.get(k), d.get(k)) or same_names(k, before.get(k), d.get(k), rs24),
+			"remap: %s kept (%s -> %s)" % [k, before.get(k), d.get(k)])
 	eq(saves_of(d), saves_of(before), "remap: SaveBonus unchanged")
 	for k: Variant in s["overrides"]:
 		check(str(s["overrides"][k]["origin"]) != "manual", "remap with the helper on: no manual override left (%s)" % k)
@@ -473,10 +510,16 @@ func test_fuzzy_confirm() -> void:
 # ---------------------------------------------------------------- add_level after migration
 
 func test_add_level_after_migration() -> void:
-	var r := SheetMigrate.migrate_v0(legacy("brom"), ctx24())
+	var lb := legacy("brom")
+	lb["class_name"] = "Kämpferin"
+	var r := SheetMigrate.migrate_v0(lb, ctx24())
 	var d: Dictionary = r["doc"]
 	eq(sheet(d)["helper"], true, "Brom: helper on before the level-up")
-	check((sheet(d)["overrides"] as Dictionary).has("class_text"), "Brom (en): 'Kämpfer' pinned against 'Fighter'")
+	check((sheet(d)["overrides"] as Dictionary).has("class_text"), "Brom (en): own wording 'Kämpferin' pinned against 'Fighter'")
+	eq(d["class_name"], "Kämpferin", "Brom: own class wording kept")
+	var plain := SheetMigrate.migrate_v0(legacy("brom"), ctx24())
+	check(not (sheet(plain["doc"])["overrides"] as Dictionary).has("class_text"), "Brom (en): the data name 'Kämpfer' needs no pin")
+	eq(plain["doc"]["class_name"], "Fighter", "Brom (en): 'Kämpfer' shows as the rules name in the UI language")
 	var r_before: Variant = SheetDoc.computed(CharCalc.derive(d, rs24), "hp_max")
 	var b := CharBuild.add_level(d, rs24, {"class": "wizard", "hp_how": "avg"})
 	check(bool(b["ok"]), "add_level wizard on migrated Brom (%s)" % str(b.get("error", "")))
@@ -572,4 +615,4 @@ func test_ensure_campaign_and_blank() -> void:
 	var rep := SheetMigrate.remap(g, RuleSets.get_set("dnd5e-2014"))
 	check(bool(rep.get("ok", false)), "remap after installing 2014")
 	eq(g["ac"], before_ac, "remap: ac kept")
-	eq(g["class_name"], "Kämpfer", "remap: class text kept")
+	eq(g["class_name"], "Fighter", "remap: the class text (a data name) in the UI language")

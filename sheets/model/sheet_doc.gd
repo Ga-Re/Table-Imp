@@ -28,6 +28,9 @@ const OVERRIDABLE: Array[String] = ["ac", "hp_max", "init", "speed", "passive_pe
 const PREFIXES: Array[String] = ["ability.", "save.", "skill."]
 ## Override keys holding text (always pins).
 const TEXT_KEYS: Array[String] = ["size", "languages_text", "class_text", "subclass_text", "species_text", "background_text"]
+## The identity names (species, class, subclass, background). An EMPTY own text of these is no own value: it never hides
+## the name the sheet knows (effective), and normalize drops it (older migrations pinned the empty old texts).
+const NAME_KEYS: Array[String] = ["class_text", "subclass_text", "species_text", "background_text"]
 ## Old Model.character() values: an imported value equal to these was probably never typed (override flag "default").
 const FACTORY_DEFAULTS := {"ac": 10, "hp_max": 10, "speed": 30, "init": 0, "passive_perception": 10, "spell_dc": 0, "darkvision_ft": 0}
 const STATE_KEYS: Array[String] = ["hp", "hp_temp", "conditions", "death_saves", "purses", "ammo", "rations", "notes", "status", "player_id",
@@ -167,6 +170,9 @@ static func normalize(doc: Dictionary) -> void:
 			if item.get("charges") is Dictionary:
 				_ints_in(item["charges"])
 	if s.get("overrides") is Dictionary:
+		for key: Variant in (s["overrides"] as Dictionary).keys():
+			if is_empty_name(str(key), s["overrides"][key]):
+				(s["overrides"] as Dictionary).erase(key)
 		for key: Variant in s["overrides"]:
 			var o: Variant = s["overrides"][key]
 			if not (o is Dictionary):
@@ -319,7 +325,7 @@ static func effective(derived: Dictionary, doc: Dictionary) -> Dictionary:
 		var p: Variant = proj_value(doc, key)
 		var v: Variant = null
 		var o: Variant = ov.get(key)
-		if o is Dictionary:
+		if o is Dictionary and not is_empty_name(key, o):
 			v = _apply(o, r, p)
 		elif missing and p != null:
 			v = p
@@ -441,6 +447,14 @@ static func sources(derived: Dictionary, key: String) -> Array:
 				out.append(src)
 	out.sort()
 	return out
+
+
+## True for an override of an identity name (NAME_KEYS) whose own text is empty – no own value (see NAME_KEYS).
+static func is_empty_name(key: String, o: Variant) -> bool:
+	if not (key in NAME_KEYS) or not (o is Dictionary):
+		return false
+	var v: Variant = (o as Dictionary).get("value")
+	return v == null or str(v).strip_edges().is_empty()
 
 
 static func is_overridable(key: String) -> bool:

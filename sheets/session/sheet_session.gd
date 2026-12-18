@@ -33,6 +33,8 @@ const FREE_PATHS: Array[String] = ["abilities_base", "abilities_method", "specie
 ## CharBuild actions that need the rules package while the rules helper is on (3.6).
 const RULES_ONLY: Array[String] = ["set_abilities", "set_species", "set_background", "add_level", "remove_last_level", "set_subclass",
 	"set_choice", "add_feat", "remove_feat", "add_spell", "set_spell_state", "remove_spell", "apply_starting_equipment", "grant_swaps"]
+## Actions that pick a species, background, class or subclass through the rules (drop_picked_names).
+const NAME_PICKS: Array[String] = ["set_species", "set_background", "add_level", "remove_last_level", "set_subclass"]
 ## Top-level keys and sheet keys that never go into the undo history.
 const NO_HISTORY: Array[String] = ["sheet", "updated", "id", "created"]
 const NO_HISTORY_SHEET: Array[String] = ["rev", "proj", "rules_version", "template_version"]
@@ -403,9 +405,20 @@ func _prepare() -> void:
 	var m := migrate(doc)
 	report = m.get("report", {}) if m.get("report") is Dictionary else {}
 	_load_refs()
+	var names := _drop_exact_names()
 	var keys := _derive(true)
-	if bool(m.get("migrated", false)) or not keys.is_empty():
+	if bool(m.get("migrated", false)) or not keys.is_empty() or not names.is_empty():
 		_touch()
+
+
+## SheetMigrate.drop_exact_names through its path (older sheets pinned the rule set's own names, e.g. "Dwarf" in a German
+## UI): those names show in the UI language. -> the dropped override keys.
+func _drop_exact_names() -> Array:
+	if rs == null or not ResourceLoader.exists(MIGRATE_PATH):
+		return []
+	var sc := load(MIGRATE_PATH) as GDScript
+	var r: Variant = sc.call("drop_exact_names", doc, rs) if sc != null else []
+	return r if r is Array else []
 
 
 func _load_refs() -> void:
@@ -560,10 +573,41 @@ func _build(action: String, a: Dictionary) -> Dictionary:
 		_:
 			r = CharBuild.run(doc, rs, action, a)
 	if bool(r.get("ok", false)) and r.get("doc") is Dictionary:
+		if action in NAME_PICKS:
+			drop_picked_names(r["doc"], derived, CharCalc.derive(r["doc"], rs, _ctx()))
 		_adopt(r["doc"])
 		if action in ["set_rules", "set_helper"]:
 			_load_refs()
 	return r
+
+
+## A species, background, class or subclass picked through the rules replaces an own text of that name (an older own text,
+## e.g. pinned by the migration, would hide the pick): every name override (SheetDoc.NAME_KEYS) of `d` whose computed text
+## the pick changed (`before` -> `after` derive) is dropped. Returns the dropped keys. The class text is compared without
+## the class levels ("Fighter 3 / Wizard 2"): a level in a class the character already has picks no class.
+static func drop_picked_names(d: Dictionary, before: Dictionary, after: Dictionary) -> Array[String]:
+	var out: Array[String] = []
+	for key: String in SheetDoc.NAME_KEYS:
+		if SheetDoc.dig(d, ["sheet", "overrides", key]) == null:
+			continue
+		var was: Variant = SheetDoc.computed(before, key)
+		var now: Variant = SheetDoc.computed(after, key)
+		if key == "class_text" and now != null:
+			was = _class_names(before) if was != null else was
+			now = _class_names(after)
+		if now != null and not str(now).is_empty() and (was == null or not SheetDoc.same(str(was), str(now))):
+			SheetDoc.clear_override(d, key)
+			out.append(key)
+	return out
+
+
+## The classes of a derive without their levels ("Fighter / Wizard"), for comparing class picks.
+static func _class_names(derived: Dictionary) -> String:
+	var names := PackedStringArray()
+	for c: Variant in derived.get("classes", []):
+		if c is Dictionary:
+			names.append(str((c as Dictionary).get("slug", "")) + "|" + str((c as Dictionary).get("name", "")))
+	return " / ".join(names)
 
 
 ## Copies a changed document (CharBuild results are deep copies) into the shared dict, in place.

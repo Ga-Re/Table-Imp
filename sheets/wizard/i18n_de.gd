@@ -18,6 +18,7 @@ const DATA := {
 	"A free sheet: you fill in every value yourself. You can switch the rules helper on later, once the rules package is installed.": "Ein freier Bogen: Du trägst alle Werte selbst ein. Die Regelhilfe kannst du später einschalten, sobald das Regelpaket installiert ist.",
 	"On: every choice is checked strictly against the rules. Off: the assistant only fills in suggestions.": "An: Jede Entscheidung wird streng nach den Regeln geprüft. Aus: Der Assistent füllt nur Vorschläge aus.",
 	"Start level": "Startstufe",
+	"Level 2 is added after the first level, with its hit points and choices.": "Stufe 2 kommt nach der ersten Stufe dazu, mit ihren Trefferpunkten und Entscheidungen.",
 	"Levels 2 to %d are added one by one after the first level, each with its hit points and choices.": "Die Stufen 2 bis %d kommen nach der ersten Stufe einzeln dazu, jede mit ihren Trefferpunkten und Entscheidungen.",
 	# step_class.gd
 	"Choose a class.": "Wähle eine Klasse.",
@@ -123,4 +124,10 @@ const DATA := {
 	"Summary": "Übersicht",
 	"Hit point maximum: %d → %d": "Trefferpunktmaximum: %d → %d",
 	"Notes from the rules helper": "Hinweise der Regelhilfe",
+	# option lists (step_choices.gd, step_level.gd, step_spells.gd)
+	"Learn a matching cantrip first; you choose it on the spells page.": "Lerne zuerst einen passenden Zaubertrick; du wählst ihn auf der Seite „Zauber“.",
+	"Replace one: %s": "Eine austauschen: %s",
+	"With this level you may swap one of these options for another one whose prerequisites you meet.":
+		"Mit dieser Stufe darfst du eine dieser Optionen gegen eine andere tauschen, deren Voraussetzungen du erfüllst.",
+	"Choose what replaces %s.": "Wähle, was %s ersetzt.",
 }

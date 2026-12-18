@@ -18,6 +18,8 @@ const MSG := {
 	"asi_not_at_level": "%s has no ability score improvement at level %s.",
 	"feat_prereq": "%s: prerequisite not met (%s).",
 	"feat_repeat": "%s can only be taken once.",
+	"option_prereq": "%s: prerequisite not met (%s).",
+	"option_repeat": "%s can only be taken once.",
 	"choice_missing": "Open choice: %s.",
 	"choice_invalid": "Invalid choice: %s.",
 	"choice_legacy": "From before the sheet existed: %s – choose now?",
@@ -301,8 +303,22 @@ static func _check_choices(out: Array[Dictionary], sheet: Dictionary, rs: RuleSe
 		var seen := {}
 		# an expertise list is narrowed to the trained skills: empty means nothing is allowed
 		var listed := not from.is_empty() or str(cp.get("kind", "")) == "expertise"
+		# option lists: options left out for a reason (prerequisite, already taken) get their own issue
+		var blocked := {}
+		for b: Variant in _arr(cp.get("blocked")):
+			if b is Dictionary:
+				blocked[str((b as Dictionary).get("value", ""))] = b
 		for v: Variant in vals:
-			if (seen.has(str(v)) and not bool(cp.get("same", false))) or (listed and not (str(v) in from)):
+			var again := seen.has(str(v)) and not bool(cp.get("same", false)) and not bool(rs.feature(str(v)).get("repeatable", false))
+			if blocked.has(str(v)) and not again:
+				var b2: Dictionary = blocked[str(v)]
+				var rest: Array = vals.filter(func(x: Variant) -> bool: return str(x) != str(v))
+				var code := "option_repeat" if str(b2.get("reason", "")) == "repeat" else "option_prereq"
+				var args: Array = [rs.name_of("feature", str(v))]
+				if code == "option_prereq":
+					args.append(str(b2.get("text", "")))
+				out.append(issue("error", code, "choices.%s.%s" % [id, str(v)], args, {"action": "set_choice", "args": {"id": id, "values": rest}}))
+			elif again or (listed and not (str(v) in from)):
 				bad = true
 			seen[str(v)] = true
 		if bad:
@@ -645,6 +661,96 @@ static func feat_allowed(doc: Dictionary, rs: RuleSet, derived: Dictionary, feat
 	if doc.is_empty():
 		pass
 	return {"ok": true, "reason": "", "missing": [], "text": ""}
+
+
+## What option_allowed needs about a character, built once per derive (CharCalc._choices): its class levels, the features
+## and chosen options it has, the spells on its sheet, the open cantrip slots per class and the chosen option records
+## (RuleEffects.collect().options, in the order they were taken). d: the derive so far (features, spells, spellcasting).
+static func option_context(doc: Dictionary, rs: RuleSet, d: Dictionary, options: Array, levels: Dictionary) -> Dictionary:
+	var sheet := CharCalc.sheet_of(doc)
+	var have := {}
+	for f: Variant in _arr(d.get("features")):
+		if f is Dictionary:
+			have[str((f as Dictionary).get("id", ""))] = true
+	for o: Variant in options:
+		if o is Dictionary:
+			have[str((o as Dictionary).get("ref", ""))] = true
+	var spells := {}
+	for s: Variant in _arr(sheet.get("spells")):
+		if s is Dictionary and not str((s as Dictionary).get("ref", "")).is_empty():
+			spells[str(s["ref"])] = true
+	for s2: Variant in _arr(d.get("spells")):
+		if s2 is Dictionary and not str((s2 as Dictionary).get("ref", "")).is_empty():
+			spells[str(s2["ref"])] = true
+	var open_cantrips := {}
+	for sc: Variant in _arr(d.get("spellcasting")):
+		if not (sc is Dictionary):
+			continue
+		var cls := str((sc as Dictionary).get("class", ""))
+		var n := 0
+		for s3: Variant in _arr(sheet.get("spells")):
+			if s3 is Dictionary and str((s3 as Dictionary).get("class", "")) == cls and str((s3 as Dictionary).get("src", "class")) == "class" \
+					and Store.i(rs.spell(str((s3 as Dictionary).get("ref", ""))).get("level", -1)) == 0:
+				n += 1
+		open_cantrips[cls] = int((sc as Dictionary).get("cantrips_max", 0)) - n
+	return {"sheet": sheet, "rs": rs, "levels": levels, "have": have, "spells": spells, "open_cantrips": open_cantrips, "options": options}
+
+
+## May an option (a feature offered by a choose kind "feature") be chosen in choice point cp? Prerequisites (prereq:
+## level of its owner class, a feature or chosen option, a known spell, a known cantrip that deals damage / attacks – a
+## cantrip still to be learned at this level counts) and repeats (a non-repeatable option taken in another choice point
+## first). Values that are no option feature (Magic Initiate's class list) are always allowed.
+## -> {ok, reason ("" | prereq | repeat), text (translated)}
+static func option_allowed(ctx: Dictionary, opt: String, cp: Dictionary) -> Dictionary:
+	var rs: RuleSet = ctx.get("rs") as RuleSet
+	var fd := rs.feature(opt) if rs != null else {}
+	if fd.is_empty():
+		return {"ok": true, "reason": "", "text": ""}
+	var owner := str(fd.get("owner", ""))
+	var cls := owner.substr(6) if owner.begins_with("class:") else str(cp.get("class", ""))
+	var levels: Dictionary = ctx.get("levels", {})
+	var missing := PackedStringArray()
+	var pre: Dictionary = fd.get("prereq", {}) if fd.get("prereq") is Dictionary else {}
+	if pre.has("level") and int(levels.get(cls, 0)) < Store.i(pre["level"]):
+		missing.append(I18n.t("%s level %d") % [rs.name_of("class", cls), Store.i(pre["level"])])
+	var need_f := str(pre.get("feature", ""))
+	if not need_f.is_empty() and not (ctx.get("have", {}) as Dictionary).has(need_f):
+		missing.append(rs.name_of("feature", need_f))
+	var need_s := str(pre.get("spell", ""))
+	if not need_s.is_empty() and not (ctx.get("spells", {}) as Dictionary).has(need_s) and not _cantrip_pending(ctx, cls, need_s, ""):
+		missing.append(rs.name_of("spell", need_s))
+	var need_c := str(pre.get("cantrip", ""))
+	if not need_c.is_empty():
+		var known := RuleEffects.known_spells(ctx.get("sheet", {}), rs, cls, need_c).filter(func(x: Variant) -> bool:
+			return Store.i(rs.spell(str(x)).get("level", -1)) == 0)
+		if known.is_empty() and not _cantrip_pending(ctx, cls, "", need_c):
+			missing.append(I18n.t("a %s cantrip that deals damage") % rs.name_of("class", cls) if need_c == "damage"
+				else I18n.t("a %s cantrip with an attack roll") % rs.name_of("class", cls))
+	if not missing.is_empty():
+		return {"ok": false, "reason": "prereq", "text": ", ".join(missing)}
+	if not bool(fd.get("repeatable", false)):
+		# taken in another choice point first (the first record keeps it; later ones are repeats)
+		for o: Variant in _arr(ctx.get("options")):
+			if o is Dictionary and str((o as Dictionary).get("ref", "")) == opt:
+				if str((o as Dictionary).get("choice", "")) != str(cp.get("id", "")):
+					return {"ok": false, "reason": "repeat", "text": I18n.t("Already taken")}
+				break
+	return {"ok": true, "reason": "", "text": ""}
+
+
+## A cantrip slot of the class is still open and the class list has a matching cantrip (the spell `ref`, or one matching
+## the known filter): a prerequisite that the character can still meet at this level.
+static func _cantrip_pending(ctx: Dictionary, cls: String, ref: String, filter: String) -> bool:
+	if int((ctx.get("open_cantrips", {}) as Dictionary).get(cls, 0)) <= 0:
+		return false
+	var rs: RuleSet = ctx.get("rs") as RuleSet
+	for s: String in rs.spell_list(cls):
+		var sd := rs.spell(s)
+		if Store.i(sd.get("level", -1)) != 0:
+			continue
+		if (not ref.is_empty() and s == ref) or (ref.is_empty() and RuleEffects.spell_matches(sd, filter)):
+			return true
+	return false
 
 
 ## Attunement limit, attune_by, +N of variant items. -> {ok, reason (issue code), text}

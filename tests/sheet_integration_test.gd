@@ -123,11 +123,19 @@ func build(rs: RuleSet, char_name: String, base: Dictionary, levels: Array) -> S
 ## Flat projection + state values. An empty legacy save list becomes the computed one (design 1.6 step 4 – SaveBonus
 ## derived the same list from the class before; saves() compares the numbers), so save_proficiencies is compared only when
 ## the old list was set. Empty purses the coins widget adds for display are ignored.
-func flat(ch: Dictionary, old_saves: Variant = null) -> Dictionary:
+## Names (species, class, subclass, background) that are exactly the rule set's own names of `rs` are compared by what they
+## name: an old name in another language shows in the UI language after the migration (SheetMigrate.drop_exact_names).
+func flat(ch: Dictionary, old_saves: Variant = null, rs: RuleSet = null) -> Dictionary:
 	var out := {}
 	for k: String in SheetDoc.PROJECTION_KEYS + SheetDoc.STATE_KEYS:
 		if ch.has(k):
 			out[k] = ch[k]
+	if rs != null:
+		for k: String in NAME_KINDS:
+			if out.has(k):
+				var refs := exact_refs(rs, str(NAME_KINDS[k]), str(out[k]))
+				if not refs.is_empty():
+					out[k] = refs
 	if old_saves is Array and (old_saves as Array).is_empty():
 		out.erase("save_proficiencies")
 	if out.get("purses") is Dictionary:
@@ -137,6 +145,28 @@ func flat(ch: Dictionary, old_saves: Variant = null) -> Dictionary:
 				p.erase(cid)
 		out["purses"] = p
 	return out.duplicate(true)
+
+
+const NAME_KINDS := {"species": "species", "class_name": "class", "subclass": "subclass", "background": "background"}
+
+
+## The rules keys a name names exactly (SheetMapper.exact; classes with their numbers), [] when it is no exact data name.
+func exact_refs(rs: RuleSet, kind: String, text: String) -> Array:
+	var out: Array = []
+	if kind == "class":
+		for c: Dictionary in SheetMapper.parse_classes(text, 0):
+			var h := SheetMapper.exact(rs, "class", str(c["name"]))
+			if h.is_empty():
+				return []
+			out.append("%s:%d" % [h["ref"], int(c["level"]) if bool(c.get("numbered", false)) else 0])
+		return out
+	var h2 := SheetMapper.exact(rs, kind, text)
+	return [str(h2["ref"]) + "/" + str(h2["lineage"])] if not h2.is_empty() else []
+
+
+## The rule set of a migrated character (null without rules).
+func rs_of(ch: Dictionary) -> RuleSet:
+	return RuleSets.get_set(str(SheetDoc.sheet(ch).get("rules", "")))
 
 
 func token(ch: Dictionary) -> Dictionary:
@@ -170,7 +200,8 @@ func test_people_view_migration() -> void:
 	var after := Campaigns.get_character(id)
 	check(SheetDoc.has_sheet(after), "the legacy character opened in the people view got its sheet")
 	eq(str(SheetDoc.sheet(after).get("rules", "")), "dnd5e-2024", "mapped to the 2024 rules")
-	eq(flat(after, before["save_proficiencies"]), flat(before, before["save_proficiencies"]), "people view: every flat value unchanged")
+	eq(flat(after, before["save_proficiencies"], rs_of(after)), flat(before, before["save_proficiencies"], rs_of(after)),
+		"people view: every flat value unchanged")
 	eq(token(after), tok, "people view: Play token_from_character unchanged")
 	eq(saves(after), sv, "people view: SaveBonus.detail unchanged")
 	check(bool(SaveBonus.detail(after, "con").get("sheet", false)), "the save now comes from the sheet")
@@ -194,7 +225,8 @@ func test_legacy_numbers() -> void:
 		var after := Campaigns.get_character(id)
 		check(SheetDoc.has_sheet(after), "%s: migrated" % file)
 		if file != "legacy_empty":        # a blank character is a NEW character (1.6 step 5): its values follow the rules
-			eq(flat(after, before["save_proficiencies"]), flat(before, before["save_proficiencies"]), "%s: every flat value unchanged" % file)
+			eq(flat(after, before["save_proficiencies"], rs_of(after)), flat(before, before["save_proficiencies"], rs_of(after)),
+				"%s: every flat value unchanged" % file)
 		else:
 			check(SheetDoc.sheet(after).get("overrides", {}).is_empty(), "legacy_empty: a blank character gets no overrides")
 		eq(token(after), tok, "%s: Play token_from_character unchanged" % file)

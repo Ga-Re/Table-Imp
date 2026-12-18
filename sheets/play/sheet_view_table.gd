@@ -364,7 +364,9 @@ func _title_of(slot: Control) -> String:
 	var title := SheetTemplate.text_of(t.section(sid).get("title", ""), "") if t != null else ""
 	if title.is_empty():
 		var w := SheetTemplate.virtual_widget(sid)
-		title = w if not w.is_empty() else sid
+		title = SheetWidgets.title_of(w) if not w.is_empty() else ""
+		if title.is_empty():
+			title = I18n.t("Section")
 	return title
 
 # ================================================================ popover

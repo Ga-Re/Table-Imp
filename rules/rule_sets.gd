@@ -137,7 +137,7 @@ static func install_data(d: Variant, origin: String = "file") -> Dictionary:
 	if not errs.is_empty():
 		if errs[0] == "This rules package needs a newer Table Imp.":
 			return _fail(I18n.t("This rules package needs a newer Table Imp."))
-		return _fail(I18n.t("The rules package is invalid: %s") % errs[0])
+		return _fail(I18n.t("The rules package is invalid: %s") % I18n.t(str(errs[0])))     # the detail translated when it is a fixed text
 	var data: Dictionary = (d as Dictionary).duplicate(true)
 	var id := str(data["id"])
 	if origin.begins_with("package:") and id in OFFICIAL:

@@ -37,6 +37,10 @@ var _pattern: Control                    # pattern of the design behind the view
 var _frame: Control                      # window frame of the design around the view (null = none)
 ## Sidebar badges (view id -> text), see set_nav_badge(). Static: survives the rebuild on a language switch.
 static var _badge_texts: Dictionary = {}
+## True once the shell has been built in this app process. Static: survives the scene reload that a design, language
+## or first-start switch makes, so only the very first build maximizes the window.
+static var _window_opened := false
+var _window_save_timer: Timer
 var _nav_badges: Dictionary = {}         # view id -> Label
 
 
@@ -53,10 +57,13 @@ func _ready() -> void:
 	var win := get_window()
 	win.title = "Table Imp"
 	win.min_size = Vector2i(UI.s(MIN_W), UI.s(MIN_H))
-	if not App.is_headless():
+	if take_window_start(App.is_headless()):
+		# the window as the user left it last time (WindowState); nothing usable saved → maximized.
 		# integrate (wave 7): deferred — maximizing inside _ready made the engine add a child to the busy root
 		# ("Parent node is busy setting up children" in the exported app's log)
-		win.set_deferred("mode", Window.MODE_MAXIMIZED)
+		if not WindowState.restore(win):
+			win.set_deferred("mode", Window.MODE_MAXIMIZED)
+	if not App.is_headless():
 		win.files_dropped.connect(_on_files_dropped)
 	if not App.configured:
 		_build_welcome()
@@ -74,6 +81,28 @@ func _ready() -> void:
 	_on_window_resized(false)
 	_on_navigate(str(App.get_setting("last_view", "dashboard")), {})
 	StartChecks.run.call_deferred()          # once per app start: missing language/design, updates
+
+
+## Whether this build of the shell maximizes the window: only the first one in the app process (cold start, the splash
+## stays centred). A rebuild (design, language, first-start setup) keeps window mode, size and position exactly as the
+## user left them. Marks the shell as built either way.
+static func take_window_start(headless: bool) -> bool:
+	var first := not _window_opened
+	_window_opened = true
+	return first and not headless
+
+
+## Remember the window a moment after it was resized (WindowState; also saved when the app closes).
+func _save_window_soon() -> void:
+	if App.is_headless() or not is_inside_tree():
+		return
+	if _window_save_timer == null:
+		_window_save_timer = Timer.new()
+		_window_save_timer.one_shot = true
+		_window_save_timer.wait_time = 1.0
+		_window_save_timer.timeout.connect(func() -> void: WindowState.save(get_window()))
+		add_child(_window_save_timer)
+	_window_save_timer.start()
 
 
 func _build() -> void:
@@ -205,6 +234,7 @@ func is_sidebar_collapsed() -> bool:
 
 
 func _on_window_resized(animate: bool = true) -> void:
+	_save_window_soon()
 	if _sidebar == null:
 		return
 	var logical_w := float(get_viewport_rect().size.x) / maxf(UI.scale, 0.01)
@@ -285,8 +315,8 @@ func _sidebar_labels(show: bool) -> void:
 static var _welcome_path := ""
 
 
-## Shown instead of the shell until a workspace folder is confirmed (App.configured == false): language, design and
-## workspace folder on one page.
+## Shown instead of the shell until a workspace folder is confirmed (App.configured == false): language, workspace
+## folder, rules package for the character sheets (FirstRules) and design on one page.
 func _build_welcome() -> void:
 	var bg := ColorRect.new()
 	bg.color = AppTheme.BG
@@ -344,6 +374,7 @@ func _build_welcome() -> void:
 			if not existed:
 				DirAccess.remove_absolute(p)
 			return
+		FirstRules.remember(FirstRules.chosen)       # installed by StartChecks once the window is built
 		get_tree().reload_current_scene.call_deferred())
 
 	var card := UI.panel(UI.margin(UI.vbox([
@@ -359,6 +390,8 @@ func _build_welcome() -> void:
 		UI.muted(tr("All campaigns, maps, assets and notes are stored there as ordinary files (JSON, Markdown, images, audio). You can place the folder in iCloud Drive, Dropbox or similar, and change it later in the settings."), true),
 		UI.hbox([UI.icon_rect("folder", 18, AppTheme.ACCENT), path_edit, reset, choose]),
 		hint,
+		UI.sep(),
+		FirstRules.section(),
 		UI.hbox([UI.spacer(), start]),
 		UI.sep(),
 		UI.h3(I18n.t("Design##look")),

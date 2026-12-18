@@ -188,6 +188,18 @@ static func match(rs: RuleSet, kind: String, text: String, confirm: Dictionary =
 	return {"ref": top["ref"], "lineage": top["lineage"], "conf": "fuzzy", "name": top["name"], "candidates": uniq}
 
 
+## The rules key a WHOLE text names exactly – its slug or a data name in any language; no alias, no pieces, no fuzzy match:
+## {ref, lineage} or {} ("Zwerg" -> dwarf, "Hochelf" -> elf/high-elf; "Kämpferin" and "Zwerg (Bergvolk)" -> {}).
+static func exact(rs: RuleSet, kind: String, text: String) -> Dictionary:
+	var t := norm(text)
+	if t.is_empty() or rs == null:
+		return {}
+	var hit: Variant = _index(rs, kind).get(t)
+	if hit is Dictionary and str((hit as Dictionary).get("conf", "")) == "exact":
+		return {"ref": str(hit["ref"]), "lineage": str((hit as Dictionary).get("lineage", ""))}
+	return {}
+
+
 ## "Kämpferin 3 / Magierin 2" -> [{name: "Kämpferin", level: 3, numbered: true}, {name: "Magierin", level: 2, …}].
 ## Separators: / , ; + & and numbers ("Fighter 3 Wizard 2"). A single class without a number takes `level`; several
 ## classes without numbers count 1 level each (adjust_levels gives the rest to the first class).

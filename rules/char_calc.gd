@@ -216,7 +216,12 @@ static func derive(doc: Dictionary, rs: RuleSet, ctx: Dictionary = {}) -> Dictio
 	# ---------------------------------------------------------------- attacks
 	d["attacks"] = _attacks(sheet, rs, mods, pb, pr, acc, ns, d, names)
 	# ---------------------------------------------------------------- features, traits, feats, resources
+	var cids := {}
+	for cp: Dictionary in col["choices"]:
+		cids[str(cp["id"])] = true
+	acc["choice_ids"] = cids
 	_features(d, sheet, rs, levels_map, subclasses, acc, names, ns)
+	d["options"] = _options(col["options"], sheet, rs, names, cids)
 	d["feats"] = (col["feats"] as Array).map(func(f: Dictionary) -> Dictionary:
 		return {"ref": f["ref"], "name": names.call("feat", str(f["ref"])), "src": f["src"], "level": f["level"], "ok": bool(f["known"])})
 	d["profs"] = {"armor": (pr["armor"] as Dictionary).keys(), "weapons": (pr["weapons"] as Dictionary).keys(),
@@ -257,7 +262,7 @@ static func derive(doc: Dictionary, rs: RuleSet, ctx: Dictionary = {}) -> Dictio
 	d["carry"] = {"capacity": int(abl["str"]["value"]) * cm * (1 + _sum(_parts(bonus, "carry_mult"))), "weight": snappedf(weight, 0.01)}
 	d["swaps"] = _swaps(sheet, rs, levels_map)
 	# ---------------------------------------------------------------- choices, issues
-	var chs := _choices(doc, rs, col, ns, levels_map, names, pr)
+	var chs := _choices(doc, rs, col, ns, levels_map, names, pr, d)
 	d["choices_open"] = chs["open"]
 	d["choices"] = chs["all"]
 	d["issues"] = CharValidate.check(doc, rs, d)
@@ -533,7 +538,7 @@ static func _prof(pr: Dictionary, kind: String, key: String, _rs: RuleSet) -> vo
 static func _sort_effects(effects: Array, ns: Dictionary, st: Dictionary) -> Dictionary:
 	var acc := {"bonus": {}, "set_min": {}, "speeds": {}, "ac_formulas": [], "resources": [], "spells": [], "spells_extra": {},
 		"resist": {}, "immune": {}, "cond_immune": {}, "masteries": {}, "situational": {}, "rest_grants": [], "notes": [],
-		"attack_mods": [], "half": [], "flags": {}}
+		"attack_mods": [], "half": [], "flags": {}, "spell_mods": []}
 	for rec: Dictionary in effects:
 		var e: Dictionary = rec["e"]
 		ns["plus"] = int(rec.get("plus", 0))
@@ -604,6 +609,10 @@ static func _sort_effects(effects: Array, ns: Dictionary, st: Dictionary) -> Dic
 				(acc["rest_grants"] as Array).append({"what": str(e.get("what", "")), "on": str(e.get("on", "long_rest")), "src": src})
 			"note":
 				(acc["notes"] as Array).append({"src": src, "text": RuleSet.localized(e.get("text", ""), "")})
+				if e.get("spell_mod") is Dictionary and (e["spell_mod"] as Dictionary).has("damage"):
+					var sm: Dictionary = e["spell_mod"]
+					(acc["spell_mods"] as Array).append({"refs": _arr(sm.get("refs", [sm.get("ref", "")])), "v": RuleEffects.value(sm["damage"], ns),
+						"src": src})
 	ns["plus"] = 0
 	return acc
 
@@ -900,6 +909,19 @@ static func _spellcasting(d: Dictionary, doc: Dictionary, rs: RuleSet, levels_ma
 			row2["uses"] = e["uses"]
 		rows.append(row2)
 		seen[k] = rows.size() - 1
+	# spell_mod damage (Agonizing Blast: + Charisma modifier to the chosen cantrip; to each beam's roll of Eldritch Blast,
+	# whose row keeps the dice of one beam and the number of beams in "beams")
+	for r3: Dictionary in rows:
+		var add := 0
+		var parts: Array = []
+		for m: Dictionary in (acc.get("spell_mods", []) as Array):
+			if str(r3["ref"]) in (m["refs"] as Array).map(func(x: Variant) -> String: return str(x)):
+				add += int(m["v"])
+				parts.append({"src": m["src"], "v": m["v"]})
+		if not parts.is_empty() and not str(r3.get("damage", "")).is_empty():
+			r3["damage"] = _dmg(str(r3["damage"]), add)
+			r3["roll"] = r3["damage"]
+			r3["damage_parts"] = parts
 	d["spells"] = rows
 
 
@@ -909,17 +931,22 @@ static func _spell_row(rs: RuleSet, ref: String, name: String, cls: String, stat
 	var dmg: Variant = sd.get("damage", {})
 	var dice := ""
 	var dtype := ""
+	var beams := 1
 	if dmg is Dictionary:
 		dice = str((dmg as Dictionary).get("dice", ""))
 		dtype = str((dmg as Dictionary).get("type", ""))
 		if str((dmg as Dictionary).get("scale", "")) == "cantrip" and Store.i(sd.get("level", 0)) == 0:
 			dice = scale_dice(dice, tier)
+		elif str((dmg as Dictionary).get("scale", "")) == "beams" and Store.i(sd.get("level", 0)) == 0:
+			beams = maxi(1, tier)          # Eldritch Blast: more separate beams, each with the base dice
 	var cast: Dictionary = by_class.get(cls, {})
 	var row := {"ref": ref, "name": name if not name.is_empty() or ref.is_empty() else str(names.call("spell", ref)),
 		"level": Store.i(sd.get("level", 0)), "class": cls, "state": state, "always": always, "src": src,
 		"school": str(sd.get("school", "")), "concentration": bool(sd.get("concentration", false)), "ritual": bool(sd.get("ritual", false)),
 		"attack": sd.get("attack", false), "save": str(sd.get("save", "")), "damage": dice, "damage_type": dtype, "roll": dice,
 		"known": not sd.is_empty(), "ok": true, "issue": ""}
+	if beams > 1:
+		row["beams"] = beams
 	if not cast.is_empty():
 		row["ability"] = cast["ability"]
 		row["dc"] = cast["dc"]
@@ -995,9 +1022,12 @@ static func _attacks(sheet: Dictionary, rs: RuleSet, mods: Dictionary, pb: int, 
 		if not (s.get("level", 0) == 0 or str(s.get("state", "")) in ["prepared", "always", "known"]):
 			continue
 		var b2 := int(s.get("attack_bonus", d.get("spell_attack", 0)))
-		out.append({"uid": "spell:" + str(s["ref"]), "name": s["name"], "ref": "spell:" + str(s["ref"]), "kind": "spell", "bonus": b2,
+		var srow := {"uid": "spell:" + str(s["ref"]), "name": s["name"], "ref": "spell:" + str(s["ref"]), "kind": "spell", "bonus": b2,
 			"damage": s["damage"], "damage_type": s.get("damage_type", ""), "range": "", "props": [], "roll": "1d20%s" % _signed(b2),
-			"damage_roll": s["damage"], "notes": ""})
+			"damage_roll": s["damage"], "notes": ""}
+		if int(s.get("beams", 1)) > 1:
+			srow["beams"] = int(s["beams"])     # one attack roll and one damage roll per beam
+		out.append(srow)
 	return out
 
 
@@ -1029,7 +1059,8 @@ static func _features(d: Dictionary, sheet: Dictionary, rs: RuleSet, levels_map:
 		var cls := str(c)
 		for l in range(1, int(levels_map[cls]) + 1):
 			for fid: Variant in _arr(rs.class_row(cls, l).get("f")):
-				feats.append(_feature_row(rs, str(fid), "class:" + cls, l, {"kind": "class", "slug": cls}, res_by_id, used, names, res_ids))
+				feats.append(_feature_row(rs, str(fid), "class:" + cls, l, {"kind": "class", "slug": cls}, res_by_id, used, names, res_ids,
+					_dict(acc.get("choice_ids"))))
 		var sub := str(subclasses.get(cls, ""))
 		var fs: Variant = rs.subclass(sub).get("features", {})
 		if fs is Dictionary:
@@ -1038,7 +1069,8 @@ static func _features(d: Dictionary, sheet: Dictionary, rs: RuleSet, levels_map:
 			for key: Variant in keys:
 				if Store.i(key) <= int(levels_map[cls]):
 					for fid: Variant in _arr(fs[key]):
-						feats.append(_feature_row(rs, str(fid), "subclass:" + sub, Store.i(key), {"kind": "subclass", "slug": sub}, res_by_id, used, names, res_ids))
+						feats.append(_feature_row(rs, str(fid), "subclass:" + sub, Store.i(key), {"kind": "subclass", "slug": sub}, res_by_id, used, names,
+							res_ids, _dict(acc.get("choice_ids"))))
 	d["features"] = feats
 	var traits: Array = []
 	var sp := _dict(sheet.get("species"))
@@ -1059,8 +1091,8 @@ static func _features(d: Dictionary, sheet: Dictionary, rs: RuleSet, levels_map:
 
 
 static func _feature_row(rs: RuleSet, fid: String, src: String, level: int, text_ref: Dictionary, res_by_id: Dictionary, used: Dictionary,
-		names: Callable, res_ids: Dictionary) -> Dictionary:
-	var row := {"id": fid, "name": names.call("feature", fid), "src": src, "level": level, "text_ref": text_ref, "choice": ""}
+		names: Callable, res_ids: Dictionary, cids: Dictionary = {}) -> Dictionary:
+	var row := {"id": fid, "name": names.call("feature", fid), "src": src, "level": level, "text_ref": text_ref, "choice": "", "choices": []}
 	var f := rs.feature(fid)
 	for e: Variant in _arr(f.get("effects")):
 		if e is Dictionary and str((e as Dictionary).get("op", "")) == "resource":
@@ -1070,8 +1102,41 @@ static func _feature_row(rs: RuleSet, fid: String, src: String, level: int, text
 				var r: Dictionary = res_by_id[rid]
 				row["uses"] = {"max": r["max"], "used": Store.i(_dict(used.get(rid)).get("used", 0)), "reset": r["reset"]}
 		if e is Dictionary and str((e as Dictionary).get("op", "")) == "choose":
-			row["choice"] = str((e as Dictionary).get("id", ""))
+			# every choice point of the feature that exists now (level-gated ones only from their level on)
+			var cid := str((e as Dictionary).get("id", ""))
+			if cids.is_empty() or cids.has(cid):
+				(row["choices"] as Array).append(cid)
+	row["choice"] = str(row["choices"][0]) if not (row["choices"] as Array).is_empty() else ""
 	return row
+
+
+## The chosen options (choose kind "feature" of option features: invocations, metamagic, pact boons, fighting styles …):
+## [{ref, name, text (its note in the UI language), choice, group, owner, class, copy, sub: [{id, kind, values}]}] – sub are
+## the option's own choices (the cantrip of Agonizing Blast, the feat of Lessons of the First Ones) of that copy.
+static func _options(opts: Array, sheet: Dictionary, rs: RuleSet, names: Callable, cids: Dictionary) -> Array:
+	var out: Array = []
+	for o: Dictionary in opts:
+		var ref := str(o["ref"])
+		var fd := rs.feature(ref)
+		var text := ""
+		var sub: Array = []
+		var effs := _arr(fd.get("effects"))
+		if int(o.get("copy", 1)) > 1:
+			effs = RuleEffects.copy_effects(effs, int(o["copy"]))
+		for e: Variant in effs:
+			if not (e is Dictionary):
+				continue
+			match str((e as Dictionary).get("op", "")):
+				"note":
+					if text.is_empty():
+						text = RuleSet.localized(e.get("text", ""), "")
+				"choose":
+					var cid := str(e.get("id", ""))
+					if cids.has(cid):
+						sub.append({"id": cid, "kind": str(e.get("kind", "")), "values": RuleEffects.chosen(sheet, cid)})
+		out.append({"ref": ref, "name": names.call("feature", ref), "text": text, "choice": o["choice"], "group": o["group"],
+			"owner": o["owner"], "class": o["class"], "copy": o.get("copy", 1), "sub": sub})
+	return out
 
 
 static func _swaps(sheet: Dictionary, rs: RuleSet, levels_map: Dictionary) -> Dictionary:
@@ -1101,11 +1166,12 @@ static func _swaps(sheet: Dictionary, rs: RuleSet, levels_map: Dictionary) -> Di
 ## and ASI/feat slots. A choice gained at a character level ≤ sheet.legacy_until is flagged legacy (1.6).
 ## -> {open: [open choice points], all: [{id, kind, n, from, level, max}] of every effect choice (for validation)}
 static func _choices(doc: Dictionary, rs: RuleSet, col: Dictionary, ns: Dictionary, levels_map: Dictionary, names: Callable,
-		pr: Dictionary = {}) -> Dictionary:
+		pr: Dictionary = {}, d: Dictionary = {}) -> Dictionary:
 	var sheet := sheet_of(doc)
 	var legacy := Store.i(sheet.get("legacy_until", 0))
 	var out: Array = []
 	var all: Array = []
+	var ctx := CharValidate.option_context(doc, rs, d, _arr(col.get("options")), levels_map)
 	for cp: Dictionary in col["choices"]:
 		if bool(cp.get("preset", false)):
 			continue
@@ -1116,10 +1182,18 @@ static func _choices(doc: Dictionary, rs: RuleSet, col: Dictionary, ns: Dictiona
 			# only skills (and tools) the character is proficient in
 			var trained: Array = pr["expertise_from"]
 			from = from.filter(func(x: Variant) -> bool: return str(x) in trained)
-		all.append({"id": cp["id"], "kind": cp["kind"], "n": n, "from": from, "level": int(cp["level"]), "max": cp.get("max", null),
-			"same": bool(cp.get("same", false))})
-		if have >= n or n <= 0:
-			continue
+		var blocked: Array = []
+		if str(cp["kind"]) == "feature":
+			# option lists: only options whose prerequisites hold and that are not taken elsewhere (unless repeatable)
+			var ok_from: Array = []
+			for v: Variant in from:
+				var oa := CharValidate.option_allowed(ctx, str(v), cp)
+				if bool(oa["ok"]):
+					ok_from.append(v)
+				else:
+					blocked.append({"value": str(v), "reason": oa["reason"], "text": oa["text"]})
+			from = ok_from
+		# the display name of the owner (feature, feat, class …) in the UI language: also for filled choices (pages show them)
 		var lbl := ""
 		var src := str(cp.get("src", ""))
 		if src.begins_with("feature:"):
@@ -1128,8 +1202,19 @@ static func _choices(doc: Dictionary, rs: RuleSet, col: Dictionary, ns: Dictiona
 			lbl = names.call("feat", src.substr(5))
 		else:
 			lbl = _owner_name(str(cp.get("owner", "")), rs, names)
-		out.append({"id": cp["id"], "kind": cp["kind"], "n": n, "have": have, "from": from,
-			"label": lbl, "level": int(cp["level"]), "legacy": int(cp["level"]) <= legacy, "owner": cp.get("owner", "")})
+		var row := {"id": cp["id"], "kind": cp["kind"], "n": n, "from": from, "level": int(cp["level"]), "max": cp.get("max", null),
+			"same": bool(cp.get("same", false)), "class": str(cp.get("class", "")), "blocked": blocked, "label": lbl}
+		for k: String in ["group", "replace", "known"]:
+			if cp.has(k):
+				row[k] = cp[k]
+		all.append(row)
+		if have >= n or n <= 0:
+			continue
+		var orow := {"id": cp["id"], "kind": cp["kind"], "n": n, "have": have, "from": from,
+			"label": lbl, "level": int(cp["level"]), "legacy": int(cp["level"]) <= legacy, "owner": cp.get("owner", ""), "blocked": blocked}
+		if cp.has("known"):
+			orow["known"] = cp["known"]
+		out.append(orow)
 	var sp := _dict(sheet.get("species"))
 	var sp_ref := str(sp.get("ref", ""))
 	var sd := rs.species(sp_ref)
@@ -1203,6 +1288,10 @@ static func _gained(gain: Dictionary, cls: String, cl: int) -> int:
 
 
 static func _owner_name(owner: String, rs: RuleSet, names: Callable) -> String:
+	if owner == "languages":
+		return I18n.t("Languages")              # the starting languages (no rules row to name them)
+	if not owner.contains(":"):
+		return ""
 	var kind := owner.get_slice(":", 0)
 	var slug := owner.get_slice(":", 1)
 	match kind:

@@ -1,7 +1,8 @@
 # Rules data generator
 
 Builds the official rules packages for the character sheet's rules helper (format `table-imp-rules`,
-`format_version` 1, design section 3):
+`format_version` 2, design section 3; format 1 apps refuse these packages with "needs a newer Table Imp", because they
+would misread the option lists below):
 
 | Edition | Package | Edition module | Overlay |
 |---|---|---|---|
@@ -62,6 +63,32 @@ framework module with shared helpers (`slugify`, `norm`, `name`, `cost_cp`, `wei
 - `curated-2024.json` – the hand-curated overlay: core tables, effects of features/species/feats/magic items (value
   specs only, no formula strings), choice points, prerequisites, spell swap modes, starting equipment options, German
   names missing elsewhere, aliases and the documented data fixes (`fixes`).
+- `options-2024.json` – the option lists the German package has no texts for: the 28 Eldritch Invocation options and
+  the 10 Metamagic options of the SRD 5.2.1, each with a short English text condensed from the SRD and its own German
+  translation (CC BY 4.0, in the terms of the German package), prerequisites and effects; `groups` makes one choice
+  point per level at which a class column grows (`warlock:invocations:<level>` from the Invocations column,
+  `sorcerer:metamagic:<level>` from the `metamagic` column it adds: 2 at 2, +2 at 10, +2 at 17).
+
+## Option lists
+
+Option features (kind `option`) are offered by `choose kind:"feature"` points. Optional keys (checked by `rules_check.py`
+and `RulesSchema` only when present; a package that uses them is `format_version` 2):
+
+- feature `prereq`: `level` (class level of the owner class), `feature` (a class feature or a chosen option, e.g.
+  `pact-of-the-blade`), `spell` (a known spell), `cantrip` (`damage` | `attack`: a known cantrip of the owner class that
+  deals damage / deals damage with an attack roll); feature `repeatable` (may be chosen again; each copy's own choices
+  get the id suffix `:<copy>`, and every copy must choose a value no other copy chose);
+- choose `group` (points that share one list: no option twice), `replace` (`level_up`: one option of the group may be
+  swapped per level of the class), `grant: false` with `known` (a spell choice that only targets a known cantrip),
+  `range_min` (feet: only spells whose `range_ft` is at least that, Eldritch Spear);
+- spell `range_ft` (feet; Touch and Self are 0, spells without a distance have none) and damage `scale: "beams"` (a
+  cantrip that fires more separate beams at character levels 5/11/17, each with the base dice: Eldritch Blast);
+- note `spell_mod` `{ref, damage}`: a damage bonus (value spec) for a spell, `ref` a spell slug or `choice:<id>`
+  (Agonizing Blast).
+
+A rules package version goes up with every content change (`version` in the curated file and in the edition's
+`INDEX_ENTRY`); `--index` writes the version, size and sha256 into `official-packages/index.json`. Installed official
+packages are updated from Settings → Content → Character sheets → Rules packages ("Update to …").
 
 ## Licences
 

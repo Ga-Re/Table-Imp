@@ -58,6 +58,8 @@ const DATA := {
 	"Proficient": "Geübt",
 	"Not proficient": "Nicht geübt",
 	"Save##short": "RW",
+	"Saving throw": "Rettungswurf",
+	"Armor too heavy (Strength)": "Rüstung zu schwer (Stärke)",
 	"No saving throw proficiencies.": "Keine Übung in Rettungswürfen.",
 	"Saving throw proficiencies from the rules: %s.": "Übung in Rettungswürfen laut Regeln: %s.",
 	"No saving throw proficiencies. Click a dot to add one.": "Keine Übung in Rettungswürfen. Klicke auf einen Punkt, um eine hinzuzufügen.",

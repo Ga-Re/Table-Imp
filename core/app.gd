@@ -11,7 +11,7 @@ signal setting_changed(key: String)
 ## Emitted before the main scene is rebuilt in the new language (close secondary windows here).
 signal language_changed
 
-const VERSION := "0.1.2"
+const VERSION := "0.1.3"
 const SETTINGS_PATH := "user://settings.json"
 
 var settings: Dictionary = {}
@@ -188,6 +188,8 @@ func set_continuous(key: String, on: bool) -> void:
 
 
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		WindowState.save(get_window())             # remembered for the next start (app/window_state.gd)
 	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_PREDELETE:
 		Store.join_tasks()
 

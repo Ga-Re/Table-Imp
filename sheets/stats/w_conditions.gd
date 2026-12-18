@@ -22,7 +22,7 @@ func _build() -> void:
 		var chip := UI.chip(PeopleUtil.condition_label(cond), false, _on_chip.bind(cond))
 		PeopleUtil.style_chip(chip)
 		chip.name = "Cond_" + cond
-		chip.tooltip_text = cond
+		chip.tooltip_text = PeopleUtil.condition_label(cond)
 		chip.disabled = not editable()
 		_chips[cond] = chip
 		flow.add_child(chip)
@@ -30,7 +30,7 @@ func _build() -> void:
 	_exh_chip = UI.chip(PeopleUtil.condition_label("Exhaustion"), false, _on_exh_chip)
 	PeopleUtil.style_chip(_exh_chip)
 	_exh_chip.name = "Cond_Exhaustion"
-	_exh_chip.tooltip_text = "Exhaustion"
+	_exh_chip.tooltip_text = PeopleUtil.condition_label("Exhaustion")
 	_exh_chip.disabled = not editable()
 	_exh_spin = UI.spin(1, 6, 1, 1, _on_exh_level)
 	_exh_spin.name = "ExhaustionLevel"
@@ -54,7 +54,7 @@ func refresh() -> void:
 		if chip.button_pressed != (cond in list):
 			chip.set_pressed_no_signal(cond in list)
 		var imm := cond.to_lower() in immune
-		chip.tooltip_text = cond + ("\n" + I18n.t("Immune to this condition") if imm else "")
+		chip.tooltip_text = PeopleUtil.condition_label(cond) + ("\n" + I18n.t("Immune to this condition") if imm else "")
 		chip.modulate.a = 0.55 if imm and not (cond in list) else 1.0
 	var lv := PeopleUtil.exhaustion_level(list)
 	if _exh_chip.button_pressed != (lv > 0):

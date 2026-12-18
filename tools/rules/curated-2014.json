@@ -1,6 +1,6 @@
 {
 	"_comment": "Hand-curated overlay for tools/rules/ed2014.py (5E 2014, SRD 5.1). Effects use value specs only (design 2.5). German names come from official-packages/compendium-de-srd521-source.json where the slug or the English name matches; the names and short notes here fill the gaps. Subclass slugs follow the English SRD 5.1 names (the compendium keys of SRD 5.1 sources), so the compendium resolves their texts.",
-	"version": "1.0.0",
+	"version": "1.1.0",
 	"fixes": [
 		"life domain: Guardian of Faith added to the 7th-level domain spells (missing in the input)",
 		"barbarian: unlimited rages at level 20 stored as 99 (input 9999)",
@@ -13,7 +13,8 @@
 		"Faerie Fire is on the bard spell list (missing in the input)",
 		"dwarf: heavy armor never lowers the speed (flag ignore_armor_str)",
 		"bard: Font of Inspiration makes Bardic Inspiration a short-rest resource from level 5",
-		"champion: Remarkable Athlete adds half the proficiency bonus (rounded up) to untrained Strength, Dexterity and Constitution checks, Initiative included"
+		"champion: Remarkable Athlete adds half the proficiency bonus (rounded up) to untrained Strength, Dexterity and Constitution checks, Initiative included",
+		"Eldritch Blast: more beams at character levels 5/11/17 (damage scale \"beams\", each beam 1d10) instead of more dice in one roll"
 	],
 	"core": {
 		"abilities": ["str", "dex", "con", "int", "wis", "cha"],
@@ -165,7 +166,7 @@
 	"weapon_prof": {"clubs": "club", "daggers": "dagger", "darts": "dart", "javelins": "javelin", "maces": "mace", "quarterstaffs": "quarterstaff", "scimitars": "scimitar", "sickles": "sickle", "slings": "sling", "spears": "spear",
 		"longswords": "longsword", "rapiers": "rapier", "shortswords": "shortsword", "hand-crossbows": "crossbow-hand", "crossbows-light": "crossbow-light"},
 	"spell_de": {"branding-smite": "Brandmarkendes Niederstrecken", "feeblemind": "Schwachsinn"},
-	"spell_patch": {"faerie-fire": {"classes": ["bard", "druid"]}},
+	"spell_patch": {"faerie-fire": {"classes": ["bard", "druid"]}, "eldritch-blast": {"damage": {"dice": "1d10", "type": "force", "scale": "beams"}}},
 	"feature_alias": {
 		"channel-divinity-1-rest": "channel-divinity-cleric", "channel-divinity-2-rest": "channel-divinity-cleric", "channel-divinity-3-rest": "channel-divinity-cleric", "channel-divinity": "channel-divinity-paladin",
 		"destroy-undead-cr-1-2-or-below": "destroy-undead", "destroy-undead-cr-1-or-below": "destroy-undead", "destroy-undead-cr-2-or-below": "destroy-undead", "destroy-undead-cr-3-or-below": "destroy-undead", "destroy-undead-cr-4-or-below": "destroy-undead",
@@ -371,9 +372,9 @@
 		"font-of-magic": {"de": "Quelle der Magie", "effects": [{"op": "resource", "id": "sorcery-points", "max": "@class_col.sorcerer.sorcery_points", "reset": "long"}]},
 		"flexible-casting": {"en": "Flexible Casting", "de": "Flexibles Zauberwirken", "note_en": "Turn sorcery points into spell slots (2/3/5/6/7 points for levels 1-5) or spell slots into sorcery points (points = slot level).", "note_de": "Wandle Zaubereipunkte in Zauberplätze um (2/3/5/6/7 Punkte für Grad 1–5) oder Zauberplätze in Zaubereipunkte (Punkte = Grad)."},
 		"metamagic": {"de": "Metamagie", "effects": [
-			{"op": "choose", "id": "sorcerer:metamagic:3", "kind": "feature", "n": 2, "level": 3, "from": ["metamagic-careful-spell", "metamagic-distant-spell", "metamagic-empowered-spell", "metamagic-extended-spell", "metamagic-heightened-spell", "metamagic-quickened-spell", "metamagic-subtle-spell", "metamagic-twinned-spell"]},
-			{"op": "choose", "id": "sorcerer:metamagic:10", "kind": "feature", "n": 1, "level": 10, "from": ["metamagic-careful-spell", "metamagic-distant-spell", "metamagic-empowered-spell", "metamagic-extended-spell", "metamagic-heightened-spell", "metamagic-quickened-spell", "metamagic-subtle-spell", "metamagic-twinned-spell"]},
-			{"op": "choose", "id": "sorcerer:metamagic:17", "kind": "feature", "n": 1, "level": 17, "from": ["metamagic-careful-spell", "metamagic-distant-spell", "metamagic-empowered-spell", "metamagic-extended-spell", "metamagic-heightened-spell", "metamagic-quickened-spell", "metamagic-subtle-spell", "metamagic-twinned-spell"]}]},
+			{"op": "choose", "id": "sorcerer:metamagic:3", "kind": "feature", "group": "sorcerer:metamagic", "n": 2, "level": 3, "from": ["metamagic-careful-spell", "metamagic-distant-spell", "metamagic-empowered-spell", "metamagic-extended-spell", "metamagic-heightened-spell", "metamagic-quickened-spell", "metamagic-subtle-spell", "metamagic-twinned-spell"]},
+			{"op": "choose", "id": "sorcerer:metamagic:10", "kind": "feature", "group": "sorcerer:metamagic", "n": 1, "level": 10, "from": ["metamagic-careful-spell", "metamagic-distant-spell", "metamagic-empowered-spell", "metamagic-extended-spell", "metamagic-heightened-spell", "metamagic-quickened-spell", "metamagic-subtle-spell", "metamagic-twinned-spell"]},
+			{"op": "choose", "id": "sorcerer:metamagic:17", "kind": "feature", "group": "sorcerer:metamagic", "n": 1, "level": 17, "from": ["metamagic-careful-spell", "metamagic-distant-spell", "metamagic-empowered-spell", "metamagic-extended-spell", "metamagic-heightened-spell", "metamagic-quickened-spell", "metamagic-subtle-spell", "metamagic-twinned-spell"]}]},
 		"sorcerous-restoration": {"de": "Zaubereiauffrischung", "note_en": "You regain 4 expended sorcery points when you finish a short rest.", "note_de": "Nach einer kurzen Rast erhältst du 4 verbrauchte Zaubereipunkte zurück."},
 		"dragon-ancestor": {"de": "Drachenvorfahr", "effects": [
 			{"op": "choose", "id": "draconic-bloodline:dragon-ancestor", "kind": "feature", "n": 1, "from": ["dragon-ancestor-black", "dragon-ancestor-blue", "dragon-ancestor-brass", "dragon-ancestor-bronze", "dragon-ancestor-copper", "dragon-ancestor-gold", "dragon-ancestor-green", "dragon-ancestor-red", "dragon-ancestor-silver", "dragon-ancestor-white"]},
@@ -386,13 +387,13 @@
 		"otherworldly-patron": {"de": "Außerweltlicher Schutzherr", "kind": "subclass"},
 		"pact-magic": {"de": "Paktmagie", "kind": "spellcasting"},
 		"eldritch-invocations": {"de": "Schauerliche Anrufungen", "effects": [
-			{"op": "choose", "id": "warlock:invocations:2", "kind": "feature", "n": 2, "level": 2, "from": "eldritch_invocations"},
-			{"op": "choose", "id": "warlock:invocations:5", "kind": "feature", "n": 1, "level": 5, "from": "eldritch_invocations"},
-			{"op": "choose", "id": "warlock:invocations:7", "kind": "feature", "n": 1, "level": 7, "from": "eldritch_invocations"},
-			{"op": "choose", "id": "warlock:invocations:9", "kind": "feature", "n": 1, "level": 9, "from": "eldritch_invocations"},
-			{"op": "choose", "id": "warlock:invocations:12", "kind": "feature", "n": 1, "level": 12, "from": "eldritch_invocations"},
-			{"op": "choose", "id": "warlock:invocations:15", "kind": "feature", "n": 1, "level": 15, "from": "eldritch_invocations"},
-			{"op": "choose", "id": "warlock:invocations:18", "kind": "feature", "n": 1, "level": 18, "from": "eldritch_invocations"}]},
+			{"op": "choose", "id": "warlock:invocations:2", "kind": "feature", "group": "warlock:invocations", "replace": "level_up", "n": 2, "level": 2, "from": "eldritch_invocations"},
+			{"op": "choose", "id": "warlock:invocations:5", "kind": "feature", "group": "warlock:invocations", "replace": "level_up", "n": 1, "level": 5, "from": "eldritch_invocations"},
+			{"op": "choose", "id": "warlock:invocations:7", "kind": "feature", "group": "warlock:invocations", "replace": "level_up", "n": 1, "level": 7, "from": "eldritch_invocations"},
+			{"op": "choose", "id": "warlock:invocations:9", "kind": "feature", "group": "warlock:invocations", "replace": "level_up", "n": 1, "level": 9, "from": "eldritch_invocations"},
+			{"op": "choose", "id": "warlock:invocations:12", "kind": "feature", "group": "warlock:invocations", "replace": "level_up", "n": 1, "level": 12, "from": "eldritch_invocations"},
+			{"op": "choose", "id": "warlock:invocations:15", "kind": "feature", "group": "warlock:invocations", "replace": "level_up", "n": 1, "level": 15, "from": "eldritch_invocations"},
+			{"op": "choose", "id": "warlock:invocations:18", "kind": "feature", "group": "warlock:invocations", "replace": "level_up", "n": 1, "level": 18, "from": "eldritch_invocations"}]},
 		"pact-boon": {"de": "Paktgabe", "effects": [{"op": "choose", "id": "warlock:pact-boon", "kind": "feature", "n": 1, "from": ["pact-of-the-blade", "pact-of-the-chain", "pact-of-the-tome"]}]},
 		"mystic-arcanum": {"de": "Mystisches Arkanum", "effects": [
 			{"op": "choose", "id": "warlock:mystic-arcanum:6", "kind": "spell", "n": 1, "level": 11, "from": "warlock_spells", "spell_level": 6, "uses": 1},
@@ -508,7 +509,7 @@
 		"pact-of-the-tome": {"en": "Pact of the Tome", "de": "Pakt des Folianten", "owner": "class:warlock", "level": 3, "kind": "option", "text_ref": {"kind": "class", "slug": "warlock"},
 			"effects": [{"op": "choose", "id": "warlock:pact-of-the-tome:cantrips", "kind": "spell", "n": 3, "from": "all_cantrips", "spell_level": 0}]},
 		"eldritch-invocation-agonizing-blast": {"en": "Eldritch Invocation: Agonizing Blast", "de": "Schauerliche Anrufung: Quälender Strahl", "owner": "class:warlock", "level": 2, "kind": "option", "text_ref": {"kind": "class", "slug": "warlock"}, "prereq": {"spell": "eldritch-blast"},
-			"effects": [{"op": "note", "text": {"en": "Add your Charisma modifier to the damage of eldritch blast.", "de": "Addiere deinen Charismamodifikator zum Schaden von Schauriger Strahl."}}]},
+			"effects": [{"op": "note", "spell_mod": {"ref": "eldritch-blast", "damage": "@mod.cha"}, "text": {"en": "Add your Charisma modifier to the damage of eldritch blast.", "de": "Addiere deinen Charismamodifikator zum Schaden von Schauriger Strahl."}}]},
 		"eldritch-invocation-armor-of-shadows": {"en": "Eldritch Invocation: Armor of Shadows", "de": "Schauerliche Anrufung: Schattenrüstung", "owner": "class:warlock", "level": 2, "kind": "option", "text_ref": {"kind": "class", "slug": "warlock"},
 			"effects": [{"op": "spell", "ref": "mage-armor", "at": 2, "always": true}]},
 		"eldritch-invocation-ascendant-step": {"en": "Eldritch Invocation: Ascendant Step", "de": "Schauerliche Anrufung: Aufsteigender Schritt", "owner": "class:warlock", "level": 9, "kind": "option", "text_ref": {"kind": "class", "slug": "warlock"}, "prereq": {"level": 9},
@@ -525,7 +526,7 @@
 		"eldritch-invocation-chains-of-carceri": {"en": "Eldritch Invocation: Chains of Carceri", "de": "Schauerliche Anrufung: Ketten von Carceri", "owner": "class:warlock", "level": 15, "kind": "option", "text_ref": {"kind": "class", "slug": "warlock"}, "prereq": {"level": 15, "feature": "pact-of-the-chain"},
 			"effects": [{"op": "spell", "ref": "hold-monster", "at": 15, "always": true}]},
 		"eldritch-invocation-devils-sight": {"en": "Eldritch Invocation: Devil's Sight", "de": "Schauerliche Anrufung: Teufelssicht", "owner": "class:warlock", "level": 2, "kind": "option", "text_ref": {"kind": "class", "slug": "warlock"},
-			"effects": [{"op": "set_min", "target": "darkvision_ft", "value": 120}, {"op": "note", "text": {"en": "You see normally in darkness, magical and nonmagical, to 120 feet.", "de": "Du siehst in magischer und nichtmagischer Dunkelheit bis 36 m normal."}}]},
+			"effects": [{"op": "note", "text": {"en": "Sense: you see normally in darkness, magical and nonmagical, to 120 feet.", "de": "Sinn: Du siehst in magischer und nichtmagischer Dunkelheit bis 36 m normal."}}]},
 		"eldritch-invocation-dreadful-word": {"en": "Eldritch Invocation: Dreadful Word", "de": "Schauerliche Anrufung: Schreckliches Wort", "owner": "class:warlock", "level": 7, "kind": "option", "text_ref": {"kind": "class", "slug": "warlock"}, "prereq": {"level": 7},
 			"effects": [{"op": "spell", "ref": "confusion", "at": 7, "always": true, "uses": 1}]},
 		"eldritch-invocation-eldritch-sight": {"en": "Eldritch Invocation: Eldritch Sight", "de": "Schauerliche Anrufung: Schauerliche Sicht", "owner": "class:warlock", "level": 2, "kind": "option", "text_ref": {"kind": "class", "slug": "warlock"},

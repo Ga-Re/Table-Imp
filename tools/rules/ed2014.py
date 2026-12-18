@@ -35,7 +35,7 @@ TOOLING_LINE = ("Data compiled with the help of the 5e-bits 5e-database project 
 INDEX_ENTRY = {
 	"title": "5E 2014 rules (SRD 5.1)",
 	"names": {"en": "5E 2014 rules (SRD 5.1)", "de": "5E-2014-Regeln (SRD 5.1)"},
-	"type": "rules_data", "id": "dnd5e-2014", "system": "dnd5e-2014", "edition": "2014", "version": "1.0.0",
+	"type": "rules_data", "id": "dnd5e-2014", "system": "dnd5e-2014", "edition": "2014", "version": "1.1.0",
 	"download": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/rules-dnd5e-2014.json",
 	"license": "CC-BY-4.0", "license_url": "https://creativecommons.org/licenses/by/4.0/legalcode",
 	"attribution": SRD_LINE,
@@ -196,6 +196,9 @@ class Builder:
 				dice = str(dice).split(" OR ")[0].replace(" ", "")
 				s["damage"] = {"dice": dice, "type": dtype, "scale": "cantrip" if lvl == 0 else "slot"}
 				break
+			rf = fw.range_ft(s5.get("range"))
+			if rf is not None:
+				s["range_ft"] = rf
 			patch = self.cur.get("spell_patch", {}).get(slug)
 			if patch:
 				s.update(copy.deepcopy(patch))

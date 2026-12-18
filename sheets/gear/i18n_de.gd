@@ -21,6 +21,7 @@ const DATA := {
 	"Roll damage": "Schaden würfeln",
 	"Two-handed: %s": "Zweihändig: %s",
 	"Mastery: %s": "Meisterschaft: %s",
+	"%d beams, each rolls its own attack and damage": "%d Strahlen, jeder mit eigenem Angriffs- und Schadenswurf",
 	"Mastery: %s (not chosen)": "Meisterschaft: %s (nicht gewählt)",
 	"not proficient": "nicht geübt",
 	"Modifier": "Modifikator",

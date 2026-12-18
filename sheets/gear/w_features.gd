@@ -3,7 +3,9 @@ extends SheetWidget
 ## subclass, each with its level, the values chosen for it, use pips (class resources: session.act("use_resource")) and its
 ## rules text from the compendium (RulesRefs.feature_text – the "Stufe N: <Name>" section of the class entry) rendered with
 ## the term links of the sheet. Free classes (no rules data) are listed with their level. Play place: compact (names and
-## uses); preview: names only.
+## uses); preview: names only. A feature with option lists (Eldritch Invocations, Metamagic, Pact Boon …) lists the chosen
+## options of all its choice points, each with its own choice (the cantrip of Agonizing Blast) and – outside play and
+## preview – its short rules text from the rules package (derived.options).
 
 var _list: VBoxContainer
 var _status: Label
@@ -88,12 +90,56 @@ func _row(f: Dictionary, sys: String) -> Control:
 		p.name = "Uses"
 		p.tooltip_text = SheetGearUI.reset_text(str(u.get("reset", "")))
 		box.add_child(p)
-	var chosen := _chosen_text(str(f.get("choice", "")))
+	var ids: Array = f.get("choices", []) if f.get("choices") is Array else ([str(f.get("choice", ""))] if not str(f.get("choice", "")).is_empty() else [])
+	var opts := options_of(ids)
+	var chosen := PackedStringArray()
+	for cid: Variant in ids:
+		if not _has_options(opts, str(cid)):
+			var t := _chosen_text(str(cid))
+			if not t.is_empty():
+				chosen.append(t)
+	for o: Dictionary in opts:
+		chosen.append(option_label(o))
 	if not chosen.is_empty():
-		box.add_child(SheetGearUI.detail(I18n.t("Chosen: %s") % chosen))
+		box.add_child(SheetGearUI.detail(I18n.t("Chosen: %s") % ", ".join(chosen)))
+	if place != "preview" and place != "play":
+		for o2: Dictionary in opts:
+			if not str(o2.get("text", "")).is_empty():
+				var l := SheetGearUI.detail("%s: %s" % [option_label(o2), str(o2["text"])])
+				l.name = "Option_" + str(o2.get("ref", ""))
+				l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+				box.add_child(l)
 	if body != null:
 		box.add_child(body)
 	return box
+
+
+## The chosen options (derived.options) of the given choice points, in the order they were taken.
+func options_of(choice_ids: Array) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for o: Variant in session.derived.get("options", []):
+		if o is Dictionary and str((o as Dictionary).get("choice", "")) in choice_ids:
+			out.append(o)
+	return out
+
+
+static func _has_options(opts: Array[Dictionary], cid: String) -> bool:
+	for o: Dictionary in opts:
+		if str(o.get("choice", "")) == cid:
+			return true
+	return false
+
+
+## "Agonizing Blast (Eldritch Blast)": the option's name with the values of its own choices.
+func option_label(o: Dictionary) -> String:
+	var parts := PackedStringArray()
+	for sc: Variant in o.get("sub", []):
+		if not (sc is Dictionary):
+			continue
+		for v: Variant in (sc as Dictionary).get("values", []):
+			parts.append(session.name_of(str(sc.get("kind", "")) if str(sc.get("kind", "")) in ["spell", "feat", "skill", "language", "tool"] else "feature", str(v)))
+	var nm := str(o.get("name", ""))
+	return "%s (%s)" % [nm, ", ".join(parts)] if not parts.is_empty() else nm
 
 
 ## Markdown of a feature from the compendium ("" when no source has it).
