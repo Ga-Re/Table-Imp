@@ -173,6 +173,8 @@ func build_options(box: VBoxContainer) -> void:
 	_form = EdForm.new()
 	_form.getter = func(path: String) -> Variant: return EdForm.get_value(doc()["grid"], path)
 	_form.setter = func(path: String, value: Variant) -> void:
+		if path in EdMapPanel.GRID_LOOK or (path == "visible" and bool(value)):
+			ed.reveal_view_grid()   # P8: the quick bar's view grid may hide what is being changed
 		if path == "px":
 			set_cell_px(float(value), rescale and not ed.scene.active())
 		else:
@@ -212,4 +214,4 @@ func build_options(box: VBoxContainer) -> void:
 	var align := UI.button(I18n.t("Align map …"), "crosshair", func() -> void: ed.align_background(), "", I18n.t("The 3-step alignment tool on the background picture"))
 	align.disabled = MapProps.background(doc()).is_empty()
 	box.add_child(align)
-	opt_note(box, I18n.t("All map properties (background, grid, TV size, map sounds) are on the “Map” tab."))
+	opt_note(box, I18n.t("All map properties (map image, grid, TV size, background sounds) are in the “Map settings” window."))

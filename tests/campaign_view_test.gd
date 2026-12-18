@@ -335,9 +335,9 @@ func _test_library_links() -> void:
 	var panel := view.detail_panel()
 	check(panel.uses_item(str(item["id"])), "scene panel knows its library items")
 	check(has_text(panel, "Testkarte"), "linked map is shown by name")
-	# wave 12 (overlay): "Open in map editor" became "Edit for this scene" (scene editor) + "Edit the map itself (…)"
-	check(has_text(panel, "Edit for this scene"), "linked map can be opened in the scene editor")
-	check(has_text(panel, "Edit the map itself (affects 1 scene)"), "linked map file can be opened itself")
+	# scene editor (package P3): "Set up scene" (scene editor) + "Edit the map ↗" (map editor; "affects N scenes" in its tooltip)
+	check(has_text(panel, "Set up scene"), "linked map can be opened in the scene editor")
+	check(has_text(panel, "Edit the map ↗"), "linked map file can be opened itself")
 	item["name"] = "Umbenannte Karte"
 	Library.save_item(item)
 	await get_tree().create_timer(0.4).timeout

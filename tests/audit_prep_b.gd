@@ -89,7 +89,7 @@ func run() -> void:
 	Play.start_scene(d["scenes"][1])
 	await get_tree().create_timer(0.6).timeout
 	await sh("b09_nomap")
-	App.navigate("map_editor", {"scene_id": str(d["scenes"][0]["id"])})
+	App.navigate(MapEditorView.SCENE_EDITOR_VIEW, {"scene_id": str(d["scenes"][0]["id"])})
 	await get_tree().create_timer(1.2).timeout
 	await sh("b10_scene_editor")
 	App.set_continuous("audit_b", false)

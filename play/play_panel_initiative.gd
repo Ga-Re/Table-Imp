@@ -30,7 +30,10 @@ func setup() -> void:
 	], 6)
 	add_child(add_row)
 	_list = UI.vbox([], 6)
-	add_child(UI.scroll(_list))
+	# scene editor P7 (preview "Play"): the scene's triggers under the initiative list
+	var col := UI.vbox([_list, PlayFlowSection.new()], 14)
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	add_child(UI.scroll(col))
 
 
 ## The primary button: "Start a fight" (the window) outside a fight, "Next turn" during one.

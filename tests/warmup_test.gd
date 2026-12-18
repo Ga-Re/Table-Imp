@@ -35,6 +35,8 @@ func run() -> void:
 		worst = maxf(worst, (now - last) / 1000.0)
 		last = now
 	check(ViewWarmup.done(), "warming up finishes")
+	# P8: every background load is claimed (an unclaimed loader token stays alive until exit = one leak per script)
+	check(ViewWarmup.pending() == 0, "every background load is claimed (%d left)" % ViewWarmup.pending())
 	check(worst <= 150.0, "no frame longer than 150 ms while warming up (%.0f ms)" % worst)
 	# the map editor builds itself from ~40 scripts of its folders: they are warmed up too
 	var tools := Array(ViewWarmup.all_paths()).filter(func(p: String) -> bool: return p.begins_with("res://editor/tools/"))

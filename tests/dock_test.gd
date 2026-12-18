@@ -186,12 +186,15 @@ func _editor() -> void:
 		ed.queue_free()
 		return
 	var pages := dock as AppTabPages
-	check(Array(pages.keys()) == ["tool", "inspector", "layers", "assets", "map"], "editor: the five tabs (%s)" % str(pages.keys()))
+	# scene-editor package P1: Properties (tool options + inspector) · Layers · Assets; the map's properties are a window
+	check(Array(pages.keys()) == ["props", "layers", "assets"], "editor: the three tabs (%s)" % str(pages.keys()))
 	var w0 := pages.size.x
-	for k: String in ["inspector", "assets", "layers", "map", "tool"]:
+	for k: String in ["inspector", "assets", "layers", "tool", "props"]:
 		ed.call("show_dock_tab", k)
 		await _frames(3)
-		check(pages.current_key() == k, "editor: show_dock_tab(%s)" % k)
+		var want := "props" if k in ["tool", "inspector"] else k
+		k = want
+		check(pages.current_key() == want, "editor: show_dock_tab(%s)" % k)
 		check(absf(pages.size.x - w0) <= 1.0, "editor: tab %s keeps the width (%.0f vs %.0f)" % [k, pages.size.x, w0])
 		var need := pages.page(k).get_combined_minimum_size().x
 		check(need <= pages.size.x + 0.5, "editor: tab %s fits the panel (needs %.0f of %.0f)" % [k, need, pages.size.x])

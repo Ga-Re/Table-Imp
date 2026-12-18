@@ -257,4 +257,8 @@ const DATA := {
 	"Who and what is connected with it (graph)": "Wer und was damit zusammenhängt (Graph)",
 	"Around “%s”": "Rund um „%s“",
 	"Click a page to open it as a card.": "Klicke eine Seite an, um sie als Karte zu öffnen.",
+	# ---- scene editor (package P3)
+	"Appears in this scene – open it in the scene editor": "Kommt in dieser Szene vor – im Szenen-Editor öffnen",
+	# P8: the NPC page lists the scenes the NPC is placed in as its own block
+	"Appears in": "Kommt vor in",
 }

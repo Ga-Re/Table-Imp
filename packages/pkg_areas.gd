@@ -396,6 +396,7 @@ static func import_entry(entry: Dictionary, im: Import) -> String:
 			fields["campaign_ids"] = [im.campaign_id] if not im.campaign_id.is_empty() else []
 			fields["package"] = im.prov(eid)
 			var npc := NpcStore.create(str(d.get("name", "")), fields)
+			im.remap["npc:" + eid] = str(npc.get("id", ""))   # scene editor (F1): scenes' NPC tokens / npc_ids follow
 			return str(npc.get("id", ""))
 		"characters":
 			var c := Model.character(str(d.get("name", "")))
@@ -406,6 +407,7 @@ static func import_entry(entry: Dictionary, im: Import) -> String:
 				c[k] = im.asset(str(d.get(k, "")))
 			c["package"] = im.prov(eid)
 			Campaigns.save_character(c)
+			im.remap["character:" + eid] = str(c["id"])   # scene editor (P8): scenes' party_order follows
 			return str(c["id"])
 		"roll_tables":
 			var t := GenTables.create(str(d.get("name", "")), d.get("rows", []) if d.get("rows") is Array else [])

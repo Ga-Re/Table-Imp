@@ -42,6 +42,9 @@ var fog_hide := false
 var brush_cells := 1.5
 var measure_shape := "line"
 var show_tv_rect := true
+## scene editor P7, quick bar "Snap" (setting play_qb_snap): token / marker / picture drags snap to the grid; ⌘ / Ctrl or ⇧
+## held while dragging bypasses it for a moment.
+var snap_on := true
 
 var _gizmo: MapDrawNode
 var _foot: MapDrawNode   # wave 11 (KEY iso): footprint outline above a dragged token
@@ -115,6 +118,7 @@ signal fit_changed(active: bool)
 func setup(p_view: MapView, host: Control) -> void:
 	view = p_view
 	_host = host
+	snap_on = bool(App.get_setting("play_qb_snap", true))
 	_gizmo = MapDrawNode.new()
 	_gizmo.material = MapView.unshaded_material()
 	_gizmo.draw_fn = _draw
@@ -699,7 +703,7 @@ func _motion(mm: InputEventMouseMotion, pos: Vector2) -> void:
 		if not _long_press.is_stopped():
 			_long_press.stop()
 	if item_tools.is_active():   # layersplay
-		item_tools.motion(pos, mm.ctrl_pressed or mm.meta_pressed, mm.shift_pressed)
+		item_tools.motion(pos, mm.ctrl_pressed or mm.meta_pressed or not snap_on, mm.shift_pressed)
 		redraw()
 		return
 	if _rot_drag:
@@ -745,7 +749,7 @@ func _motion(mm: InputEventMouseMotion, pos: Vector2) -> void:
 					_press_token = ""
 					_end_dup_token(false)
 		if _dragging:
-			_drag_pos = view.drag_token(_press_token, pos, not mm.ctrl_pressed and not mm.meta_pressed)
+			_drag_pos = view.drag_token(_press_token, pos, snap_on and not mm.ctrl_pressed and not mm.meta_pressed and not mm.shift_pressed)
 			_drag_followers(_drag_pos - _drag_start)
 			var ex := {}
 			for k: String in _fol:
@@ -774,7 +778,7 @@ func _motion(mm: InputEventMouseMotion, pos: Vector2) -> void:
 		_m_b = pos if mm.shift_pressed else view.snap(pos, "half")
 		redraw()
 	elif _marker_drag:
-		var p := view.snap_center(pos)
+		var p := view.snap_center(pos) if snap_on and not mm.shift_pressed else pos
 		var m := Play.party_marker()
 		if not m.is_empty() and Store.v2(m.get("pos")).distance_to(p) > 1.0:
 			view.move_token(str(m["id"]), p)

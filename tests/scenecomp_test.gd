@@ -9,9 +9,11 @@ extends Node
 ## D  "Reset scene" keeps the overlay; a first start seeds fog.png from the scene's prep fog (else the map file's fog)
 ## E  CampaignOps.duplicate_scene copies map_overlay.json + the scene's rasters + prep fog (no play state); the copy
 ##    composes the same map with its OWN raster copy
-## F  N4 "Keep in this scene": placed pictures, a token made from a picture, D2 overrides, a sub-layer switch and the grid
-##    switch move into the overlay (runtime clean, map file unchanged), ⌘Z / ⇧⌘Z (one step), "Reset scene" keeps them;
-##    undo refused when the overlay was edited since
+## F  N4 "Keep in this scene": placed pictures and a token made from a picture move into the overlay (map file
+##    unchanged), ⌘Z / ⇧⌘Z (one step), "Reset scene" keeps them; undo refused when the overlay was edited since.
+##    Scene editor P2 (states-only rule, SceneRules): the D2 override of a MAP object, the sub-layer switch and the grid
+##    switch are no scene content any more — they stay play state (summary().stays, the question says so) and a
+##    "Reset scene" drops them
 ## G  N1 fork = apply() with copied sidecars (painted mask, fog), the scene switches (play state kept, also while it
 ##    runs), the overlay goes, the base map file is untouched
 ## H  an overlay save of the scene editor reloads the running scene live (MapEditorView.scene_saved hook)
@@ -62,6 +64,14 @@ func _wall(x: float, id: String) -> Dictionary:
 	w["id"] = id
 	w["points"] = [[x, 100.0], [x, 900.0]]
 	return w
+
+
+## A light (package P3: the scene editor adds lights, never walls — the states-only rule).
+func _lamp(x: float, id: String) -> Dictionary:
+	var l := Model.light()
+	l["id"] = id
+	l["pos"] = [x, 500.0]
+	return l
 
 
 func _find(doc: Dictionary, key: String, id: String) -> Dictionary:
@@ -158,6 +168,7 @@ func run() -> void:
 	await _test_k()
 	await _test_l()
 	await _test_m()
+	await _test_n()
 	Play.stop()
 	# scene-fix #1: nothing of this test may be left on the pool at quit
 	MapTasks.join_all()
@@ -314,10 +325,13 @@ func _test_f() -> void:
 	Play.items.set_layer_players("objects", false)
 	Play.items.toggle_grid()
 	var s := PlaySceneKeep.summary()
-	check(int(s["items"]) == 1 and int(s["tokens"]) == 1 and int(s["overrides"]) == 1 and int(s["layers"]) == 1 and int(s["grid"]) == 1, "(F) summary %s" % str(s))
+	check(int(s["items"]) == 1 and int(s["tokens"]) == 1 and int(s["overrides"]) == 0 and int(s["total"]) == 2, "(F) summary: what moves %s" % str(s))
+	var stays: Dictionary = s["stays"]
+	check(int(stays["overrides"]) == 1 and int(stays["layers"]) == 1 and int(stays["grid"]) == 1 and int(s["stays_total"]) == 3, "(F) summary: what stays play state (states-only rule) %s" % str(stays))
 	eq(s["refused"], "", "(F) keep is possible")
 	var content := PlaySceneKeep.confirm_content(s)
-	check(content.find_child("KeepRows", true, false) != null and (content.find_child("KeepRows", true, false) as Node).get_child_count() == 5, "(F) the question lists 5 kinds of changes")
+	check(content.find_child("KeepRows", true, false) != null and (content.find_child("KeepRows", true, false) as Node).get_child_count() == 2, "(F) the question lists 2 kinds of changes")
+	check(content.find_child("KeepStays", true, false) != null, "(F) …and says what stays play state")
 	content.free()
 	var before := MapOverlay.load_file(sdir)
 	check(PlaySceneKeep.keep(), "(F) keep")
@@ -326,23 +340,29 @@ func _test_f() -> void:
 	var adds: Array = ((lv.get("add", {}) as Dictionary).get("objects", []) as Array)
 	var kept: Array = adds.filter(func(o: Dictionary) -> bool: return str(o["id"]) == pid)
 	check(kept.size() == 1 and str((kept[0] as Dictionary).get("frame", "x")) == "", "(F) the placed picture is a map object of the overlay")
+	# gate P2: a kept picture avoids a sub-layer hidden from the players in play when another one can hold it (pure)
+	var kdata := {"layers": [Model.sublayer("objects", "Objects", "prop"), Model.sublayer("props2", "Props 2", "prop")]}
+	eq(PlaySceneKeep._layer_for(kdata, "prop", false, {"objects": true}), "props2", "(F) keep: a play-hidden sub-layer is avoided when another fits")
+	var kdata1 := {"layers": [Model.sublayer("objects", "Objects", "prop")]}
+	eq(PlaySceneKeep._layer_for(kdata1, "prop", false, {"objects": true}), "objects", "(F) keep: …and used when it is the only one (no new sub-layer)")
+	eq((kdata1["layers"] as Array).size(), 1, "(F) keep: no sub-layer added (states-only rule)")
 	if kept.size() == 1:
-		# "objects" is hidden from the players in this scene: the kept picture must not land there (it was visible)
+		# the sub-layer switch is play state now (states-only rule): the picture lands on the map's Props sub-layer
 		var kl := MapLayers.find_layer(MapLayers.layers_of(MapLevels.data_of(Play.active_map(), "main")), str((kept[0] as Dictionary).get("layer", "")))
-		check(MapLayers.layer_frame(kl) == "prop" and MapLayers.is_plain(kl) and not bool(kl.get("overhead", false)), "(F) …on a shown Props sub-layer (%s)" % str(kl))
+		check(MapLayers.layer_frame(kl) == "prop" and not bool(kl.get("overhead", false)), "(F) …on a Props sub-layer of the map (%s)" % str(kl))
 	var tadds: Array = ((lv.get("add", {}) as Dictionary).get("tokens", []) as Array)
 	check(tadds.any(func(t: Dictionary) -> bool: return str(t["id"]) == tid and not t.has("scene_item")), "(F) the token made from a picture is a map token of the overlay")
-	eq((((lv.get("change", {}) as Dictionary).get("objects", {}) as Dictionary).get("o2", {}) as Dictionary).get("gm_only"), true, "(F) the D2 override is a field of the overlay")
-	var secs: Dictionary = ((ov.get("sections", {}) as Dictionary).get("main", {}) as Dictionary)
-	eq((secs.get("grid", {}) as Dictionary).get("visible"), false, "(F) the grid switch is the scene's grid")
-	var lchg: Dictionary = ((lv.get("change", {}) as Dictionary).get("layers", {}) as Dictionary)
-	eq((lchg.get("objects", {}) as Dictionary).get("gm_only"), true, "(F) the sub-layer switch is the scene's sub-layer")
-	check(Play.items.list.is_empty() and Play.items.map_over.is_empty() and Play.items.grid_over.is_empty() and Play.items.layer_gm.is_empty(), "(F) the runtime is clean")
+	check(not (((lv.get("change", {}) as Dictionary).get("objects", {}) as Dictionary).has("o2")), "(F) the D2 override of a MAP object is no scene change (states-only rule)")
+	check(not (ov.get("sections", {}) as Dictionary).has("main") or not ((ov["sections"] as Dictionary)["main"] as Dictionary).has("grid"), "(F) the grid switch is no scene change")
+	check(not ((lv.get("change", {}) as Dictionary).has("layers")), "(F) the sub-layer switch is no scene change")
+	eq(SceneRules.filter_overlay(ov)["dropped"], SceneRules.filter_overlay(before)["dropped"], "(F) keep added nothing the states-only rule forbids (the fixture's old scene-mode changes stay untouched)")
+	check(Play.items.list.is_empty(), "(F) the kept picture left the runtime")
+	check(Play.items.map_over.has("o2") and not Play.items.grid_over.is_empty() and not Play.items.layer_gm.is_empty(), "(F) the override, the grid and the sub-layer switch stay play state")
 	var st: Dictionary = Store.read_json(sdir.path_join("state.json"), {})
-	check(((st.get("items", {}) as Dictionary).get("list", []) as Array).is_empty() and not (st.get("items", {}) as Dictionary).has("map_over"), "(F) state.json has no runtime items / overrides any more")
+	check(((st.get("items", {}) as Dictionary).get("list", []) as Array).is_empty() and ((st.get("items", {}) as Dictionary).get("map_over", {}) as Dictionary).has("o2"), "(F) state.json: no runtime pictures, the map override stays")
 	check(not _find(Play.active_map(), "objects", pid).is_empty(), "(F) the picture is part of the scene's map now")
 	check(not bool(Play.find_token(tid).get("scene_item", false)) and not Play.find_token(tid).is_empty(), "(F) the live token is a map token")
-	check(not bool(Play.get_view().get_grid().get("visible", true)), "(F) the grid stays hidden")
+	check(not Play.items.grid_shown(), "(F) the grid stays hidden (play state)")
 	eq(_md5(mid), h0, "(F) the map file was never written")
 	# ⌘Z: one step back
 	check(Play.items.undo(), "(F) undo")
@@ -357,7 +377,7 @@ func _test_f() -> void:
 	Play.reset_scene()
 	await frames(2)
 	check(not _find(Play.active_map(), "objects", pid).is_empty(), "(F) after Reset the kept picture is there")
-	eq(_find(Play.active_map(), "objects", "o2").get("gm_only"), true, "(F) after Reset o2 stays hidden from the players")
+	check(not bool(_find(Play.active_map(), "objects", "o2").get("gm_only", false)), "(F) after Reset o2 is the map's again (its override was play state)")
 	check(not Play.find_token(tid).is_empty(), "(F) after Reset the kept token is there")
 	# undo refused when the overlay was edited since
 	var pic2 := Play.items.place("sc-red", Vector2(600, 400), "prop")
@@ -416,19 +436,19 @@ func _test_g() -> void:
 func _test_h() -> void:
 	await _start(sb)
 	var before := Play.live_reloads
-	var ed := MapEditorView.new()
+	var ed := SceneEditorView.new()
 	add_child(ed)
 	await frames(3)
 	ed.open({"scene_id": str(sb["id"])})
 	await frames(3)
 	check(ed.scene.active(), "(H) the scene editor opened scene B")
-	ed.add_items("Add wall", [{"kind": "wall", "item": _wall(1700, "wh")}])
+	ed.add_items("Add light", [{"kind": "light", "item": _lamp(1700, "wh")}])
 	ed.save_now(true)
 	await frames(2)
 	await wait_s(Play.RELOAD_DEBOUNCE + 0.4)
 	await frames(2)
 	check(Play.live_reloads > before, "(H) the overlay save reloaded the running scene")
-	check(not _find(Play.active_map(), "walls", "wh").is_empty(), "(H) the running scene shows the scene editor's wall")
+	check(not _find(Play.active_map(), "lights", "wh").is_empty(), "(H) the running scene shows the scene editor's light")
 	eq(Play.overlay_dir, Campaigns.scene_dir(sb), "(H) scene B is composed with its new overlay")
 	ed.close_map()
 	ed.queue_free()
@@ -544,17 +564,17 @@ func _test_l() -> void:
 	var sid := str(s["id"])
 	var sdir := Campaigns.scene_dir(s)
 	var h0 := _md5(mid)
-	var ed := MapEditorView.new()
+	var ed := SceneEditorView.new()
 	add_child(ed)
 	await frames(3)
 	ed.open({"scene_id": sid})
 	await frames(3)
 	check(ed.scene.active() and ed.scene.scene_id() == sid, "(L) fixture: the scene editor has the scene open")
-	ed.add_items("Add wall", [{"kind": "wall", "item": _wall(1500, "le1")}])
+	ed.add_items("Add light", [{"kind": "light", "item": _lamp(1500, "le1")}])
 	ed.save_now(true)
 	await frames(2)
 	# an UNSAVED edit in the scene editor while Play keeps
-	ed.add_items("Add wall", [{"kind": "wall", "item": _wall(1600, "le2")}])
+	ed.add_items("Add light", [{"kind": "light", "item": _lamp(1600, "le2")}])
 	check(ed.dirty, "(L) fixture: the editor has an unsaved edit")
 	await _start(s)
 	var pid := str(Play.items.place("sc-red", Vector2(400, 400), "prop").get("id", ""))
@@ -565,16 +585,16 @@ func _test_l() -> void:
 	ed.hist.rollback()
 	check(PlaySceneKeep.keep(), "(L) keep with the scene editor open")
 	check(_ov_has(sdir, "objects", pid), "(L) the kept picture is in the overlay")
-	check(_ov_has(sdir, "walls", "le2"), "(L) the editor's unsaved wall was saved first (not lost)")
+	check(_ov_has(sdir, "lights", "le2"), "(L) the editor's unsaved light was saved first (not lost)")
 	check(ed.scene.active() and not _find(ed.doc, "objects", pid).is_empty(), "(L) the open scene editor shows the kept picture (reopened)")
-	check(not _find(ed.doc, "walls", "le2").is_empty(), "(L) …and still its own wall")
+	check(not _find(ed.doc, "lights", "le2").is_empty(), "(L) …and still its own light")
 	# ⌘Z while an edit runs in the editor: refused for now, the step stays
 	ed.hist.begin("Drag")
 	check(not Play.items.undo(), "(L) undo refused while an edit runs in the scene editor")
 	check(Play.items.can_undo(), "(L) …the keep step stays for a later ⌘Z")
 	ed.hist.rollback()
 	check(Play.items.undo(), "(L) ⌘Z with the scene editor open")
-	check(not _ov_has(sdir, "objects", pid) and _ov_has(sdir, "walls", "le2"), "(L) undo: the overlay without the picture, with the editor's wall")
+	check(not _ov_has(sdir, "objects", pid) and _ov_has(sdir, "lights", "le2"), "(L) undo: the overlay without the picture, with the editor's light")
 	check(_find(ed.doc, "objects", pid).is_empty(), "(L) undo: the scene editor no longer shows the kept picture")
 	check(Play.items.redo(), "(L) ⇧⌘Z with the scene editor open")
 	check(_ov_has(sdir, "objects", pid) and not _find(ed.doc, "objects", pid).is_empty(), "(L) redo: overlay + editor have the picture again")
@@ -582,27 +602,27 @@ func _test_l() -> void:
 	# edits: the kept picture must survive the editor's next save
 	ed.open({"scene_id": sid})
 	await frames(2)
-	ed.add_items("Add wall", [{"kind": "wall", "item": _wall(1700, "le3")}])
+	ed.add_items("Add light", [{"kind": "light", "item": _lamp(1700, "le3")}])
 	ed.save_now(true)
 	await frames(2)
-	check(_ov_has(sdir, "objects", pid) and _ov_has(sdir, "walls", "le3"), "(L) after an edit + save in the scene editor the kept picture is still in the overlay")
+	check(_ov_has(sdir, "objects", pid) and _ov_has(sdir, "lights", "le3"), "(L) after an edit + save in the scene editor the kept picture is still in the overlay")
 	# a fork while the scene editor has the scene open
 	ed.hist.begin("Drag")
 	check(SceneMapOps.fork(Campaigns.find_scene(sid), "Camp – fork with the editor open").is_empty(), "(L) fork refused while an edit runs in the scene editor")
 	eq(str(Campaigns.find_scene(sid).get("map_id", "")), mid, "(L) …the scene stays on its map file")
 	ed.hist.rollback()
-	ed.add_items("Add wall", [{"kind": "wall", "item": _wall(1750, "le4")}])   # unsaved
+	ed.add_items("Add light", [{"kind": "light", "item": _lamp(1750, "le4")}])   # unsaved
 	var it := SceneMapOps.fork(Campaigns.find_scene(sid), "Camp – fork with the editor open")
 	var nid := str(it.get("id", ""))
 	check(not nid.is_empty(), "(L) fork with the scene editor open")
 	check(ed.scene.active() and ed.scene.base_id == nid, "(L) after the fork the scene editor edits the scene on the fork (%s)" % ed.scene.base_id)
-	check(not _find(Library.load_doc(nid), "walls", "le4").is_empty() and not _find(ed.doc, "walls", "le4").is_empty(), "(L) the editor's unsaved wall is part of the fork")
+	check(not _find(Library.load_doc(nid), "lights", "le4").is_empty() and not _find(ed.doc, "lights", "le4").is_empty(), "(L) the editor's unsaved light is part of the fork")
 	check(not _find(Library.load_doc(nid), "objects", pid).is_empty(), "(L) the kept picture is part of the fork")
-	ed.add_items("Add wall", [{"kind": "wall", "item": _wall(1800, "lf")}])
+	ed.add_items("Add light", [{"kind": "light", "item": _lamp(1800, "lf")}])
 	ed.save_now(true)
 	await frames(2)
 	var cc := SceneMapOps.compose(Campaigns.find_scene(sid))
-	check(not cc.is_empty() and not _find(cc["doc"], "walls", "lf").is_empty(), "(L) a later edit in the scene editor reaches the scene (overlay of the fork)")
+	check(not cc.is_empty() and not _find(cc["doc"], "lights", "lf").is_empty(), "(L) a later edit in the scene editor reaches the scene (overlay of the fork)")
 	eq(MapOverlay.base_of(sdir), nid, "(L) …the scene's overlay belongs to the fork")
 	eq(_md5(mid), h0, "(L) the base map file is untouched")
 	Play.stop()
@@ -635,4 +655,25 @@ func _test_m() -> void:
 	Play.save_now()
 	var st: Dictionary = Store.read_json(sdir.path_join("state.json"), {})
 	check(((st.get("items", {}) as Dictionary).get("list", []) as Array).is_empty(), "(M) state.json has no copy of the kept pictures")
+	Play.stop()
+
+# ================================================================ N
+
+## P8 gate: "Keep in this scene" keeps the start migration's marker (SceneMigration.SETUP_KEY) in the overlay it writes.
+func _test_n() -> void:
+	Play.stop()
+	var s := Campaigns.create_scene(str(c["id"]), str(se["id"]), "Camp – keep keeps the setup marker")
+	s["map_id"] = mid
+	Campaigns.save_scene(s)
+	var sdir := Campaigns.scene_dir(s)
+	var mark := {"map": mid, "tokens": ["t-gone"], "regions": ["r-gone"]}
+	_overlay(s, func(d: Dictionary) -> void: (d["environment"] as Dictionary)["darkness"] = 0.4)   # a non-empty overlay (an empty one is not written)
+	var ov0 := MapOverlay.load_file(sdir)
+	ov0[SceneMigration.SETUP_KEY] = mark
+	MapOverlay.save_file(sdir, ov0)
+	eq(SceneMigration.setup_mark(MapOverlay.load_file(sdir), mid), mark, "(N) fixture: the overlay has the marker")
+	await _start(s)
+	Play.items.place("sc-red", Vector2(400, 400), "prop")
+	check(PlaySceneKeep.keep(), "(N) keep")
+	eq(SceneMigration.setup_mark(MapOverlay.load_file(sdir), mid), mark, "(N) the written overlay still has the setup_from marker")
 	Play.stop()

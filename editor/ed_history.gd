@@ -44,6 +44,13 @@ var _idx_size: Dictionary = {}
 var _held: Callable = Callable()
 
 
+## UndoRedo is a plain Object (not RefCounted): it is freed with the history, else it (and every queued snapshot)
+## would stay alive until exit.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and is_instance_valid(ur):
+		ur.free()
+
+
 ## wave 11 (fiteditor): mark the open transaction as held by a long-running owner (the align session). Another edit
 ## that starts meanwhile first calls `on_interrupt` (which must close the transaction: commit() or rollback()).
 func hold(on_interrupt: Callable) -> void:

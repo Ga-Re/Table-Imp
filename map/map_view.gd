@@ -118,6 +118,11 @@ var max_shadow_lights := 16
 var audio_active := true: set = set_audio_active
 ## Pause all video map backgrounds (they also pause automatically while the map is not shown).
 var video_paused := false: set = set_video_paused
+## View-only switch of the quick bar (QuickBar "Animation"): false freezes light flicker, animated objects / composites,
+## water and video backgrounds in THIS view. Never stored in the document. See set_animations_enabled().
+var animations_enabled := true: set = set_animations_enabled
+## View-only "Pan" mode (QuickBar): a plain left drag pans the map; tools get no left presses. See set_pan_mode().
+var pan_mode := false: set = set_pan_mode
 var show_token_names := true
 var show_token_hp := true
 var show_token_conditions := true
@@ -1483,7 +1488,7 @@ func _put_decor(kind: String, d: Dictionary, sort: bool) -> void:
 	if n is MapRoof:
 		(n as MapRoof).gm_alpha = gm_roof_alpha
 	elif n is MapWater:
-		(n as MapWater).set_animation_enabled(water_animated)
+		(n as MapWater).set_animation_enabled(water_animated and animations_enabled)
 	n.setup(d, _cell)
 	if sort and kind != "trace":
 		_sort_decor(parent)
@@ -1815,8 +1820,42 @@ func set_gm_roof_alpha(a: float) -> void:
 func set_water_animated(on: bool) -> void:
 	water_animated = on
 	for n: MapWater in _decor["water"].values():
-		n.set_animation_enabled(on)
+		n.set_animation_enabled(on and animations_enabled)
 	_invalidate(D_CULL)
+
+
+## View-only: run (true) or freeze (false) every animation of this view — light flicker, animated objects / composites,
+## animated water and video backgrounds. Nothing in the document changes; the frozen state keeps its last frame.
+func set_animations_enabled(on: bool) -> void:
+	if animations_enabled == on:
+		return
+	animations_enabled = on
+	if _decor.has("water"):
+		for n: MapWater in _decor["water"].values():
+			n.set_animation_enabled(water_animated and on)
+	_freeze_particles()
+	_invalidate(D_CULL)
+
+
+## P8: the particles of composites (fire, smoke, sparks …) run their own process: with animations off they are frozen
+## at their current frame (process disabled — emitting and the switch state stay as they are). Called again after the
+## composites were collected (a composite built while animations are off is frozen at once).
+func _freeze_particles() -> void:
+	var mode := Node.PROCESS_MODE_INHERIT if animations_enabled else Node.PROCESS_MODE_DISABLED
+	for o in _anim_objects:
+		if not is_instance_valid(o) or o.composite == null:
+			continue
+		for p in o.composite.particles:
+			if is_instance_valid(p) and p.process_mode != mode:
+				p.process_mode = mode
+
+
+## View-only pan mode: a plain left drag pans the map (as with Space held); tools receive no left button presses then.
+## Hover motion still reaches the tools.
+func set_pan_mode(on: bool) -> void:
+	pan_mode = on
+	if _pan_button == 0:
+		mouse_default_cursor_shape = Control.CURSOR_MOVE if on else Control.CURSOR_ARROW
 
 
 ## True while animated water is on screen (continuous redraw is requested).
@@ -1826,7 +1865,7 @@ func is_water_animating() -> bool:
 
 func _update_water(rects: Array[Rect2]) -> void:
 	_water_on = false
-	if not water_animated:
+	if not water_animated or not animations_enabled:
 		return
 	for n: MapWater in _decor["water"].values():
 		if not n.is_animated():
@@ -1967,6 +2006,7 @@ func _collect_emitters() -> void:
 		l.set_ground(gb)
 	for snd in _all_sounds:
 		snd.ground = gb
+	_freeze_particles()
 
 # ================================================================ lighting / animation
 
@@ -2008,11 +2048,12 @@ func _update_culling() -> void:
 	for i in cands.size():
 		(cands[i][1] as MapLight).set_shadow_allowed(i < max_shadow_lights)
 	_animated = false
-	for l in _all_lights:
-		if is_instance_valid(l) and l.is_animated():
-			_animated = true
-			break
-	if not _animated:
+	if animations_enabled:
+		for l in _all_lights:
+			if is_instance_valid(l) and l.is_animated():
+				_animated = true
+				break
+	if not _animated and animations_enabled:
 		for o in _anim_objects:
 			if is_instance_valid(o) and o.is_animated():
 				_animated = true
@@ -2042,7 +2083,7 @@ func _update_videos() -> void:
 		if not is_instance_valid(n) or not n.is_video():
 			continue
 		n.audio_enabled = audio_active
-		var visible_now := shown and not video_paused and n.is_inside_tree() and n.is_visible_in_tree()
+		var visible_now := shown and not video_paused and animations_enabled and n.is_inside_tree() and n.is_visible_in_tree()
 		var on_screen := false
 		if visible_now:
 			var b := n.get_bounds()
@@ -3072,7 +3113,7 @@ func _gui_input(e: InputEvent) -> void:
 				accept_event()
 				return
 			MOUSE_BUTTON_LEFT:
-				if mb.pressed and Input.is_key_pressed(KEY_SPACE):
+				if mb.pressed and (pan_mode or Input.is_key_pressed(KEY_SPACE)):
 					_set_pan(MOUSE_BUTTON_LEFT)
 					accept_event()
 					return
@@ -3132,7 +3173,7 @@ func _gui_input(e: InputEvent) -> void:
 
 func _set_pan(button: int) -> void:
 	_pan_button = button
-	mouse_default_cursor_shape = Control.CURSOR_DRAG if button != 0 else Control.CURSOR_ARROW
+	mouse_default_cursor_shape = Control.CURSOR_DRAG if button != 0 else (Control.CURSOR_MOVE if pan_mode else Control.CURSOR_ARROW)
 
 
 ## True while the user is panning with the mouse (tools should ignore hover then).

@@ -501,7 +501,8 @@ func _test_editor() -> void:
 	var o := ed.find("object", str(p2[0]["id"]))
 	check(str(o.get("frame")) == "mount" and str(o.get("label")) == str(crate["name"]), "(8) Mounts: object with frame mount + label from the defaults")
 	var p3: Array = ed.assets.place([cid], Vector2(900, 900), "character", "token")
-	check(str(p3[0]["kind"]) == "token", "(8) Characters + Token: a token")
+	# scene editor F1: the map editor builds the MAP — "Characters + Token" gives the picture there (tokens belong to scenes)
+	check(str(p3[0]["kind"]) == "object" and ed.assets.frame_of("object", ed.find("object", str(p3[0]["id"]))) == "character", "(8) Characters + Token in the map editor: a picture on Characters (F1)")
 	var p4: Array = ed.assets.place([cid], Vector2(1000, 900), "character", "picture")
 	check(str(p4[0]["kind"]) == "object" and str(ed.find("object", str(p4[0]["id"])).get("frame")) == "character", "(8) Characters + Picture: object on Characters")
 	# one undo step per drop
@@ -518,10 +519,13 @@ func _test_editor() -> void:
 	check(str(co.get("frame")) == "note" and absf(Store.f(co.get("scale")) - 1.0) < 0.001, "(8) converted object keeps its size on the map (%s)" % str(co.get("scale")))
 	ed.undo()
 	check(not ed.find("image", str(placed[0]["id"])).is_empty() and ed.find("object", str(c2[0]["id"])).is_empty(), "(8) one undo reverts the conversion")
-	var c3 := ed.assets.to_layer([{"kind": "token", "id": str(p3[0]["id"])}], "prop")
+	# an older map's own token (from before the scene editor) still converts to a picture
+	var old_tok := ed.assets.new_token(Library.get_item(cid), Vector2(900, 1000))
+	ed.add_items("token", [{"kind": "token", "item": old_tok}], false)
+	var c3 := ed.assets.to_layer([{"kind": "token", "id": str(old_tok["id"])}], "prop")
 	check(c3.size() == 1 and str(c3[0]["kind"]) == "object", "(8) token to Props becomes a picture")
 	var c4 := ed.assets.to_layer([{"kind": "object", "id": str(c3[0]["id"])}], "character", "token")
-	check(c4.size() == 1 and str(c4[0]["kind"]) == "token", "(8) picture to a token again")
+	check(c4.size() == 1 and str(c4[0]["kind"]) == "object" and ed.assets.frame_of("object", ed.find("object", str(c4[0]["id"]))) == "character", "(8) F1: 'To token' in the map editor keeps the picture (on Characters)")
 	# apply defaults to the copies on this map
 	var n0 := ed.assets.copies([cid]).size()
 	LibDefaults.save(cid, {"visible": false})

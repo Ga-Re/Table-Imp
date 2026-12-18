@@ -426,7 +426,7 @@ const DATA := {
 	# wave 12 (KEY library, N7)
 	"The scene uses the existing map “%s”.": "Die Szene verwendet die vorhandene Karte „%s“.",
 	# wave 12 (KEY scene: scene map tab, orphans, fork)
-	"Map picture – “Edit for this scene” first gives it one map file (or uses the one that already shows it).": "Kartenbild – „Für diese Szene bearbeiten“ gibt ihm zuerst eine Kartendatei (oder verwendet die, die es schon zeigt).",
+	"Map picture – “Set up scene” first gives it one map file (or uses the one that already shows it).": "Kartenbild – „Szene einrichten“ gibt ihm zuerst eine Kartendatei (oder verwendet die, die es schon zeigt).",
 	"Fork into its own map file …": "In eigene Kartendatei abspalten …",
 	"Fork into its own map file": "In eigene Kartendatei abspalten",
 	"Makes this scene's version of the map a new map file of its own – later edits of the shared map file no longer reach this scene.": "Macht die Fassung der Karte für diese Szene zu einer eigenen neuen Kartendatei – spätere Änderungen der gemeinsamen Kartendatei erreichen diese Szene dann nicht mehr.",
@@ -610,4 +610,8 @@ const DATA := {
 	"1 h##rest": "1 Std.",
 	"8 h##rest": "8 Std.",
 	"7 days##rest": "7 Tage",
+	# ---- scene editor (package P3)
+	"Opens the scene editor: figures, areas, triggers and the states of the map in this scene.": "Öffnet den Szenen-Editor: Figuren, Bereiche, Auslöser und die Zustände der Karte in dieser Szene.",
+	"The map's tokens and areas are now this scene's start setup (a backup is in “%s”).": "Die Tokens und Bereiche der Karte sind jetzt die Startaufstellung dieser Szene (eine Sicherung liegt in „%s“).",
+	"This scene has no map yet – choose one on the Map tab.": "Diese Szene hat noch keine Karte – wähle eine im Reiter Karte.",
 }

@@ -549,8 +549,14 @@ func test_topbar_fit() -> void:
 	ok(w <= avail, "top bar fits the minimum window (%d <= %d)" % [int(w), int(avail)])
 	var narrow := 640.0 * UI.scale
 	ok(ed.fit_topbar(narrow) <= narrow, "top bar fits even 640 px")
-	ok(ed.get("_more_btn").visible and not ed.get("_zoom_box").visible, "overflow menu takes zoom when narrow")
+	# scene-editor package P1: zoom / grid / snap / fit moved to the quick bar; the overflow menu takes the save state, the
+	# new-scene button and the map settings
+	ok(ed.get("_more_btn").visible and not ed.get("_save_lbl").visible and not ed.get("_new_scene_btn").visible, "overflow menu takes the save state and the new-scene button when narrow")
 	ed.fit_topbar(avail)
+	ok(ed.get("_new_scene_btn").visible and ed.get("_props_btn").visible, "minimum window: the scene buttons and the map settings stay on the bar")
+	# the rail: labelled at a wide window, an icon strip at the minimum window (canvas room)
+	ok(not ed.sync_rail_layout(1600.0 * UI.scale), "wide window: the labelled rail")
+	ok(ed.sync_rail_layout(avail), "minimum window: the rail is an icon strip")
 	var editor: Control = ed.get("_editor")
 	ok(editor.get_combined_minimum_size().x <= avail, "whole editor fits the minimum width (%d)" % int(editor.get_combined_minimum_size().x))
 	ok(editor.get_combined_minimum_size().y <= 680.0 * UI.scale, "editor fits the minimum height (%d)" % int(editor.get_combined_minimum_size().y))

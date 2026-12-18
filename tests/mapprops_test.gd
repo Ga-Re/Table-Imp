@@ -149,8 +149,9 @@ func _test_editor() -> void:
 	await get_tree().process_frame
 	var p := ed.map_panel
 	check(p != null and p.is_visible_in_tree(), "Map tab visible")
-	for key in ["general", "background", "grid", "tv", "sounds"]:
-		check(p._sections.has(key), "section %s built" % key)
+	# scene-editor package P1: the map settings window — "general" of the dock tab is "size" (Size & levels) now
+	for key in ["general", "background", "grid", "trace", "size", "tv", "sounds"]:
+		check(p.is_section_open(key), "section %s built" % key)
 	var pic := Library.create_item("image", "Taverne 20x14", {"category": "map_image", "meta": {"w": 1400, "h": 980, "grid_px": 70.0}})
 	var snd := Library.create_item("sound", "Tavernenlärm", {"category": "ambience"})
 	var sfx := Library.create_item("sound", "Knarren", {"category": "sfx"})

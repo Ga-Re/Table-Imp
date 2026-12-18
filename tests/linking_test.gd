@@ -605,8 +605,15 @@ func _test_play_ring() -> void:
 
 # ================================================================ (5) editor
 
-func _editor() -> MapEditorView:
-	var ed := MapEditorView.new()
+## A map editor that takes tokens like the scene editor does (scene editor F1: the plain map editor turns pasted tokens
+## into pictures / leaves them out) — the shared paste code path with tokens.
+class TokenEditor extends MapEditorView:
+	func allows_tokens() -> bool:
+		return true
+
+
+func _editor(tokens: bool = false) -> MapEditorView:
+	var ed: MapEditorView = TokenEditor.new() if tokens else MapEditorView.new()
 	add_child(ed)
 	ed.size = Vector2(1600, 1000)
 	await frames(2)
@@ -792,7 +799,13 @@ func _test_round_trip() -> void:
 	# Play -> editor
 	items.copy_entries([{"kind": "runtime", "id": ph}, {"kind": "token", "id": pr}])
 	Play.stop()
-	var ed2: MapEditorView = await _editor()
+	# scene editor F1: the plain map editor takes the horse, the rider (a token without a picture) is left out
+	var ed1: MapEditorView = await _editor()
+	ed1.paste(Vector2(850, 850))
+	check(ed1.arr("object").size() == 1 and ed1.arr("token").is_empty(), "(6) Play → map editor: the horse, no token (%d, %d)" % [ed1.arr("object").size(), ed1.arr("token").size()])
+	ed1.queue_free()
+	await frames(1)
+	var ed2: MapEditorView = await _editor(true)   # an editor that takes tokens (the scene editor's paste)
 	ed2.paste(Vector2(850, 850))
 	var objs: Array = ed2.arr("object")
 	var toks: Array = ed2.arr("token")

@@ -11,7 +11,10 @@ func setup() -> void:
 	Play.state_changed.connect(invalidate)
 	Notes.changed.connect(func(_id: String) -> void: invalidate())
 	_body = UI.vbox([], 10)
-	add_child(UI.scroll(_body))
+	# scene editor P7: the scene's triggers (also here: the initiative tab may be switched off for the campaign)
+	var col := UI.vbox([_body, PlayFlowSection.new()], 14)
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	add_child(UI.scroll(col))
 
 
 func rebuild() -> void:

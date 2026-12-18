@@ -270,4 +270,4 @@ func build_options(box: VBoxContainer) -> void:
 	box.add_child(UI.check(I18n.t("Create a region for the room"), with_region, func(on: bool) -> void:
 		with_region = on
 		ed.refresh_hint()))
-	opt_note(box, I18n.t("In play, regions reveal a room with one click. They can be renamed with the region tool (N)."))
+	opt_note(box, I18n.t("In play, regions reveal a room with one click. Select one to rename it in the Properties tab."))

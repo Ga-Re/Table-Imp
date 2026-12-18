@@ -14,6 +14,7 @@ const GENERAL: Array = [
 	["O", "Outliner"],
 	["H", "Hide from the players / show"],
 	["⇧G", "Show the grid in this scene"],
+	["⇧1", "Fit the whole map"],
 	["⌘K", "Search the wiki"],
 	["⌘⇧D", "Dice"],
 	["⌘Z / ⌘⇧Z", "Undo / redo"],

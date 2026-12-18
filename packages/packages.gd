@@ -291,6 +291,10 @@ static func _reuse(im: PkgAreas.Import, area: String, eid: String, have: String)
 			im.remap["page:" + eid] = have
 		"notes":
 			im.remap["note:" + eid] = have
+		"npcs":
+			im.remap["npc:" + eid] = have
+		"characters":
+			im.remap["character:" + eid] = have
 		"world":
 			if im.world_id.is_empty() or im.world_id == "new":
 				im.world_id = have

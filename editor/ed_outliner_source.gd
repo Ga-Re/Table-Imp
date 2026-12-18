@@ -448,7 +448,7 @@ func _layer_entries(kind: String, id: String, selected: Array) -> Array:
 	out.append(null)
 	var picture := kind in ["object", "image"] and MapAssets.kind(str(it.get("asset_id", ""))) == "image"
 	for f: String in targets:
-		if f == "character" and picture:
+		if f == "character" and picture and ed.allows_tokens():
 			out.append([I18n.t("To token"), "user-plus", func() -> void: ed.assets.to_layer(entries, f, LibDrop.CHAR_TOKEN)])
 			out.append([I18n.t("To layer “%s” (picture)") % MapLayers.label(f), MapLayers.icon(f), func() -> void: ed.assets.to_layer(entries, f, LibDrop.CHAR_PICTURE)])
 		elif kind == "token" and f in ["map", "prop", "note"] and str(it.get("asset_id", "")).is_empty():

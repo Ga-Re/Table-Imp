@@ -179,6 +179,13 @@ func _test_duplicate() -> void:
 	Store.write_text(Campaigns.scene_dir(sc).path_join("handouts/brief.txt"), "hallo")
 	Store.write_text(Campaigns.scene_dir(sc).path_join("state.json"), "{}")
 	Store.write_text(Campaigns.scene_dir(sc).path_join("fog.png"), "x")
+	# P8 (scene editor): note pins of the scene's overlay — one at the scene's own note, one at a note outside the scene
+	var world_note := Notes.create_note(CampaignOps.create_campaign("Andere")["id"], "Fremde Notiz", {"body": "Woanders"})
+	var pin_a := Model.map_note("Tür")
+	pin_a["note_id"] = str(note["id"])
+	var pin_b := Model.map_note("Welt")
+	pin_b["note_id"] = str(world_note["id"])
+	MapOverlay.save_file(Campaigns.scene_dir(sc), {"version": MapOverlay.VERSION, "base_id": "map1", "levels": {"main": {"add": {"notes": [pin_a, pin_b]}}}})
 
 	var copy := CampaignOps.duplicate_scene(sc)
 	check(not copy.is_empty(), "duplicate scene returns copy")
@@ -206,6 +213,13 @@ func _test_duplicate() -> void:
 	eq(CampaignOps.scene_note_count(copy["id"]), 1, "scene note copied (handout note not counted)")
 	var pn := CampaignOps.primary_scene_note(copy["id"])
 	check(not pn.is_empty() and pn["id"] != note["id"], "primary note of the copy is a new note")
+	var pins := {}
+	for pin: Dictionary in PkgWorld.overlay_items(MapOverlay.load_file(Campaigns.scene_dir(copy)), "notes"):
+		pins[str(pin["title"])] = str(pin.get("note_id", ""))
+	eq(pins.get("Tür", ""), str(pn.get("id", "-")), "P8: a pin at the scene's note points at the copied note")
+	eq(pins.get("Welt", ""), str(world_note["id"]), "P8: a pin at a note outside the scene keeps it")
+	check(PkgWorld.overlay_items(MapOverlay.load_file(Campaigns.scene_dir(sc)), "notes").any(func(p: Dictionary) -> bool: return str(p["note_id"]) == str(note["id"])),
+		"P8: the original's pin is untouched")
 	eq(CampaignOps.duplicate_scene(sc)["title"], "Sarkophag (copy 2)", "second copy title")
 	eq(CampaignOps.unique_copy_name("A (copy)", ["A (copy)"]), "A (copy 2)", "copy of a copy")
 	eq(CampaignOps.unique_copy_name("A (Kopie)", ["A (Kopie)"]), "A (copy)", "a German copy suffix is replaced, not stacked")

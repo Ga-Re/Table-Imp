@@ -66,8 +66,11 @@ func build() -> void:
 	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var start := UI.primary(tr("Start scene"), "play", func() -> void: view.start_scene(doc))
 	start.tooltip_text = tr("Loads the scene with its map, fog and play state and switches to “Play”.")
+	# scene editor (package P3): the scene's figures, areas, triggers and map states on its fixed map
+	var setup := UI.button(tr("Set up scene"), "film", func() -> void: set_up_scene(), "", tr("Opens the scene editor: figures, areas, triggers and the states of the map in this scene."))
+	setup.name = "SetUpSceneHead"
 	var more := UI.icon_button("ellipsis", tr("More actions"), func() -> void: view.show_menu(view.meta_for("scene", doc)))
-	add_child(UI.margin(UI.header_with(titles, [start, more]), 0, 22, 14))
+	add_child(UI.margin(UI.header_with(titles, [setup, start, more]), 0, 22, 14))
 
 	_tabs = AppTabPages.new()
 	_tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -322,11 +325,11 @@ func _map_rows() -> void:
 				_orphans_checked = id
 				SceneMapOps.check_orphans_async(doc, _on_orphans)
 		elif ikind in ["image", "video"]:
-			var pl := UI.muted(tr("Map picture – “Edit for this scene” first gives it one map file (or uses the one that already shows it)."), true)
+			var pl := UI.muted(tr("Map picture – “Set up scene” first gives it one map file (or uses the one that already shows it)."), true)
 			pl.name = "SceneMapSummary"
 			info.add_child(pl)
-		# wave 12 (overlay, N1 / N5): "Edit for this scene" (scene editor, the map file stays unchanged) and "Edit the map
-		# itself (affects N scenes)" — buttons and texts live in the editor module (EdScene)
+		# scene editor (package P3): "Set up scene" (the scene editor; a picture first gets its map file, N5) and "Edit the
+		# map ↗" (the map editor on the map file, a warning when other scenes use it) — buttons and texts live in EdScene
 		var row := EdScene.scene_map_buttons(self, doc, func() -> void: view.flush())
 		if ikind == "map":
 			# wave 12 (KEY scene, N1): the scene breaks away from the shared map file
@@ -396,8 +399,36 @@ func _set_map(id: String) -> void:
 		# wave 12 (KEY scene): the changes the scene made on its previous map file are kept aside (they come back when
 		# the scene uses that map again) — never applied to another map
 		MapOverlay.park(Campaigns.scene_dir(doc), id)
+		_adopt_setup(id)
 	_orphan_text = ""
 	_later(_fill_map)
+
+
+## Scene editor (package P2/P3): a map file that still holds tokens / areas hands them to its scenes as their start
+## setup (SceneMigration.adopt_map_for_new_scene; backup first). An open map editor of that map saves first and shows the
+## map file afterwards.
+func _adopt_setup(map_id: String) -> void:
+	if str(Library.get_item(map_id).get("kind", "")) != "map" or not SceneMigration.map_has_setup(Library.load_doc(map_id)):
+		return
+	var ed := EdScenes.map_editor_for(map_id)
+	if ed != null and (ed.dirty or ed.fog_dirty):
+		ed.save_sync()
+	var r := SceneMigration.adopt_map_for_new_scene(doc)
+	changed(true)   # a start point at the party marker may have been added to the record
+	if int(r.get("tokens", 0)) + int(r.get("regions", 0)) > 0:
+		if ed != null and is_instance_valid(ed) and ed.map_id == map_id:
+			ed.open_map(map_id)
+		App.toast(tr("The map's tokens and areas are now this scene's start setup (a backup is in “%s”).") % str(r.get("backup", "")), "info")
+
+
+## "Set up scene": the scene editor on this scene (the page saves first).
+func set_up_scene() -> void:
+	if str(doc.get("map_id", "")).is_empty():
+		App.toast(tr("This scene has no map yet – choose one on the Map tab."), "info")
+		_tabs.select(TAB_KEYS[TAB_MAP])
+		return
+	view.flush()
+	App.navigate(MapEditorView.SCENE_EDITOR_VIEW, {"scene_id": str(doc["id"])})
 
 
 # ================================================================ wave 12 (KEY scene): orphans + fork

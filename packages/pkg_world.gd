@@ -186,6 +186,7 @@ static func export_entry(area: String, id: String, ex: PkgAreas.Export) -> Dicti
 						d[k] = (d.get(k, []) as Array).map(func(a: Variant) -> String: return ex.asset(str(a)))
 					for l: Dictionary in d.get("ambience", []):
 						l["asset_id"] = ex.asset(str(l.get("asset_id", "")))
+					_export_scene_setup(sc, d, ex)   # scene editor (F1): its figures, areas, triggers …
 					scenes.append(d)
 				var sd := s.duplicate(true)
 				for k: String in ["campaign_id", "created", "updated"]:
@@ -445,17 +446,24 @@ static func import_entry(area: String, eid: String, d: Dictionary, im: PkgAreas.
 					nsc["map_id"] = str(im.remap.get("doc:" + str(sc.get("map_id", "")), ""))
 					nsc["place_id"] = str(im.remap.get("place:" + str(sc.get("place_id", "")), ""))
 					var hs: Array = []
+					var ids := {}   # old handout / encounter entry id -> new (scene editor refs, F1)
 					for h: Variant in sc.get("handouts", []):
 						if h is Dictionary:
 							var nh := (h as Dictionary).duplicate(true)
 							nh["id"] = Store.new_id()
+							ids[str((h as Dictionary).get("id", ""))] = str(nh["id"])
 							nh["asset_id"] = im.asset(str(nh.get("asset_id", "")))
 							nh["note_id"] = str(nh.get("note_id", ""))       # fixed after the notes (see finish())
 							hs.append(nh)
 					nsc["handouts"] = hs
+					if nsc.get("encounter") is Array:
+						nsc["encounter"] = (nsc["encounter"] as Array).duplicate(true)
 					for e: Variant in nsc.get("encounter", []):
 						if e is Dictionary:
+							var old_eid := str((e as Dictionary).get("id", ""))
 							e["id"] = Store.new_id()
+							if not old_eid.is_empty():
+								ids[old_eid] = str(e["id"])
 							var cr := str((e as Dictionary).get("creature_id", ""))
 							if not cr.is_empty():
 								e["creature_id"] = str(im.remap.get("lib:" + cr, "lib:")).trim_prefix("lib:")
@@ -469,7 +477,9 @@ static func import_entry(area: String, eid: String, d: Dictionary, im: PkgAreas.
 							if not str(nl["asset_id"]).is_empty():
 								amb.append(nl)
 					nsc["ambience"] = amb
+					_import_scene_record(sc, nsc, ids, im)   # scene editor (F1): groups, start points, triggers …
 					Campaigns.save_scene(nsc)
+					_import_scene_overlay(sc, nsc, ids, im)
 					im.remap["scene:" + str(sc.get("id", ""))] = str(nsc["id"])
 			if int(d.get("now", -1)) >= 0:
 				CampaignCalendar.set_now(cid, int(d["now"]), "set", true)
@@ -487,10 +497,17 @@ static func import_entry(area: String, eid: String, d: Dictionary, im: PkgAreas.
 	return ""
 
 
-## After all entries: scene handouts that are notes point at the imported notes.
+## After all entries: scene handouts that are notes and the note pins of the imported scenes' overlays point at the
+## imported notes; battle maps of the package that still hold scene content (tokens / free areas) hand it to the scenes
+## that use them (scene editor F1, SceneMigration).
 static func finish(im: PkgAreas.Import) -> void:
+	_migrate_maps(im)
 	if im.campaign_id.is_empty():
 		return
+	var imported := {}   # the scenes this import made (their overlays' note pins follow the imported notes)
+	for k: String in im.remap:
+		if k.begins_with("scene:"):
+			imported[str(im.remap[k])] = true
 	for s: Dictionary in Campaigns.list_sessions(im.campaign_id):
 		for sc: Dictionary in Campaigns.list_scenes(im.campaign_id, str(s["id"])):
 			var changed := false
@@ -504,6 +521,8 @@ static func finish(im: PkgAreas.Import) -> void:
 					changed = true
 			if changed:
 				Campaigns.save_scene(sc)
+			if imported.has(str(sc.get("id", ""))):
+				_remap_overlay_pins(sc, im)
 
 
 ## The pictures of an imported note / page go next to it; "dmcpkg:media/…" links become real links.
@@ -624,6 +643,200 @@ static func _masks(it: Dictionary, doc: Dictionary, masks: Variant, im: PkgAreas
 				Store.write_bytes(to, im.files[rel])
 				(e["st"] as Dictionary)["file"] = to.substr(ws.length() + 1) if to.begins_with(ws + "/") else to
 	Library.save_doc(str(it["id"]), doc)
+
+# ================================================================ scene editor setup (F1)
+
+## Record keys of the scene editor that travel with an adventure. party_order travels too (P8, lead decision): its
+## character ids follow the characters the package brings (im.remap "character:<old>"), ids of characters this workspace
+## has stay, the rest is dropped.
+const SCENE_SETUP_KEYS: Array[String] = ["groups", "start_points", "triggers", "combat_music", "music_autostart", "npc_ids"]
+
+
+## Export side of a scene's setup: library sounds of its triggers / combat music as package files, its overlay
+## (SceneRules-clean: tokens, scene assets, areas, note pins, states) with pictures as package files, the monsters and
+## NPCs its tokens name as entries, its own initial fog pictures as package files ("overlay_files": {file: rel}).
+static func _export_scene_setup(sc: Dictionary, d: Dictionary, ex: PkgAreas.Export) -> void:
+	d["party_order"] = _party_order(sc.get("party_order", []), func(c: String) -> String: return c)
+	d["combat_music"] = ex.asset(str(sc.get("combat_music", "")))
+	if d.get("triggers") is Array:
+		_trigger_sounds(d["triggers"], func(a: String) -> String: return ex.asset(a))
+	for nid: Variant in d.get("npc_ids", []):
+		if not str(nid).is_empty() and not NpcStore.get_npc(str(nid)).is_empty():
+			ex.need("npcs", str(nid))
+	d.erase("overlay")
+	d.erase("overlay_files")
+	var dir := Campaigns.scene_dir(sc)
+	var mid := str(sc.get("map_id", ""))
+	if dir.is_empty() or mid.is_empty() or MapOverlay.base_of(dir) != mid:
+		return
+	var ov: Dictionary = SceneRules.filter_overlay(MapOverlay.load_file(dir))["overlay"]
+	if MapOverlay.is_empty(ov):
+		return
+	for k: String in ["base_id", "base_sig"]:
+		ov.erase(k)
+	walk(ov, func(a: String) -> String: return ex.asset(a))
+	for t: Dictionary in _overlay_tokens(ov):
+		t["character_id"] = ""
+		var cr := str(t.get("creature_id", ""))
+		if not cr.is_empty() and str(Library.get_item(cr).get("kind", "")) == "creature":
+			ex.need("monsters", cr)
+		var nid := str(t.get("npc_id", ""))
+		if not nid.is_empty() and not NpcStore.get_npc(nid).is_empty():
+			ex.need("npcs", nid)
+	# note pins ("Linked note"): the note travels with the package (finish() points the pin at the imported one)
+	for pin: Dictionary in overlay_items(ov, "notes"):
+		var pn := str(pin.get("note_id", ""))
+		if pn.is_empty():
+			continue
+		if Notes.has_note(pn):
+			ex.need("notes", pn)
+		else:
+			pin["note_id"] = ""
+	d["overlay"] = ov
+	if not str(ov.get("prep_fog", "")).is_empty():
+		var files := {}
+		for f in DirAccess.get_files_at(dir):
+			if f.begins_with(MapOverlay.PREP_FOG.get_basename()) and f.get_extension().to_lower() == "png":
+				var rel := "media/prepfog-%s-%s" % [str(sc.get("id", "")).left(20), f]
+				ex.extra_files[rel] = FileAccess.get_file_as_bytes(dir.path_join(f))
+				files[f] = rel
+		d["overlay_files"] = files
+
+
+## Import side of the scene record keys: trigger refs to handouts / encounter entries follow their new ids (`ids`),
+## library sounds come from the package, NPCs from the package (or are dropped).
+static func _import_scene_record(sc: Dictionary, nsc: Dictionary, ids: Dictionary, im: PkgAreas.Import) -> void:
+	for k: String in SCENE_SETUP_KEYS:
+		if sc.has(k):
+			var v: Variant = sc[k]
+			nsc[k] = v.duplicate(true) if (v is Array or v is Dictionary) else v
+	nsc["party_order"] = _party_order(sc.get("party_order", []), func(c: String) -> String: return str(im.remap.get("character:" + c, c)))
+	nsc["combat_music"] = im.asset(str(sc.get("combat_music", "")))
+	if nsc.get("triggers") is Array:
+		nsc["triggers"] = SceneFlow.normalize_all(nsc["triggers"])
+		_trigger_sounds(nsc["triggers"], func(a: String) -> String: return im.asset(a))
+		SceneFlow.remap_refs(nsc["triggers"], ids)
+	var npcs: Array = []
+	for nid: Variant in nsc.get("npc_ids", []):
+		var n := str(im.remap.get("npc:" + str(nid), ""))
+		if not n.is_empty() and not npcs.has(n):
+			npcs.append(n)
+	nsc["npc_ids"] = npcs
+
+
+## A scene's party_order (character ids, star order) through fn (export: the same id, import: the imported character's
+## id); ids of characters that do not exist (here) are dropped, doubles too.
+static func _party_order(order: Variant, fn: Callable) -> Array:
+	var out: Array = []
+	for c: Variant in (order if order is Array else []):
+		var id := str(fn.call(str(c))) if not str(c).is_empty() else ""
+		if not id.is_empty() and not out.has(id) and not Campaigns.get_character(id).is_empty():
+			out.append(id)
+	return out
+
+
+## The scene's overlay from the package (filtered by SceneRules), made for its imported map: pictures, monsters, NPCs
+## and encounter entries point at the imported ones; its initial fog pictures come along.
+static func _import_scene_overlay(sc: Dictionary, nsc: Dictionary, ids: Dictionary, im: PkgAreas.Import) -> void:
+	var mid := str(nsc.get("map_id", ""))
+	if not (sc.get("overlay") is Dictionary) or mid.is_empty() or str(Library.get_item(mid).get("kind", "")) != "map":
+		return
+	var dir := Campaigns.scene_dir(nsc)
+	if dir.is_empty():
+		return
+	var ov: Dictionary = (sc["overlay"] as Dictionary).duplicate(true)
+	walk(ov, func(a: String) -> String: return im.asset(a))
+	for t: Dictionary in _overlay_tokens(ov):
+		t["character_id"] = ""
+		var cr := str(t.get("creature_id", ""))
+		if not cr.is_empty():
+			t["creature_id"] = str(im.remap.get("lib:" + cr, "lib:")).trim_prefix("lib:")
+		var nid := str(t.get("npc_id", ""))
+		if not nid.is_empty():
+			t["npc_id"] = str(im.remap.get("npc:" + nid, ""))
+		var eid := str(t.get("entry_id", ""))
+		if not eid.is_empty():
+			t["entry_id"] = str(ids.get(eid, ""))
+	ov = SceneRules.filter_overlay(ov)["overlay"]
+	ov["version"] = MapOverlay.VERSION
+	ov["base_id"] = mid
+	Store.ensure_dir(dir)
+	var files: Dictionary = sc.get("overlay_files", {}) if sc.get("overlay_files") is Dictionary else {}
+	for f: String in files:
+		var rel := str(files[f])
+		if im.files.has(rel) and f.get_file() == f and f.get_extension().to_lower() == "png":
+			Store.write_bytes(dir.path_join(f), im.files[rel])
+	if files.is_empty():
+		ov.erase("prep_fog")
+	ov["base_sig"] = MapOverlay.file_sig(Library.doc_path(mid))
+	MapOverlay.save_file(dir, ov)
+
+
+## The scene's own tokens in an overlay (`add.tokens` of every level), by reference.
+static func _overlay_tokens(ov: Dictionary) -> Array[Dictionary]:
+	return overlay_items(ov, "tokens")
+
+
+## The scene's own items of one kind in an overlay (`add.<key>` of every level: tokens, notes …), by reference.
+static func overlay_items(ov: Dictionary, key: String) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var levels: Dictionary = ov.get("levels", {}) if ov.get("levels") is Dictionary else {}
+	for lid: Variant in levels:
+		var lv: Variant = levels[lid]
+		if lv is Dictionary and (lv as Dictionary).get("add") is Dictionary:
+			var list: Variant = ((lv as Dictionary)["add"] as Dictionary).get(key, [])
+			for t: Variant in (list if list is Array else []):
+				if t is Dictionary:
+					out.append(t)
+	return out
+
+
+## Note pins of the scene's overlays (every overlay folder of an imported scene) point at the imported notes
+## (im.remap "note:<old>"); a pin whose note is neither in the package nor here loses its link. Runs in finish(), after
+## the notes are imported.
+static func _remap_overlay_pins(sc: Dictionary, im: PkgAreas.Import) -> void:
+	for dir in SceneMigration.overlay_dirs(Campaigns.scene_dir(sc)):
+		var ov := MapOverlay.load_file(dir)
+		var n := 0
+		for pin: Dictionary in overlay_items(ov, "notes"):
+			var nid := str(pin.get("note_id", ""))
+			if nid.is_empty():
+				continue
+			if im.remap.has("note:" + nid):
+				pin["note_id"] = str(im.remap["note:" + nid])
+				n += 1
+			elif not Notes.has_note(nid):
+				pin["note_id"] = ""
+				n += 1
+		if n > 0:
+			MapOverlay.save_file(dir, ov)
+
+
+## Library sound ids in trigger effects (music, sound) through fn (export: package file, import: library id).
+static func _trigger_sounds(triggers: Array, fn: Callable) -> void:
+	for t: Variant in triggers:
+		if not (t is Dictionary):
+			continue
+		for fx: Variant in (t as Dictionary).get("then", []):
+			if fx is Dictionary and str((fx as Dictionary).get("type", "")) in ["music", "sound"]:
+				var sid := str((fx as Dictionary).get("sound_id", ""))
+				if not sid.is_empty():
+					fx["sound_id"] = str(fn.call(sid))
+
+
+## Battle maps the package brought (or reused) that still hold scene content: SceneMigration.migrate_map (one backup).
+static func _migrate_maps(im: PkgAreas.Import) -> void:
+	var bk := {"dir": ""}
+	var done := {}
+	for k: Variant in im.remap.keys():
+		if not str(k).begins_with("doc:"):
+			continue
+		var mid := str(im.remap[k])
+		if mid.is_empty() or done.has(mid) or str(Library.get_item(mid).get("kind", "")) != "map":
+			continue
+		done[mid] = true
+		if SceneMigration.map_has_setup(Library.load_doc(mid)):
+			SceneMigration.migrate_map(mid, [], bk)
 
 # ================================================================ updates (wiki stage 8)
 

@@ -1406,7 +1406,7 @@ not written (an old file is removed). Never recorded (N3): `size`, the level lis
 ```gdscript
 MapOverlay.normalize(doc) -> Dictionary                 # in place: Model.fill, MapProps.migrate, MapLevels.migrate, wrapped grid
 MapOverlay.stamp_ids(doc) -> int                        # id-less items get ids (the caller saves the map file ONCE)
-MapOverlay.compose(base_raw, scene_dir, map_id) -> {doc, base, overlay, orphans, dir}   # what a scene shows (editor scene mode; Play next) — ALWAYS pass map_id (overlay-fix)
+MapOverlay.compose(base_raw, scene_dir, map_id) -> {doc, base, overlay, orphans, dir}   # what a scene shows (scene editor, Play) — ALWAYS pass map_id (overlay-fix)
 MapOverlay.overlay_dir(scene_dir, map_id) -> String     # folder of map_id's overlay + rasters + prep fog ("" = none)
 MapOverlay.park(scene_dir, map_id) -> {parked, restored} # another map's overlay → map_overlays/<its id>/, map_id's back
 MapOverlay.base_of(scene_dir) / park_dir(scene_dir, map_id) / is_overlay_file(name)
@@ -1430,7 +1430,7 @@ applying, `repair_links` detaches scene items whose parent is gone (and cuts rin
 a missing sub-layer to their kind's default (`MapLayers.layer_for_kind`) and clears missing group references.
 
 **Switched map (overlay-fix).** An overlay is only ever applied to the map file it was made for (`base_id`). When a
-scene's map is switched, `compose(…, map_id)` ignores the other map's overlay; the editor's scene mode (and whoever
+scene's map is switched, `compose(…, map_id)` ignores the other map's overlay; the scene editor (and whoever
 writes an overlay) first calls `park(scene_dir, map_id)`: the old map's `map_overlay.json`, its `map_terrain*/map_cave*`
 rasters and `prep_fog*` files move to `map_overlays/<old map id>/` (the same names, so rasters resolve there) and a
 parked overlay of `map_id` comes back. Play's own files (`state.json`, `fog*.png`) never move. Play's prep fog seeding
@@ -1438,7 +1438,9 @@ must read from `compose(...).dir` / `overlay_dir` (not blindly from the scene fo
 `base_id` is trusted.
 
 **Id stability.** Old maps may hold items without an id (pictures before wave 7: `MapProps.migrate` fills image keys
-but not the id; map sounds got a NEW random id on every load). `stamp_ids` gives them ids once; the editor's scene mode
-saves the map file then (the only map file write of the scene editor) with a toast.
+but not the id; map sounds got a NEW random id on every load). `stamp_ids` gives them ids once; the scene editor
+saves the map file then (its only map file write) with a toast. (SceneMigration also writes map files once per
+workspace, with a backup: it moves their tokens / free areas into the scenes, scene_editor/README.)
 
-Tests: tests/overlay_test.gd (pure), tests/sceneedit_test.gd (editor scene mode). Editor side: editor/README "Wave 12".
+Tests: tests/overlay_test.gd (pure), tests/sceneedit_test.gd (scene overlay saving). Editor side: editor/README "Wave 12" (history: the
+map editor's old scene mode) and scene_editor/README (the scene editor that replaced it).

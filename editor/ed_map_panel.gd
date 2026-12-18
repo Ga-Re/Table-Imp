@@ -1,20 +1,35 @@
 class_name EdMapPanel
 extends ScrollContainer
-## Dock tab "Map" of the map editor (wave 7): all properties of the map in animated sections —
-##   General             name, size (resize dialog with anchor), colour behind the images
-##   Background image    map image / video map from the library (picker, import, drag & drop), fit mode, image px per
-##                       cell, offset, scale, rotation 0/90/180/270, opacity, lock, map size from image, remove;
-##                       wave 11 (fiteditor, M11): "Align map …" (the 3-step alignment tool, EdFit) + "Apply the picture's
-##                       alignment" (its library record) — they replaced the picture calibration of wave 7 / 8
-##   Grid                type, cell size + unit, offset, look (colour, opacity, line width), show on the TV, snapping,
-##                       reset (arrow-key fine tuning in the grid tool)
-##   On the TV           the physical cell size this map gets on the calibrated player display + TV calibration
-##   Map sounds          background sounds of the map (volume, loop, fades, random interval, on / off, preview)
+## The content of the "Map settings" window (EdMapSettings, scene-editor package P1; the dock tab "Map" of wave 7 before):
+## all properties of the map in headed sections, one scroll, the window's navigation jumps to them (reveal) —
+##   background  "Map image"          map image / video map from the library (picker, import, drag & drop), fit mode,
+##                                    image px per cell, offset, scale, rotation 0/90/180/270, opacity, lock, map size from
+##                                    image, remove; wave 11 (fiteditor, M11): "Align map …" (the 3-step alignment tool,
+##                                    EdFit) + "Apply the picture's alignment"; the colour behind the images
+##   grid        "Grid"               type, cell size + unit, offset, look (colour, opacity, line width), the map's own
+##                                    "Show grid", show on the TV, snapping, reset (arrow-key fine tuning: grid tool)
+##   trace       "Trace image"        reference pictures to trace (GM only, never exported): add, opacity, above / below,
+##                                    position, lock, fit, edit on the map (trace tool), remove
+##   size        "Size & levels"      name, size (resize dialog with anchor), time of day, the levels (switch, add, manage)
+##   tv          "TV"                 the physical cell size this map gets on the calibrated player display + calibration
+##   sounds      "Background sounds"  sounds of the map (volume, loop, fades, random interval, on / off, preview)
 ## Every change is one undo step (rapid slider / spin edits merge). Values are read back from the document after
 ## undo / redo (rows look their entries up by id). Logic is public for tests: set_background, set_fit, set_bg,
-## size_from_background, remove_background, add_sound, set_sound, remove_sound.
+## size_from_background, remove_background, add_sound, set_sound, remove_sound, add_trace, remove_trace.
 
-static var _folds: Dictionary = {}       # section key -> expanded (kept across rebuilds)
+## Section keys in their order, with title, icon and one line of explanation (English sources).
+## P8: grid fields that change what the grid LOOKS like (editing one shows the quick bar's hidden view grid again).
+const GRID_LOOK: PackedStringArray = ["type", "px", "offset", "color", "opacity", "line_width"]
+const SECTIONS: Array = [
+	["background", "Map image", "image", "The picture you build walls, terrain and assets on."],
+	["grid", "Grid", "grid-3x3", "How the play grid lies over the map image."],
+	["trace", "Trace image##section", "pencil", "A template to trace walls and paths. Only you see it; it is never exported."],
+	["size", "Size & levels", "layers", "How big the map is and which floors it has."],
+	["tv", "TV", "tv", "How big one cell is on the player display."],
+	["sounds", "Background sounds", "volume-2", "Sounds of this map that play in every scene on it."],
+]
+## Section keys of earlier versions.
+const ALIASES := {"general": "size"}
 
 var ed: MapEditorView
 var _box: VBoxContainer
@@ -88,7 +103,16 @@ func _signature() -> String:
 	for e: Variant in ed.doc.get("map_sounds", []):
 		if e is Dictionary:
 			ids.append(str((e as Dictionary).get("id", "")))
-	return "%s|%s:%s|%s" % [ed.edited_map_id() + ("@" + ed.scene.scene_id() if ed.scene.active() else ""), str(bg.get("id", "")), str(bg.get("asset_id", "")), ",".join(ids)]
+	var traces := PackedStringArray()
+	for t: Variant in ed.arr("trace"):
+		if t is Dictionary:
+			traces.append(str((t as Dictionary).get("id", "")))
+	var lv := PackedStringArray()
+	for l: Variant in MapLevels.list(ed.doc):
+		if l is Dictionary:
+			lv.append(str((l as Dictionary).get("id", "")) + ":" + str((l as Dictionary).get("name", "")))
+	return "%s|%s:%s|%s|%s|%s@%s" % [ed.edited_map_id() + ("@" + ed.scene.scene_id() if ed.scene.active() else ""), str(bg.get("id", "")), str(bg.get("asset_id", "")), ",".join(ids),
+		",".join(traces), ",".join(lv), MapLevels.active_id(ed.doc)]
 
 
 func _on_doc_changed() -> void:
@@ -116,27 +140,67 @@ func _run_refresh() -> void:
 			c.call()
 
 
-## Section fold (animated); state remembered across rebuilds.
-func _section(key: String, title: String, content: Control, expanded: bool = true) -> VBoxContainer:
-	var f := UI.fold(title, UI.margin(content, 0, 2, 4), bool(_folds.get(key, expanded)), func(on: bool) -> void: _folds[key] = on)
-	_sections[key] = f
-	return f
+## A headed section (icon + title, one muted line of explanation, the content).
+func _section(key: String, content: Control) -> VBoxContainer:
+	var def: Array = []
+	for d: Array in SECTIONS:
+		if str(d[0]) == key:
+			def = d
+	var title := UI.h3(I18n.t(str(def[1])) if not def.is_empty() else key)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var head := UI.hbox([UI.icon_rect(str(def[2]) if not def.is_empty() else "circle", 18, AppTheme.ACCENT), title], 8)
+	var col := UI.vbox([head], 6)
+	if not def.is_empty():
+		var sub := UI.muted(I18n.t(str(def[3])), true)
+		sub.theme_type_variation = "Small"
+		col.add_child(sub)
+	col.add_child(UI.margin(content, 0, 0, 4))
+	col.name = "Section_" + key
+	_sections[key] = col
+	return col
 
 
-## Open (animated) a section and scroll it into view.
+## The canonical key of a section ("general" of earlier versions = "size").
+static func section_key(key: String) -> String:
+	return str(ALIASES.get(key, key))
+
+
+## Scroll section `key` to the top of the panel (after the layout settled).
 func reveal(key: String) -> void:
-	var f: VBoxContainer = _sections.get(key)
-	if f == null:
+	if not _sections.has(section_key(key)) or not is_inside_tree():
 		return
-	var c: Collapsible = f.get_meta("collapsible")
-	if not c.is_expanded():
-		(f.get_meta("header") as Button).pressed.emit()
-	ensure_control_visible.call_deferred(f)
+	await get_tree().process_frame
+	var c: Control = _sections.get(section_key(key))
+	if c != null and is_instance_valid(c) and c.is_inside_tree():
+		scroll_vertical = int(c.get_global_rect().position.y - _box.get_global_rect().position.y)
 
 
+## Every section is shown (kept for callers of the folding dock tab of earlier versions).
 func is_section_open(key: String) -> bool:
-	var f: VBoxContainer = _sections.get(key)
-	return f != null and (f.get_meta("collapsible") as Collapsible).is_expanded()
+	return _sections.has(section_key(key))
+
+
+## The section whose head is at (or just above) the top of the visible area — the window highlights it.
+func section_in_view() -> String:
+	var best := ""
+	if _box == null:
+		return best
+	var top := float(scroll_vertical) + UI.s(24)
+	for d: Array in SECTIONS:
+		var c: Control = _sections.get(str(d[0]))
+		if c == null:
+			continue
+		if best.is_empty() or c.position.y <= top:
+			best = str(d[0])
+	return best
+
+
+## Rebuild when stale (the window was hidden while the document changed), else re-read the values.
+func ensure_built() -> void:
+	if _stale or _signature() != _sig:
+		rebuild()
+	else:
+		refresh()
 
 
 func rebuild() -> void:
@@ -151,11 +215,12 @@ func rebuild() -> void:
 	_sections.clear()
 	if ed.doc.is_empty():
 		return
-	_box.add_child(_section("general", tr("General"), _build_general(), false))
-	_box.add_child(_section("background", tr("Background image"), _build_background()))
-	_box.add_child(_section("grid", tr("Grid"), _build_grid()))
-	_box.add_child(_section("tv", tr("On the TV"), _build_tv()))
-	_box.add_child(_section("sounds", tr("Map sounds"), _build_sounds()))
+	_box.add_child(_section("background", UI.vbox([_build_background(), _build_colour()], 10)))
+	_box.add_child(_section("grid", _build_grid()))
+	_box.add_child(_section("trace", _build_trace()))
+	_box.add_child(_section("size", _build_general()))
+	_box.add_child(_section("tv", _build_tv()))
+	_box.add_child(_section("sounds", _build_sounds()))
 	refresh()
 
 
@@ -187,11 +252,6 @@ func _build_general() -> Control:
 		resize.tooltip_text = ed.scene.lock_reason("size")
 		_name_edit.editable = false
 		_name_edit.tooltip_text = ed.scene.lock_reason("name")
-	var bg := UI.color_button(str(ed.doc["environment"].get("background", "#101114")), func(c: String) -> void:
-		ed.edit_section(tr("Change background colour"), "environment", func() -> void: ed.doc["environment"]["background"] = c, "map:bgcolor"))
-	var behind := UI.muted(tr("Behind the map images"), true)   # wraps: keeps the dock narrow at the minimum window
-	behind.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	v.add_child(UI.form_row(tr("Colour"), UI.hbox([bg, behind], 8), 104))
 	# integrate (wave 7): map flag read by Play (PlaySky) — the shown level's lighting follows the campaign calendar
 	var daylight := UI.check(tr("Follows the campaign calendar"), bool(ed.doc["environment"].get("daylight", false)), func(on: bool) -> void:
 		ed.edit_section(tr("Change time of day"), "environment", func() -> void: ed.doc["environment"]["daylight"] = on, "map:daylight"))
@@ -205,9 +265,99 @@ func _build_general() -> Control:
 		var gp := maxf(1.0, Store.f(ed.doc["grid"].get("px", 100.0), 100.0))
 		var s := Store.v2(ed.doc.get("size", [0, 0]))
 		size_lbl.text = tr("%s × %s cells · %d × %d px") % [EdOps.num(s.x / gp, 0.1), EdOps.num(s.y / gp, 0.1), int(s.x), int(s.y)]
-		bg.color = Store.color(ed.doc["environment"].get("background", "#101114"))
 		if not _name_edit.has_focus() and _name_edit.text != str(ed.doc.get("name", "")):
 			_name_edit.text = str(ed.doc.get("name", "")))
+	v.add_child(_build_levels())
+	return v
+
+
+## "Colour behind the map images" (Map image section).
+func _build_colour() -> Control:
+	var bg := UI.color_button(str(ed.doc["environment"].get("background", "#101114")), func(c: String) -> void:
+		ed.edit_section(tr("Change background colour"), "environment", func() -> void: ed.doc["environment"]["background"] = c, "map:bgcolor"))
+	var behind := UI.muted(tr("Behind the map images"), true)   # wraps: keeps the window narrow
+	behind.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_refresh.append(func() -> void: bg.color = Store.color(ed.doc["environment"].get("background", "#101114")))
+	return UI.form_row(tr("Colour"), UI.hbox([bg, behind], 8), 104)
+
+
+## The levels of the map: click = show and edit it, add one above, manage them (Layers tab of the dock).
+func _build_levels() -> Control:
+	var v := UI.vbox([], 4)
+	v.name = "Levels"
+	v.add_child(UI.label(tr("Levels").to_upper(), "Small"))
+	var cur := MapLevels.active_id(ed.doc)
+	var levels := MapLevels.list(ed.doc)
+	for i in range(levels.size() - 1, -1, -1):
+		var lid := str((levels[i] as Dictionary).get("id", ""))
+		var b := UI.button(MapLevels.level_label(ed.doc, lid), "layers", func() -> void: ed.levels.switch_level(lid), "Flat", tr("Show and edit this level"))
+		b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.clip_text = true
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var row := UI.hbox([b], 6)
+		if lid == cur:
+			b.add_theme_color_override("font_color", AppTheme.ACCENT)
+			row.add_child(UI.label(tr("being edited"), "Small"))
+		v.add_child(row)
+	var add := UI.button(tr("Add level"), "plus", func() -> void: ed.levels.add_level("", true), "", tr("Add an empty level above the active one"))
+	add.name = "AddLevel"
+	var why := ed.scene.lock_reason("levels")
+	if not why.is_empty():
+		add.disabled = true
+		add.tooltip_text = why
+	v.add_child(UI.flow([add, UI.button(tr("Manage levels …"), "layers", func() -> void: ed.levels.show_manager(), "Flat", tr("Rename, order, duplicate and delete levels in the Layers tab"))], 6))
+	return v
+
+# ================================================================ trace images
+
+func _trace_tool() -> EdTool:
+	return ed.get_tool("trace")
+
+
+## Adds a trace image (library image) fitted into the map. Returns its id ("" = refused).
+func add_trace(asset_id: String) -> String:
+	var t := _trace_tool()
+	return str(t.call("add_trace", asset_id)) if t != null and not asset_id.is_empty() else ""
+
+
+func remove_trace(trace_id: String) -> void:
+	if not ed.find("trace", trace_id).is_empty():
+		ed.remove_items(tr("Remove trace image"), [{"kind": "trace", "id": trace_id}])
+
+
+func _build_trace() -> Control:
+	var v := UI.vbox([], 8)
+	var add := UI.button(tr("Choose image …"), "image-plus", func() -> void:
+		AssetPicker.pick(ed, {"kind": "image"}, func(item: Dictionary) -> void:
+			if not item.is_empty():
+				add_trace(str(item.get("id", ""))), tr("Choose a trace image")), "", tr("Add a reference image from the library (import possible in the dialog)"))
+	add.name = "AddTrace"
+	var traces := ed.arr("trace")
+	if traces.is_empty():
+		v.add_child(UI.muted(tr("No trace image yet."), true))
+	for t: Variant in traces:
+		if not (t is Dictionary):
+			continue
+		var tid := str((t as Dictionary).get("id", ""))
+		var f := _form(func(path: String) -> Variant: return EdForm.get_value(ed.find("trace", tid), path),
+			func(path: String, value: Variant) -> void:
+				ed.edit(tr("Change trace image"), [{"kind": "trace", "id": tid}], func(d: Dictionary) -> void: EdForm.set_value(d, path, value), "trace:%s:%s" % [tid, path]))
+		EdForms.trace(f)
+		var btns := UI.flow([
+			UI.button(tr("Edit on the map"), "move", func() -> void:
+				ed.select([{"kind": "trace", "id": tid}])
+				ed.set_tool("trace"), "", tr("Move it with the mouse, scale it at its corners (trace tool)")),
+			UI.button(tr("Fit to map"), "maximize", func() -> void:
+				var tool := _trace_tool()
+				if tool != null:
+					ed.edit(tr("Fit trace image"), [{"kind": "trace", "id": tid}], func(d: Dictionary) -> void: tool.call("fit_item", d))),
+			UI.button(tr("Remove"), "trash-2", func() -> void: remove_trace(tid)),
+		], 6)
+		var card := UI.panel(UI.margin(UI.vbox([f, btns], 6), 8), "Inset")
+		card.name = "Trace_" + tid
+		v.add_child(card)
+	v.add_child(UI.flow([add], 6))
 	return v
 
 
@@ -383,7 +533,7 @@ func _estimate_text(item: Dictionary) -> String:
 	var tail := (" " + I18n.t(note)) if not note.is_empty() else ""
 	if not MapProps.item_hex_type(item).is_empty():
 		# mapgap-fix r2: the value is the hex size the detector measured, not a size guess
-		return tr("A hex grid (%s px per hex) was found in the picture, so no square grid is applied. Click “Use hex grid” in the Map tab or fit it with “Align map …”.") % EdOps.num(float(st["px"]), 0.1)
+		return tr("A hex grid (%s px per hex) was found in the picture, so no square grid is applied. Click “Use hex grid” in Map settings › Map image or fit it with “Align map …”.") % EdOps.num(float(st["px"]), 0.1)
 	if str(st["state"]) == "check":
 		return tr("The grid (%s px per cell) was detected in the picture but is not certain – please check it once with “Align map …”.") % EdOps.num(float(st["px"]), 0.1) + tail
 	return tr("The grid (%s px per cell) is only estimated from the image size – fit it with “Align map …”.") % EdOps.num(float(st["px"]), 0.1) + tail
@@ -744,9 +894,12 @@ func _build_background() -> Control:
 	thumb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	thumb.texture = UI.icon("film" if video else "image", 32, AppTheme.MUTED)
 	if not item.is_empty():
+		# a weak reference: the panel may be rebuilt (the thumbnail freed) before the picture arrives
+		var thumb_ref: WeakRef = weakref(thumb)
 		Library.request_thumbnail(aid, func(tex: Texture2D) -> void:
-			if tex != null and is_instance_valid(thumb):
-				thumb.texture = tex, 128)
+			var t: Variant = thumb_ref.get_ref()
+			if tex != null and t is TextureRect:
+				(t as TextureRect).texture = tex, 128)
 	thumb.tooltip_text = str(item.get("name", ""))
 	LibHover.attach(thumb, func(_at: Vector2) -> Variant: return aid)
 	var name := UI.label(str(item.get("name", tr("(missing in the library)"))))
@@ -997,7 +1150,7 @@ func _build_grid() -> Control:
 	f.slider(tr("Opacity"), "opacity", 0.0, 1.0, 0.05, true)
 	var lw := f.spin(tr("Line width"), "line_width", 0.0, 40.0, 0.5, " px")
 	lw.tooltip_text = tr("In map px; 0 = automatic")
-	f.check(tr("Show grid"), "visible")
+	f.check(tr("Show grid"), "visible", tr("The map's own grid: Play and the TV follow it. “Grid” on the quick bar only hides it in this editor."))
 	f.check(tr("Show the grid on the TV"), "tv_visible", tr("Off: only you see the grid, the player display shows the map without it"))
 	f.option(tr("Snapping"), "snap", [[tr("Whole cells"), "full"], [tr("Half cells"), "half"], [tr("Quarter cells"), "quarter"], [tr("Off"), "none"]])
 	v.add_child(f)
@@ -1013,9 +1166,13 @@ func _build_grid() -> Control:
 	], 6))
 	# wave 11 (fiteditor, M11): fitting the PICTURE to the grid is the alignment tool now (box / two clicks / crossing pick
 	# of the old calibration are gone); the grid itself is fine-tuned here and with the grid tool
-	var note := UI.muted(tr("To fit the picture onto the grid use “Align map …” (background section, or right-click the picture). Fine tuning of the grid with the grid tool (G): arrow keys move it (⇧ 10 px, ⌥ ¼ px), ⌘ + arrows change the cell size."), true)
+	var note := UI.muted(tr("To fit the picture onto the grid use “Align map …” (Map image section, or right-click the picture). “Fine-tune on the map” starts the grid tool: arrow keys move the grid (⇧ 10 px, ⌥ ¼ px), ⌘ + arrows change the cell size."), true)
 	note.theme_type_variation = "Small"
 	v.add_child(note)
+	var tune := UI.button(tr("Fine-tune on the map"), "move", func() -> void: ed.set_tool("grid"), "", tr("Grid tool: arrow keys move the grid, ⌘ + arrows change the cell size"))
+	tune.name = "GridFineTune"
+	tune.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	v.add_child(tune)
 	return v
 
 
@@ -1023,10 +1180,13 @@ func _build_grid() -> Control:
 ## in "image follows grid" mode.
 func set_grid(path: String, value: Variant) -> void:
 	if path == "px":
+		ed.reveal_view_grid()
 		var t := _grid_tool()
 		if t != null:
 			t.call("set_cell_px", float(value), false, "grid:px")
 		return
+	if path in EdMapPanel.GRID_LOOK or (path == "visible" and bool(value)):
+		ed.reveal_view_grid()   # P8: a grid change must be visible in the editor (the quick bar may hide the grid)
 	ed.edit_section(tr("Change grid"), "grid", func() -> void: EdForm.set_value(ed.doc["grid"], path, value), "grid:" + path)
 	if path in ["visible", "snap"]:
 		ed._sync_topbar()

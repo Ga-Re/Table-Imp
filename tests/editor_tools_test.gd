@@ -109,24 +109,43 @@ func run() -> void:
 
 # ================================================================ palette / pickers
 
+## scene-editor package P1: the labelled rail (EdRail) in the order of the approved preview; token, region, fog, image,
+## trace and grid left the rail AND their letter keys (still loaded: set_tool and the map settings window reach them).
+const OFF_RAIL := ["token", "region", "fog", "image", "trace", "grid"]
+
+
 func test_palette_groups() -> void:
 	var keys := {}
 	for def in MapEditorView.TOOLS:
 		var tid: String = def["id"]
 		ok(ed.tools.has(tid), "tool script loaded: " + tid)
-		ok(tid == "select" or not ed.tool_group(tid).is_empty(), "tool is in a palette category: " + tid)
-		ok(not keys.has(def["key"]), "shortcut is unique: %s (%s)" % [tid, OS.get_keycode_string(def["key"])])
-		keys[def["key"]] = tid
+		if tid in OFF_RAIL:
+			ok(ed.tool_group(tid).is_empty() and not ed._tool_buttons.has(tid), "off the rail: " + tid)
+			eq(int(def["key"]), KEY_NONE, "no letter key any more: " + tid)
+		else:
+			ok(tid == "select" or not ed.tool_group(tid).is_empty(), "tool is in a palette category: " + tid)
+			ok(ed._tool_buttons.has(tid), "palette button exists: " + tid)
+		if int(def["key"]) != KEY_NONE:
+			ok(not keys.has(def["key"]), "shortcut is unique: %s (%s)" % [tid, OS.get_keycode_string(def["key"])])
+			keys[def["key"]] = tid
 		ok(UI.has_icon(str(def["icon"])), "tool icon exists: " + str(def["icon"]))
-		ok(ed._tool_buttons.has(tid), "palette button exists: " + tid)
 	for g in MapEditorView.TOOL_GROUPS:
 		ok(UI.has_icon(str(g["icon"])), "category icon exists: " + str(g["icon"]))
+	# the rail order of the approved preview "Main"
+	var order: Array = []
+	for g in MapEditorView.TOOL_GROUPS:
+		order.append([str(g["id"]), g["tools"]])
+	eq(str(order), str([["terrain", ["terrain", "water", "cave", "path"]], ["build", ["building", "room", "floor", "wall", "door", "roof", "stairs"]],
+		["furnish", ["object", "scatter", "prefab"]], ["light", ["light", "sound"]], ["annotate", ["text", "draw", "note", "measure"]]]), "rail sections and order")
 	for tid: String in ["path", "floor", "terrain", "water", "building", "roof", "cave", "scatter", "text", "prefab", "trace"]:
 		ed.set_tool(tid)
 		eq(ed.tool.id, tid, "set_tool " + tid)
 		var gid := ed.tool_group(tid)
-		for k: String in ed._group_folds:
-			eq((ed._group_folds[k] as Collapsible).is_expanded(), k == gid, "only the category of %s is unfolded (%s)" % [tid, k])
+		if not gid.is_empty():
+			for k: String in ed._group_folds:
+				eq((ed._group_folds[k] as Collapsible).is_expanded(), k == gid, "only the category of %s is unfolded (%s)" % [tid, k])
+		else:
+			ok(not ed._tool_buttons.values().any(func(b: Button) -> bool: return b.button_pressed), "an off-rail tool presses no rail row: " + tid)
 		ok(ed._opt_box.get_child_count() > 0, "tool options built: " + tid)
 		ok(not ed.tool.hint().is_empty(), "tool has a hint: " + tid)
 	ok(key(KEY_A), "shortcut A handled")
@@ -135,8 +154,15 @@ func test_palette_groups() -> void:
 	eq(ed.tool.id, "floor", "E = floor tool")
 	key(KEY_Y)
 	eq(ed.tool.id, "terrain", "Y = terrain brush")
-	ed.open_tool_group("design")
-	eq(ed.tool_group(ed.tool.id), "design", "category header activates its last tool")
+	for k: Key in [KEY_T, KEY_N, KEY_F, KEY_I, KEY_Z]:
+		ed.set_tool("select")
+		key(k)
+		eq(ed.tool.id, "select", "the retired letter %s chooses no tool" % OS.get_keycode_string(k))
+	ed.set_tool("terrain")
+	key(KEY_G)
+	eq(ed.tool.id, "terrain", "G chooses no tool")
+	ed.open_tool_group("build")
+	eq(ed.tool_group(ed.tool.id), "build", "category header activates its last tool")
 	ed.set_tool("select")
 
 

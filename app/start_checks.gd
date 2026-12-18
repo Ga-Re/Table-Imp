@@ -9,8 +9,25 @@ extends RefCounted
 ##      the daily check already ran that day: LanguagePacks.refresh_due)
 ##   5. a newer app version (at most once a day)
 ## Static: it runs on after a scene reload (a language or design switch rebuilds the window).
+## Before all of that, migrate_data() (main.gd, right after WikiMigrate, before the first view opens a document) brings the
+## workspace's data up to date: the scene editor's one-time move (SceneMigration), again after a workspace switch.
 
 static var _done := false
+static var _migrate_hooked := false
+
+
+## Data migrations that must run before a view opens a map or scene: SceneMigration (map tokens / areas become the start
+## setup of the scenes using the map; scene overlays keep only states), once per workspace with a backup. Synchronous.
+## Not in headless runs (tests call SceneMigration themselves; the smoke run starts with an empty workspace).
+static func migrate_data() -> void:
+	if App.is_headless():
+		return
+	SceneMigration.run_once()
+	if not _migrate_hooked:
+		_migrate_hooked = true
+		# deferred: Library / Campaigns react to the switch first (Library._reload clears is_loaded(), so run_once()
+		# then waits for Library.loaded itself) — independent of the order the handlers were connected in
+		App.workspace_changed.connect(func() -> void: (func() -> void: SceneMigration.run_once()).call_deferred())
 
 
 static func run() -> void:

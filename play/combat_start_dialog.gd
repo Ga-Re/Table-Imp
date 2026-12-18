@@ -103,6 +103,19 @@ static func open_rows(owner: Node, rows: Dictionary, on_started: Callable = Call
 			first.grab_focus()
 			first.select_all()
 			return
+		if Play.initiative.in_combat():
+			# P8: a fight started meanwhile (another way): its ticked figures join it, nobody is dropped from it
+			var ids := PackedStringArray()
+			for k: String in ["enemies", "more"]:
+				for r: Dictionary in rows.get(k, []):
+					if bool(r["checked"]) and str(r["type"]) == "token" and str(r["combatant_id"]).is_empty():
+						ids.append(str(r["token_id"]))
+			Play.flow.join_combat(ids)
+			d.hide()
+			d.queue_free()
+			if on_started.is_valid():
+				on_started.call()
+			return
 		if CombatStart.begin(rows):
 			d.hide()
 			d.queue_free()

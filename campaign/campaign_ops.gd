@@ -174,7 +174,9 @@ static func _copy_note(entry: Dictionary, campaign_id: String, session_id: Strin
 
 ## Deep copy of a scene into (campaign_id, session_id) with new ids for the scene, its handouts
 ## and encounter entries. Scene notes are copied (handout note links are remapped), files in the
-## scene folder are copied except live play state (RUNTIME_FILES).
+## scene folder are copied except live play state (RUNTIME_FILES). Scene editor (F1): groups, start points and triggers
+## get new ids too and every reference follows (triggers → handouts / groups, encounter entries → groups, the copied
+## overlays' tokens → entry_id / group_id), see _remap_scene_setup().
 static func _clone_scene(scene: Dictionary, campaign_id: String, session_id: String, title: String, order: int) -> Dictionary:
 	var src_dir := Campaigns.scene_dir(scene)
 	var copy: Dictionary = scene.duplicate(true)
@@ -190,13 +192,19 @@ static func _clone_scene(scene: Dictionary, campaign_id: String, session_id: Str
 		var nid := _copy_note(e, campaign_id, session_id, str(copy["id"]))
 		if not nid.is_empty():
 			note_map[e["id"]] = nid
+	var ids := {}   # old id -> new id of everything the scene's own references point at
 	for h in copy["handouts"]:
+		var old_h := str(h.get("id", ""))
 		h["id"] = Store.new_id()
+		ids[old_h] = h["id"]
 		h["shown"] = false
 		if note_map.has(h.get("note_id", "")):
 			h["note_id"] = note_map[h["note_id"]]
 	for en in copy["encounter"]:
+		var old_e := str(en.get("id", ""))
 		en["id"] = Store.new_id()
+		ids[old_e] = en["id"]
+	_remap_scene_setup(copy, ids)
 	Campaigns.save_scene(copy)
 	var dst_dir := Campaigns.scene_dir(copy)
 	for path in Store.walk(src_dir):
@@ -204,7 +212,54 @@ static func _clone_scene(scene: Dictionary, campaign_id: String, session_id: Str
 		if RUNTIME_FILES.has(rel):
 			continue
 		Store.copy_file(path, dst_dir.path_join(rel))
+	for dir in SceneMigration.overlay_dirs(dst_dir):
+		_remap_overlay_tokens(dir, ids, note_map)
 	return copy
+
+
+## Scene editor (F1) for a copied scene record: groups, start points and triggers get new ids (added to `ids`: old →
+## new); encounter entries follow their group, triggers follow handouts / encounter entries / groups
+## (SceneFlow.remap_refs). Area / light / door ids stay: they are map or overlay items, copied unchanged.
+static func _remap_scene_setup(copy: Dictionary, ids: Dictionary) -> void:
+	for key: String in ["groups", "start_points", "triggers"]:
+		for it: Variant in (copy.get(key, []) if copy.get(key) is Array else []):
+			if it is Dictionary:
+				var old := str((it as Dictionary).get("id", ""))
+				it["id"] = Store.new_id()
+				if not old.is_empty():
+					ids[old] = it["id"]
+	for en: Variant in (copy.get("encounter", []) if copy.get("encounter") is Array else []):
+		if en is Dictionary and ids.has(str((en as Dictionary).get("group_id", ""))):
+			en["group_id"] = ids[str(en["group_id"])]
+	if copy.get("triggers") is Array:
+		SceneFlow.remap_refs(copy["triggers"], ids)
+
+
+## The copied overlay in `dir`: its own tokens point at the copy's encounter entries and groups (`ids`), its own note
+## pins at the copy's scene notes (`notes`: old note id → copied note id; P8). Saved only when something changed.
+static func _remap_overlay_tokens(dir: String, ids: Dictionary, notes: Dictionary = {}) -> void:
+	var ov := MapOverlay.load_file(dir)
+	var levels: Dictionary = ov.get("levels", {}) if ov.get("levels") is Dictionary else {}
+	var n := 0
+	for lid: Variant in levels:
+		var lv: Variant = levels[lid]
+		if not (lv is Dictionary) or not ((lv as Dictionary).get("add") is Dictionary):
+			continue
+		for t: Variant in ((lv as Dictionary)["add"] as Dictionary).get("tokens", []):
+			if not (t is Dictionary):
+				continue
+			for k: String in ["entry_id", "group_id"]:
+				var v := str((t as Dictionary).get(k, ""))
+				if not v.is_empty() and ids.has(v):
+					t[k] = ids[v]
+					n += 1
+		for pin: Variant in ((lv as Dictionary)["add"] as Dictionary).get("notes", []):
+			var nid := str((pin as Dictionary).get("note_id", "")) if pin is Dictionary else ""
+			if not nid.is_empty() and notes.has(nid):
+				pin["note_id"] = notes[nid]
+				n += 1
+	if n > 0:
+		MapOverlay.save_file(dir, ov)
 
 
 ## Duplicate a scene. Same session (default): the copy is placed right after the original.

@@ -370,11 +370,25 @@ func _mentions(wid: String) -> Control:
 				list.append({"kind": "note", "id": str(e["id"]), "title": str(e["title"]), "sub": tr("Linked note")})
 	if list.is_empty():
 		return null
-	var rows := UI.vbox([], 2)
-	for m: Dictionary in list:
-		rows.add_child(_mention_row(m, wid))
-	var head := UI.hbox([UI.icon_rect("at-sign", 15, AppTheme.MUTED), UI.label(tr("Mentioned in").to_upper(), "Small"), _plain(UI.muted(str(list.size())))], 6)
-	return UI.vbox([UI.sep(), head, rows], 6)
+	# P8 (spec decision 10): the scenes the NPC is PLACED in get their own block "Appears in" above "Mentioned in"
+	var placed: Array = list.filter(func(m: Dictionary) -> bool: return str(m["kind"]) == "scene" and bool(m.get("placed", false)))
+	var rest: Array = list.filter(func(m: Dictionary) -> bool: return not (str(m["kind"]) == "scene" and bool(m.get("placed", false))))
+	var out := UI.vbox([UI.sep()], 6)
+	if not placed.is_empty():
+		var prows := UI.vbox([], 2)
+		prows.name = "AppearsIn"
+		for m: Dictionary in placed:
+			prows.add_child(_mention_row(m, wid))
+		out.add_child(UI.hbox([UI.icon_rect("film", 15, AppTheme.MUTED), UI.label(tr("Appears in").to_upper(), "Small"), _plain(UI.muted(str(placed.size())))], 6))
+		out.add_child(prows)
+	if not rest.is_empty():
+		var rows := UI.vbox([], 2)
+		rows.name = "MentionedIn"
+		for m: Dictionary in rest:
+			rows.add_child(_mention_row(m, wid))
+		out.add_child(UI.hbox([UI.icon_rect("at-sign", 15, AppTheme.MUTED), UI.label(tr("Mentioned in").to_upper(), "Small"), _plain(UI.muted(str(rest.size())))], 6))
+		out.add_child(rows)
+	return out
 
 
 func _mention_row(m: Dictionary, wid: String) -> Control:
@@ -385,7 +399,15 @@ func _mention_row(m: Dictionary, wid: String) -> Control:
 	b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	var s := _plain(UI.muted(str(m["sub"])))
-	return UI.hbox([b, s], 8)
+	var row := UI.hbox([b, s], 8)
+	# scene editor: an NPC placed in the scene ("Appears in") — straight into the scene editor
+	if str(m["kind"]) == "scene" and bool(m.get("placed", false)):
+		var sid := str((m.get("args", {}) as Dictionary).get("scene_id", m["id"]))
+		var go := UI.button(tr("Set up scene"), "square-pen", func() -> void: App.navigate("scene_editor", {"scene_id": sid}), "Flat", tr("Appears in this scene – open it in the scene editor"))
+		go.name = "SceneEditor_" + sid
+		go.size_flags_horizontal = Control.SIZE_SHRINK_END
+		row.add_child(go)
+	return row
 
 
 func _go_to(m: Dictionary) -> void:

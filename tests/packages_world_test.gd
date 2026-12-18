@@ -185,7 +185,66 @@ func run() -> void:
 	eq(Wiki.pages(owid, "faction").size(), 1, "same title and kind: merged")
 	eq(str(Notes.get_note(Wiki.find(owid, "Ferry Guild"))["body"]), "Theirs.", "the world's own page stays")
 	check(not Wiki.find(owid, "The Grey Barge").is_empty(), "the other page is added")
+	_scene_setup()
 	print("packages_world_test: %d failure(s)" % failures)
+
+
+## P8 (scene editor): a scene's note pins (overlay add.notes, "Linked note") and its party_order travel with the adventure.
+func _scene_setup() -> void:
+	var c := Campaigns.create_campaign("Pins")
+	var cid := str(c["id"])
+	var brom := Model.character("Brom")
+	Campaigns.save_character(brom)
+	var lysa := Model.character("Lysa")
+	Campaigns.save_character(lysa)
+	var mid := str(Library.create_item("map", "Cellar", {"doc": Model.map("Cellar", 1000, 800)})["id"])
+	var s := Campaigns.create_session(cid, "Below")
+	var sc := Campaigns.create_scene(cid, str(s["id"]), "The cellar")
+	sc["map_id"] = mid
+	sc["party_order"] = [str(brom["id"]), "ghost", str(lysa["id"])]
+	Campaigns.save_scene(sc)
+	var door := Notes.create_note(cid, "Secret door", {"body": "Behind the barrel."})
+	var other := Campaigns.create_campaign("Elsewhere")
+	var outside := Notes.create_note(str(other["id"]), "Outside note", {"body": "From another campaign."})
+	var p1 := Model.map_note("Door")
+	p1["note_id"] = str(door["id"])
+	var p2 := Model.map_note("Far")
+	p2["note_id"] = str(outside["id"])
+	var p3 := Model.map_note("Dead")
+	p3["note_id"] = "gone"
+	var sdir := Campaigns.scene_dir(sc)
+	Store.ensure_dir(sdir)
+	MapOverlay.save_file(sdir, {"version": MapOverlay.VERSION, "base_id": mid, "levels": {"main": {"add": {"notes": [p1, p2, p3]}}}})
+	var path := App.cache_dir("pkgw").path_join("pins.timp")
+	# Brom travels as a pregenerated character; Lysa stays home (she exists here)
+	var b := Packages.build(path, {"title": "Pins", "author": "GM"}, [["campaign", cid], ["characters", str(brom["id"])]])
+	check(bool(b.get("ok", false)), "(P8) the package with pins is built (%s)" % str(b.get("error", "")))
+	var res := Packages.install(Packages.inspect(path), {"world_id": "new"})
+	eq(int(res.get("failed", -1)), 0, "(P8) everything imported")
+	var camps := Campaigns.list_campaigns().filter(func(x: Dictionary) -> bool: return x.get("package") is Dictionary and str(x.get("name", "")).begins_with("Pins"))
+	check(camps.size() == 1, "(P8) the imported campaign")
+	if camps.is_empty():
+		return
+	var ncid := str(camps[0]["id"])
+	var nsc: Dictionary = Campaigns.list_scenes(ncid, str(Campaigns.list_sessions(ncid)[0]["id"]))[0]
+	var nbrom := Campaigns.list_characters().filter(func(x: Dictionary) -> bool: return str(x.get("name", "")) == "Brom" and str(x["id"]) != str(brom["id"]))
+	check(nbrom.size() == 1, "(P8) Brom came along as a pregenerated character")
+	if nbrom.size() == 1:
+		eq(nsc.get("party_order", []), [str(nbrom[0]["id"]), str(lysa["id"])],
+			"(P8) party_order: the imported character's new id, a character of this workspace stays, an unknown id is dropped")
+	var by := {}
+	var nov := MapOverlay.load_file(Campaigns.scene_dir(nsc))
+	for pin: Dictionary in PkgWorld.overlay_items(nov, "notes"):
+		by[str(pin.get("title", ""))] = str(pin.get("note_id", ""))
+	var ndoor := Notes.list_notes(ncid).filter(func(n: Dictionary) -> bool: return n["title"] == "Secret door")
+	var nout := Notes.list_notes(ncid).filter(func(n: Dictionary) -> bool: return n["title"] == "Outside note")
+	check(ndoor.size() == 1 and by.get("Door", "") == str(ndoor[0]["id"]) and by.get("Door", "") != str(door["id"]),
+		"(P8) a pin linked to a campaign note points at the imported note (%s)" % str(by.get("Door", "")))
+	check(nout.size() == 1 and by.get("Far", "") == str(nout[0]["id"]), "(P8) a pin's note of another campaign travels along and is linked")
+	eq(by.get("Dead", "-"), "", "(P8) a pin whose note is gone loses its link")
+	# the source scene keeps its own links
+	var sov := MapOverlay.load_file(sdir)
+	check(PkgWorld.overlay_items(sov, "notes").any(func(p: Dictionary) -> bool: return str(p.get("note_id", "")) == str(door["id"])), "(P8) the source overlay is unchanged")
 
 
 ## An own design folder (a copy of the standard design).

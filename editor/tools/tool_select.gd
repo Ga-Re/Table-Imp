@@ -101,7 +101,7 @@ func pick_kinds(with_door: bool = true) -> Array:
 			out.append(k)
 	if with_door and out.has("wall"):
 		out.push_front("door")
-	return out
+	return ed.pickable_kinds(out)   # scene-editor package P1: a subclass of the editor may narrow what can be picked
 
 
 func hint() -> String:

@@ -9,12 +9,13 @@ extends RefCounted
 const PATHS: PackedStringArray = [
 	"res://play/play_view.gd",
 	"res://editor/map_editor_view.gd",
+	"res://scene_editor/scene_editor_view.gd",
 	"res://campaign/campaign_view.gd",
 	"res://market/market_view.gd",
 	"res://notes/notes_view.gd",
 ]
 ## Folders whose scripts a view builds itself from when it opens (the map editor: its tools and helpers, ~450 ms).
-const DIRS: PackedStringArray = ["res://editor", "res://editor/tools"]
+const DIRS: PackedStringArray = ["res://editor", "res://editor/tools", "res://scene_editor", "res://scene_editor/tools", "res://scene_editor/props"]
 const IDLE_MS := 1000
 
 static var _requested: Dictionary = {}      # path -> true (asked for in the background)
@@ -54,6 +55,7 @@ static func start(paths: PackedStringArray = PackedStringArray()) -> void:
 			_fallback.append(p)
 	if not _fallback.is_empty():
 		_idle_step()
+	_collect_step()
 
 
 ## Number of scripts asked for in the background (tests).
@@ -63,6 +65,7 @@ static func requests() -> int:
 
 ## Every script is ready.
 static func done() -> bool:
+	collect()
 	if not _fallback.is_empty():
 		return false
 	for p: String in _requested:
@@ -97,9 +100,39 @@ static func script_for(path: String) -> GDScript:
 	return sc
 
 
+## Every background load that has finished is claimed (load_threaded_get) and kept in _ready. The loader keeps a
+## token per request until it is claimed: an unclaimed one stays alive until exit (one "leaked" object per script).
+static func collect() -> void:
+	var claimed: Array[String] = []
+	for p: String in _requested:
+		if ResourceLoader.load_threaded_get_status(p) == ResourceLoader.THREAD_LOAD_LOADED:
+			claimed.append(p)
+	for p in claimed:
+		var sc := ResourceLoader.load_threaded_get(p) as GDScript
+		_requested.erase(p)
+		if sc != null:
+			_ready[p] = sc
+
+
+## Number of background requests not claimed yet (tests).
+static func pending() -> int:
+	return _requested.size()
+
+
 ## The window calls this on every input (the main-thread fallback only works while nobody uses the app).
 static func note_input() -> void:
 	_last_input_ms = Time.get_ticks_msec()
+
+
+## Claims finished background loads every quarter second until none is left (done() also moves failed ones to the
+## main-thread fallback).
+static func _collect_step() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree == null or _requested.is_empty():
+		return
+	tree.create_timer(0.25).timeout.connect(func() -> void:
+		done()
+		_collect_step())
 
 
 static func _idle_step() -> void:

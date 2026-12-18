@@ -4,7 +4,7 @@ extends Node
 ##   tools/shot.sh campaigns /tmp/dmc-shots-w12-scene/last.png 3 '{}' res://tests/scenecomp_shot.gd
 ## Shots <OUT><lang>_<size>_<n>_<what>.png:
 ##   1_map_tab   scene page Map tab: "Map file: X · shared by N scenes · M scene changes", the orphan banner (N2, the map
-##               file dropped an item the scene changed), "Edit for this scene" / "Edit the map itself" / "Fork …"
+##               file dropped an item the scene changed), "Set up scene" / "Edit the map ↗" / "Fork …"
 ##   2_fork      the fork dialog's content (native dialogs are not in screenshots: shown inside the page)
 ##   3_keep      Play: the "Keep in this scene?" question's content over the running scene
 ##   4_after     the scene page after the fork: its own map file, no scene changes
@@ -118,19 +118,24 @@ func run() -> void:
 		Campaigns.save_scene(sc)
 		scs.append(sc)
 	var sa: Dictionary = scs[0]
-	# scene A's own changes (as the scene editor writes them): a palisade, the big tent moved, the supply tent gone, darker
+	# scene A's own setup (as the scene editor writes it, states-only rule SceneRules): a bandit and a lantern of its
+	# own, the campfire's switch state changed, darker
 	var sdir := Campaigns.scene_dir(sa)
 	var cc := MapOverlay.compose(Library.load_doc(mid), sdir, mid)
 	var cd: Dictionary = cc["doc"]
-	(cd["walls"] as Array).append(_wall(Vector2(140, 700), Vector2(900, 700), "w_scene"))
+	var bandit := Model.token("Bandit")
+	bandit["kind"] = "monster"
+	bandit["disposition"] = "hostile"
+	bandit["pos"] = [420.0, 600.0]
+	(cd["tokens"] as Array).append(bandit)
+	var lamp := Model.light()
+	lamp["pos"] = [560.0, 600.0]
+	(cd["lights"] as Array).append(lamp)
 	for o: Dictionary in cd["objects"]:
-		if str(o["id"]) == "o0":
-			o["pos"] = [300.0, 470.0]
 		if str(o["id"]) == "o2":
-			o["rotation"] = 30.0
-	(cd["objects"] as Array).assign((cd["objects"] as Array).filter(func(o: Dictionary) -> bool: return str(o["id"]) != "o1"))
+			o["switches"] = {"fire": false}
 	(cd["environment"] as Dictionary)["darkness"] = 0.4
-	MapOverlay.save_file(sdir, MapOverlay.diff(cc["base"], cd, {"scene_dir": sdir, "base_id": mid}))
+	MapOverlay.save_file(sdir, SceneRules.allowed(cc["base"], cd, {"scene_dir": sdir, "base_id": mid})["overlay"])
 	# the map file later drops the campfire the scene had turned → listed once on the scene page (N2)
 	var d2 := Library.load_doc(mid)
 	(d2["objects"] as Array).assign((d2["objects"] as Array).filter(func(o: Dictionary) -> bool: return str(o["id"]) != "o2"))

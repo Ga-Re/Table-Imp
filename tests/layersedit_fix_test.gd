@@ -428,8 +428,15 @@ func _f4_transfer() -> void:
 
 # ================================================================ F5
 
+## scene editor F1: the plain map editor turns pasted tokens into pictures / leaves them out — F5 pastes tokens in an
+## editor that takes them (the scene editor's shared paste code).
+class TokenEditor extends MapEditorView:
+	func allows_tokens() -> bool:
+		return true
+
+
 func _f5_duplicate() -> void:
-	var ed := MapEditorView.new()
+	var ed: MapEditorView = TokenEditor.new()
 	add_child(ed)
 	ed.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	ed.size = Vector2(1800, 1100)

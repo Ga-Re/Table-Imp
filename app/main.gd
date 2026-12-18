@@ -72,6 +72,7 @@ func _ready() -> void:
 	_collapsed = bool(App.get_setting("sidebar_collapsed", false))
 	WikiMigrate.run()                            # worlds above campaigns (December 2026), once, with a backup
 	App.workspace_changed.connect(func() -> void: WikiMigrate.run())
+	StartChecks.migrate_data()                   # scene editor: map tokens / areas → the scenes (December 2026), once, with a backup
 	_build()
 	App.navigate_requested.connect(_on_navigate)
 	App.toast_requested.connect(_on_toast)
@@ -489,11 +490,12 @@ func _on_navigate(view_id: String, args: Dictionary) -> void:
 	for c: Control in [_frame, _pattern]:
 		if c != null:
 			c.visible = not AppDesign.CALM_VIEWS.has(view_id)      # the map needs the room
-	if _current in ["play", "map_editor"] and view_id != _current:
+	if _current in ["play", "map_editor", "scene_editor"] and view_id != _current:
 		Library.drop_unused_textures_soon()     # package 3: pictures no open map shows are let go
 	_current = view_id
+	var nav := str(def.get("nav", view_id))   # a hidden view shows its parent's sidebar button pressed (scene editor)
 	for id in _nav_buttons:
-		(_nav_buttons[id] as Button).set_pressed_no_signal(id == view_id)
+		(_nav_buttons[id] as Button).set_pressed_no_signal(id == nav)
 	App.set_setting("last_view", view_id)
 	var view: Control = _views[view_id]
 	if view.has_method("open"):

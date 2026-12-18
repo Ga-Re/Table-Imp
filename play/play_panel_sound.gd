@@ -593,7 +593,7 @@ func _rebuild_map_sounds() -> void:
 		_map_list.add_child(UI.muted(tr("No scene running."), true))
 		return
 	if _audio.map_sound_count() == 0:
-		var hint := UI.muted(tr("This map has no background sounds. Add them in the map editor: Map tab → Map sounds."), true) if Play.has_map() else UI.muted(tr("The scene has no map."), true)
+		var hint := UI.muted(tr("This map has no background sounds. Add them in the map editor: Map settings › Background sounds."), true) if Play.has_map() else UI.muted(tr("The scene has no map."), true)
 		_map_list.add_child(hint)
 		return
 	for i in _audio.map_sound_count():

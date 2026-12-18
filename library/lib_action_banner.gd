@@ -8,6 +8,9 @@ extends PanelContainer
 ##   LibActionBanner.show_on(host_control, text, action_text, func() -> void: …, seconds := 12.0, icon := "crosshair")
 
 const META_KEY := "_lib_action_banner"
+## Host meta (float, px): a strip at the bottom of the host another overlay uses (the map canvas' QuickBar) — the banner
+## stands above it instead of covering it.
+const RESERVE_META := "_bottom_reserve"
 
 var action_button: Button
 var text_label: Label
@@ -28,7 +31,7 @@ static func show_on(host: Control, text: String, action_text: String, action: Ca
 	b.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	b.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	b.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	b.offset_bottom = -UI.s(18)
+	b.offset_bottom = -UI.s(18) - Store.f(host.get_meta(RESERVE_META, 0.0))
 	b._appear(seconds)
 	return b
 

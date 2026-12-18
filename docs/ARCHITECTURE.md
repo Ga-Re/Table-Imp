@@ -298,7 +298,7 @@ the UI. `tests/integrate_w6_test.gd` scans market/, core/, library/ for forged h
 **Map properties** (editor dock tab "Map", `EdMapPanel`; maths in `map/map_props.gd` `MapProps`, all static on doc-like dicts):
 * `map_image`: `background` (bool, the map picture), `fit` `free|grid|image|stretch`, `stretch [x,y]`, `ppc` (picture px per cell, 0 = unknown), `grid_origin [x,y]` (a measured picture grid crossing, mod ppc). Library `meta.grid_guess` ⇒ `MapProps.item_ppc()` = 0 (an estimate is only a start value, the UI says "estimated – calibrate").
 * `grid`: `tv_visible` (false ⇒ GM-only canvas layer), `line_width` (map px, 0 = auto). Calibration: box over N×M cells or two clicks K cells apart (grid tool G, live preview, arrows/⌘arrows).
-* `environment.daylight` (bool): "Time of day follows the campaign calendar" (Map tab → General); Play applies it only on levels with `outdoor == true`, the map's own darkness stays the minimum.
+* `environment.daylight` (bool): "Time of day follows the campaign calendar" (Map tab → General; since the map-editor rebuild: Map settings window); Play applies it only on levels with `outdoor == true`, the map's own darkness stays the minimum.
 * **TV scale chain** (`play/play_tv_scale.gd` `PlayTvScale`): grid px → Play camera zoom "Physical 1:1" (`PlayCalibration.profile_zoom`) → player window px (`Play.physical_px_width()`) → mm via calibrated ppi. grid px cancels out, so 1 cell = 25.4 mm (or the calibrated size) on every map; uncalibrated TVs are shown in warning colour ("assumes a 43″ TV").
 * **Map sounds**: `map.map_sounds = [Model.map_sound_entry()]` `{id, asset_id, enabled, volume, loop, fade_in, fade_out, random, interval_min, interval_max}`, per level. Play: `AudioMapSound` on the Map bus, start/stop with the map (crossfade; the same asset keeps playing), mixer group "MAP SOUNDS (BACKGROUND)"; live state `state.json audio.map_sounds` + per level `audio.map_sounds_levels`.
 
@@ -682,7 +682,7 @@ test of picture scenes (hex + iso): `tests/integrate_w11_pixel_shot.gd`. Module 
 | Library "New map from image / video" | grid type choice + "Align …" BEFORE the map exists (`LibNewMapPanel`) | the new map adopts it; a new record is saved on the picture when the map is created |
 | Library kind "map" | "Align map …" → `App.navigate("map_editor", {map_id, align: true})` → `MapEditorView.open_align` | the editor session on its background |
 | Campaign scene "map from picture", editor "Create from image", new editor background | banner "Align map …" (M4) | editor session |
-| Map editor | canvas item menu, MAP menu (right-click on empty space / the LOCKED background), outliner item menu, inspector, image tool, Map tab background section ("Align map …" + "Apply the picture's alignment"), grid tool cross-link | the MAP FILE, one undo step; opt-in "Also save on the picture" (default off, no undo) |
+| Map editor | canvas item menu, MAP menu (right-click on empty space / the LOCKED background), outliner item menu, inspector, image tool, Map tab background section (now Map settings › Map image) ("Align map …" + "Apply the picture's alignment"), grid tool cross-link | the MAP FILE, one undo step; opt-in "Also save on the picture" (default off, no undo) |
 | Play | map item / scene item menus, MAP menu (the map picture under the pointer, locked included, else the level background), the grid note's dialog, ⌘click / double-click (D10) | ONLY THIS SCENE (M5): `items.map_over` override (pose + `ppc`, `ppc_y`, `grid_origin`; `null` = key removed), one Play undo step, the map file is never written; opt-in "Also save on the picture" (no undo) |
 
 * **Before starting** (M8) editor and Play warn when the level has walls / tokens / regions on the picture or explored fog
@@ -801,6 +801,12 @@ folder). `size`, the level list / order, `active_level`, `name` are never record
 `Play.map_signature(item_id, doc, overlay_dir)` covers the overlay JSON + the scene's rasters; a scene-editor save
 (`MapEditorView.scene_saved`) live-reloads the running scene (`Play.on_scene_overlay_saved`).
 
+> History. Since the scene-editor rebuild (December 2026, `scene_editor/`, view id `scene_editor`; module doc
+> scene_editor/README) the map editor has no scene mode: `App.navigate("map_editor", {scene_id})` opens the scene editor
+> view (`SceneEditorView`, a subclass of `MapEditorView` that keeps the overlay saving and locks described below). The scene
+> page's entry is "Set up scene"; a scene only changes the STATES of map items (SceneRules), and the map's tokens / free
+> areas moved into the scenes' start setup (SceneMigration). The two paragraphs below describe the old shell.
+
 **Scene editor (N3 / N5; editor/README "Wave 12").** Entry: scene page "Edit for this scene" (primary) →
 `App.navigate("map_editor", {scene_id})` → `MapEditorView.open_scene`. In scene mode `map_id` is "" (every library write
 path of the editor is a no-op); every save path (⌘S, autosave, hide, quit `save_sync`, freeing the view, workspace switch)
@@ -912,7 +918,7 @@ indexes open unchanged (fixtures: overlay G, sceneedit L, scenecomp I, library12
 | ″ | typed `\|` | started a new cell | a literal pipe (stored as `\|`) |
 | ″ | right-click | Cut / Copy / Paste | + rows / columns / alignment / Edit as Markdown / Delete table |
 | Notes toolbar | "Table" | inserted Markdown text | inserts a grid, first header cell selected |
-| Map editor (scene mode) | double-click on a "Removed in this scene" outliner row | — | restores the map item for this scene |
+| Map editor scene mode (history: gone since the scene editor; a scene no longer removes map items) | double-click on a "Removed in this scene" outliner row | — | restores the map item for this scene |
 | Play, dock tab "Tokens" (after wave 12) | click / ⌘click / ⇧click / double-click / right-click on a row | nothing (only the crosshair selected) | selects only this token / adds or removes it / selects up to this row / also centers the map / token or group menu |
 
 ## 7. Report format

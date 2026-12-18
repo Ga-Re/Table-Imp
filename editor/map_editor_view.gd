@@ -5,8 +5,12 @@ extends Control
 ##   App.navigate("map_editor", {map_id})      open that map
 ##   App.navigate("map_editor", {new = true})  create a map and open it
 ##   App.navigate("map_editor")                start screen (recent maps) or the map that is open
-##   App.navigate("map_editor", {scene_id})    wave 12 (overlay): SCENE MODE — that scene's version of its map file
-##                                             (EdScene: saves write only <scene_dir>/map_overlay.json, never the map)
+##   App.navigate("map_editor", {scene_id})    redirected to the scene editor (view "scene_editor", SceneEditorView)
+##
+## The map editor edits MAP FILES only (scene-editor package P3). The scene plumbing (EdScene: a scene's map = the map
+## file + the scene's overlay, saves write only <scene_dir>/map_overlay.json) stays in this class because the scene
+## editor (scene_editor/scene_editor_view.gd, `extends MapEditorView`) inherits it, and SceneMapOps / Play /
+## lib_align_update find editors as `MapEditorView`; a plain map editor never enters it (scene_shell() is false).
 ##
 ## Structure: top bar · tool palette · MapView · dock (tool / inspector / layers / assets tabs) ·
 ## status bar. Tools are EdTool scripts in editor/tools/; every change goes through ONE EdHistory
@@ -22,52 +26,59 @@ signal saved
 signal scene_opened(scene_id: String)
 signal scene_saved(scene_id: String)
 
+## Every tool of the map editor: {id, title (English source, tooltip / panel heading), label (short rail label, English
+## source), key (KEY_* or KEY_NONE), icon (lucide name)}. Tools that are not in a TOOL_GROUPS section stay loaded but
+## are off the rail and have no letter key (scene-editor package P1: token, region, fog — they belong to the scene editor
+## now — and image, trace, grid, whose settings live in the "Map settings" window); set_tool() still reaches them.
+## Subclasses (the scene editor) replace the table through tool_defs() / tool_groups() / tool_script().
 const TOOLS: Array[Dictionary] = [
-	{"id": "select", "title": "Select##tool", "key": KEY_V, "icon": "mouse-pointer-2"},
-	{"id": "wall", "title": "Wall", "key": KEY_W, "icon": "brick-wall"},
-	{"id": "room", "title": "Room", "key": KEY_R, "icon": "square"},
-	{"id": "door", "title": "Door & window", "key": KEY_D, "icon": "door-closed"},
-	{"id": "light", "title": "Light", "key": KEY_L, "icon": "lightbulb"},
-	{"id": "sound", "title": "Sound", "key": KEY_S, "icon": "volume-2"},
-	{"id": "object", "title": "Object", "key": KEY_O, "icon": "box"},
-	{"id": "image", "title": "Map image", "key": KEY_I, "icon": "image"},
-	{"id": "grid", "title": "Grid", "key": KEY_G, "icon": "hash"},
-	{"id": "fog", "title": "Fog", "key": KEY_F, "icon": "cloud-fog"},
-	{"id": "region", "title": "Region", "key": KEY_N, "icon": "pentagon"},
-	{"id": "token", "title": "Token", "key": KEY_T, "icon": "person-standing"},
-	{"id": "draw", "title": "Draw", "key": KEY_P, "icon": "pencil"},
-	{"id": "note", "title": "Note pin", "key": KEY_K, "icon": "map-pin"},
-	{"id": "measure", "title": "Measure", "key": KEY_M, "icon": "ruler"},
+	{"id": "select", "title": "Select##tool", "label": "Select##rail", "key": KEY_V, "icon": "mouse-pointer-2"},
+	{"id": "wall", "title": "Wall", "label": "Wall", "key": KEY_W, "icon": "brick-wall"},
+	{"id": "room", "title": "Room", "label": "Room", "key": KEY_R, "icon": "square"},
+	{"id": "door", "title": "Door & window", "label": "Door##rail", "key": KEY_D, "icon": "door-closed"},
+	{"id": "light", "title": "Light", "label": "Light", "key": KEY_L, "icon": "lightbulb"},
+	{"id": "sound", "title": "Sound", "label": "Sound source", "key": KEY_S, "icon": "volume-2"},
+	{"id": "object", "title": "Object", "label": "Object", "key": KEY_O, "icon": "box"},
+	{"id": "image", "title": "Map image", "label": "Map image", "key": KEY_NONE, "icon": "image"},
+	{"id": "grid", "title": "Grid", "label": "Grid", "key": KEY_NONE, "icon": "hash"},
+	{"id": "fog", "title": "Fog", "label": "Fog", "key": KEY_NONE, "icon": "cloud-fog"},
+	{"id": "region", "title": "Region", "label": "Region", "key": KEY_NONE, "icon": "pentagon"},
+	{"id": "token", "title": "Token", "label": "Token", "key": KEY_NONE, "icon": "person-standing"},
+	{"id": "draw", "title": "Draw", "label": "Draw", "key": KEY_P, "icon": "pencil"},
+	{"id": "note", "title": "Note pin", "label": "Note pin", "key": KEY_K, "icon": "map-pin"},
+	{"id": "measure", "title": "Measure", "label": "Measure", "key": KEY_M, "icon": "ruler"},
 	# ---- wave 3: drawn map content (titles are English sources, translated at display)
-	{"id": "building", "title": "Building", "key": KEY_B, "icon": "castle"},
-	{"id": "floor", "title": "Floor", "key": KEY_E, "icon": "shapes"},
-	{"id": "path", "title": "Path", "key": KEY_A, "icon": "route"},
-	{"id": "roof", "title": "Roof", "key": KEY_H, "icon": "house"},
-	{"id": "terrain", "title": "Terrain brush", "key": KEY_Y, "icon": "paintbrush"},
-	{"id": "water", "title": "Water", "key": KEY_U, "icon": "droplets"},
-	{"id": "cave", "title": "Cave brush", "key": KEY_C, "icon": "mountain"},
-	{"id": "scatter", "title": "Scatter brush", "key": KEY_X, "icon": "trees"},
-	{"id": "prefab", "title": "Prefabs", "key": KEY_Q, "icon": "package"},
-	{"id": "trace", "title": "Trace image", "key": KEY_Z, "icon": "image-plus"},
-	{"id": "text", "title": "Text", "key": KEY_J, "icon": "type"},
-	# ---- wave 7 (levels): no letter left — reachable from the palette and the level bar
-	{"id": "stairs", "title": "Stairs", "key": KEY_NONE, "icon": "footprints"},
+	{"id": "building", "title": "Building", "label": "Building", "key": KEY_B, "icon": "castle"},
+	{"id": "floor", "title": "Floor", "label": "Floor", "key": KEY_E, "icon": "shapes"},
+	{"id": "path", "title": "Path", "label": "Path", "key": KEY_A, "icon": "route"},
+	{"id": "roof", "title": "Roof", "label": "Roof", "key": KEY_H, "icon": "house"},
+	{"id": "terrain", "title": "Terrain brush", "label": "Brush##rail", "key": KEY_Y, "icon": "paintbrush"},
+	{"id": "water", "title": "Water", "label": "Water", "key": KEY_U, "icon": "droplets"},
+	{"id": "cave", "title": "Cave brush", "label": "Cave##rail", "key": KEY_C, "icon": "mountain"},
+	{"id": "scatter", "title": "Scatter brush", "label": "Scatter##rail", "key": KEY_X, "icon": "trees"},
+	{"id": "prefab", "title": "Prefabs", "label": "Prefabs", "key": KEY_Q, "icon": "package"},
+	{"id": "trace", "title": "Trace image", "label": "Trace image", "key": KEY_NONE, "icon": "image-plus"},
+	{"id": "text", "title": "Text", "label": "Text", "key": KEY_J, "icon": "type"},
+	# ---- wave 7 (levels): no letter left — reachable from the rail and the level bar
+	{"id": "stairs", "title": "Stairs", "label": "Stairs##rail", "key": KEY_NONE, "icon": "footprints"},
 ]
-## Palette categories. The select tool stands alone above them.
+## Rail sections (scene-editor package P1, approved preview "Main"). The select tool stands alone above them.
 const TOOL_GROUPS: Array[Dictionary] = [
-	{"id": "design", "title": "Design", "icon": "hammer", "tools": ["building", "floor", "path", "wall", "room", "door", "roof"]},
-	{"id": "terrain", "title": "Terrain", "icon": "brush", "tools": ["terrain", "water", "cave"]},
-	{"id": "objects", "title": "Objects", "icon": "boxes", "tools": ["object", "scatter", "prefab", "token"]},
-	{"id": "light", "title": "Lighting & vision", "icon": "sun", "tools": ["light", "sound", "fog", "region"]},
-	{"id": "notes", "title": "Annotations", "icon": "square-pen", "tools": ["text", "draw", "note", "measure"]},
-	{"id": "map", "title": "Map", "icon": "map", "tools": ["image", "trace", "grid", "stairs"]},
+	{"id": "terrain", "title": "Terrain", "icon": "brush", "tools": ["terrain", "water", "cave", "path"]},
+	{"id": "build", "title": "Build", "icon": "hammer", "tools": ["building", "room", "floor", "wall", "door", "roof", "stairs"]},
+	{"id": "furnish", "title": "Furnish##rail", "icon": "boxes", "tools": ["object", "scatter", "prefab"]},
+	{"id": "light", "title": "Lighting & vision", "icon": "sun", "tools": ["light", "sound"]},
+	{"id": "annotate", "title": "Annotate##rail", "icon": "square-pen", "tools": ["text", "draw", "note", "measure"]},
 ]
+## The view id of the scene editor (scene-editor package P3, SceneEditorView). Scenes always open there.
+const SCENE_EDITOR_VIEW := "scene_editor"
 ## Library image categories that select a texture tool when picked in the asset palette.
 const TEXTURE_TOOLS := {"path": "path", "wall": "path", "pattern": "floor", "terrain": "terrain", "roof": "roof"}
 ## Tools that take a clicked library asset themselves while they are active.
 const ASSET_TOOLS := ["scatter", "trace", "terrain", "cave", "path", "floor", "roof", "building"]
 const AUTOSAVE_SEC := 2.0
 const DOCK_W := 360.0             # default width of the side panel (DockResizer, setting "editor_dock_w")
+const RAIL_CANVAS_MIN := 480.0    # the labelled rail folds to an icon strip when the canvas would get less
 const SEL_DRAW_MAX := 400
 const MOVE_LIVE_MAX := 300            # bigger groups move as an outline preview
 const ASSET_TABS: Array = [
@@ -84,6 +95,7 @@ var view: MapView
 var doc: Dictionary = {}
 var map_id := ""
 var hist := EdHistory.new()
+var _props_scroll_req := 0           # P8: newest "scroll Properties" request (a stale deferred scroll is dropped)
 var tools: Dictionary = {}            # id -> EdTool
 var tool: EdTool
 var sel: Array[Dictionary] = []       # [{kind, id}]
@@ -97,22 +109,17 @@ var show_fog := false                 # GM fog tint in the editor (off: edit wit
 var mouse_map := Vector2.ZERO
 
 var _sel_keys: Dictionary = {}
-var _start: EdStart
+var _start: Control                  # EdStart (subclasses: their own start screen or null)
 var _editor: Control
 var _overlay: MapDrawNode
 var _name_edit: LineEdit
 var _undo_btn: Button
 var _redo_btn: Button
-var _zoom_btn: Button
-var _grid_btn: Button
-var _snap_btn: Button
-var _snap_opt: OptionButton
 var _preview_btn: Button
 var _save_lbl: Label
 var _overlay_menu: MenuButton
 var _topbar: HBoxContainer
-var _zoom_box: Control
-var _props_btn: Button
+var _props_btn: Button               # "Map settings …"
 var _export_btn: MenuButton
 var _more_btn: MenuButton
 var _fit_queued := false
@@ -123,7 +130,7 @@ var _group_last: Dictionary = {}      # group id -> last used tool id
 var _opt_fold: Collapsible
 var _opt_tool := ""
 var paint_dirty := {"terrain": false, "cave": false}   # painted layers need saving
-var _dock: AppTabPages
+var _dock: Control                    # AppTabPages here; the scene editor's own right panel (SePanel)
 var _opt_box: VBoxContainer
 var _opt_title: Label
 var _inspector: EdInspector
@@ -166,23 +173,36 @@ var _live_next := 0
 var _doc_file := ""                 # absolute JSON path of the open map (old workspace on a switch)
 ## wave 12 (overlay): scene mode (map_id stays "" there — the map file is never written; see EdScene).
 var scene: EdScene
-var _scene_lbl: Label
-var _base_btn: Button
 var _orphan_banner: PanelContainer
 var _orphan_lbl: Label
+## scene-editor package P1: the labelled rail, the quick bar, the map settings window, the scenes of this map
+var _rail: EdRail
+var _rail_queued := false
+var _quickbar: QuickBar
+var _map_settings: EdMapSettings
+var _props_scroll: ScrollContainer
+var _scenes_btn: MenuButton
+var _new_scene_btn: Button
+var _scene_count := 0
+var _scene_count_queued := false
+## scene-editor package P1: the scenes of the open map (top bar menu, new scene, rail footer, canvas hint)
+var scene_list: EdScenes
+## View-only switches of the quick bar (never in the document): grid drawn, animations running.
+var view_grid := true
+var anim_on := true
 
 # ================================================================ build
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	scene = EdScene.new(self)
+	scene = _new_scene_state()
 	# every text in the editor is translated explicitly (tr / I18n.t); Godot's automatic control
 	# translation would translate map data and already translated labels a second time
 	# (German "Wand" = wall is also the English key "Wand").
 	auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	_start = EdStart.new()
-	_start.setup(self)
-	add_child(_start)
+	_start = _build_start()
+	if _start != null:
+		add_child(_start)
 	_editor = _build_editor()
 	_editor.visible = false
 	add_child(_editor)
@@ -193,10 +213,10 @@ func _ready() -> void:
 	add_child(_autosave)
 	hist.changed.connect(_on_hist_changed)
 	hist.applied.connect(_on_hist_applied)
-	for def in TOOLS:
-		var script: GDScript = load("res://editor/tools/tool_%s.gd" % def["id"])
+	for def: Dictionary in tool_defs():
+		var script: GDScript = load(tool_script(str(def["id"])))
 		var t: EdTool = script.new()
-		t.setup(self, def["id"])
+		t.setup(self, str(def["id"]))
 		tools[def["id"]] = t
 	Library.changed.connect(_on_library_changed)
 	Library.import_finished.connect(_on_import_finished)
@@ -204,7 +224,95 @@ func _ready() -> void:
 	visibility_changed.connect(_on_visibility_changed)
 	App.workspace_changed.connect(_on_workspace_changed)
 	Campaigns.changed.connect(_on_campaigns_changed)   # overlay-fix: the open scene moved / deleted
+	resized.connect(_queue_rail_layout)
 	set_process(false)
+
+# ---------------------------------------------------------------- overridable shell (scene editor: SceneEditorView)
+
+## Does this view edit SCENES (the scene editor)? A plain map editor edits map files only: {scene_id} navigations and
+## open_scene() go to the scene editor view instead (scene-editor package P3).
+func scene_shell() -> bool:
+	return false
+
+
+## May this view put TOKENS on its document (scene-editor package F1)? The map editor builds the MAP: token pictures it
+## gets (library drops, the palette, files, the clipboard, "To token") become pictures (objects on the Characters
+## layer), creatures are refused with a pointer to the scene editor. The scene editor (scene_shell) places tokens.
+func allows_tokens() -> bool:
+	return scene_shell()
+
+
+## Tell once per call site that creatures / tokens belong to scenes (n = how many were left out).
+func tell_tokens_refused(n: int) -> void:
+	if n <= 0:
+		return
+	App.toast(tr("Figures belong to scenes: place creatures and tokens in the scene editor (“Set up scene …”). The map editor builds the map."), "info")
+
+
+## The scene state object (EdScene; the scene editor returns its states-only subclass).
+func _new_scene_state() -> EdScene:
+	return EdScene.new(self)
+
+
+## Setting key + default width of the right panel (DockResizer).
+func dock_setting() -> String:
+	return "editor_dock_w"
+
+
+func dock_default_width() -> float:
+	return DOCK_W
+
+## The tool table ({id, title, label, key, icon}); every entry is loaded as a tool. Subclasses return their own.
+func tool_defs() -> Array:
+	return TOOLS
+
+
+## The rail sections ({id, title, icon, tools: [ids]}). Tools of tool_defs() that are in no section are off the rail.
+func tool_groups() -> Array:
+	return TOOL_GROUPS
+
+
+## Script path of a tool id.
+func tool_script(id: String) -> String:
+	return "res://editor/tools/tool_%s.gd" % id
+
+
+## Tool ids shown above the rail sections.
+func rail_top_tools() -> Array:
+	return ["select"]
+
+
+## The rail is an accordion (one section open) — false shows every section (scene editor).
+func rail_accordion() -> bool:
+	return true
+
+
+## The box at the bottom of the rail: {text, button, icon, action} ({} = none).
+func rail_footer() -> Dictionary:
+	return {"text": tr("Tokens, areas, fog and music are set up in the scene editor now."), "button": tr("Set up a scene …"),
+		"icon": "film", "action": func() -> void: setup_scene()}
+
+
+## Prefix of the quick bar's settings (grid / snap / anim): "editor_qb_" here, "scene_qb_" in the scene editor.
+func quickbar_prefix() -> String:
+	return "editor_qb_"
+
+
+## Pickable kinds of the select tool (filter hook for subclasses; `kinds` = what the select tool's filter allows).
+func pickable_kinds(kinds: Array) -> Array:
+	return kinds
+
+
+## The start screen shown without a document (null = none).
+func _build_start() -> Control:
+	var st := EdStart.new()
+	st.setup(self)
+	return st
+
+
+func _refresh_start() -> void:
+	if _start != null and is_instance_valid(_start) and _start.has_method("refresh"):
+		_start.call("refresh")
 
 
 func _build_editor() -> Control:
@@ -224,6 +332,7 @@ func _build_editor() -> Control:
 	view.overlay.add_child(_overlay)
 
 	var center := Control.new()
+	center.name = "MapHost"
 	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	center.clip_contents = true
@@ -241,17 +350,36 @@ func _build_editor() -> Control:
 	links = EdLinks.new(self)
 	fit = EdFit.new(self)
 	map_host = center
+	scene_list = EdScenes.new(self)
 	center.add_child(levels.build_bar())
 	hist.level_switcher = func(lid: String) -> void: levels.switch_level(lid)
+	_quickbar = _build_quickbar()
+	if _quickbar != null:
+		_quickbar.attach(center)
+	_map_settings = _build_map_settings()
 
 	_dock = _build_dock()
 	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	# the side panel: one width for every tab, dragged at its edge and remembered
-	var grip := DockResizer.new().setup(_dock, "editor_dock_w", DOCK_W)
-	var body := UI.hbox([_build_palette(), center, grip, _dock], 0)
+	var grip := DockResizer.new().setup(_dock, dock_setting(), dock_default_width())
+	_dock.resized.connect(_queue_rail_layout)
+	var parts: Array = []
+	var pal := _build_palette()
+	if pal != null:
+		parts.append(pal)
+	parts.append_array([center, grip, _dock])
+	var body := UI.hbox(parts, 0)
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var root := UI.vbox([_build_topbar(), body, _build_statusbar()], 0)
+	var rows: Array = []
+	var top := _build_topbar()
+	if top != null:
+		rows.append(top)
+	rows.append(body)
+	var status := _build_statusbar()
+	if status != null:
+		rows.append(status)
+	var root := UI.vbox(rows, 0)
 	return UI.full_rect(root)
 
 
@@ -264,37 +392,8 @@ func _build_topbar() -> Control:
 		_commit_name()
 		view.grab_focus())
 	_name_edit.focus_exited.connect(_commit_name)
-	# wave 12 (overlay): scene mode shows "Scene: X · on map: Y" instead of the map name + "Edit the map itself"
-	_scene_lbl = UI.label("", "")
-	_scene_lbl.name = "SceneCaption"
-	_scene_lbl.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	_scene_lbl.clip_text = true
-	_scene_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_scene_lbl.custom_minimum_size.x = UI.s(220)
-	_scene_lbl.add_theme_color_override("font_color", AppTheme.ACCENT)
-	_scene_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
-	_scene_lbl.visible = false
-	_base_btn = UI.button(tr("Edit the map itself"), "square-pen", func() -> void: scene.edit_base(), "Flat")
-	_base_btn.name = "EditBase"
-	_base_btn.visible = false
 	_undo_btn = UI.icon_button("undo-2", tr("Undo (⌘Z)"), undo)
 	_redo_btn = UI.icon_button("redo-2", tr("Redo (⇧⌘Z)"), redo)
-	_zoom_btn = UI.button("100 %", "", func() -> void: view.set_zoom(1.0, true), "Flat", tr("Zoom to 100 % (⇧0)"))
-	_zoom_btn.custom_minimum_size.x = UI.s(62)
-	_zoom_box = UI.hbox([
-		UI.icon_button("zoom-out", tr("Zoom out (−)"), func() -> void: view.zoom_at(view.size * 0.5, 1.0 / 1.25)),
-		_zoom_btn,
-		UI.icon_button("zoom-in", tr("Zoom in (+)"), func() -> void: view.zoom_at(view.size * 0.5, 1.25)),
-		UI.icon_button("maximize", tr("Fit map (⇧1)"), func() -> void: view.fit()),
-	], 0)
-	_grid_btn = UI.tool_button("grid-3x3", tr("Show grid (⇧G)"), null, func(on: bool) -> void: set_grid_visible(on))
-	_snap_btn = UI.tool_button("crosshair", tr("Snap to grid (⇧S) — hold Shift while dragging to bypass snapping"), null, func(on: bool) -> void:
-		snap_on = on
-		refresh_hint())
-	_snap_btn.button_pressed = true
-	_snap_opt = UI.option([[tr("1 cell"), "full"], [tr("½ cell"), "half"], [tr("¼ cell"), "quarter"]], "half", func(v: Variant) -> void:
-		edit_section(tr("Change snapping"), "grid", func() -> void: doc["grid"]["snap"] = v))
-	_snap_opt.tooltip_text = tr("Grid subdivision used for snapping")
 	_overlay_menu = MenuButton.new()
 	_overlay_menu.text = tr("View")
 	_overlay_menu.icon = UI.icon("eye", 16)
@@ -311,13 +410,26 @@ func _build_topbar() -> Control:
 	_preview_btn = UI.button(tr("Player view"), "tv", Callable(), "", tr("Preview: show the map as the players see it, including fog (⇧P)"))
 	_preview_btn.toggle_mode = true
 	_preview_btn.toggled.connect(set_player_preview)
+	# scene-editor package P1: the map settings window and the scenes that use this map
+	_props_btn = UI.button(tr("Map settings …"), "sliders-horizontal", func() -> void: show_map_properties(), "", tr("Map image, grid, trace image, size & levels, TV and background sounds"))
+	_props_btn.name = "MapSettingsButton"
+	_scenes_btn = MenuButton.new()
+	_scenes_btn.name = "ScenesMenu"
+	_scenes_btn.flat = false
+	_scenes_btn.theme_type_variation = "Flat"
+	_scenes_btn.icon = UI.icon("film", 16)
+	_scenes_btn.tooltip_text = tr("Open a scene that uses this map in the scene editor")
+	_scenes_btn.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	_scenes_btn.about_to_popup.connect(_fill_scenes_menu)
+	_scenes_btn.get_popup().id_pressed.connect(_on_scenes_item)
+	_new_scene_btn = UI.button(tr("+ New scene with this map"), "", func() -> void: new_scene_dialog(), "Flat", tr("Creates a scene that uses this map and opens it in the scene editor"))
+	_new_scene_btn.name = "NewSceneButton"
 	_save_lbl = UI.label("", "Small")
 	_save_lbl.clip_text = true
 	_save_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_save_lbl.custom_minimum_size.x = UI.s(110)
 	_save_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	var save := UI.icon_button("save", tr("Save (⌘S)"), func() -> void: save_now())
-	_props_btn = UI.icon_button("sliders-horizontal", tr("Map properties …"), func() -> void: show_map_properties())
 	var export := MenuButton.new()
 	_export_btn = export
 	export.text = tr("Export")
@@ -339,9 +451,9 @@ func _build_topbar() -> Control:
 	_more_btn.about_to_popup.connect(_fill_more_menu)
 	_more_btn.get_popup().id_pressed.connect(_on_more_item)
 	var bar := UI.hbox([
-		back, _name_edit, _scene_lbl, _base_btn, UI.sep(true), _undo_btn, _redo_btn, UI.sep(true), _zoom_box, UI.sep(true),
-		_grid_btn, _snap_btn, _snap_opt, UI.sep(true), _overlay_menu, _preview_btn,
-		UI.spacer(), _save_lbl, save, _props_btn, export, _more_btn,
+		back, _name_edit, UI.sep(true), _undo_btn, _redo_btn, UI.sep(true),
+		_overlay_menu, _preview_btn, UI.sep(true), _props_btn, _scenes_btn, _new_scene_btn,
+		UI.spacer(), _save_lbl, save, export, _more_btn,
 	], 6)
 	_topbar = bar
 	for c in bar.get_children():
@@ -361,9 +473,10 @@ func _queue_fit_topbar() -> void:
 
 
 ## Make the top bar fit the view width (minimum window 1100 × 680 with the sidebar open): step by
-## step the labels of "Player view", "Export" and "View" become icons, the name field narrows, then
-## the save state, zoom, snapping subdivision and map properties move into the "⋯" menu.
-## Public for tests. Returns the minimum width of the bar after fitting.
+## step the labels of "Player view", "Export", "View", the scene buttons and "Map settings" become icons, the name field
+## narrows, then the save state, the new-scene button and the map settings move into the "⋯" menu.
+## Public for tests. Returns the minimum width of the bar after fitting. Every control is optional (a subclass that
+## builds its own bar may lack them).
 func fit_topbar(avail: float = -1.0) -> float:
 	if _topbar == null:
 		return 0.0
@@ -374,41 +487,36 @@ func fit_topbar(avail: float = -1.0) -> float:
 	if panel != null:
 		extra = panel.get_combined_minimum_size().x - _topbar.get_combined_minimum_size().x
 	# full layout first, then collapse in steps while it is too wide
-	_preview_btn.text = tr("Player view")
-	_export_btn.text = tr("Export")
-	_overlay_menu.text = tr("View")
-	_name_edit.custom_minimum_size.x = UI.s(190)
-	_scene_lbl.clip_text = false   # the whole caption while it fits; the steps below shorten it
-	_scene_lbl.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
-	_scene_lbl.custom_minimum_size.x = 0.0
-	if _base_btn.visible:
-		_base_btn.text = tr("Edit the map itself")
-	_zoom_box.visible = true
-	_snap_opt.visible = true
-	_props_btn.visible = true
-	_save_lbl.visible = true
-	_more_btn.visible = false
+	_set_text(_preview_btn, tr("Player view"))
+	_set_text(_export_btn, tr("Export"))
+	_set_text(_overlay_menu, tr("View"))
+	_set_text(_props_btn, tr("Map settings …"))
+	_set_text(_new_scene_btn, tr("+ New scene with this map"))
+	_sync_scenes_button()
+	if _name_edit != null:
+		_name_edit.custom_minimum_size.x = UI.s(190)
+	_set_shown(_new_scene_btn, true)
+	_set_shown(_props_btn, true)
+	_set_shown(_save_lbl, true)
+	_set_shown(_more_btn, false)
 	var steps: Array[Callable] = [
-		func() -> void: _preview_btn.text = "",
-		func() -> void: _export_btn.text = "",
-		func() -> void: _overlay_menu.text = "",
+		func() -> void: _set_text(_preview_btn, ""),
+		func() -> void: _set_text(_export_btn, ""),
+		func() -> void: _set_text(_overlay_menu, ""),
+		func() -> void: _set_text(_new_scene_btn, tr("+ New scene")),
+		func() -> void: _set_text(_scenes_btn, tr("Scenes (%d)") % _scene_count),
 		func() -> void:
-			_name_edit.custom_minimum_size.x = UI.s(120)
-			_scene_lbl.clip_text = true
-			_scene_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-			_scene_lbl.custom_minimum_size.x = UI.s(180),
-		func() -> void: _base_btn.text = "",
+			if _name_edit != null:
+				_name_edit.custom_minimum_size.x = UI.s(120),
+		func() -> void: _set_text(_props_btn, ""),
 		func() -> void:
-			_save_lbl.visible = false
-			_more_btn.visible = true,
-		func() -> void: _zoom_box.visible = false,
-		func() -> void: _snap_opt.visible = false,
-		func() -> void: _props_btn.visible = false,
+			_set_shown(_save_lbl, false)
+			_set_shown(_more_btn, true),
+		func() -> void: _set_shown(_new_scene_btn, false),
+		func() -> void: _set_text(_scenes_btn, str(_scene_count)),
 		func() -> void:
-			_name_edit.custom_minimum_size.x = UI.s(80)
-			_scene_lbl.clip_text = true
-			_scene_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-			_scene_lbl.custom_minimum_size.x = UI.s(110),
+			if _name_edit != null:
+				_name_edit.custom_minimum_size.x = UI.s(80),
 	]
 	_sync_topbar_seps()
 	for st in steps:
@@ -417,6 +525,16 @@ func fit_topbar(avail: float = -1.0) -> float:
 		st.call()
 		_sync_topbar_seps()
 	return _topbar.get_combined_minimum_size().x + extra
+
+
+static func _set_text(b: Button, text: String) -> void:
+	if b != null:
+		b.text = text
+
+
+static func _set_shown(c: Control, on: bool) -> void:
+	if c != null:
+		c.visible = on
 
 
 func _fit_topbar() -> void:
@@ -440,24 +558,20 @@ func _sync_topbar_seps() -> void:
 func _fill_more_menu() -> void:
 	var pm := _more_btn.get_popup()
 	pm.clear()
-	if not _save_lbl.visible:
+	if _save_lbl != null and not _save_lbl.visible:
 		pm.add_item(_save_lbl.text, 0)
 		pm.set_item_disabled(pm.item_count - 1, true)
-	if not _zoom_box.visible:
+	pm.add_separator()
+	pm.add_icon_item(UI.icon("zoom-in", 16), tr("Zoom in (+)"), 10)
+	pm.add_icon_item(UI.icon("zoom-out", 16), tr("Zoom out (−)"), 11)
+	pm.add_icon_item(UI.icon("maximize", 16), tr("Fit map (⇧1)"), 12)
+	pm.add_item(tr("Zoom to 100 % (⇧0)"), 13)
+	if _props_btn != null and (not _props_btn.visible or _props_btn.text.is_empty()):
 		pm.add_separator()
-		pm.add_icon_item(UI.icon("zoom-in", 16), tr("Zoom in (+)"), 10)
-		pm.add_icon_item(UI.icon("zoom-out", 16), tr("Zoom out (−)"), 11)
-		pm.add_icon_item(UI.icon("maximize", 16), tr("Fit map (⇧1)"), 12)
-		pm.add_item(tr("Zoom to 100 % (⇧0)"), 13)
-	if not _snap_opt.visible:
-		pm.add_separator(tr("Grid subdivision used for snapping"))
-		var cur := str((doc.get("grid", {}) as Dictionary).get("snap", "half")) if not doc.is_empty() else "half"
-		for it: Array in [[tr("1 cell"), "full", 20], [tr("½ cell"), "half", 21], [tr("¼ cell"), "quarter", 22]]:
-			pm.add_radio_check_item(str(it[0]), int(it[2]))
-			pm.set_item_checked(pm.item_count - 1, cur == str(it[1]))
-	if not _props_btn.visible:
-		pm.add_separator()
-		pm.add_icon_item(UI.icon("sliders-horizontal", 16), tr("Map properties …"), 30)
+		pm.add_icon_item(UI.icon("sliders-horizontal", 16), tr("Map settings …"), 30)
+	if _new_scene_btn != null and not _new_scene_btn.visible:
+		pm.add_icon_item(UI.icon("plus", 16), tr("+ New scene with this map"), 31)
+		pm.set_item_disabled(pm.item_count - 1, edited_map_id().is_empty())
 
 
 func _on_more_item(id: int) -> void:
@@ -470,12 +584,10 @@ func _on_more_item(id: int) -> void:
 			view.fit()
 		13:
 			view.set_zoom(1.0, true)
-		20, 21, 22:
-			var v: String = ["full", "half", "quarter"][id - 20]
-			edit_section(tr("Change snapping"), "grid", func() -> void: doc["grid"]["snap"] = v)
-			_sync_topbar()
 		30:
 			show_map_properties()
+		31:
+			new_scene_dialog()
 
 
 func _on_export_item(i: int) -> void:
@@ -491,63 +603,58 @@ func _on_export_item(i: int) -> void:
 
 
 func tool_def(tid: String) -> Dictionary:
-	for def in TOOLS:
+	for def: Dictionary in tool_defs():
 		if def["id"] == tid:
 			return def
 	return {}
 
 
 func tool_group(tid: String) -> String:
-	for g in TOOL_GROUPS:
+	for g: Dictionary in tool_groups():
 		if (g["tools"] as Array).has(tid):
 			return str(g["id"])
 	return ""
 
 
-func _tool_button(tid: String, group: ButtonGroup) -> Button:
+## Shortcut hint of a tool ("" when it has no letter key).
+func tool_key_text(tid: String) -> String:
 	var def := tool_def(tid)
-	var b := UI.tool_button(def["icon"], ("%s (%s)" % [I18n.t(str(def["title"])), OS.get_keycode_string(def["key"])]) if int(def["key"]) != KEY_NONE else I18n.t(str(def["title"])), group)
-	b.pressed.connect(func() -> void: set_tool(tid))
-	_tool_buttons[tid] = b
-	return b
+	return OS.get_keycode_string(int(def["key"])) if not def.is_empty() and int(def.get("key", KEY_NONE)) != KEY_NONE else ""
 
 
-## Tool palette: the select tool, then one accordion section per category. Only the category of
-## the active tool is unfolded (animated), so the rail stays short.
+## Rail row of a tool: {id, label, tooltip, key, icon} (translated).
+func rail_def(tid: String) -> Dictionary:
+	var def := tool_def(tid)
+	var title := I18n.t(str(def.get("title", tid)))
+	var key := tool_key_text(tid)
+	return {"id": tid, "label": I18n.t(str(def.get("label", def.get("title", tid)))), "icon": str(def.get("icon", "circle")),
+		"key": key, "tooltip": ("%s (%s)" % [title, key]) if not key.is_empty() else title}
+
+
+## The tool rail (EdRail): the select tool, then one section per category. In the map editor only the section of the
+## active tool is unfolded (animated), so the rail stays short; a narrow window shows it as an icon strip.
 func _build_palette() -> Control:
-	var group := ButtonGroup.new()
-	var box := UI.vbox([_tool_button("select", group), UI.sep()], 2)
-	for g in TOOL_GROUPS:
-		var gid: String = g["id"]
-		var head := Button.new()
-		head.theme_type_variation = "Flat"
-		head.icon = UI.icon(str(g["icon"]), 18, AppTheme.MUTED)
-		head.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		head.focus_mode = Control.FOCUS_NONE
-		head.tooltip_text = I18n.t(str(g["title"]))
-		head.custom_minimum_size.y = UI.s(30)
-		head.pressed.connect(func() -> void: open_tool_group(gid))
-		_group_heads[gid] = head
-		var inner := UI.vbox([], 2)
-		for tid: String in g["tools"]:
-			inner.add_child(_tool_button(tid, group))
-		var well := PanelContainer.new()
-		well.add_theme_stylebox_override("panel", AppTheme.sb(Color(0, 0, 0, 0.22), 8, Color.TRANSPARENT, 0.0, 0, 3))
-		well.add_child(inner)
-		var fold := UI.collapsible(well, false)
-		_group_folds[gid] = fold
-		_group_last[gid] = str((g["tools"] as Array)[0])
-		box.add_child(head)
-		box.add_child(fold)
-	var sc := UI.scroll(box)
-	sc.size_flags_horizontal = Control.SIZE_FILL
-	sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
-	var p := UI.panel(sc, "Sidebar")
-	p.custom_minimum_size.x = UI.s(52)
-	return p
+	var groups: Array = []
+	for g: Dictionary in tool_groups():
+		var defs: Array = []
+		for tid: Variant in g["tools"]:
+			defs.append(rail_def(str(tid)))
+		groups.append({"id": str(g["id"]), "title": I18n.t(str(g["title"])), "icon": str(g.get("icon", "folder")), "tools": defs})
+		_group_last[str(g["id"])] = str((g["tools"] as Array)[0]) if not (g["tools"] as Array).is_empty() else ""
+	var top: Array = []
+	for tid: Variant in rail_top_tools():
+		top.append(rail_def(str(tid)))
+	_rail = EdRail.new().setup({"accordion": rail_accordion(), "top": top, "groups": groups, "footer": rail_footer()})
+	_rail.name = "ToolRail"
+	_rail.tool_picked.connect(func(tid: String) -> void: set_tool(tid))
+	_rail.group_opened.connect(open_tool_group)
+	_tool_buttons = _rail.buttons
+	_group_folds = _rail.folds
+	_group_heads = _rail.heads
+	return _rail
 
 
-## Unfold a palette category and activate the tool that was last used in it.
+## Unfold a rail category and activate the tool that was last used in it.
 func open_tool_group(gid: String) -> void:
 	if not _group_last.has(gid):
 		return
@@ -557,40 +664,124 @@ func open_tool_group(gid: String) -> void:
 
 
 func _sync_palette(gid: String) -> void:
-	for g in TOOL_GROUPS:
-		var k: String = g["id"]
-		var on := k == gid
-		(_group_folds[k] as Collapsible).expanded = on
-		(_group_heads[k] as Button).icon = UI.icon(str(g["icon"]), 18, AppTheme.ACCENT if on else AppTheme.MUTED)
+	if _rail != null:
+		_rail.open_group(gid)
 
 
-func _build_dock() -> AppTabPages:
+func _queue_rail_layout() -> void:
+	if _rail_queued:
+		return
+	_rail_queued = true
+	_sync_rail_layout.call_deferred()
+
+
+## Narrow window: the rail becomes an icon strip when the canvas would get less than RAIL_CANVAS_MIN px next to the
+## labelled rail and the dock. Public for tests: compact = the state to force (null = decide from `avail`, the width).
+func sync_rail_layout(avail: float = -1.0) -> bool:
+	if _rail == null:
+		return false
+	if avail < 0.0:
+		avail = size.x
+	var dock_w := _dock.size.x if _dock != null and _dock.size.x > 1.0 else float(UI.s(dock_default_width()))
+	_rail.set_compact(avail - dock_w - _rail.full_width() < UI.s(RAIL_CANVAS_MIN))
+	return _rail.is_compact()
+
+
+func _sync_rail_layout() -> void:
+	_rail_queued = false
+	if size.x > 1.0:
+		sync_rail_layout(size.x)
+
+
+## The quick bar on the canvas (QuickBar): grid / snap / animation are view settings ("editor_qb_*"), never document
+## edits; Select / Pan / Fit drive the view. null = none (subclasses).
+func _build_quickbar() -> QuickBar:
+	var qb := QuickBar.new().setup({
+		"grid": func(on: bool) -> void: set_view_grid(on),
+		"snap": func(on: bool) -> void: set_snap(on),
+		"anim": func(on: bool) -> void: set_animations(on),
+		"select": func() -> void: quick_select(),
+		"pan": func() -> void: set_pan_mode(true),
+		"fit": func() -> void: view.fit(),
+	})
+	view_grid = bool(App.get_setting(quickbar_prefix() + "grid", true))
+	snap_on = bool(App.get_setting(quickbar_prefix() + "snap", true))
+	anim_on = bool(App.get_setting(quickbar_prefix() + "anim", true))
+	view.set_grid_override({} if view_grid else {"visible": false})
+	view.set_animations_enabled(anim_on)
+	qb.set_state({"grid": view_grid, "snap": snap_on, "anim": anim_on, "mode": "select"})
+	return qb
+
+
+## The "Map settings" window (EdMapSettings) with the map's properties (EdMapPanel). Built hidden; show_map_properties()
+## opens it.
+func _build_map_settings() -> EdMapSettings:
+	var w := EdMapSettings.new()
+	w.name = "MapSettings"
+	add_child(w)
+	w.setup(self)
+	map_panel = w.panel
+	return w
+
+
+## The right panel (map editor: tabs Properties · Layers · Assets). Subclasses may return any Control.
+func _build_dock() -> Control:
 	var tabs := AppTabPages.new()
 	tabs.fixed_width = true
 	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_opt_title = UI.h3("")
-	_opt_box = UI.vbox([], 8)
-	_opt_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_opt_fold = UI.collapsible(_opt_box, true)
-	_opt_fold.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var opt := UI.scroll(UI.margin(UI.vbox([_opt_title, _opt_fold], 10), 12))
-	opt.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	opt.name = "tool"
-	tabs.add_page("tool", tr("Tool"), "wrench", opt)
-	_inspector = EdInspector.new()
-	_inspector.name = "inspector"
-	_inspector.setup(self)
-	tabs.add_page("inspector", tr("Inspector"), "sliders-horizontal", _inspector)
+	tabs.add_page("props", tr("Properties"), "sliders-horizontal", _build_props_page())
 	_layers = EdLayers.new()
 	_layers.name = "layers"
 	_layers.setup(self)
 	tabs.add_page("layers", tr("Layers"), "layers", _layers)
 	tabs.add_page("assets", tr("Assets"), "package", _build_assets())
-	map_panel = EdMapPanel.new()
-	map_panel.name = "map"
-	map_panel.setup(self)
-	tabs.add_page("map", tr("Map"), "map", map_panel)
 	return tabs
+
+
+## Dock tab "Properties": the options of the active tool on top, the inspector of the selection below, and a pointer to
+## the map settings window at the bottom — one scroll.
+func _build_props_page() -> Control:
+	_opt_title = UI.h3("")
+	_opt_title.name = "ToolTitle"
+	_opt_title.clip_text = true
+	_opt_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_opt_box = UI.vbox([], 8)
+	_opt_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_opt_fold = UI.collapsible(_opt_box, true)
+	_opt_fold.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var tool_part := UI.margin(UI.vbox([_opt_title, _opt_fold], 10), 12)
+	tool_part.name = "tool"
+	_inspector = EdInspector.new()
+	_inspector.name = "inspector"
+	_inspector.setup(self)
+	_inspector.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED   # the page scrolls as a whole
+	var note := UI.muted(tr("Map image, grid and trace image are set in the map settings."), true)
+	note.theme_type_variation = "Small"
+	var foot := UI.panel(UI.margin(UI.vbox([note, UI.button(tr("Map settings …"), "sliders-horizontal", func() -> void: show_map_properties(), "", "")], 6), 8), "Inset")
+	foot.name = "MapSettingsHint"
+	var col := UI.vbox([tool_part, UI.sep(), _inspector, UI.margin(foot, 12, 12, 8)], 4)
+	_props_scroll = UI.scroll(col)
+	_props_scroll.name = "props"
+	return _props_scroll
+
+
+## The chips of the Assets tab (P8): without tokens (the map editor) there is no "Tokens" chip and "All" leaves the
+## creatures out — the map editor would only refuse them. Token PICTURES stay reachable through "All" (they become
+## pictures on the Characters layer). The scene editor keeps every chip.
+func asset_tabs() -> Array:
+	if allows_tokens():
+		return ASSET_TABS
+	var out: Array = []
+	for t: Array in ASSET_TABS:
+		if str(t[0]) == "Tokens":
+			continue
+		if str(t[0]) == "All":
+			var f: Dictionary = (t[1] as Dictionary).duplicate(true)
+			f["kind"] = (f["kind"] as Array).filter(func(k: String) -> bool: return k != "creature")
+			out.append([t[0], f])
+			continue
+		out.append(t)
+	return out
 
 
 func _build_assets() -> Control:
@@ -599,18 +790,20 @@ func _build_assets() -> Control:
 	_assets.show_import = false       # the browser toolbar must fit the narrow dock
 	_assets.show_tags = false
 	_assets.show_view_toggle = false   # the dock shows the grid only: the toolbar fits the narrowest panel (300 px)
-	_assets.filter = ASSET_TABS[0][1]
+	var asset_tabs := asset_tabs()
+	_assets.filter = asset_tabs[0][1]
 	_assets.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_assets.item_selected.connect(func(item: Dictionary) -> void: use_asset(item))
 	_assets.item_activated.connect(func(item: Dictionary) -> void: use_asset(item, true))
 	var filters := LibFilterRow.new()
-	filters.setup(_assets, ASSET_TABS[0][1], {"tags": true})
+	filters.setup(_assets, asset_tabs[0][1], {"tags": true})
 	var group := ButtonGroup.new()
 	var chips := UI.flow([], 4)
-	for i in ASSET_TABS.size():
-		var c := UI.chip(tr(str(ASSET_TABS[i][0])), i == 0)
+	for i in asset_tabs.size():
+		var c := UI.chip(tr(str(asset_tabs[i][0])), i == 0)
+		c.name = "AssetTab_%s" % str(asset_tabs[i][0]).replace(" ", "")
 		c.button_group = group
-		var f: Dictionary = ASSET_TABS[i][1]
+		var f: Dictionary = asset_tabs[i][1]
 		c.pressed.connect(func() -> void: filters.set_base(f))
 		chips.add_child(c)
 	var hint := UI.muted(tr("Click an asset to use it with the matching tool, or drag it straight onto the map."), true)
@@ -644,8 +837,11 @@ func _build_statusbar() -> Control:
 ## View contract: {map_id} | {new = true} | {} (keep the open map or show the start screen).
 func open(args: Dictionary) -> void:
 	var id := str(args.get("map_id", ""))
-	_check_map_exists()
 	var sid := str(args.get("scene_id", ""))
+	if not sid.is_empty() and not scene_shell():
+		App.navigate(SCENE_EDITOR_VIEW, args)   # the map editor edits map files only (package P3)
+		return
+	_check_map_exists()
 	if not sid.is_empty():
 		if sid != scene.scene_id() or not _editor.visible:
 			open_scene(sid)
@@ -658,7 +854,7 @@ func open(args: Dictionary) -> void:
 	elif bool(args.get("new", false)):
 		create_map(tr("New map"), 30, 20, 100.0)
 	elif not has_map():
-		_start.refresh()
+		_refresh_start()
 	if has_map():
 		view.grab_focus.call_deferred()
 	# fitlibrary (wave 11, M1): library "Align map …" on a map item → the alignment tool on its background
@@ -710,6 +906,9 @@ func has_map() -> bool:
 ## file (or reuses the one that wraps the picture, N7 — a dialog may ask; the scene opens afterwards). Returns false
 ## when the scene cannot be opened (a toast says why) or a dialog is pending.
 func open_scene(sid: String) -> bool:
+	if not scene_shell():
+		EdScenes.open_scene(sid)   # package P3: scenes open in the scene editor view
+		return false
 	var p := scene.prepare(sid, func() -> void: open_scene(sid))
 	if bool(p.get("pending", false)):
 		return false
@@ -767,18 +966,11 @@ func _show_orphans(list: Array) -> void:
 				_orphan_banner.visible = false)
 
 
-## Top bar of scene mode: the caption replaces the map name; "Edit the map itself (affects N scenes)".
+## After a map / scene was opened or closed: the scenes-of-this-map count, the canvas hint, the top bar fit. The scene
+## editor extends it with its own top bar.
 func _sync_scene_ui() -> void:
-	if _scene_lbl == null:
-		return
-	var on := scene.active()
-	_name_edit.visible = not on
-	_scene_lbl.visible = on
-	_base_btn.visible = on
-	if on:
-		_scene_lbl.text = scene.caption()
-		_scene_lbl.tooltip_text = tr("Scene mode: changes are saved in the scene, the map file stays unchanged.")
-		_base_btn.tooltip_text = scene.edit_base_label() + "\n" + tr("Switch to the map file itself – its changes reach every scene that uses it")
+	_count_scenes()
+	_sync_scene_hint()
 	_queue_fit_topbar()
 
 
@@ -826,11 +1018,13 @@ func load_doc(d: Dictionary, id: String = "") -> void:
 	current_layer = "objects"
 	if not layers.any(func(l: Variant) -> bool: return l is Dictionary and str(l.get("id", "")) == "objects") and not layers.is_empty():
 		current_layer = str(layers[mini(1, layers.size() - 1)].get("id", ""))
-	_start.visible = false
+	if _start != null:
+		_start.visible = false
 	_editor.visible = true
 	view.set_map(doc)
 	hist.reset(doc, view)
-	_name_edit.text = str(doc.get("name", ""))
+	if _name_edit != null:
+		_name_edit.text = str(doc.get("name", ""))
 	_sync_topbar()
 	_update_save_label()
 	_banner.visible = false
@@ -841,6 +1035,7 @@ func load_doc(d: Dictionary, id: String = "") -> void:
 	_apply_fog_visibility()
 	redraw()
 	_fit_after_layout()
+	_sync_scene_hint()
 
 
 ## The editor was hidden while the start screen was shown, so the MapView only gets its real
@@ -898,10 +1093,13 @@ func close_map() -> void:
 	sel.clear()
 	_sel_keys.clear()
 	if view.is_player_preview():
-		_preview_btn.button_pressed = false
+		set_player_preview(false)
+	if _map_settings != null:
+		_map_settings.hide()
 	_editor.visible = false
-	_start.visible = true
-	_start.refresh()
+	if _start != null:
+		_start.visible = true
+	_refresh_start()
 
 
 func _finish_current() -> void:
@@ -1019,6 +1217,8 @@ func _save_scene(quiet: bool) -> void:
 ## overlay-fix: a scene open in the scene editor was moved to another session (its folder follows: EdScene.sync_dir)
 ## or deleted (with its session / campaign) — the editor leaves scene mode then instead of writing a ghost folder.
 func _on_campaigns_changed(kind: String, _id: String) -> void:
+	if kind in ["scene", "session", "campaign"] and not doc.is_empty():
+		_queue_scene_count()
 	if scene == null or not scene.active() or not kind in ["scene", "session", "campaign"]:
 		return
 	if not scene.sync_dir():
@@ -1113,7 +1313,7 @@ func _update_save_label() -> void:
 
 
 func _commit_name() -> void:
-	if doc.is_empty() or scene.active():
+	if doc.is_empty() or scene.active() or _name_edit == null:
 		return
 	var t := _name_edit.text.strip_edges()
 	if t.is_empty():
@@ -1125,6 +1325,8 @@ func _commit_name() -> void:
 
 func _on_visibility_changed() -> void:
 	if not is_visible_in_tree():
+		if _map_settings != null:
+			_map_settings.hide()   # the non-modal window belongs to this view
 		if not doc.is_empty():
 			if tool != null:
 				tool.cancel()
@@ -1133,7 +1335,7 @@ func _on_visibility_changed() -> void:
 			view.clear_listener()
 			view.audio_active = false
 	elif not _check_map_exists() and not has_map():
-		_start.refresh()
+		_refresh_start()
 
 
 func _notification(what: int) -> void:
@@ -1223,8 +1425,7 @@ func _write_fog_png() -> void:
 ## the editor shows the start screen of the new workspace — nothing is copied into the new one.
 func _on_workspace_changed() -> void:
 	if doc.is_empty():
-		if is_instance_valid(_start):
-			_start.refresh()
+		_refresh_start()
 		return
 	if tool != null:
 		tool.cancel()
@@ -1289,22 +1490,121 @@ func _on_library_changed() -> void:
 	if not is_visible_in_tree():
 		return
 	if not has_map():
-		_start.refresh()
+		_refresh_start()
 		return
+
+# ================================================================ scenes with this map (scene-editor package P1)
+
+## Count the scenes that use the open map again and show it on the top bar button.
+func _count_scenes() -> void:
+	_scene_count_queued = false
+	_scene_count = scene_list.list().size() if scene_list != null and not doc.is_empty() else 0
+	_sync_scenes_button()
+
+
+func _queue_scene_count() -> void:
+	if _scene_count_queued:
+		return
+	_scene_count_queued = true
+	_count_scenes.call_deferred()
+
+
+## Number of scenes that use the open map (as last counted).
+func scene_count() -> int:
+	return _scene_count
+
+
+func _sync_scenes_button() -> void:
+	var none := edited_map_id().is_empty()
+	if _scenes_btn != null:
+		_scenes_btn.text = tr("Scenes with this map (%d)") % _scene_count
+		_scenes_btn.disabled = none
+	if _new_scene_btn != null:
+		_new_scene_btn.disabled = none
+
+
+func _fill_scenes_menu() -> void:
+	var pm := _scenes_btn.get_popup()
+	pm.clear()
+	var rows := scene_list.entries()
+	_scene_count = rows.size()
+	if rows.is_empty():
+		pm.add_item(tr("No scene uses this map yet."), -1)
+		pm.set_item_disabled(pm.item_count - 1, true)
+	for i in rows.size():
+		var r: Dictionary = rows[i]
+		pm.add_icon_item(UI.icon("film", 16), "%s   ·   %s" % [str(r["title"]), str(r["meta"])], i)
+		pm.set_item_metadata(pm.item_count - 1, str(r["id"]))
+		pm.set_item_tooltip(pm.item_count - 1, tr("Open in the scene editor"))
+	pm.add_separator()
+	pm.add_icon_item(UI.icon("plus", 16), tr("+ New scene with this map"), 1000)
+
+
+func _on_scenes_item(id: int) -> void:
+	if id == 1000:
+		new_scene_dialog()
+		return
+	var pm := _scenes_btn.get_popup()
+	var idx := pm.get_item_index(id)
+	if idx >= 0:
+		open_in_scene_editor(str(pm.get_item_metadata(idx)))
+
+
+## Pops up the "Scenes with this map" menu under its button.
+func show_scenes_menu() -> void:
+	if _scenes_btn == null or App.is_headless() or not _scenes_btn.is_visible_in_tree():
+		return
+	_scenes_btn.show_popup()
+
+
+## Opens a scene in the scene editor (the map is saved when the view hides).
+func open_in_scene_editor(scene_id: String) -> void:
+	EdScenes.open_scene(scene_id)
+
+
+## Rail footer "Set up a scene …".
+func setup_scene() -> void:
+	if scene_list != null:
+		scene_list.setup()
+
+
+## "+ New scene with this map": asks campaign / session / title, creates the scene and opens it in the scene editor.
+func new_scene_dialog() -> AcceptDialog:
+	return scene_list.dialog() if scene_list != null else null
+
+
+## Creates a scene (campaign, session or EdScenes.NEW_SESSION, title) that uses the open map. {} on failure.
+func create_scene_with_map(campaign_id: String, session_id: String, title: String) -> Dictionary:
+	return scene_list.create(campaign_id, session_id, title) if scene_list != null else {}
+
+
+## The canvas hint for a map that still holds tokens / areas (they belong in a scene).
+func _sync_scene_hint() -> void:
+	if scene_list != null:
+		scene_list.sync_hint(_banner != null and _banner.visible)
 
 # ================================================================ tools
 
 func set_tool(tid: String) -> void:
 	if not tools.has(tid) or doc.is_empty():
 		return
+	if view != null and view.pan_mode:
+		view.set_pan_mode(false)   # choosing a tool (also the active one) ends the quick bar's pan mode
+		_sync_quickbar()
+		refresh_hint()
 	if tool != null and tool.id == tid:
 		return
 	if tool != null:
 		tool.deactivate()
 	end_move(false)
 	tool = tools[tid]
-	for k: String in _tool_buttons:
-		(_tool_buttons[k] as Button).set_pressed_no_signal(k == tid)
+	if tid == "grid":
+		reveal_view_grid()
+	if _rail != null:
+		_rail.set_active(tid)
+	else:
+		for k: String in _tool_buttons:
+			(_tool_buttons[k] as Button).set_pressed_no_signal(k == tid)
 	var gid := tool_group(tid)
 	if not gid.is_empty():
 		_group_last[gid] = tid
@@ -1313,6 +1613,7 @@ func set_tool(tid: String) -> void:
 	rebuild_options()
 	_apply_fog_visibility()
 	refresh_hint()
+	_sync_quickbar()
 	redraw()
 	tool_changed.emit(tid)
 
@@ -1326,29 +1627,79 @@ func rebuild_options() -> void:
 	if tool == null or _opt_box == null:
 		return
 	UI.clear(_opt_box)
-	for def in TOOLS:
-		if def["id"] == tool.id:
-			_opt_title.text = ("%s  ·  %s" % [I18n.t(str(def["title"])), OS.get_keycode_string(def["key"])]) if int(def["key"]) != KEY_NONE else I18n.t(str(def["title"]))
+	if _opt_title != null:
+		var def := tool_def(tool.id)
+		var key := tool_key_text(tool.id)
+		var title := I18n.t(str(def.get("title", tool.id)))
+		_opt_title.text = tr("Tool: %s") % (("%s  ·  %s" % [title, key]) if not key.is_empty() else title)
 	tool.build_options(_opt_box)
 	EdOps.wrap_checks(_opt_box)
-	if _opt_tool != tool.id:
+	if _opt_box.get_child_count() == 0:
+		var none := UI.muted(tr("This tool has no further settings here."), true)
+		none.theme_type_variation = "Small"
+		_opt_box.add_child(none)
+	if _opt_tool != tool.id and _opt_fold != null:
 		# another tool: its options unfold smoothly instead of popping in
 		_opt_tool = tool.id
 		_opt_fold.set_expanded(false, false)
 		_opt_fold.expanded = true
 
 
-## Tab ids: "tool" | "inspector" | "layers" | "assets" | "map".
+## Dock tabs: "props" (Properties: tool options + inspector) | "layers" | "assets". The former tab ids keep working:
+## "tool" = the top of Properties, "inspector" = its inspector part, "map" = the map settings window.
 func show_dock_tab(tab_name: String) -> void:
-	_dock.select(tab_name)
+	match tab_name:
+		"map":
+			show_map_properties()
+			return
+		"tool", "inspector":
+			if _dock is AppTabPages:
+				(_dock as AppTabPages).select("props")
+			_scroll_props(tab_name == "inspector")
+			return
+	if _dock is AppTabPages:
+		(_dock as AppTabPages).select(tab_name)
 
 
-## Show the "Map" tab (map properties), optionally opening one of its sections
-## ("general" | "background" | "grid" | "tv" | "sounds").
+## The dock tab that is shown ("props" | "layers" | "assets"; "" without a dock).
+func dock_tab() -> String:
+	return (_dock as AppTabPages).current_key() if _dock is AppTabPages else ""
+
+
+func _scroll_props(to_inspector: bool) -> void:
+	if _props_scroll == null:
+		return
+	_props_scroll_req += 1
+	if not to_inspector:
+		_props_scroll.scroll_vertical = 0
+	elif _inspector != null and is_inside_tree():
+		_scroll_to_inspector(_props_scroll_req)
+
+
+## P8: the inspector's TOP comes into view (ensure_control_visible would align the bottom of an inspector taller than
+## the dock, hiding its title and first fields). Waits for the layout of a freshly rebuilt inspector first.
+func _scroll_to_inspector(req: int) -> void:
+	for i in 2:
+		await get_tree().process_frame
+		if req != _props_scroll_req or not is_instance_valid(_inspector) or not is_instance_valid(_props_scroll) or not is_inside_tree():
+			return
+	var top := int(_inspector.position.y)
+	var page := int(_props_scroll.size.y)
+	var cur := _props_scroll.scroll_vertical
+	if top < cur or top + mini(int(_inspector.size.y), page) > cur + page:
+		_props_scroll.scroll_vertical = top
+
+
+## Open the "Map settings" window (EdMapSettings), optionally at one of its sections
+## ("background" | "grid" | "trace" | "size" | "tv" | "sounds"; the former "general" = "size").
 func show_map_properties(section: String = "") -> void:
-	show_dock_tab("map")
-	if not section.is_empty() and map_panel != null:
-		map_panel.reveal.call_deferred(section)
+	if _map_settings != null and not doc.is_empty():
+		_map_settings.open_section(section)
+
+
+## The map settings window (null in shells without one).
+func map_settings() -> EdMapSettings:
+	return _map_settings
 
 
 func focus_inspector() -> void:
@@ -1359,13 +1710,16 @@ func refresh_hint() -> void:
 	if _status_hint == null:
 		return
 	var h := tool.hint() if tool != null else ""
-	if not snap_on and not h.is_empty():
+	if is_pan_mode():
+		h = tr("Pan: drag the map · choose a tool or Select (V) to work again")
+	elif not snap_on and not h.is_empty():
 		h += tr("  ·  snapping off")
 	_status_hint.text = h
 
 
 func set_job_text(text: String) -> void:
-	_status_job.text = text
+	if _status_job != null:
+		_status_job.text = text
 
 # ================================================================ selection
 
@@ -1632,7 +1986,8 @@ func notify_section(key: String) -> void:
 		"cave":
 			view.update_cave()
 		"name":
-			_name_edit.text = str(doc.get("name", ""))
+			if _name_edit != null:
+				_name_edit.text = str(doc.get("name", ""))
 
 
 ## Add items inside the open transaction (or its own): list = [{kind, item}].
@@ -1800,6 +2155,7 @@ func paste(at: Variant = null, shift: bool = false) -> void:
 	var list: Array = []
 	var id_map := {}
 	var skipped := 0
+	var refused := 0
 	var k := view.get_cell_px() / maxf(1.0, MapClipboard.cell_px())
 	var a := MapClipboard.anchor(src) if not from_editor else EdOps.items_bounds(src).get_center()
 	var delta := snap(target, {}) - snap(a, {})
@@ -1819,6 +2175,16 @@ func paste(at: Variant = null, shift: bool = false) -> void:
 			Model.fill(o, Model.map_object(str(o.get("asset_id", ""))))
 			kind = "object"
 			item = o
+		elif kind == "token" and not allows_tokens():
+			# F1: the map editor takes no tokens — one with a picture comes in as that picture on Characters
+			if str(item.get("asset_id", "")).is_empty():
+				refused += 1
+				continue
+			converted = true
+			var tid := str(item.get("id", ""))
+			item = assets.object_from_token(item, "character")
+			item["id"] = tid   # links of other copied parts to it are remapped below
+			kind = "object"
 		elif kind == "token":
 			item.erase("play_added")
 			item.erase("scene_item")
@@ -1839,6 +2205,7 @@ func paste(at: Variant = null, shift: bool = false) -> void:
 		# players in its scene, stays hidden from the players by itself
 		MapClipboard.apply_gm(kind, c, converted or str(c.get("layer", "")) != old_layer, not from_editor)
 		list.append({"kind": kind, "item": c})
+	tell_tokens_refused(refused)
 	if list.is_empty():
 		return
 	_regroup(list)
@@ -1859,7 +2226,7 @@ func _pasted_png(path: String, at: Vector2, shift: bool, win: Vector2) -> void:
 	if path.is_empty():
 		App.toast(tr("The picture on the clipboard could not be saved."), "error")
 		return
-	LibDrop.choose(self, win, "editor", {"shift": shift, "ask_char": true}, func(frame: String, char_mode: String) -> void:
+	LibDrop.choose(self, win, "editor", {"shift": shift, "ask_char": allows_tokens()}, func(frame: String, char_mode: String) -> void:
 		import_files(PackedStringArray([path]), func(_ids: Array) -> void:
 			place_import_rows(import_result(), [{"path": path, "frame": frame}], at, char_mode), {"defaults": {"frame": frame}}))
 
@@ -2182,16 +2549,16 @@ func redo() -> void:
 func _on_hist_changed() -> void:
 	if doc.is_empty():
 		return
-	_undo_btn.disabled = not hist.can_undo()
-	_redo_btn.disabled = not hist.can_redo()
-	_undo_btn.tooltip_text = (tr("Undo (⌘Z): %s") % hist.undo_name()) if hist.can_undo() else tr("Undo (⌘Z)")
+	_on_hist_changed_buttons()
+	if _undo_btn != null:
+		_undo_btn.tooltip_text = (tr("Undo (⌘Z): %s") % hist.undo_name()) if hist.can_undo() else tr("Undo (⌘Z)")
 	if hist.can_undo() or hist.can_redo():
 		mark_dirty()
 	_queue_refresh()
 
 
 func _on_hist_applied(kinds: Dictionary) -> void:
-	if kinds.has("section:name"):
+	if kinds.has("section:name") and _name_edit != null:
 		_name_edit.text = str(doc.get("name", ""))
 	if kinds.has("section:fog"):
 		_apply_fog_visibility()
@@ -2218,49 +2585,119 @@ func _emit_refresh() -> void:
 	doc_changed.emit()
 	if tool != null:
 		tool.on_doc_changed()
+	_sync_scene_hint()
 
 # ================================================================ view toggles
 
 func _sync_topbar() -> void:
-	var g: Dictionary = doc.get("grid", {})
-	_grid_btn.set_pressed_no_signal(bool(g.get("visible", true)))
-	UI.option_select(_snap_opt, str(g.get("snap", "half")) if str(g.get("snap", "half")) != "none" else "half")
-	_snap_btn.set_pressed_no_signal(snap_on)
+	_sync_quickbar()
 	_on_view_changed()
 	_on_hist_changed_buttons()
 
 
 func _on_hist_changed_buttons() -> void:
-	_undo_btn.disabled = not hist.can_undo()
-	_redo_btn.disabled = not hist.can_redo()
+	if _undo_btn != null:
+		_undo_btn.disabled = not hist.can_undo()
+	if _redo_btn != null:
+		_redo_btn.disabled = not hist.can_redo()
 
 
+## The map's OWN "show grid" (document data, the Raster section of the map settings; Play and the TV follow it). One
+## undo step. The editor's view grid is set_view_grid().
 func set_grid_visible(on: bool) -> void:
+	if on:
+		reveal_view_grid()   # P8: ticking "Show grid" must show something here as well
 	if doc.is_empty() or bool(doc["grid"].get("visible", true)) == on:
 		return
 	edit_section(tr("Show / hide grid"), "grid", func() -> void: doc["grid"]["visible"] = on)
-	_grid_btn.set_pressed_no_signal(on)
 
 
+## P8: working ON the grid (the grid tool, the Grid section's fields, ticking the map's "Show grid") turns the quick bar's
+## view grid back on — with it off the canvas would show nothing of the change.
+func reveal_view_grid() -> void:
+	if not view_grid:
+		set_view_grid(true)
+
+
+## Quick bar "Grid" (⇧G): VIEW-only. On = the grid as the map shows it, off = no grid in this editor. Never written into
+## the document; remembered in the setting "<prefix>grid".
+func set_view_grid(on: bool) -> void:
+	view_grid = on
+	if view != null:
+		view.set_grid_override({} if on else {"visible": false})
+	App.set_setting(quickbar_prefix() + "grid", on)
+	_sync_quickbar()
+
+
+## Quick bar "Snap" (⇧S): view variable (remembered in "<prefix>snap"); ⇧ held while dragging bypasses it.
 func set_snap(on: bool) -> void:
 	snap_on = on
-	_snap_btn.set_pressed_no_signal(on)
+	if bool(App.get_setting(quickbar_prefix() + "snap", true)) != on:
+		App.set_setting(quickbar_prefix() + "snap", on)
+	_sync_quickbar()
 	refresh_hint()
+
+
+## Quick bar "Animation": VIEW-only (MapView.set_animations_enabled), remembered in "<prefix>anim".
+func set_animations(on: bool) -> void:
+	anim_on = on
+	if view != null:
+		view.set_animations_enabled(on)
+	App.set_setting(quickbar_prefix() + "anim", on)
+	_sync_quickbar()
+
+
+## Quick bar "Pan": a plain left drag pans the map (the active tool gets no presses) until a tool is chosen.
+func set_pan_mode(on: bool) -> void:
+	if view == null:
+		return
+	if on and tool != null:
+		tool.cancel()
+	view.set_pan_mode(on)
+	_sync_quickbar()
+	refresh_hint()
+
+
+func is_pan_mode() -> bool:
+	return view != null and view.pan_mode
+
+
+## Quick bar "Select": the select tool (pan mode off).
+func quick_select() -> void:
+	set_pan_mode(false)
+	set_tool("select")
+	_sync_quickbar()
+
+
+func _sync_quickbar() -> void:
+	if _quickbar == null:
+		return
+	var mode := "pan" if is_pan_mode() else ("select" if tool != null and tool.id == "select" else "")
+	_quickbar.set_state({"grid": view_grid, "snap": snap_on, "anim": anim_on, "mode": mode})
+
+
+## The quick bar (null in shells without one).
+func quick_bar() -> QuickBar:
+	return _quickbar
 
 
 func set_player_preview(on: bool) -> void:
 	if on and fit != null and fit.running():
 		fit.done()   # wave 11 (fiteditor): the player view never shows the alignment tool — it ends (kept) first
 	view.set_player_preview(on)
-	_preview_btn.set_pressed_no_signal(on)
+	if _preview_btn != null:
+		_preview_btn.set_pressed_no_signal(on)
 	_apply_fog_visibility()
 	_banner_lbl.text = tr("Player view – this is how the players see the map. GM elements are hidden.")
 	_banner.visible = on or _orphaned
 	if not on and _orphaned:
 		_banner_lbl.text = tr("This map was deleted from the library. Saving (⌘S) creates it again.")
+	_sync_scene_hint()
 
 
 func _on_overlay_item(i: int) -> void:
+	if _overlay_menu == null:
+		return
 	var pm := _overlay_menu.get_popup()
 	var on := not pm.is_item_checked(i)
 	pm.set_item_checked(i, on)
@@ -2298,12 +2735,11 @@ func _apply_fog_visibility() -> void:
 
 
 func _on_view_changed() -> void:
-	if _zoom_btn != null:
-		_zoom_btn.text = "%d %%" % roundi(view.get_zoom() * 100.0)
 	# select tool (box selection): pan / zoom gestures send no motion, so a running box follows the
 	# cursor's new map position here
 	if tool != null and tool.has_method("on_view_changed"):
 		tool.call("on_view_changed", view.screen_to_map(view.get_local_mouse_position()))
+	_update_status_pos()   # the zoom shown in the status bar
 	redraw()
 
 
@@ -2385,6 +2821,8 @@ func _flush_motion() -> void:
 
 
 func _update_status_pos() -> void:
+	if _status_pos == null or doc.is_empty():
+		return
 	var g: Dictionary = doc["grid"]
 	var c := MapGeo.cell_of(mouse_map, g)
 	_status_pos.text = tr("Cell %d, %d   ·   %d, %d px   ·   %d %%") % [c.x, c.y, roundi(mouse_map.x), roundi(mouse_map.y), roundi(view.get_zoom() * 100.0)]
@@ -2435,6 +2873,9 @@ func handle_key(k: InputEventKey) -> bool:
 	var cmd: bool = m["cmd"]
 	var shift: bool = m["shift"]
 	var code := k.keycode
+	if code == KEY_ESCAPE and is_pan_mode():
+		set_pan_mode(false)   # Esc ends the quick bar's pan mode first
+		return true
 	if code == KEY_ESCAPE:
 		if tool.cancel():
 			redraw()
@@ -2538,7 +2979,7 @@ func handle_key(k: InputEventKey) -> bool:
 				view.set_zoom(1.0, true)
 				return true
 			KEY_G:
-				set_grid_visible(not bool(doc["grid"].get("visible", true)))
+				set_view_grid(not view_grid)   # scene-editor package P1: the VIEW grid (quick bar), never the document
 				return true
 			KEY_S:
 				set_snap(not snap_on)
@@ -2549,9 +2990,9 @@ func handle_key(k: InputEventKey) -> bool:
 		return false
 	if k.echo:
 		return false
-	for def in TOOLS:
-		if def["key"] == code and code != KEY_NONE:
-			set_tool(def["id"])
+	for def: Dictionary in tool_defs():
+		if int(def["key"]) == code and code != KEY_NONE:
+			set_tool(str(def["id"]))
 			return true
 	return false
 
@@ -2680,7 +3121,7 @@ func context_entries(p: Vector2) -> Array[Dictionary]:
 			"call": func() -> void: begin_align("image", pic), "disabled": not can})
 		out.append({"sep": true})
 	out.append({"text": tr("Fit map"), "icon": "maximize", "call": func() -> void: view.fit()})
-	out.append({"text": tr("Map properties …"), "icon": "sliders-horizontal", "call": func() -> void: show_map_properties()})
+	out.append({"text": tr("Map settings …"), "icon": "sliders-horizontal", "call": func() -> void: show_map_properties()})
 	out.append({"sep": true})
 	out.append({"text": tr("Add level above"), "icon": "layers", "call": func() -> void: levels.add_level("", true)})
 	return out
@@ -2930,6 +3371,12 @@ func use_asset(item: Dictionary, activate: bool = false) -> void:
 		redraw()
 		return
 	var tid := tool_for_item(item)
+	if tid == "token" and not allows_tokens():
+		# F1: a token picture is stamped as an object here; a creature belongs to a scene
+		if not EdAssets.is_picture(item):
+			tell_tokens_refused(1)
+			return
+		tid = "object"
 	if tid.is_empty():
 		return
 	if tid == "image" and not activate:
@@ -2966,7 +3413,7 @@ func ask_drop_layer(ids: Array, p: Vector2, window_pos: Vector2, shift: bool) ->
 	if pics.is_empty():
 		place_assets(ids, p)
 		return null
-	return LibDrop.choose(self, window_pos, "editor", {"shift": shift, "ask_char": LibDrop.has_images(pics)}, func(frame: String, char_mode: String) -> void:
+	return LibDrop.choose(self, window_pos, "editor", {"shift": shift, "ask_char": allows_tokens() and LibDrop.has_images(pics)}, func(frame: String, char_mode: String) -> void:
 		place_assets(ids, p, frame, char_mode)
 		view.grab_focus())
 
@@ -2981,9 +3428,17 @@ func place_assets(ids: Array, p: Vector2, frame: String = "", char_mode: String 
 	var step := Vector2(view.get_cell_px(), 0)
 	var n := 0
 	var placed: Array = []
+	var pictures: Array = []   # F1: token pictures in the map editor → pictures on the Characters layer
+	var refused := 0
 	for id: Variant in ids:
 		var item := Library.get_item(str(id))
 		var tid := tool_for_item(item)
+		if tid == "token" and not allows_tokens():
+			if EdAssets.is_picture(item):
+				pictures.append(str(id))
+			else:
+				refused += 1
+			continue
 		if tid.is_empty():
 			if str(item.get("kind", "")) == "map":
 				App.toast(tr("Maps cannot be placed inside other maps."), "warning")
@@ -2997,6 +3452,9 @@ func place_assets(ids: Array, p: Vector2, frame: String = "", char_mode: String 
 		if not new_id.is_empty():
 			placed.append({"kind": tid, "id": new_id})
 			n += 1
+	if not pictures.is_empty():
+		placed.append_array(assets.place(pictures, p + step * n, "character", LibDrop.CHAR_PICTURE))
+	tell_tokens_refused(refused)
 	if ids.size() == 1 and tool != null:
 		rebuild_options()
 	if placed.size() > 1:
@@ -3020,8 +3478,10 @@ func handle_files_dropped(files: PackedStringArray) -> bool:
 		return true
 	if usable.is_empty():
 		return false
-	# wave 7: dropped onto the "Map" tab → background image / map sounds
-	if has_map() and map_panel != null and map_panel.is_visible_in_tree() and map_panel.get_global_rect().has_point(map_panel.get_global_mouse_position()):
+	# wave 7: dropped onto the map settings → background image / map sounds (a window of its own gets its drops through
+	# its files_dropped signal; an embedded one shares this window's drops)
+	if has_map() and map_panel != null and _map_settings != null and _map_settings.visible and _map_settings.is_embedded() \
+			and map_panel.is_visible_in_tree() and map_panel.get_global_rect().has_point(map_panel.get_global_mouse_position()):
 		if map_panel.handle_files_dropped(usable):
 			return true
 	if not has_map():
@@ -3078,7 +3538,7 @@ func _files_collected(files: PackedStringArray, usable: PackedStringArray, col: 
 		if not others.is_empty():
 			import_files(PackedStringArray(others), func(ids: Array) -> void: place_assets(ids, at))
 		LibDrop.shift_state(true, func(shift: bool) -> void:
-			LibDrop.choose(self, win_pos, "editor", {"shift": shift, "ask_char": true}, func(frame: String, char_mode: String) -> void:
+			LibDrop.choose(self, win_pos, "editor", {"shift": shift, "ask_char": allows_tokens()}, func(frame: String, char_mode: String) -> void:
 				import_files(PackedStringArray([path]), func(_ids: Array) -> void:
 					place_import_rows(import_result(), [{"path": path, "frame": frame}], at, char_mode), {"defaults": {"frame": frame}})))
 		return

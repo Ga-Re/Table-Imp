@@ -115,10 +115,21 @@ func test_view(cid: String, wid: String, town: Dictionary, mara: Dictionary) -> 
 	var tree := view.find_children("*", "Tree", true, false)[0] as Tree
 	var rows := _rows(tree.get_root())
 	check(rows.has("Grauenfels") and rows.has("Mara Ferrywoman"), "pages in the tree")
+	# P8: a scene the NPC is placed in (scene.npc_ids)
+	var ses := Campaigns.create_session(cid, "Ambush")
+	var placed := Campaigns.create_scene(cid, str(ses["id"]), "Ambush at the bridge")
+	placed["npc_ids"] = [str(Wiki.field(mara, "dmc_npc"))]
+	Campaigns.save_scene(placed)
 	view.call("open", {"page_id": str(mara["id"])})
 	await frames(4)
 	var reader := view.find_children("*", "WikiReader", true, false)[0] as WikiReader
 	check(reader.is_visible_in_tree() and str(reader.note["id"]) == str(mara["id"]), "a page to read")
+	var appears := reader.find_child("AppearsIn", true, false)
+	check(appears != null and _texts(reader).has(I18n.t("Appears in").to_upper()), "an NPC page: its own block 'Appears in'")
+	var jump := reader.find_child("SceneEditor_" + str(placed["id"]), true, false) as Button
+	check(jump != null and appears != null and appears.is_ancestor_of(jump) and jump.text == I18n.t("Set up scene"), "…with a labelled jump into the scene editor")
+	var mentioned := reader.find_child("MentionedIn", true, false)
+	check(mentioned == null or mentioned.find_child("SceneEditor_" + str(placed["id"]), true, false) == null, "…and the scene is not repeated under 'Mentioned in'")
 	var bb := _rich(reader)
 	check(bb.contains("[url=note:Grauenfels]"), "the name of another page is a link")
 	check(_texts(reader).has(I18n.t("Lives in")), "the info box lists its connections")

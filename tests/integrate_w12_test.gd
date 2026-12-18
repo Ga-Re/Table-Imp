@@ -5,15 +5,19 @@ extends Node
 ##    map_backgrounds / "Used by N scenes")
 ## B  N7 + scene page: a picture picked on the scene page of TWO scenes asks "Use the existing map" (default) → both scenes
 ##    use the ONE map file, no duplicate
-## C  N1 / N3: "Edit for this scene" (scene page button → App.navigate {scene_id}) → the scene editor writes the scene's
-##    overlay, the map file hash never changes
+## C  N1 / N3: "Set up scene" (scene page button → App.navigate("scene_editor", {scene_id})) → the scene editor writes
+##    the scene's overlay, the map file hash never changes. Package P3: the scene editor is its own view
+##    (SceneEditorView) and adds no walls any more (states-only rule) — the scene's own item "wa" is a LIGHT now
 ## D  N5 + N7: a PICTURE scene opened in the scene editor asks the reuse question and switches to the map file
 ## E  N2: the second scene on the same map file differs; a later edit of the map file flows through to both scenes
 ## F  Play composes the scene (map file + overlay); the other scene does not show it
 ## G  N8: ⇧click selects 3 map tokens, a click on a member opens the group menu, "Form a squad (3)" = one squad
-## H  N4: "Keep in this scene" moves the squad (integrate fix) + a placed picture + the grid switch into the overlay;
-##    ⌘Z / ⇧⌘Z; "Reset scene" keeps them; the map file is unchanged; the other scene has none of it; a duplicated scene
-##    has them; N1 fork = a map file of its own with them, the shared map file untouched
+## H  N4: "Keep in this scene" moves the squad (integrate fix) + a placed picture into the overlay; ⌘Z / ⇧⌘Z; "Reset
+##    scene" keeps them; the map file is unchanged; the other scene has none of it; a duplicated scene has them; N1 fork
+##    = a map file of its own with them, the shared map file untouched.
+##    Scene editor P2: the goblins added to the map FILE in E become the scenes' own tokens (SceneMigration.migrate_map,
+##    what the start migration does), so their squad is kept in the overlay's `add`; the grid switch is no scene content
+##    any more (states-only rule, SceneRules) — it stays play state and "Reset scene" drops it
 ## I  N10: a note with two tables edited as a real grid in the notes view: the edited table is canonical GFM (pipe
 ##    escaped), the untouched table and the text around stay BYTE-IDENTICAL, an untouched note saves byte-identically;
 ##    renderers / sync converters (Markdown.to_bbcode, MdHtml, NotionMd) round-trip the edited table
@@ -129,9 +133,15 @@ func _tpos(id: String) -> Vector2:
 	return Store.v2(Play.find_token(id).get("pos"))
 
 
+## The scene's tokens in its overlay {id: token}: its own tokens (`add`) — scene editor P2: the map file's goblins are
+## the scenes' own tokens since the migration — plus field changes of map tokens (`change`).
 func _ov_tokens_change(sdir: String) -> Dictionary:
 	var lv: Dictionary = ((MapOverlay.load_file(sdir).get("levels", {}) as Dictionary).get("main", {}) as Dictionary)
-	return ((lv.get("change", {}) as Dictionary).get("tokens", {}) as Dictionary)
+	var out: Dictionary = ((lv.get("change", {}) as Dictionary).get("tokens", {}) as Dictionary).duplicate(true)
+	for t: Variant in ((lv.get("add", {}) as Dictionary).get("tokens", []) as Array):
+		if t is Dictionary:
+			out[str((t as Dictionary).get("id", ""))] = t
+	return out
 
 
 func _ov_has_add(sdir: String, key: String, id: String) -> bool:
@@ -235,14 +245,14 @@ func _test_b() -> void:
 	var panel := view.detail_panel() as SceneDetailPanel
 	var summ: Label = panel.find_child("SceneMapSummary", true, false) if panel != null else null
 	check(summ != null and summ.text.contains(I18n.t("shared by %d scenes") % 2), "(B) scene page: “shared by 2 scenes” (%s)" % (summ.text if summ != null else "none"))
-	var own: Button = panel.find_child("EditForScene", true, false) if panel != null else null
-	check(own != null and panel.find_child("ForkMap", true, false) != null, "(B) scene page: “Edit for this scene” + “Fork …”")
+	var own: Button = panel.find_child("SetUpScene", true, false) if panel != null else null
+	check(own != null and panel.find_child("ForkMap", true, false) != null, "(B) scene page: “Set up scene” + “Fork …”")
 	# C starts from this button
 	_nav.clear()
 	if own != null:
 		own.pressed.emit()
 	await frames(1)
-	check(_nav.size() == 1 and str(_nav[0][0]) == "map_editor" and str((_nav[0][1] as Dictionary).get("scene_id", "")) == str(sa["id"]), "(B) “Edit for this scene” navigates to the scene editor (%s)" % str(_nav))
+	check(_nav.size() == 1 and str(_nav[0][0]) == "scene_editor" and str((_nav[0][1] as Dictionary).get("scene_id", "")) == str(sa["id"]), "(B) “Set up scene” navigates to the scene editor (%s)" % str(_nav))
 	view.queue_free()
 	await frames(2)
 
@@ -252,24 +262,27 @@ var ed: MapEditorView
 
 
 func _test_c() -> void:
-	ed = MapEditorView.new()
+	ed = SceneEditorView.new()
 	ed.size = Vector2(1400, 900)
 	add_child(ed)
 	await frames(3)
 	var args: Dictionary = _nav[0][1] if not _nav.is_empty() else {"scene_id": str(sa["id"])}
 	ed.open(args)
 	await frames(2)
-	check(ed.scene.active() and ed.scene.scene_id() == str(sa["id"]) and ed.map_id == "", "(C) the scene editor is in scene mode")
+	check(ed.scene.active() and ed.scene.scene_id() == str(sa["id"]) and ed.map_id == "", "(C) the scene editor has the scene")
 	h_base = _md5(mid)   # (after the one-time id stamp of the first open)
 	var l := Model.light()
 	l["id"] = "la"
 	l["pos"] = [400.0, 400.0]
-	ed.add_items("Add wall", [{"kind": "wall", "item": _wall(1300, "wa")}])
+	var lw := Model.light()
+	lw["id"] = "wa"
+	lw["pos"] = [1300.0, 500.0]
+	ed.add_items("Add light", [{"kind": "light", "item": lw}])
 	ed.add_items("Add light", [{"kind": "light", "item": l}])
 	ed.save_now(true)
 	var sdir := Campaigns.scene_dir(sa)
 	check(FileAccess.file_exists(MapOverlay.path(sdir)), "(C) the scene editor wrote map_overlay.json")
-	check(_ov_has_add(sdir, "walls", "wa") and _ov_has_add(sdir, "lights", "la"), "(C) the overlay holds the scene's wall + light")
+	check(_ov_has_add(sdir, "lights", "wa") and _ov_has_add(sdir, "lights", "la"), "(C) the overlay holds the scene's two lights")
 	eq(_md5(mid), h_base, "(C) the map file was not written")
 	# N3: the level structure and the map size are locked with the reason
 	check(not ed.scene.allow("size") and not ed.scene.lock_reason("size").is_empty(), "(C) N3: the map size is locked (with the reason)")
@@ -308,8 +321,8 @@ func _scene_doc(sc: Dictionary) -> Dictionary:
 func _test_e() -> void:
 	var ca := _scene_doc(sa)
 	var cb := _scene_doc(sb)
-	check(not _find(ca["doc"], "walls", "wa").is_empty(), "(E) scene A composes its own wall")
-	check(_find(cb["doc"], "walls", "wa").is_empty() and _find(cb["doc"], "lights", "la").is_empty(), "(E) scene B (same map file) has none of it")
+	check(not _find(ca["doc"], "lights", "wa").is_empty(), "(E) scene A composes its own light")
+	check(_find(cb["doc"], "lights", "wa").is_empty() and _find(cb["doc"], "lights", "la").is_empty(), "(E) scene B (same map file) has none of it")
 	# the map file itself is edited (map editor, base mode): a wall + three goblins
 	var dd := Library.load_doc(mid)
 	(dd["walls"] as Array).append(_wall(200, "wbase"))
@@ -317,12 +330,16 @@ func _test_e() -> void:
 		(dd["tokens"] as Array).append(_token(spec[0], spec[1], spec[2]))
 	Library.save_doc(mid, dd)
 	Library.flush()
+	# scene editor P2: tokens of a map file used by scenes become the scenes' own start setup (as the start migration does)
+	var mg := SceneMigration.migrate_map(mid)
+	check(int(mg["tokens"]) == 3 and int(mg["scenes"]) >= 2, "(E) the goblins became the scenes' own tokens (%s)" % str(mg))
+	check(not SceneMigration.map_has_setup(Library.load_doc(mid)), "(E) …and left the map file")
 	h_base = _md5(mid)
 	ca = _scene_doc(sa)
 	cb = _scene_doc(sb)
-	check(not _find(ca["doc"], "walls", "wbase").is_empty() and not _find(ca["doc"], "walls", "wa").is_empty(), "(E) N2: the map file's new wall reaches scene A, its own wall stays")
+	check(not _find(ca["doc"], "walls", "wbase").is_empty() and not _find(ca["doc"], "lights", "wa").is_empty(), "(E) N2: the map file's new wall reaches scene A, its own light stays")
 	check(not _find(ca["doc"], "tokens", "t1").is_empty(), "(E) N2: the map file's new tokens reach scene A")
-	check(not _find(cb["doc"], "walls", "wbase").is_empty() and _find(cb["doc"], "walls", "wa").is_empty(), "(E) scene B gets the map file's wall only")
+	check(not _find(cb["doc"], "walls", "wbase").is_empty() and _find(cb["doc"], "lights", "wa").is_empty(), "(E) scene B gets the map file's wall only")
 
 # ================================================================ F–H Play: composition, multi-select squad, keep, reset, duplicate, fork
 
@@ -330,7 +347,7 @@ func _test_f_to_h() -> void:
 	Play.start_scene(Campaigns.find_scene(str(sa["id"])))
 	await frames(3)
 	var m := Play.active_map()
-	check(not _find(m, "walls", "wa").is_empty() and not _find(m, "walls", "wbase").is_empty(), "(F) Play shows the composition (scene wall + map file wall)")
+	check(not _find(m, "lights", "wa").is_empty() and not _find(m, "walls", "wbase").is_empty(), "(F) Play shows the composition (scene light + map file wall)")
 	check(not Play.get_view().find_item("light", "la").is_empty(), "(F) the live map has the scene's light")
 	eq(Play.overlay_dir, Campaigns.scene_dir(sa), "(F) Play composes the scene's overlay")
 	var pv: Control = (load("res://play/play_view.gd") as GDScript).new()
@@ -368,10 +385,11 @@ func _test_f_to_h() -> void:
 	var g1 := Play.items.grid_shown()
 	check(g1 != g0, "(H) “Show grid” switched the grid for this scene")
 	var s := PlaySceneKeep.summary()
-	check(int(s["links"]) == 3 and int(s["items"]) == 1 and int(s["grid"]) >= 1 and str(s["refused"]).is_empty(), "(H) keep summary: 3 squad members, 1 picture, the grid (%s)" % str(s))
+	check(int(s["links"]) == 3 and int(s["items"]) == 1 and int(s["stays"]["grid"]) >= 1 and str(s["refused"]).is_empty(), "(H) keep summary: 3 squad members, 1 picture; the grid stays play state (%s)" % str(s))
 	var q := PlaySceneKeep.confirm_content(s)
 	var rows := q.find_child("KeepRows", true, false)
-	check(rows != null and rows.get_child_count() == 3, "(H) the question lists picture / grid / squads")
+	check(rows != null and rows.get_child_count() == 2, "(H) the question lists picture / squads")
+	check(q.find_child("KeepStays", true, false) != null, "(H) …and says the grid switch stays play state")
 	q.free()
 	var sdir := Campaigns.scene_dir(sa)
 	var before := MapOverlay.load_file(sdir)
@@ -379,7 +397,7 @@ func _test_f_to_h() -> void:
 	var tch := _ov_tokens_change(sdir)
 	check(str((tch.get("t1", {}) as Dictionary).get("squad", "")) == sq and str((tch.get("t3", {}) as Dictionary).get("squad", "")) == sq, "(H) the squad is part of the scene's overlay (%s)" % str(tch))
 	check(_ov_has_add(sdir, "objects", pid), "(H) the placed picture is part of the overlay")
-	check(Play.items.list.is_empty() and Play.items.grid_over.is_empty(), "(H) the runtime is clean")
+	check(Play.items.list.is_empty() and not Play.items.grid_over.is_empty(), "(H) the picture left the runtime; the grid switch stays play state")
 	eq(_md5(mid), h_base, "(H) the map file is unchanged")
 	# ⌘Z / ⇧⌘Z: one step
 	check(Play.items.undo(), "(H) ⌘Z")
@@ -394,8 +412,7 @@ func _test_f_to_h() -> void:
 	eq(MapAttach.squad_of(Play.find_token("t1")), sq, "(H) after “Reset scene” the squad is still there")
 	eq(MapAttach.squad_of(Play.find_token("t3")), sq, "(H) …for every member")
 	check(not _find(Play.active_map(), "objects", pid).is_empty(), "(H) after Reset the kept picture is there")
-	eq(Play.items.grid_shown(), g1, "(H) after Reset the grid keeps the kept switch")
-	eq(bool(Play.get_view().get_grid().get("visible", true)), g1, "(H) …it is the scene's own grid now (no play override)")
+	eq(Play.items.grid_shown(), g0, "(H) after Reset the grid is the map's again (the switch was play state)")
 	eq(_md5(mid), h_base, "(H) the map file is still unchanged")
 	Play.claim_view(null)
 	pv.queue_free()
@@ -404,13 +421,13 @@ func _test_f_to_h() -> void:
 	Play.start_scene(Campaigns.find_scene(str(sb["id"])))
 	await frames(3)
 	check(MapAttach.squad_of(Play.find_token("t1")).is_empty() and _find(Play.active_map(), "objects", pid).is_empty(), "(H) scene B: no squad, no kept picture")
-	check(_find(Play.active_map(), "walls", "wa").is_empty(), "(H) scene B: no scene wall")
+	check(_find(Play.active_map(), "lights", "wa").is_empty(), "(H) scene B: no scene light")
 	Play.stop()
 	# a duplicated scene has them
 	var cp := CampaignOps.duplicate_scene(Campaigns.find_scene(str(sa["id"])))
 	var cc := _scene_doc(cp)
 	eq(str(_find(cc["doc"], "tokens", "t2").get("squad", "")), sq, "(H) the duplicated scene keeps the squad")
-	check(not _find(cc["doc"], "objects", pid).is_empty() and not _find(cc["doc"], "walls", "wa").is_empty(), "(H) …and the picture + the scene wall")
+	check(not _find(cc["doc"], "objects", pid).is_empty() and not _find(cc["doc"], "lights", "wa").is_empty(), "(H) …and the picture + the scene light")
 	# N1 fork
 	var fk := SceneMapOps.fork(Campaigns.find_scene(str(sa["id"])), "Camp – after")
 	var nid := str(fk.get("id", ""))
@@ -419,7 +436,7 @@ func _test_f_to_h() -> void:
 	check(not FileAccess.file_exists(MapOverlay.path(sdir)), "(H) the overlay left the scene")
 	var fd := Library.load_doc(nid)
 	eq(str(_find(fd, "tokens", "t1").get("squad", "")), sq, "(H) the fork has the squad")
-	check(not _find(fd, "walls", "wa").is_empty() and not _find(fd, "objects", pid).is_empty(), "(H) the fork has the scene wall + the kept picture")
+	check(not _find(fd, "lights", "wa").is_empty() and not _find(fd, "objects", pid).is_empty(), "(H) the fork has the scene light + the kept picture")
 	eq(_md5(mid), h_base, "(H) the shared map file is untouched by the fork")
 	eq(str(Campaigns.find_scene(str(sb["id"])).get("map_id", "")), mid, "(H) scene B stays on the shared map file")
 	check(Library.maps_using(str(pic["id"])).has(nid) and Library.maps_using(str(pic["id"])).has(mid), "(H) the picture is now used in 2 maps (cross-link)")

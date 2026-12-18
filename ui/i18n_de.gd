@@ -141,4 +141,14 @@ const DATA := {
 	# tag suggestions (December 2026)
 	"Recently used": "Zuletzt benutzt",
 	"Used most": "Am häufigsten benutzt",
+	# scene-editor package P1: the quick bar
+	"Grid##quickbar": "Raster",
+	"Grid on/off (⇧G)": "Raster ein/aus (⇧G)",
+	"Snap##quickbar": "Einrasten",
+	"Snap on/off (hold ⇧ to bypass it for a moment)": "Einrasten ein/aus (⇧ hält es kurz aus)",
+	"Animation##quickbar": "Animation",
+	"Animations on/off": "Animationen ein/aus",
+	"Select (V)": "Auswählen (V)",
+	"Pan (hold Space)": "Verschieben (Leertaste halten)",
+	"Fit the whole map (⇧1)": "Ganze Karte einpassen (⇧1)",
 }

@@ -478,12 +478,12 @@ func _chain(type: String) -> void:
 	var lib1 := _meta_json(pid)
 	ed.view.grab_focus()
 	var k := _key(KEY_G, {"shift": true})
-	check(ed.handle_key(k) and not bool(ed.doc["grid"].get("visible", true)), "E%s ⇧G hides the grid in the editor" % tag)
+	# scene-editor package P1: ⇧G is the VIEW grid of the quick bar — the document (and its history) stay untouched
+	check(ed.handle_key(k) and not bool(ed.view.effective_grid().get("visible", true)) and bool(ed.doc["grid"].get("visible", true)), "E%s ⇧G hides the grid in the editor" % tag)
 	check(JSON.stringify(MapProps.background(ed.doc)) == ej and _meta_json(pid) == lib1, "E%s …the pose / stamps / record unchanged" % tag)
 	ed.handle_key(_key(KEY_G, {"shift": true}))
-	check(bool(ed.doc["grid"].get("visible", true)) and JSON.stringify(MapProps.background(ed.doc)) == ej, "E%s ⇧G shows it again, still unchanged" % tag)
-	ed.undo()
-	ed.undo()
+	check(bool(ed.view.effective_grid().get("visible", true)) and JSON.stringify(MapProps.background(ed.doc)) == ej, "E%s ⇧G shows it again, still unchanged" % tag)
+	check(ed.hist.ur.get_history_count() == n0 + 1, "E%s ⇧G adds no undo step" % tag)
 	ed.undo()
 	check(_lattice_err(MapProps.background(ed.doc), truth, ed.doc["grid"], NAT) < 0.05, "E%s undo: back on the original alignment" % tag)
 	# the library map entry "Align map …" → the editor session on that map's background

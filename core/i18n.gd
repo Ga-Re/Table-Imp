@@ -21,7 +21,7 @@ extends RefCounted
 
 ## Module folders with catalogs res://<module>/i18n_<lang>.gd. Nested paths work ("sheets/model"); a module without a catalog
 ## (yet) is skipped everywhere (ResourceLoader.exists).
-const MODULES := ["core", "ui", "app", "library", "map", "video", "editor", "asset_editor", "campaign", "people", "enemies", "notes", "sync", "market", "compendium", "play", "dice", "gen", "calendar", "journal", "remote", "atlas", "links", "wiki", "packages",
+const MODULES := ["core", "ui", "app", "library", "map", "video", "editor", "asset_editor", "campaign", "people", "enemies", "notes", "sync", "market", "compendium", "play", "dice", "gen", "calendar", "journal", "remote", "atlas", "links", "wiki", "packages", "scene_editor",
 		"rules", "sheets/core", "sheets/model", "sheets/migrate", "sheets/session", "sheets/packs", "sheets/print", "sheets/ui", "sheets/play",
 		"sheets/stats", "sheets/gear", "sheets/rest", "sheets/wizard"]
 ## [label, locale] of the languages built into the SOURCE project (module catalogs res://<module>/i18n_<lang>.gd). The exported

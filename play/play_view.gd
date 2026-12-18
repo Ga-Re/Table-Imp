@@ -101,6 +101,14 @@ var _world: PlayWorldMap               # world map over the middle (W)
 var _world_btn: Button
 var _nomap_world: Button
 var _import_pending: Dictionary = {}   # assets-fix: request id -> {pos, rows, char_mode}
+# scene editor P7: the quick bar at the bottom centre of the map (grid = this scene's grid switch, snap / animation =
+# view settings play_qb_*), the flow's banners above it (PlayFlowOverlay)
+var _quickbar: QuickBar
+var _flow_overlay: PlayFlowOverlay
+## The open "Start a fight" window (P8: one at a time) and the figures triggers let appear while it is open (they join
+## the fight once it starts).
+var _combat_dlg: ConfirmationDialog
+var _combat_extra := PackedStringArray()
 
 
 func _ready() -> void:
@@ -123,11 +131,55 @@ func _ready() -> void:
 	_on_visibility()
 
 
-## package 4: the window "Start a fight" (not during a fight); afterwards the side panel shows the initiative.
-func open_combat_start() -> void:
+## package 4: the window "Start a fight" (not during a fight); afterwards the side panel shows the initiative. P8: one
+## window at a time (an open one is brought to the front).
+func open_combat_start(preselect: PackedStringArray = PackedStringArray()) -> ConfirmationDialog:
 	if not Play.is_running() or Play.initiative.in_combat():
+		return null
+	if combat_start_open():
+		_combat_dlg.grab_focus()
+		return _combat_dlg
+	var rows := CombatStart.candidates()
+	if not preselect.is_empty():
+		# scene editor P7: figures a trigger let appear are ticked (they may not be "in sight" of the party yet)
+		var keep: Array = []
+		for r: Dictionary in rows.get("more", []):
+			if preselect.has(str(r.get("token_id", ""))):
+				r["checked"] = true
+				(rows["enemies"] as Array).append(r)
+			else:
+				keep.append(r)
+		rows["more"] = keep
+		for r: Dictionary in rows.get("enemies", []):
+			if preselect.has(str(r.get("token_id", ""))):
+				r["checked"] = true
+	_combat_extra = PackedStringArray()
+	_combat_dlg = CombatStartDialog.open_rows(self, rows, func() -> void:
+		Play.flow.join_combat(_combat_extra)   # figures that appeared while the window was open
+		_combat_extra = PackedStringArray()
+		open({"tab": "initiative"}))
+	return _combat_dlg
+
+
+## Is a "Start a fight" window open?
+func combat_start_open() -> bool:
+	return _combat_dlg != null and is_instance_valid(_combat_dlg) and _combat_dlg.visible and not _combat_dlg.is_queued_for_deletion()
+
+
+## scene editor P7: a trigger starts a fight ("Start combat" / a group that starts combat when it appears). P8: while a
+## "Start a fight" window is open no second one opens — the new figures join the fight it starts.
+func _on_combat_requested(_ids: PackedStringArray) -> void:
+	if not _built or not Play.is_running() or not is_visible_in_tree():
+		return   # the play view is not shown: the request waits (Play.flow.pending_combat, _on_visibility)
+	var ids := Play.flow.take_combat_request()
+	if Play.initiative.in_combat():
 		return
-	CombatStartDialog.open(self, func() -> void: open({"tab": "initiative"}))
+	if combat_start_open():
+		for id in ids:
+			if not _combat_extra.has(id):
+				_combat_extra.append(id)
+		return
+	open_combat_start(ids)
 
 
 func open(args: Dictionary) -> void:
@@ -317,6 +369,13 @@ func _build() -> void:
 	_wire_fit()   # fitplay (wave 11): "Align map …"
 	_build_gm_weather()
 	_build_save_card()
+	_build_quickbar()
+	_flow_overlay = PlayFlowOverlay.new().setup(_map_host)
+	# P8: the banner stack stands above the tool hint (bottom left) instead of covering it
+	var hint_box := _hint.get_meta("panel") as Control
+	_flow_overlay.avoid = hint_box
+	hint_box.visibility_changed.connect(_flow_overlay.relayout)
+	Play.flow.combat_requested.connect(_on_combat_requested)
 	_world = PlayWorldMap.new()            # last: over everything that belongs to the battle map
 	_world.z_index = 16
 	_map_host.add_child(UI.full_rect(_world))
@@ -586,6 +645,8 @@ func _on_visibility() -> void:
 	if on and _built and Play.has_map():
 		_claim()
 		_apply_initial_view.call_deferred()
+	if on and _built and not Play.flow.pending_combat.is_empty():
+		_on_combat_requested.call_deferred(Play.flow.pending_combat)   # scene editor P7: a fight a trigger asked for meanwhile
 	if not on and tools != null:
 		tools.cancel()
 
@@ -695,6 +756,8 @@ func _apply_world() -> void:
 	var battle := Play.has_map() and not world_open()
 	_strip.visible = battle
 	_bar.visible = battle
+	if _quickbar != null:
+		_quickbar.visible = battle
 	_outline_fold.set_expanded(battle and bool(App.get_setting("play_outliner_open", false)), false)   # layersplay
 	(_hint.get_meta("panel") as Control).visible = battle and not _hint_off
 	_sync_world()
@@ -753,6 +816,7 @@ func _sync() -> void:
 		_los.set_pressed_no_signal(Play.los)
 		_dark.set_value_no_signal(Play.darkness())
 	_sync_grid_note()
+	_sync_quickbar()
 	_calendar.set_campaign(str(sc.get("campaign_id", "")))
 	_apply_modules(str(sc.get("campaign_id", "")))
 	_sync_sky()
@@ -832,6 +896,9 @@ func _sync_tv() -> void:
 
 
 func _on_tool_changed(id: String) -> void:
+	if Play.view != null and Play.view.pan_mode:
+		Play.view.set_pan_mode(false)   # choosing a tool ends the quick bar's pan mode
+	_sync_quickbar()
 	for key: String in _tool_buttons:
 		(_tool_buttons[key] as Button).set_pressed_no_signal(key == id)
 	var fog_tool := id in ["fog_brush", "fog_rect", "fog_poly"]
@@ -949,10 +1016,18 @@ func _fit_hint() -> void:
 func _place_hint_panel(panel: Control) -> void:
 	# anchored bottom-left, grows upwards with the wrapped text
 	var m := panel.get_combined_minimum_size()
+	# scene editor P7: a hint that would reach under the quick bar stands above it
+	var lift := 0.0
+	if _quickbar != null and _quickbar.visible and _map_host != null:
+		var qb_left := (_map_host.size.x - _quickbar.get_combined_minimum_size().x) * 0.5
+		if UI.s(10) + m.x > qb_left - UI.s(6):
+			lift = Store.f(_map_host.get_meta(LibActionBanner.RESERVE_META, 0.0))
 	panel.offset_left = UI.s(10)
 	panel.offset_right = UI.s(10) + m.x
-	panel.offset_bottom = -UI.s(10)
-	panel.offset_top = -UI.s(10) - m.y
+	panel.offset_bottom = -UI.s(10) - lift
+	panel.offset_top = -UI.s(10) - lift - m.y
+	if _flow_overlay != null:
+		_flow_overlay.relayout()   # P8: the banner stack stays above the hint
 
 
 func _on_initiative_changed() -> void:
@@ -1011,6 +1086,8 @@ func _scene_menu() -> void:
 	var sc := Play.active_scene()
 	UI.context_menu(self, _overflow_items() + [
 		[tr("Open scene in campaign"), "scroll", func() -> void: App.navigate("campaigns", {"campaign_id": sc.get("campaign_id", ""), "session_id": sc.get("session_id", ""), "scene_id": sc.get("id", "")})],
+		# scene editor (package P3): play keeps running; the TV holds its picture while the scene is edited
+		[tr("Edit scene"), "film", func() -> void: edit_scene()],
 		[tr("Open map in editor"), "map", func() -> void:
 			if str(sc.get("map_id", "")).is_empty():
 				App.toast(tr("This scene has no map."), "info")
@@ -1035,6 +1112,17 @@ func _scene_menu() -> void:
 			App.toast(tr("Scene ended – its state is saved. The session log pauses until you play on."), "info")],
 		[tr("End session …"), "flag", func() -> void: confirm_end_session()],
 	])
+
+
+## "Edit scene" (scene menu): the running scene in the scene editor — play keeps running, the TV holds its picture while
+## the editor shows the scene (SceneEditorView: Play.set_tv_hold("scene_edit")); its saves reload the scene live.
+func edit_scene() -> void:
+	var sc := Play.active_scene()
+	if str(sc.get("map_id", "")).is_empty():
+		App.toast(tr("This scene has no map."), "info")
+		return
+	Play.save_now()
+	App.navigate("scene_editor", {"scene_id": str(sc.get("id", ""))})
 
 
 ## playgap (wave 8): "End session …" — Play stops, the session log writes "Session ended", the session can be
@@ -1194,7 +1282,14 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				return
 			if Play.has_map():
 				Play.items.toggle_grid()
+				_sync_quickbar()
 				App.toast(tr("Grid shown – this scene only (⌘Z undoes).") if Play.items.grid_shown() else tr("Grid hidden – this scene only (⌘Z undoes)."), "info")
+		KEY_1:
+			# scene editor P7: ⇧1 = "Fit the whole map" (the quick bar's button)
+			if not e.shift_pressed:
+				return
+			if Play.has_map():
+				Play.get_view().fit()
 		KEY_H:
 			if Play.selection_size() >= 2 and not Play.selected_tokens.is_empty():
 				# wave 12 (multiselect): the whole selection hides (or, all hidden, shows) — one undo step
@@ -1212,7 +1307,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				Play.set_token_hidden(Play.selected_token, not bool(t.get("hidden", false)))
 				_update_hint()
 		KEY_ESCAPE:
-			if not tools.cancel():
+			if Play.view != null and Play.view.pan_mode:
+				set_pan_mode(false)
+			elif not tools.cancel():
 				if Play.selection_size() > 0:   # wave 12 (multiselect): Esc clears the whole selection at once
 					Play.clear_selection()
 				elif tools.tool != "select":
@@ -2080,3 +2177,80 @@ func _pasted_png(path: String, at: Vector2, shift: bool, win_pos: Vector2) -> vo
 	LibDrop.choose(self, win_pos, "play", {"shift": shift, "ask_char": true}, func(frame: String, char_mode: String) -> void:
 		Play.items.set_active_frame(frame)
 		_start_import(PackedStringArray([path]), {"defaults": {"frame": frame}, "only": {path: true}}, [{"path": path, "frame": frame}], at, char_mode))
+
+# ================================================================ scene editor P7: quick bar
+
+## The quick bar (QuickBar) at the bottom centre of the map: Grid = this scene's grid switch (Play.items, like ⇧G — the
+## map file stays as it is), Snap = token / picture drags snap to the grid (setting play_qb_snap), Animation = the map's
+## animations run (setting play_qb_anim, view only) │ Select (V) · Pan (hold Space) · Fit the whole map (⇧1).
+func _build_quickbar() -> void:
+	_quickbar = QuickBar.new().setup({
+		"grid": func(on: bool) -> void: set_scene_grid(on),
+		"snap": func(on: bool) -> void: set_snap(on),
+		"anim": func(on: bool) -> void: set_animations(on),
+		"select": func() -> void: quick_select(),
+		"pan": func() -> void: set_pan_mode(true),
+		"fit": func() -> void:
+			if Play.has_map():
+				Play.get_view().fit(),
+	})
+	_quickbar.z_index = 6
+	_quickbar.attach(_map_host)
+	Play.get_view().set_animations_enabled(bool(App.get_setting("play_qb_anim", true)))
+	Play.items.changed.connect(_sync_quickbar)   # ⌘Z of a grid switch …
+	_sync_quickbar()
+
+
+## The quick bar (tests / drivers).
+func quick_bar() -> QuickBar:
+	return _quickbar
+
+
+## The flow's banner stack on the map (tests / drivers).
+func flow_overlay() -> PlayFlowOverlay:
+	return _flow_overlay
+
+
+func set_scene_grid(on: bool) -> void:
+	if Play.has_map() and Play.items.grid_shown() != on:
+		Play.items.set_grid_switches({"visible": on})
+	_sync_quickbar()
+
+
+func set_snap(on: bool) -> void:
+	if tools != null:
+		tools.snap_on = on
+	if bool(App.get_setting("play_qb_snap", true)) != on:
+		App.set_setting("play_qb_snap", on)
+	_sync_quickbar()
+
+
+func set_animations(on: bool) -> void:
+	Play.get_view().set_animations_enabled(on)
+	if bool(App.get_setting("play_qb_anim", true)) != on:
+		App.set_setting("play_qb_anim", on)
+	_sync_quickbar()
+
+
+## Pan mode: a plain left drag pans the map (the tools get no presses) until a tool is chosen / Esc.
+func set_pan_mode(on: bool) -> void:
+	if on and tools != null:
+		tools.cancel()
+	Play.get_view().set_pan_mode(on)
+	_sync_quickbar()
+
+
+func quick_select() -> void:
+	Play.get_view().set_pan_mode(false)
+	if tools != null:
+		tools.set_tool("select")
+	_sync_quickbar()
+
+
+func _sync_quickbar() -> void:
+	if _quickbar == null or tools == null:
+		return
+	var v := Play.get_view()
+	var mode := "pan" if v.pan_mode else ("select" if tools.tool == "select" else "")
+	_quickbar.set_state({"grid": Play.items.grid_shown() if Play.has_map() else true, "snap": tools.snap_on,
+		"anim": v.animations_enabled, "mode": mode})

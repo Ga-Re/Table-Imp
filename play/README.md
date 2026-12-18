@@ -370,7 +370,7 @@ On a map whose grid type is `"iso"` (2:1 diamonds, see map/README §45 for the m
   `_foot`, z 20; `PlayTools.drag_label_pos()`), on every grid type.
 * **Placement** (random encounters, "near the party"): rings of diamonds around the anchor (`placement_positions`,
   `_encounter_spot` on the ground plane).
-* **TV 1:1**: one cell = the diamond WIDTH (`PlayTvScale.for_map` → `iso`; the Map tab's TV line says "1 cell (diamond
+* **TV 1:1**: one cell = the diamond WIDTH (`PlayTvScale.for_map` → `iso`; the TV line of the map editor's Map settings (formerly the Map tab) says "1 cell (diamond
   width) = … mm"); the zoom chain is the same as for squares.
 
 ## Wave 12 (KEY multiselect, N8): several tokens and pictures at once

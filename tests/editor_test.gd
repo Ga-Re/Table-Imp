@@ -74,11 +74,19 @@ func test_i18n() -> void:
 	eq(str(EdOps.tr_items(EdOps.SENSE_ITEMS)[1][0]), "Begrenzt", "option table translated at display")
 	eq(int(EdOps.tr_items(EdOps.SENSE_ITEMS)[1][1]), 10, "option values stay untouched")
 	eq(I18n.t("%d items deleted.") % 3, "3 Elemente gelöscht.", "format after translating")
+	# P8: one German name for the trace image (the map settings section, the trace tool and its list)
+	eq(I18n.t("Trace image"), I18n.t("Trace image##section"), "the trace tool and the map settings section share one name")
+	eq(I18n.t("Trace images"), "Pausbilder", "the trace tool's list")
+	ok(not I18n.t("All map properties (map image, grid, TV size, background sounds) are in the “Map settings” window.").contains("Reiter"), "the grid tool points to the map settings window, not a removed tab")
 	var keys := PackedStringArray()
 	for def: Dictionary in MapEditorView.TOOLS:
 		keys.append(str(def["title"]))
+		keys.append(str(def["label"]))   # scene-editor package P1: the short rail label
 	for g: Dictionary in MapEditorView.TOOL_GROUPS:
 		keys.append(str(g["title"]))
+	for sec: Array in EdMapPanel.SECTIONS:   # scene-editor package P1: the map settings window
+		keys.append(str(sec[1]))
+		keys.append(str(sec[3]))
 	for tab: Array in MapEditorView.ASSET_TABS:
 		keys.append(str(tab[0]))
 	for table: Array in [EdOps.SENSE_ITEMS, EdOps.DIR_ITEMS, EdForms.ANIM_ITEMS, EdForms.TRIGGER_ITEMS, EdForms.TOKEN_KINDS, EdForms.DISPOSITIONS, EdForms.DRAW_KINDS, EdForms.NOTE_ICONS]:

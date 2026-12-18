@@ -138,9 +138,10 @@ static func names(text: String, title: String, href: String = "") -> bool:
 	return t.length() >= 3 and _word_at(text.to_lower(), t) >= 0
 
 
-## Where the page is mentioned: [{kind: "page"|"note"|"log"|"scene", id, title, sub, args}] — other pages of its world,
-## notes of its world's campaigns and general notes, session logs and scenes of its world's campaigns (a scene also when
-## it plays at the place). only_cid: just that campaign (and no notes, the players' view). Relations are not repeated.
+## Where the page is mentioned: [{kind: "page"|"note"|"log"|"scene", id, title, sub, args, placed?}] — other pages of its
+## world, notes of its world's campaigns and general notes, session logs and scenes of its world's campaigns (a scene also
+## when it plays at the place, or — NPC pages — when the NPC is placed in it: placed = true, scene.npc_ids).
+## only_cid: just that campaign (and no notes, the players' view). Relations are not repeated.
 static func mentions(page: Dictionary, only_cid: String = "") -> Array:
 	var out: Array = []
 	var wid := Wiki.world_id_of(page)
@@ -191,9 +192,12 @@ static func mentions(page: Dictionary, only_cid: String = "") -> Array:
 					out.append({"kind": "log", "id": sid, "title": label, "sub": "%s · %s" % [cids[cid], I18n.t("%d entries##mentions") % hits if hits != 1 else I18n.t("1 entry##mentions")],
 						"args": {"campaign_id": cid, "session_id": sid, "tab": "recap"}})
 			for sc: Dictionary in Campaigns.list_scenes(cid, sid):
-				if place_ids.has(str(sc.get("place_id", ""))) or names(str(sc.get("description", "")), title, href):
+				# scene editor: an NPC placed in the scene (scene.npc_ids, written on save) — "placed" lets the page offer
+				# a jump into the scene editor
+				var placed := not npc_id.is_empty() and sc.get("npc_ids") is Array and (sc["npc_ids"] as Array).has(npc_id)
+				if placed or place_ids.has(str(sc.get("place_id", ""))) or names(str(sc.get("description", "")), title, href):
 					out.append({"kind": "scene", "id": str(sc["id"]), "title": str(sc.get("title", "")), "sub": "%s · %s" % [cids[cid], label],
-						"args": {"campaign_id": cid, "session_id": sid, "scene_id": str(sc["id"])}})
+						"args": {"campaign_id": cid, "session_id": sid, "scene_id": str(sc["id"])}, "placed": placed})
 	return out
 
 

@@ -154,7 +154,7 @@ static func properties_content(ed: MapEditorView) -> Dictionary:
 		UI.form_row(I18n.t("Size (pixels)"), UI.hbox([w_px, UI.label("×"), h_px], 6)),
 		UI.form_row(I18n.t("Anchor content"), UI.hbox([grid, UI.muted(I18n.t("Where the existing content stays when the size changes. Top left = extend to the right and downwards."), true)], 12)),
 		UI.form_row(I18n.t("Background"), UI.hbox([bg, UI.muted(I18n.t("Colour behind map images"))], 8)),
-		UI.muted(I18n.t("Content: %s. Grid and cell size: “Grid” tool (G).") % (", ".join(counts) if not counts.is_empty() else I18n.t("still empty")), true),
+		UI.muted(I18n.t("Content: %s. Grid and cell size: Map settings › Grid.") % (", ".join(counts) if not counts.is_empty() else I18n.t("still empty")), true),
 	], 10)
 	var apply := func() -> void:
 		apply_map_properties(ed, {"name": name_edit.text, "size": Vector2(w_px.value, h_px.value), "background": Store.color_str(bg.color), "anchor": st["anchor"]})

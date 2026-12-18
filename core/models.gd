@@ -106,8 +106,33 @@ static func scene(campaign_id: String, session_id: String, title: String = I18n.
 		"playlist": [],                  # [library sound item ids]
 		"ambience": [],                  # [Model.ambience_layer()] simultaneous ambience loops (wave 5)
 		"soundboard": [],                # [library sound item ids] on-demand pads of this scene (wave 5)
+		# scene editor (scene_editor/README.md). Everything spatial (tokens, scene assets, areas, note pins) stays in the
+		# scene's overlay (map_overlay.json levels.<lid>.add.*); these keys hold what has no place on the map.
+		"groups": [],                    # [Model.scene_group()] figure groups ("Bandits at the bank", "Reinforcements")
+		"start_points": [],              # [Model.start_point()] order = star number; party tokens line up there at the first start
+		"party_order": [],               # [character ids] which player character stands on which star (the rest follow)
+		"triggers": [],                  # [SceneFlow.new_trigger()] "when → then" cards (SceneFlow / SceneFlowRunner)
+		"combat_music": "",              # library sound id the music switches to when combat starts ("" = no switch)
+		"music_autostart": false,        # start the playlist when the scene starts
+		"npc_ids": [],                   # NPC ids placed in this scene (index for "Appears in"), written on save
 		"created": Store.now_iso(), "updated": Store.now_iso(),
 	}
+
+
+## A figure group of a scene (scene editor). kind enemies | npcs | other; visible = on the map at the scene's start
+## (false = hidden until a trigger lets it appear); init_together = one initiative for the whole group;
+## combat_on_appear = combat starts when the group appears; collapsed = folded in the editor's list.
+static func scene_group(name: String = I18n.t("Group##noun"), kind: String = "enemies") -> Dictionary:
+	return {
+		"id": Store.new_id(), "name": name, "kind": kind,
+		"visible": true, "init_together": true, "combat_on_appear": false, "collapsed": false,
+	}
+
+
+## A start point of the party (★ number = its index in scene.start_points). level = level id ("" = the first level),
+## pos = map pixels.
+static func start_point(pos: Vector2 = Vector2.ZERO, level: String = "") -> Dictionary:
+	return {"id": Store.new_id(), "level": level, "pos": [pos.x, pos.y]}
 
 
 ## One ambience layer of a scene (PlayAudio mixer). enabled = playing; random = instead of looping, play the
@@ -134,6 +159,7 @@ static func encounter_entry(name: String = I18n.t("Creature")) -> Dictionary:
 		"creature_id": "",               # library item id (kind "creature"), optional
 		"compendium_id": "",             # compendium entry id, optional
 		"hp": 10, "ac": 10, "init_bonus": 0, "cr": "",
+		"group_id": "",                  # scene editor: the scene group (Model.scene_group) the figures belong to
 	}
 
 
@@ -451,9 +477,13 @@ static func token(name: String = I18n.t("Token")) -> Dictionary:
 		# wave 10 (assets): GM-only note; mirrored token art (name / bars stay readable)
 		"gm_note": "", "flip_h": false, "flip_v": false,
 		"squad": "",                     # wave 10 (linking, D14): squad name, "" = none
+		# OPTIONAL keys of scene tokens (scene editor, no defaults here so map files do not change): group_id (scene
+		# group), npc_id (wiki NPC), entry_id (scene.encounter entry), hp_roll (roll HP at the first start), attitude
+		# (scene override, "" = as in the wiki), behavior (GM text), player_name (the name players see), unknown ("?" token)
 	}
 
 
+## Optional key (scene editor areas): color "#rrggbb" — not in the defaults, so map files do not change.
 static func region(name: String = I18n.t("Room")) -> Dictionary:
 	return {"id": Store.new_id(), "name": name, "points": [], "revealed": false, "note": ""}
 

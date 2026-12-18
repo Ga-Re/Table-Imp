@@ -1,39 +1,67 @@
 # Map editor (`editor/`)
 
-`MapEditorView` (`map_editor_view.gd`) hosts a `MapView` (engine, `map/`), a tool palette on the
-left, a dock on the right (Tool options · Inspector · Layers + Outline · Assets) and the status
-bar. All changes go through `EdHistory` (undo / redo), all tools derive from `EdTool`.
+`MapEditorView` (`map_editor_view.gd`, view id `map_editor`) builds MAP FILES: library items of kind `map`
+(`Model.map()` documents). It hosts a `MapView` (engine, `map/`) and around it:
 
-## Tool reference
+```
+top bar      All maps · name · undo/redo · View ▾ · Player view · Map settings … · Scenes with this map (N) ▾ ·
+             + New scene with this map · save · Export ▾ · ⋯ · save state
+rail (left)  EdRail — labelled tool rail, five sections + Select, footer "Set up a scene …"
+canvas       MapView · level bar · hint for maps that still hold tokens / areas · quick bar (bottom centre)
+dock (right) Properties · Layers · Assets   (AppTabPages, width setting "editor_dock_w")
+status bar   tool hint · cursor position · selection · background jobs
+```
 
-The palette is an accordion: the select tool on top, then five categories whose tools fold out
-animated. A shortcut opens the category of its tool automatically.
+All changes go through ONE `EdHistory` (undo / redo, `UndoRedo` freed with the history), all tools derive from
+`EdTool`. Since the scene-editor package (P1–P8) the map editor has **no scene mode** any more: tokens, free areas
+(regions), fog, music and triggers are set up per scene in the scene editor (`scene_editor/`, view `scene_editor`,
+`SceneEditorView extends MapEditorView`, see below).
 
-| Category | Tool | Key | What it does |
+```
+App.navigate("map_editor", {map_id})      open that map
+App.navigate("map_editor", {new = true})  create a map and open it
+App.navigate("map_editor")                start screen (recent maps) or the map that is open
+App.navigate("map_editor", {scene_id})    redirected to the scene editor (scenes always open there)
+```
+
+## Rail (EdRail) and shortcuts
+
+`EdRail` (`ed_rail.gd`) is the labelled rail of the map editor and the scene editor: Select on top, then the sections of
+`MapEditorView.TOOL_GROUPS` (accordion in the map editor: only the section of the active tool is open, a section head
+activates its last tool; the scene editor shows a flat rail). Each row is icon + short label (`TOOLS[i].label`) + key hint.
+When the canvas would get less than `RAIL_CANVAS_MIN` (480 px) the rail folds to an icon strip (`set_compact`,
+`sync_rail_layout(width)`). At a short window the footer's text folds away and a text-only footer hides
+(`footer_fold_level()`); rows that still do not fit scroll with a visible scrollbar.
+
+| Section | Tool | Key | What it does |
 |---|---|---|---|
-| – | Select | V | select, move, rotate, scale (a corner past the centre mirrors, wave 10), marquee; click selects a whole group, ⌥click a single part; double-click / ⌘click select locked items (wave 10, D10); "Align map …" mode (`begin_align`, the 3-step tool `EdFit`, wave 11) |
-| Design | Building | B | drag a room / click a polygon: floor + wall art + vision wall as one group; mode "Door / window" cuts openings at a click |
-| Design | Floor | E | rectangle / ellipse / polygon floor shapes with texture, rotation, rounding, outline |
-| Design | Path | A | click points or drag freehand; smoothed textured path (road, hedge, fence, wall art); optional blocking; "Create wall along path" |
-| Design | Wall | W | vision / light / sound walls (unchanged) |
-| Design | Room | R | rectangular wall rooms (unchanged) |
-| Design | Door | D | doors and windows in walls (unchanged) |
-| Design | Roof | H | gable / hip / flat roofs; "Roof over the selection" covers the selected building |
-| Terrain | Terrain brush | Y | paint up to 6 texture slots; modes paint / flood fill / erase; time-based airbrush: soft stamp, paint builds up with the time the button is held (a quick swipe is faint, a slow drag or a second pass stronger; Intensity = how fast; 100 % = at once), Softness = edge falloff; `[ ]` size, `⇧[ ]` / `{ }` intensity, ⌥ + wheel size, ⇧ + wheel intensity (the typed character counts, so ⌥5 / ⌥6 / ⌥8 / ⌥9 work on German keyboards); `0`–`6` picks a slot, ⌥click picks the texture under the cursor; one stroke incl. held time = one undo step (a slot key mid-stroke commits it and continues with the new slot; hiding the editor mid-stroke commits it, ESC / ⌘Z discard it); "Blending" chips Organic (height blending + "Edge break-up") / Smooth (linear) |
+| – | Select | V | select, move, rotate, scale (a corner past the centre mirrors), marquee; click selects a whole group, ⌥click a single part; double-click / ⌘click select locked items; "Align map …" mode (`begin_align`, `EdFit`) |
+| Terrain | Brush (terrain brush) | Y | paint up to 6 texture slots; paint / flood fill / erase; time-based airbrush (see Wave 6); `[ ]` size, `⇧[ ]` / `{ }` intensity, ⌥ + wheel size, ⇧ + wheel intensity; `0`–`6` slot, ⌥click picks the texture under the cursor; one stroke = one undo step; blending Organic / Smooth |
 | Terrain | Water | U | brush strokes, rectangles, ellipses, polygons; presets, shore, depth, animation |
-| Terrain | Cave brush | C | carve / fill (⌥ inverts); walls follow the contour; "Bake to walls" |
-| Objects | Object | O | place library objects (unchanged) |
-| Objects | Scatter brush | X | scatter a set of assets with density, spacing, jitter, scale range; ⌥drag removes |
-| Objects | Prefabs | Q | save the selection as a prefab, stamp it; `R` rotates by 90°, ⌥wheel by 15° |
-| Objects | Token | T | tokens (unchanged) |
-| Lighting & vision | Light L · Sound S · Fog F · Region N | | unchanged |
-| Annotations | Text | J | text labels that belong to the map (font, size in cells, outline, shadow) |
-| Annotations | Draw P · Note pin K · Measure M | | unchanged |
-| Map | Map image I · Trace image Z · Grid G | | trace images are a GM-only drawing aid and are never exported; the grid tool holds the PURE grid settings (wave 11, M11: its picture calibration is gone — "Align map …") |
+| Terrain | Cave (cave brush) | C | carve / fill (⌥ inverts); walls follow the contour; "Bake to walls" |
+| Terrain | Path | A | click points or drag freehand; smoothed textured path (road, hedge, fence, wall art); optional blocking; "Create wall along path" |
+| Build | Building | B | drag a room / click a polygon: floor + wall art + vision wall as one group; mode "Door / window" cuts openings |
+| Build | Room | R | rectangular wall rooms (merge / carve with ⌥) |
+| Build | Floor | E | rectangle / ellipse / polygon floor shapes with texture, rotation, rounding, outline |
+| Build | Wall | W | vision / light / sound walls |
+| Build | Door | D | doors and windows in walls (grid snapping, see Wave 5) |
+| Build | Roof | H | gable / hip / flat roofs; "Roof over the selection" |
+| Build | Stairs | – | stairs between levels (wave 7) |
+| Furnish | Object | O | place library objects and composites |
+| Furnish | Scatter | X | scatter a set of assets with density, spacing, jitter, scale range; ⌥drag removes |
+| Furnish | Prefabs | Q | save the selection as a prefab, stamp it; `R` rotates by 90°, ⌥wheel by 15° |
+| Lighting & vision | Light L · Sound source S | | lights and sound sources of the map |
+| Annotate | Text J · Draw P · Note pin K · Measure M | | text labels that belong to the map, GM drawings, note pins, rulers |
+
+Off the rail, still loaded and reachable through `set_tool(id)` (no letter key; the retired letters T N F I Z G choose
+nothing): `image`, `grid`, `trace` (their settings are in the Map settings window; "Fine-tune on the map" starts the
+grid tool, "Edit on the map" the trace tool) and `token`, `region`, `fog` (they belong to the scene editor). Choosing the
+grid tool, or changing the grid's look / ticking "Show grid", turns a hidden view grid (quick bar) back on
+(`reveal_view_grid()`).
 
 Common to all drawing tools:
 
-- **Snapping** to the grid; hold **⇧** to disable it.
+- **Snapping** to the grid (quick bar "Snap", ⇧S); hold **⇧** while dragging to bypass it.
 - **Esc** cancels the gesture, **Enter / double click / right click** finishes a path or polygon,
   **⌫** and **⌘Z** take back the last point while drawing.
 - **⌘click** selects an existing item of the tool; the options then edit it, handles reshape it
@@ -44,8 +72,94 @@ Common to all drawing tools:
 - A click on a texture in the **Assets ▸ Textures** tab goes to the active tool. Every tool
   remembers its last texture (`EdTexturePalette.remember / recall`).
 
-Global: ⌘Z / ⇧⌘Z undo / redo · ⌘C / ⌘V / ⌘D copy / paste / duplicate · ⌘G / ⇧⌘G group / ungroup ·
-⌘A select all · `[` `]` z-order (select tool) · arrows nudge · ⌫ delete.
+Global: ⌘Z / ⇧⌘Z undo / redo · ⌘S save · ⌘C / ⌘V / ⌘D copy / paste / duplicate · ⌘G / ⇧⌘G group / ungroup ·
+⌘A select all · `[` `]` z-order (select tool) · arrows nudge · ⌫ delete · + / − zoom · ⇧1 fit · ⇧0 100 % ·
+⇧G view grid · ⇧S snap · ⇧P player view · ⇧PgUp / ⇧PgDn level above / below.
+
+## Dock: Properties · Layers · Assets
+
+`_build_dock()` returns an `AppTabPages` with three tabs (`show_dock_tab(id)`, `dock_tab()`):
+
+* **Properties** (`props`): ONE scroll with the active tool's options on top (heading "Tool: …", foldable), the
+  inspector of the selection (`EdInspector`, its own scroll disabled) below, and a pointer box "Map settings …" at the
+  bottom. The former tab ids still work: `"tool"` scrolls to the top, `"inspector"` / `focus_inspector()` scroll so the
+  inspector's TOP is in view (after the layout of a rebuilt inspector), `"map"` opens the Map settings window.
+* **Layers** (`layers`): `EdLayers` — levels section + outliner (see Wave 9).
+* **Assets** (`assets`): `AssetBrowser` with filter chips from `asset_tabs()` (built from `ASSET_TABS`). The map editor
+  makes no tokens, so it has no "Tokens" chip and "All" leaves creatures out; token PICTURES stay reachable through
+  "All". The scene editor (`allows_tokens()`) keeps every chip. Click = use the asset with the matching tool, drag =
+  drop on the map.
+
+## Map settings window (EdMapSettings)
+
+`EdMapSettings` (`ed_map_settings.gd`) is a NON-modal, embedded `Window` (approved preview "MapSettings") with a
+navigation on the left and `EdMapPanel` (`ed_map_panel.gd`, one scroll) on the right. Opened by the top bar button
+"Map settings …", the map's context menu, the Properties pointer and `show_map_properties(section := "")`; Esc / Close
+hide it, it hides with its editor; ⌘Z / ⇧⌘Z / ⌘S typed in it reach the editor. Every change is one undo step of the
+editor and shows on the map at once.
+
+| Key | Section (DE) | Content |
+|---|---|---|
+| `background` | Map image (Kartenbild) | picture / video map from the library, fit mode, "Align map …", "Use hex grid" |
+| `grid` | Grid (Raster) | type, cell size, 1 cell =, offset, colour, opacity, line width, Show grid (the map's own), Show the grid on the TV, snapping, Reset grid, "Fine-tune on the map" |
+| `trace` | Trace image (Pausbild) | GM-only drawing templates (add / edit / remove, never exported) |
+| `size` | Size & levels (Größe & Ebenen) | map size, levels (alias `general`) |
+| `tv` | TV | cell size on the player display |
+| `sounds` | Background sounds (Hintergrundgeräusche) | sounds of the map in every scene on it |
+
+`current_section()` is the highlighted section; scrolling updates it (a nav click on one of the short last sections
+keeps its highlight at the end of the scroll). Public API of the panel: see "Wave 7: map properties" below.
+
+## Scenes of the map (EdScenes)
+
+`EdScenes` (`ed_scenes.gd`, `ed.scenes`): the top bar menu **"Scenes with this map (N) ▾"** lists the scenes that use
+the open map (most recent first) and opens one in the scene editor; **"+ New scene with this map"** asks campaign /
+session (or a new session) / title, creates the scene and opens it. The rail footer **"Set up a scene …"** does the
+same (no scene → new, one → open it, several → the menu). A hint on the canvas appears while the map file itself still
+holds tokens or free areas ("Create a scene from this map"; areas of rooms / buildings are map content); the migration
+`scene_editor/scene_migration.gd` moves such tokens / free areas into scenes.
+
+No scene mode: `{scene_id}` navigations and `open_scene()` go to the scene editor view (`SCENE_EDITOR_VIEW`). In the
+map editor (`allows_tokens()` false) token pictures that arrive (library drops, the palette, files, the clipboard,
+"To token") become PICTURES (objects on the Characters layer); creatures are refused with one toast
+(`tell_tokens_refused`, "Figures belong to scenes …").
+
+## Quick bar (ui/quick_bar.gd)
+
+`QuickBar` floats at the bottom centre of the canvas (map editor, scene editor, Play): **Grid · Snap · Animation │
+Select · Pan · Fit**. Grid / Snap / Animation are VIEW settings — never written into the document, never an undo step:
+
+| Button | Effect | Setting | Key |
+|---|---|---|---|
+| Grid | `set_view_grid(on)`: off hides the grid in this editor (`MapView.set_grid_override`); the map's own "Show grid" (Map settings › Grid) is what Play and the TV follow | `editor_qb_grid` | ⇧G |
+| Snap | `set_snap(on)` for every tool | `editor_qb_snap` | ⇧S |
+| Animation | `set_animations(on)` → `MapView.set_animations_enabled`: light flicker, composite keyframes, water, videos and composite particles freeze | `editor_qb_anim` | – |
+| Select / Pan | the select tool / pan mode (a left drag pans, tools get no presses; Esc, V or any tool ends it) | – | V |
+| Fit | fit the map into the view | – | ⇧1 |
+
+The scene editor uses the prefix `scene_qb_` (`quickbar_prefix()`). Bottom-centre banners (`LibActionBanner`) keep
+clear of the bar (`RESERVE_META` on the host).
+
+## Scene editor: how SceneEditorView extends MapEditorView
+
+`SceneEditorView` (`scene_editor/scene_editor_view.gd`) is a subclass: it inherits the document, history, MapView,
+EdScene overlay saving (`<scene_dir>/map_overlay.json`, the map file stays unchanged) and replaces the shell through
+these overridable methods of `MapEditorView`:
+
+| Method | Map editor | Scene editor |
+|---|---|---|
+| `scene_shell()` | false | true (edits scenes) |
+| `allows_tokens()` | `scene_shell()` | true (places tokens; full Assets chips) |
+| `_new_scene_state()` | `EdScene` | states-only subclass (`SeSceneState`) |
+| `tool_defs()` / `tool_groups()` / `tool_script(id)` / `rail_top_tools()` | `TOOLS` / `TOOL_GROUPS` / `editor/tools/tool_<id>.gd` / `["select"]` | its own table and scripts (`scene_editor/tools/`) |
+| `rail_accordion()` / `rail_footer()` | true / "Set up a scene …" | false / text-only "The map is fixed" |
+| `quickbar_prefix()` | `editor_qb_` | `scene_qb_` |
+| `dock_setting()` / `dock_default_width()` | `editor_dock_w` / `DOCK_W` | its own |
+| `pickable_kinds(kinds)` | unchanged | structural map kinds left out |
+| `_build_start()` / `_build_editor()` / `_build_topbar()` / `_build_dock()` / `_build_statusbar()` / `_build_quickbar()` / `_build_map_settings()` | the map editor's | its own (no map settings window; `SePanel` instead of the tab dock); any may return null — every editor path is null-guarded |
+| `open(args)` / `open_scene(sid)` / `open_map(id)` | maps; `{scene_id}` redirects | scenes; never opens a map file |
+
+`tests/mapeditor_shell_test.gd` (I) checks a subclass without top bar / status bar / quick bar / start screen.
 
 ## Architecture
 
@@ -62,11 +176,17 @@ Global: ⌘Z / ⇧⌘Z undo / redo · ⌘C / ⌘V / ⌘D copy / paste / duplicat
 | `ed_form.gd`, `ed_forms.gd` | declarative forms with animated folds; forms for path, shape, water, roof, label, trace |
 | `ed_inspector.gd`, `ed_layers.gd`, `ed_outline.gd` | inspector (single + multi edit), layers, outliner tree (one `Tree`, no control per item) |
 | `ed_export.gd` | image / UVTT / Foundry export; `doc_with_derived(ed)` adds cave and blocking-path walls |
+| `ed_rail.gd` | `EdRail`: the labelled tool rail (accordion / flat, icon strip, footer that folds at a short window) |
+| `ed_map_settings.gd`, `ed_map_panel.gd` | `EdMapSettings` window (navigation + `EdMapPanel` sections) |
+| `ed_scenes.gd` | `EdScenes`: scenes menu, new scene with this map, rail footer, the tokens / areas hint |
+| `ed_scene.gd` | `EdScene`: the scene state (overlay compose / write) the scene editor inherits |
+| `../ui/quick_bar.gd` | `QuickBar` (shared with the scene editor and Play) |
 | `tools/tool_*.gd` | one class per tool |
 | `i18n_de.gd` | German catalogue of the whole editor (keys = exact English source strings; `##context` suffixes where another module translates the same English word differently) |
 
 Adding a tool: create `tools/tool_<id>.gd` (`extends EdTool` or one of the bases), add it to
-`MapEditorView.TOOLS` (title, key, icon) and to one `TOOL_GROUPS` entry. Tools that take clicked
+`MapEditorView.TOOLS` (title, short rail label, key, icon) and to one `TOOL_GROUPS` entry (a tool in no section is
+off the rail). Tools that take clicked
 library assets themselves also go into `ASSET_TOOLS`.
 
 Thumbnail callbacks must not be lambdas of a tool (tools are `RefCounted` and may be gone when the
@@ -75,7 +195,8 @@ thumbnail arrives): use `EdTexturePalette.icon_to.bind(node, tag)` / `icon_to_it
 ## Tests and screenshots
 
 ```
-tools/check.sh "editor/" map_editor
+tools/check.sh "editor/" map_editor,scene_editor
+tools/godot.sh -s res://tools/test.gd -- res://tests/mapeditor_shell_test.gd   # rail, dock, quick bar, map settings, scenes, subclass
 tools/godot.sh -s res://tools/test.gd -- res://tests/editor_test.gd
 tools/godot.sh -s res://tools/test.gd -- res://tests/editor_tools_test.gd
 python3 tools/i18n_scan.py editor
@@ -96,8 +217,10 @@ frames: built-in textures are generated asynchronously.
   `KIND_PLURALS` (`EdOps.kind_label`, `kind_plural`, `kind_inline`, `count_label`, `tr_items`),
   `EdForms.ANIM_ITEMS` / `TRIGGER_ITEMS` / `TOKEN_KINDS` / `DISPOSITIONS` / `DRAW_KINDS` / `NOTE_ICONS`,
   `EdDialogs.ANCHOR_TIPS`, `tool_measure.RULES`.
-* Dock tab ids for `show_dock_tab()` are `"tool" | "inspector" | "layers" | "assets"` (node names; the
-  visible titles are translated).
+* Dock tab ids for `show_dock_tab()` are `"props" | "layers" | "assets"`; the former ids `"tool"` / `"inspector"`
+  scroll the Properties page, `"map"` opens the Map settings window (the visible titles are translated).
+* A word with two German meanings gets a `##context` key: the map settings section is `"Trace image##section"`
+  ("Pausbild", like the trace tool's "Trace image" in map/i18n_de.gd).
 * Review driver: `DMC_ED_SHOT=tour tools/shot.sh map_editor <out.png> 20 '{}' res://tests/editor_shot_tools.gd`
   writes contact sheets of every tool dock, inspector, hint line and dialog to `$DMC_ED_SHOT_DIR`.
 
@@ -133,10 +256,12 @@ DMC_TERRAIN_SHOT=organic|smooth DMC_TERRAIN_ZOOM=0.75 tools/shot.sh map_editor /
 ```
 
 
-## Wave 7: "Map" dock tab (map properties, KEY mapprops)
+## Wave 7: map properties (KEY mapprops)
 
-`EdMapPanel` (editor/ed_map_panel.gd), dock tab node name `map`, opened with `MapEditorView.show_map_properties(section := "")`
-(sections: general, background, grid, tv, sounds; animated `UI.fold`s, state kept across rebuilds). Every change is
+> Since the scene-editor package (P1) the panel is the content of the Map settings window (above), not a dock tab;
+> sections `background, grid, trace, size (alias general), tv, sounds`, all shown in one scroll.
+
+`EdMapPanel` (editor/ed_map_panel.gd), opened with `MapEditorView.show_map_properties(section := "")`. Every change is
 one undo step (rapid slider / spin edits merge). Public: `set_background(asset_id) -> String`, `set_bg(path, value)`
 (offset/scale/rotation/opacity/locked/ppc/video_audio), `set_fit(mode) -> bool`, `size_from_background() -> bool`,
 `remove_background()`, `import_background(path)`, `set_grid(path, value)`, ~~`start_calibration("box"|"span")`~~
@@ -146,7 +271,7 @@ one undo step (rapid slider / spin edits merge). Public: `set_background(asset_i
 Drag & drop: library images/videos onto the background section, library sounds onto the map sounds section, Finder
 files over the tab. Grid tool (G): ~~calibration box over N×M cells or two clicks K cells apart~~ (wave 11: replaced by
 "Align map …"), arrows move the grid (⇧ 10 px, ⌥ ¼ px), ⌘+arrows change the cell size, `reset_grid()`. The dock tabs use 8 px
-padding and `clip_tabs = false` so all five tabs stay visible in German.
+padding and `clip_tabs = false` so all tabs stay visible in German.
 
 ## Wave 7: levels / floors (KEY levels, F3)
 
@@ -324,6 +449,10 @@ iso grids; a gridless map only when the picture's grid type is known (the tool t
   (`MapProps.wrap_offset`; this also fixes hex maps, whose rows were wrapped mod the cell size before).
 
 ## Wave 12 (KEY overlay): the scene editor (scene mode, user decisions N1, N2, N3, N5)
+
+> History. Since the scene-editor package (P3) the map editor has no scene mode: `{scene_id}` opens the scene editor
+> view (`SceneEditorView`), which inherits the plumbing described here (EdScene, overlay saving, locks, origin badges)
+> and replaces the shell. Names below that mention the map editor's top bar / Map tab refer to the old shell.
 
 `App.navigate("map_editor", {scene_id})` (`MapEditorView.open_scene(sid) -> bool`) opens a SCENE's version of its map
 file: the editor shows `MapOverlay.compose(map file, scene folder)` (map/README §46) and every save path — `save_now`

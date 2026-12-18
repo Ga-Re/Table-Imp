@@ -72,6 +72,8 @@ var sky: PlaySky
 var tv_level: PlayTvLevel
 ## layersplay (wave 9): pictures placed during play (scene items), scene-only layer switches, attachments + undo.
 var items: PlayItems
+## scene editor (package P7): the scene's triggers at runtime (SceneFlowRunner host), first-start setup, combat music
+var flow: PlayFlow
 
 ## Player display state. mode/center/zoom are saved per scene, the rest globally.
 var tv := {
@@ -167,6 +169,9 @@ func _ready() -> void:
 	items = PlayItems.new()        # layersplay (wave 9)
 	items.name = "Items"
 	add_child(items)
+	flow = PlayFlow.new()          # scene editor P7: triggers of the running scene
+	flow.name = "Flow"
+	add_child(flow)
 	scene_changed.connect(journal.on_scene_changed)
 	WikiDiscover.watch.call_deferred()       # wiki stage 4: questions of the automatic discovery (also before Play is opened)
 	scene_changed.connect(sky.bind)
@@ -295,6 +300,7 @@ func stop() -> void:
 	_map_id = ""
 	_saved_st = {}
 	audio.unload_scene()   # audio
+	flow.unload()          # scene editor P7
 	_ensure_view()
 	items.unload()   # layersplay
 	view.audio_active = false
@@ -339,6 +345,7 @@ func reset_scene() -> void:
 	_fog_timer.stop()
 	_dirty = false
 	_fog_dirty = false
+	flow.begin_load()   # scene editor P7: clearing the initiative below is no "combat ends" of the scene's flow
 	var dir: String = Campaigns.scene_dir(_scene)
 	if FileAccess.file_exists(dir.path_join("state.json")):
 		DirAccess.remove_absolute(dir.path_join("state.json"))
@@ -401,6 +408,7 @@ func _ensure_view() -> void:
 	# levels (wave 7): level switches + tokens taking stairs (PlayLevels: follow the party, TV peek freeze)
 	view.level_changed.connect(PlayLevels.on_level_changed)
 	view.token_level_changed.connect(PlayLevels.on_token_level_changed)
+	view.token_level_changed.connect(flow.on_token_level_changed)   # P8: a figure taking stairs enters the areas under it
 	# playint (wave 7): doors / levels → session log; level → time of day + TV weather of that level
 	journal.bind_view(view)
 	view.level_changed.connect(sky.on_level_changed)
@@ -633,6 +641,10 @@ func _load_scene(use_saved: bool) -> void:
 	_gm_view = {}
 	_follow_hold = {}
 	items.unload()   # layersplay: nothing of the previous scene stays on the live map
+	flow.begin_load()   # scene editor P7: no trigger fires while the scene loads
+	# scene editor F1: a map FILE that still holds scene content (tokens / free areas: an imported map …) hands it to the
+	# scenes that use it first — their start setup (SceneMigration; backup first; a start point lands in _scene)
+	SceneMigration.on_open(_scene)
 	var map_id := str(_scene.get("map_id", ""))
 	_map_id = map_id
 	# fitlibrary-fix: a picture scene held on an older alignment (saved with this map) is wrapped with its hold
@@ -714,8 +726,12 @@ func _load_scene(use_saved: bool) -> void:
 				PlayLevels.remove_fog_files(fog_path())   # levels-fix: per-level fog files too (also of a duplicated scene)
 			if _seed_prep_fog():   # scene (wave 12): the prepared initial fog (scene editor / map editor)
 				view.fog_load(fog_path())
+			# scene editor P7: the party on the scene's start points (★1 … in party_order), else around the party marker
+			var placed := PlayFlowStart.place_party(_scene)
 			PlayLevels.show_start_level()   # levels: start on the party marker's level
-			var placed := auto_place_pcs()
+			if placed.is_empty():
+				placed = auto_place_pcs()
+			PlayFlowStart.prepare_figures(_scene)   # hidden groups hidden, rolled hit points
 			var focus := _party_center()
 			if not placed.is_empty() or focus != Vector2.INF:
 				tv["center"] = Store.arr(focus if focus != Vector2.INF else view.get_map_rect().get_center())
@@ -742,6 +758,9 @@ func _load_scene(use_saved: bool) -> void:
 	if first_start and not unresolved:
 		mark_dirty()
 	_loading = false
+	# scene editor P7: the flow's fired state (state.json "flow"); a first start fires "the scene starts"
+	var flow_st: Dictionary = st.get("flow", {}) if same_map and st.get("flow") is Dictionary else {}
+	flow.end_load(flow_st, first_start and not unresolved)
 	tokens_changed.emit()
 
 
@@ -796,6 +815,7 @@ func export_state() -> Dictionary:
 		"tv": {"mode": tv["mode"], "center": tv["center"], "zoom": tv["zoom"]},
 		"fx": fx.duplicate(), "los": los,
 		"audio": audio.export_state(),
+		"flow": flow.export_state(),   # scene editor P7: fired / never-again triggers
 	}
 	if not _map.is_empty() and view != null:
 		# walls keep their real sight values in the saved state (LOS off only patches the live doc)
@@ -945,6 +965,7 @@ func _abort_scene() -> void:
 	_saved_st = {}
 	clear_all_handouts()
 	audio.unload_scene()   # audio
+	flow.unload()          # scene editor P7
 	_ensure_view()
 	items.unload()   # layersplay
 	view.set_map(_blank_map())
@@ -1355,6 +1376,7 @@ func _on_workspace_leaving() -> void:
 func _on_workspace_changed() -> void:
 	if _running:
 		_running = false
+		flow.unload()   # P8: no question / card / fight request of the old workspace's scene survives
 		_scene = {}
 		_map = {}
 		_map_id = ""
@@ -2076,8 +2098,9 @@ func add_party_to_initiative(roll: bool = true) -> void:
 	initiative.changed.emit()
 
 
-func _on_token_moved(_id: String, _from: Vector2, _to: Vector2) -> void:
+func _on_token_moved(id: String, from: Vector2, to: Vector2) -> void:
 	mark_dirty()
+	flow.on_token_moved(id, from, to)   # scene editor P7: a figure entering an area of the scene's triggers
 
 
 ## PC tokens mirror hp / conditions of their character sheets.
@@ -2143,6 +2166,7 @@ func _on_initiative_changed() -> void:
 	mark_dirty()
 	_push_overlays()
 	journal.on_initiative_changed()   # playint: combat start / end, defeated, down → session log
+	flow.on_initiative_changed()      # scene editor P7: combat starts / ends, rounds → the scene's triggers
 	initiative_changed.emit()
 
 # ================================================================ fog / light / environment

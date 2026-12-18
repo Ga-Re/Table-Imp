@@ -12,7 +12,9 @@ extends RefCounted
 ##   campaigns   {campaign_id, session_id, scene_id}
 ##   play        {scene_id} | {tab = "tv"} (settings link: player display / calibration)
 ##   map_editor  {map_id}  (library item id of kind "map")  |  {new = true}  |  {map_id, align = true}
-##               | {scene_id}  (wave 12: the scene editor — the scene's overlay on its map file, §6m)
+##               | {scene_id}  → redirected to scene_editor (the map editor edits map files only)
+##   scene_editor{scene_id} (the scene on its fixed map: figures, areas, triggers, states) | {} (start screen: recent
+##               scenes of the active campaign, or the scene that is open). Hidden route (not in the sidebar).
 ##   asset_editor{asset_id} (library item id of kind "composite") | {new = true}
 ##   library     {kind, text, item_id}
 ##   people      {player_id} | {character_id} | {npc_id} | {tab = "players"|"characters"|"party"|"npcs"|"enemies", campaign_id}
@@ -48,8 +50,11 @@ const LIST: Array[Dictionary] = [
 ## Compatibility routes (enemiestab, wave 9): ids that are no longer in the sidebar but still resolve, so old
 ## links and a saved "last_view" keep working. get_def() returns these hidden defs; their script is an empty
 ## control whose open() forwards to resolve(id, args) at once. Never shown in the sidebar (not in LIST).
+## Hidden views (scene editor, package P3) live here too: reached from the campaign, the map editor and Play, never
+## from the sidebar ("nav" = the sidebar button shown as pressed while it is open; "route" false = a real view).
 const ROUTES: Dictionary = {
 	"enemies": {"id": "enemies", "title": "Enemies", "icon": "skull", "script": "res://enemies/enemies_route.gd", "group": -1, "route": true},
+	"scene_editor": {"id": "scene_editor", "title": "Scene editor", "icon": "film", "script": "res://scene_editor/scene_editor_view.gd", "group": -1, "route": false, "nav": "campaigns"},
 }
 
 ## Bestiary args passed through from a retired "enemies" link to the people view's Enemies tab.
@@ -67,7 +72,7 @@ static func get_def(id: String) -> Dictionary:
 
 ## True for a retired id that only forwards (see ROUTES).
 static func is_route(id: String) -> bool:
-	return ROUTES.has(id)
+	return ROUTES.has(id) and bool((ROUTES[id] as Dictionary).get("route", true))
 
 
 ## Old "enemies_view" setting key "tab" (index of the retired view's tab bar) -> route args (enemiestab-fix, wave 9).

@@ -3,7 +3,8 @@ extends RefCounted
 ## wave 10 (KEY assets): the map editor side of the asset / layer system.
 ##   * place(ids, p, frame, char_mode) — library pictures dropped on a CHOSEN fixed layer (layer wheel, import preview):
 ##     Map → map image (video maps too), Props → object on a prop sub-layer, Mounts / Attachments / Notes → object
-##     with that frame, Characters → token ("Token") or object with frame character ("Picture"). The asset's defaults
+##     with that frame, Characters → token ("Token") or object with frame character ("Picture"; the map editor always
+##     makes the picture — tokens belong to scenes, MapEditorView.allows_tokens(), F1). The asset's defaults
 ##     are copied in (LibDefaults.apply_to). All pictures of one drop = one undo step.
 ##   * to_layer(entries, frame, char_mode) — change the layer of placed items afterwards, converting where needed
 ##     (map image ↔ object, object ↔ token). One undo step.
@@ -74,7 +75,7 @@ func entry_for(item: Dictionary, p: Vector2, frame: String, char_mode: String = 
 	var k := str(item.get("kind", ""))
 	if k == "video" or (frame == "map" and k == "image"):
 		return {"kind": "image", "item": new_image(item, p)}
-	if frame == "character" and k == "image" and char_mode != LibDrop.CHAR_PICTURE:
+	if frame == "character" and k == "image" and char_mode != LibDrop.CHAR_PICTURE and ed.allows_tokens():
 		return {"kind": "token", "item": new_token(item, p)}
 	return {"kind": "object", "item": new_object(item, p, frame)}
 
@@ -213,7 +214,7 @@ func to_layer(entries: Array, frame: String, char_mode: String = "") -> Array:
 					ed.hist.touch(kind, id)
 					it["layer"] = layer_for_frame(frame, "image")
 					out.append(e)
-				elif frame == "character" and char_mode != LibDrop.CHAR_PICTURE and is_img:
+				elif frame == "character" and char_mode != LibDrop.CHAR_PICTURE and is_img and ed.allows_tokens():
 					var t := token_from(it, image_center(it), image_cells(it))
 					remove.append(e)
 					add.append({"kind": "token", "item": t})
@@ -222,7 +223,7 @@ func to_layer(entries: Array, frame: String, char_mode: String = "") -> Array:
 					remove.append(e)
 					add.append({"kind": "object", "item": o})
 			"object":
-				if frame == "character" and char_mode == LibDrop.CHAR_TOKEN and is_img:
+				if frame == "character" and char_mode == LibDrop.CHAR_TOKEN and is_img and ed.allows_tokens():
 					var nc := LibDefaults.natural_cells(Library.get_item(aid)) * Store.f(it.get("scale", 1.0), 1.0)
 					var t2 := token_from(it, Store.v2(it.get("pos")), maxf(nc.x, nc.y) if nc.x > 0.0 else 1.0)
 					copy_links(it, t2)   # linking: parent, kind, offset, constraints, squad

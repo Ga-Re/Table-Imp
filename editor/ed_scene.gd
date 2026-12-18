@@ -1,12 +1,13 @@
 class_name EdScene
 extends RefCounted
-## wave 12 (KEY overlay, N1 / N2 / N3 / N5): SCENE MODE of the map editor — the editor shows a scene's map = its map
+## wave 12 (KEY overlay, N1 / N2 / N3 / N5): the SCENE state of the scene editor (SceneEditorView; package P3 moved it
+## out of the map editor) — the editor shows a scene's map = its map
 ## FILE + the scene's overlay (map/map_overlay.gd) and every save writes ONLY the overlay into the scene folder
 ## (`<scene_dir>/map_overlay.json`); the map file is never written (the one exception: missing item ids are stamped on
 ## it once, with a toast). Painted terrain / cave masks are copied into the scene folder on the first stroke
 ## (`map_terrain[.<level>].png`, `map_cave[…].png`), the editor's initial fog goes to `prep_fog[.<level>].png`.
 ##
-##   App.navigate("map_editor", {scene_id})       open a scene (MapEditorView.open_scene)
+##   App.navigate("scene_editor", {scene_id})     open a scene (SceneEditorView → MapEditorView.open_scene)
 ##   ed.scene.active() -> bool                     scene mode?
 ##   ed.scene.lock_reason("levels" | "size" | "name") -> String   N3 (translated; "" = allowed)
 ##   ed.scene.origin(kind, id) -> "map" | "scene" | "changed"      origin badges
@@ -448,14 +449,16 @@ static func scenes_using(map_id: String) -> Array[Dictionary]:
 	return out
 
 
-## "Edit the map itself (affects N scenes)": with a warning when other scenes use the map, then the editor switches to
-## the map file (the scene's changes are saved first and stay in the scene).
+## "Edit the map ↗" (scene editor): with a warning when other scenes use the map, the scene's changes are saved (they
+## stay in the scene) and the MAP EDITOR opens on the map file.
 func edit_base() -> void:
 	if not active():
 		return
 	var mid := base_id
 	var n := scenes_using(mid).size()
-	var go := func() -> void: ed.open_map(mid)
+	var go := func() -> void:
+		ed.save_sync()
+		App.navigate("map_editor", {"map_id": mid})
 	if n <= 1 or App.is_headless():
 		go.call()
 		return
@@ -571,25 +574,25 @@ func summary_card() -> Control:
 	return UI.panel(UI.margin(v, 10), "Inset")
 
 
-## wave 12 (overlay): the map tab buttons of a scene (campaign scene detail): "Edit for this scene" (primary; a picture
-## scene first gets its map file, N5) and, for a map FILE, "Edit the map itself (affects N scenes)" (with a warning
+## The map tab buttons of a scene (campaign scene detail, package P3): "Set up scene" (primary — the scene editor; a
+## picture scene first gets its map file, N5) and, for a map FILE, "Edit the map ↗" (the map editor; with a warning
 ## when other scenes use it). `before` runs before navigating (the scene page saves its fields).
 static func scene_map_buttons(owner: Node, sc: Dictionary, before: Callable = Callable()) -> Control:
 	var sid := str(sc.get("id", ""))
 	var mid := str(sc.get("map_id", ""))
 	var kind := str(Library.get_item(mid).get("kind", ""))
-	var own := UI.primary(I18n.t("Edit for this scene"), "square-pen", func() -> void:
+	var own := UI.primary(I18n.t("Set up scene"), "film", func() -> void:
 		if before.is_valid():
 			before.call()
-		App.navigate("map_editor", {"scene_id": sid}))
-	own.name = "EditForScene"
-	own.tooltip_text = I18n.t("Opens the scene editor: changes are saved in this scene only, the map file stays unchanged.") if kind == "map" \
-		else I18n.t("The picture first gets one map file (or uses the one that already shows it); the scene's changes are saved on top of it.")
+		App.navigate(MapEditorView.SCENE_EDITOR_VIEW, {"scene_id": sid}))
+	own.name = "SetUpScene"
+	own.tooltip_text = I18n.t("Opens the scene editor: figures, areas, triggers and the states of the map in this scene. The map itself stays unchanged.") if kind == "map" \
+		else I18n.t("The picture first gets one map file (or uses the one that already shows it); the scene is set up on top of it.")
 	own.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	var row := UI.flow([own], 8)
 	if kind == "map":
 		var n := maxi(1, scenes_using(mid).size())
-		var base_btn := UI.button(label_for(n), "map", func() -> void:
+		var base_btn := UI.button(I18n.t("Edit the map ↗"), "map", func() -> void:
 			var go := func() -> void:
 				if before.is_valid():
 					before.call()
@@ -600,7 +603,7 @@ static func scene_map_buttons(owner: Node, sc: Dictionary, before: Callable = Ca
 				UI.confirm(owner, I18n.t("Edit the map itself"),
 					I18n.t("The map file “%s” is used by %d scenes. Changes to it reach all of them (except what a scene changed itself).") % [str(Library.get_item(mid).get("name", "")), n],
 					go, I18n.t("Edit the map file")), "",
-			I18n.t("Changes the map file – every scene that uses it shows them"))
+			label_for(n) + "\n" + I18n.t("Changes the map file – every scene that uses it shows them"))
 		base_btn.name = "EditBase"
 		row.add_child(base_btn)
 	return row

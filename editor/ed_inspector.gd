@@ -127,8 +127,8 @@ func _build_map() -> void:
 		g.add_child(UI.label(str(n)))
 	_box.add_child(g)
 	_box.add_child(UI.flow([
-		UI.button(tr("Map properties …"), "sliders-horizontal", func() -> void: ed.show_map_properties()),
-		UI.button(tr("Grid"), "grid-3x3", func() -> void: ed.set_tool("grid")),
+		UI.button(tr("Map settings …"), "sliders-horizontal", func() -> void: ed.show_map_properties()),
+		UI.button(tr("Grid"), "grid-3x3", func() -> void: ed.show_map_properties("grid")),
 		UI.button(tr("Light & environment"), "lightbulb", func() -> void: ed.set_tool("light")),
 	], 6))
 	var note := UI.muted(tr("Nothing selected. Click an item with the select tool (V) – its properties appear here."), true)
@@ -346,7 +346,7 @@ func _to_layer(kind: String, id: String, frame: String) -> void:
 	if it.is_empty() or ed.assets.frame_of(kind, it) == frame:
 		return
 	var picture := kind in ["object", "image"] and MapAssets.kind(str(it.get("asset_id", ""))) == "image"
-	if frame == "character" and picture:
+	if frame == "character" and picture and ed.allows_tokens():   # F1: the map editor makes a picture, never a token
 		UI.context_menu(self, [
 			[tr("Token (initiative, HP, vision)"), "swords", func() -> void: ed.assets.to_layer([{"kind": kind, "id": id}], frame, LibDrop.CHAR_TOKEN)],
 			[tr("Picture"), "image", func() -> void: ed.assets.to_layer([{"kind": kind, "id": id}], frame, LibDrop.CHAR_PICTURE)],

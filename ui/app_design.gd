@@ -13,7 +13,7 @@ extends RefCounted
 const LEVELS := [["Full", "full"], ["Subtle", "light"], ["None", "off"]]
 const BITMAPS := ["png", "webp", "jpg", "jpeg"]
 const MAX_SIDE := 1024.0                 # logical px of one part
-const CALM_VIEWS := ["play", "map_editor", "asset_editor"]
+const CALM_VIEWS := ["play", "map_editor", "scene_editor", "asset_editor"]
 
 static var parts: Dictionary = {}
 static var inks: Dictionary = {}
