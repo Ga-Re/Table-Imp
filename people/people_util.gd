@@ -197,11 +197,12 @@ static func status_label(status: Variant) -> String:
 	return I18n.t(str(STATUS_LABELS.get(str(status), str(status))))
 
 
-static func condition_label(key: Variant) -> String:
+## Built-ins translated ("Exhaustion 3" with its level), own conditions = the user's name (Conditions.label).
+static func condition_label(key: Variant, world_id: String = "") -> String:
 	var lvl := exhaustion_level([key])
 	if lvl > 0 and str(key).strip_edges() != "Exhaustion":
 		return I18n.t("Exhaustion %d") % lvl
-	return I18n.t(str(key))
+	return Conditions.label(str(key), world_id)
 
 
 # ---------------------------------------------------------------- gengap (wave 8): exhaustion level, save proficiencies

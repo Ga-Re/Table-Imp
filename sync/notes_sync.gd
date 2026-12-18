@@ -38,6 +38,8 @@ signal _job_done(key: int)
 ## `title` and `text` are English source strings: translate them where they are shown
 ## (provider_title() / provider_text()).
 const PROVIDERS: Array[Dictionary] = [
+	{"id": "obsidian", "title": "Obsidian", "icon": "book-open", "limited": false,
+		"text": "An Obsidian vault, set up for you: wiki pages look like in Table Imp (info box, GM box, stat blocks), templates for new pages, NPCs you can change and copy on the go. Full two-way sync."},
 	{"id": "folder", "title": "Cloud folder / Obsidian", "icon": "folder", "limited": false,
 		"text": "A folder of Markdown files that your cloud syncs to your phone: iCloud Drive, an Obsidian vault, Dropbox, Google Drive, OneDrive, Syncthing. Detected automatically. Recommended – full two-way sync."},
 	{"id": "webdav", "title": "WebDAV (Nextcloud …)", "icon": "globe", "limited": false,
@@ -59,6 +61,7 @@ const RETIRED := {
 ## How note folders (Notes.list_folders) are mapped per provider — English source, shown translated
 ## in the target editor (see folder_info()).
 const FOLDER_INFO := {
+	"obsidian": "Note folders are mirrored as sub-folders in both directions, like a cloud folder. The folder “_Table_Imp” in the notes folder holds the templates and the pictures of the info boxes; it is not synced as notes.",
 	"folder": "Note folders are mirrored as sub-folders in both directions: a note you move into a folder here moves in the target and vice versa, new folders (also empty ones) appear on both sides. They sit below the fixed layout folders (Notes, NPCs, Sessions …).",
 	"webdav": "Same layout as a cloud folder: note folders become sub-folders on the server in both directions, also empty ones. Deleted notes are moved into the hidden “.trash” folder on the server.",
 	"github": "Same layout as a cloud folder: note folders become sub-folders in the repository in both directions. Git cannot store empty folders, so an empty folder is kept with an empty “.gitkeep” file. Deleted notes stay in the commit history.",
@@ -133,6 +136,13 @@ static func provider_info(provider_id: String) -> Dictionary:
 
 
 ## True for providers that are no longer offered (their targets cannot sync any more).
+## The picture of a provider: its line icon in `color`, or its own logo (Obsidian). dim: shown switched off.
+static func provider_icon(provider_id: String, size: float, color: Color, dim: bool = false) -> TextureRect:
+	if provider_id == "obsidian":
+		return ObsidianLogo.rect(size, dim)
+	return UI.icon_rect(str(provider_info(provider_id).get("icon", "cloud")), size, color)
+
+
 static func is_retired(provider_id: String) -> bool:
 	return RETIRED.has(provider_id)
 
@@ -235,6 +245,8 @@ func make_provider(target: Dictionary) -> SyncProvider:
 	match str(target.get("provider", "")):
 		"folder":
 			return FolderProvider.new(cfg)
+		"obsidian":
+			return ObsidianProvider.new(cfg)
 		"webdav":
 			return WebDavProvider.new(cfg)
 		"github":
@@ -367,6 +379,15 @@ func _run_target(t: Dictionary, force: bool, layout_data: Dictionary) -> Diction
 	engine.default_campaign = str(t.get("campaign", ""))
 	engine.folder_scopes = _folder_scopes(t, layout_data)
 	engine.locals = _scoped_locals(t)
+	var obsidian := provider as ObsidianProvider
+	if obsidian != null:
+		# the vault follows the app (templates, look), and every page gets what it shows there (thread-safe snapshot)
+		var moved := ObsidianVault.migrate(t.get("config", {}))
+		if not moved.is_empty():
+			t["config"] = moved
+		obsidian.pages = ObsidianPages.snapshot(engine.locals.keys(), bool((t.get("config", {}) as Dictionary).get("npc", true)))
+		ObsidianVault.refresh(t.get("config", {}), ObsidianVault.worlds_for(str(t.get("campaign", ""))), obsidian.pages)
+		obsidian.decor_state_path = state_dir(str(t["id"])).path_join("obsidian.json")
 	var res: Variant
 	if provider.capabilities().get("threaded", false):
 		res = await _in_thread(func() -> Variant: return engine.call("run"))
@@ -380,12 +401,51 @@ func _run_target(t: Dictionary, force: bool, layout_data: Dictionary) -> Diction
 		lm.state_dir = state_dir(str(t["id"]))
 		lm.res = res
 		await lm.run(LkMaps.worlds_for(t))
+	if res is Dictionary and obsidian != null and not bool(res.get("guard", false)):
+		await _obsidian_after(t, obsidian, res)
 	if res is Dictionary:
 		return res
 	var broken := SyncEngine.new_result()
 	broken["ok"] = false
 	broken["errors"].append(tr("The sync was interrupted unexpectedly."))
 	return broken
+
+
+## Obsidian target, after the notes: the pages get their info boxes and stat blocks; what was changed there on an
+## NPC (portrait, stat block, actions) is applied, and NPC pages made or copied there get their NPC.
+func _obsidian_after(t: Dictionary, provider: ObsidianProvider, res: Dictionary) -> void:
+	var tid := str(t["id"])
+	var state := _read_state(tid)
+	await _in_thread(func() -> Variant:
+		provider.refresh(state)
+		return true)
+	var new_ids: Array = []
+	for nn: Variant in res.get("new_notes", []):
+		if nn is Dictionary:
+			new_ids.append(str(nn["id"]))
+	if provider.incoming.is_empty() and new_ids.is_empty():
+		return
+	Notes.rescan()
+	var ap := ObsidianPages.apply(provider.incoming, provider.fresh, new_ids, t.get("config", {}))
+	for p: String in ap["problems"]:
+		res["warnings"].append(p)
+		res["log"].append("! " + p)
+	if int(ap["created"]) > 0:
+		res["log"].append((tr("+ %d NPC made from a page in Obsidian") if int(ap["created"]) == 1 else tr("+ %d NPCs made from pages in Obsidian")) % int(ap["created"]))
+	if int(ap["changed"]) > 0:
+		res["log"].append((tr("↓ %d NPC changed in Obsidian") if int(ap["changed"]) == 1 else tr("↓ %d NPCs changed in Obsidian")) % int(ap["changed"]))
+	if int(ap["created"]) + int(ap["changed"]) == 0:
+		return
+	# show the result at once (the new NPC's stat block, the monster's proper name)
+	var ids: Array = _scoped_locals(t).keys()
+	for id: String in new_ids:
+		if not ids.has(id):
+			ids.append(id)
+	provider.pages = ObsidianPages.snapshot(ids, bool((t.get("config", {}) as Dictionary).get("npc", true)))
+	provider.incoming = {}
+	await _in_thread(func() -> Variant:
+		provider.refresh(state)
+		return true)
 
 
 ## Notes roots whose empty folders a target mirrors: its campaign (or everything); none for
@@ -615,7 +675,7 @@ func remote_file_path(note_id: String) -> String:
 
 func has_folder_target() -> bool:
 	for t in _targets:
-		if t["provider"] == "folder" and t["enabled"]:
+		if (t["provider"] == "folder" or t["provider"] == "obsidian") and t["enabled"]:
 			return true
 	return false
 
@@ -801,7 +861,7 @@ func _refresh_caches() -> void:
 	for t in _targets:
 		var notes := _read_state(str(t["id"]))
 		var root := ""
-		if t["provider"] == "folder" and t["enabled"]:
+		if (t["provider"] == "folder" or t["provider"] == "obsidian") and t["enabled"]:
 			root = FolderProvider.new(t["config"]).root
 		for id in notes:
 			var st: Variant = notes[id]

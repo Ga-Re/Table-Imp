@@ -574,7 +574,18 @@ func _show_detail() -> void:
 	src.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	var titles := UI.vbox([name, sub, src], 4)
 	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_detail.add_child(UI.hbox([_art, titles], 14))
+	var head := UI.hbox([_art, titles], 14)
+	var tok_art := TokenArt.of_enemy(rec)
+	if tok_art.has("art_crop"):
+		# token art (A3): no token picture — the type's tokens show this round crop of the portrait
+		var tok := CropDialog.round_view(56)
+		tok.name = "TokenPreview"
+		tok.tooltip_text = I18n.t("Token: a crop of the portrait (Artwork → Crop token from portrait …)")
+		tok.mouse_filter = Control.MOUSE_FILTER_PASS
+		tok.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		tok.show_art(str(tok_art["asset_id"]), tok_art["art_crop"], MapToken.DISPOSITION_COLORS["hostile"])
+		head.add_child(tok)
+	_detail.add_child(head)
 
 	var editing := _editing_ref == ref and mine
 	var actions := UI.flow([], 6)
@@ -686,7 +697,14 @@ func _art_menu(ref: String, rec: Dictionary) -> Button:
 		pm.add_item(I18n.t("Remove token"), 2)
 	if not str(rec["portrait_asset"]).is_empty():
 		pm.add_item(I18n.t("Remove portrait"), 3)
+		# token art (A3): without a token picture the type's tokens are a round crop of the portrait
+		pm.add_separator()
+		pm.add_item(I18n.t("Crop token from portrait …"), 4)
+		if not str(rec["token_asset"]).is_empty():
+			pm.set_item_disabled(pm.get_item_index(4), true)
+			pm.set_item_tooltip(pm.get_item_index(4), I18n.t("The token picture is used. Remove it to use a crop of the portrait."))
 	pm.id_pressed.connect(_on_art_menu.bind(ref))
+	BlendDialog.extend_menu(pm, self, str(rec["token_asset"]), str(rec["portrait_asset"]))   # token art (B2): remove background
 	return mb
 
 
@@ -705,6 +723,19 @@ func _on_art_menu(id: int, ref: String) -> void:
 	elif id == 3:
 		EnemyDB.set_field(ref, "portrait_asset", "")
 		_after_art_change()
+	elif id == 4:
+		crop_token(ref)
+
+
+## Token art (A3): "Crop token from portrait …" — the crop dialog for the type's portrait; saves token_crop (library doc
+## or compendium overlay); placed tokens of the type follow.
+func crop_token(ref: String) -> void:
+	var rec := EnemyDB.record(ref)
+	if str(rec.get("portrait_asset", "")).is_empty():
+		return
+	CropDialog.open(self, str(rec["portrait_asset"]), rec.get("token_crop", {}) if rec.get("token_crop") is Dictionary else {}, func(c: Dictionary) -> void:
+		EnemyDB.set_field(ref, "token_crop", c)
+		_after_art_change(), MapToken.DISPOSITION_COLORS["hostile"])
 
 
 func _after_art_change() -> void:

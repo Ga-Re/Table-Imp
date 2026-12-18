@@ -189,7 +189,7 @@ func _suggest(key: String, placeholder: String) -> Control:
 
 
 func _build_identity() -> Control:
-	var portrait := _portrait_slot()
+	var portrait := UI.vbox([_portrait_slot(), _token_slot()], 8)   # token art (A3): the token well under the portrait
 	portrait.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	var name_edit := _text("name", tr("NPC name"))
 	name_edit.add_theme_font_size_override("font_size", UI.s(20))
@@ -198,7 +198,9 @@ func _build_identity() -> Control:
 		att_items.append([NpcStore.attitude_label(a), a])
 	var attitude := UI.option(att_items, str(_doc.get("attitude", "")), func(v: Variant) -> void:
 		_put("attitude", str(v))
-		flush())
+		flush()
+		if _thumb_refresh.is_valid():
+			_thumb_refresh.call())   # token art (A3): the token's ring colour follows the attitude
 	attitude.tooltip_text = tr("Attitude towards the party")
 	var st_items: Array = []
 	for s in NpcStore.STATUSES:
@@ -467,7 +469,8 @@ func _portrait_slot() -> Control:
 	var assign := func(asset: String) -> void:
 		_put("portrait_asset", asset)
 		flush()
-		refresh.call()
+		if _thumb_refresh.is_valid():
+			_thumb_refresh.call()   # the token well shows the portrait's crop too
 	var owner_id := _id
 	btn.pressed.connect(func() -> void:
 		AssetPicker.pick(self, {"kind": "image", "category": "portrait"}, func(item: Dictionary) -> void:
@@ -483,3 +486,79 @@ func _portrait_slot() -> Control:
 	var caption := UI.hbox([UI.label(tr("Portrait"), "Small"), UI.spacer(), remove], 2)
 	caption.custom_minimum_size.y = UI.s(24)
 	return UI.vbox([btn, caption], 2)
+
+
+## Token art (A3): the token well bound to `token_asset` — it shows the token the NPC gets on the map (TokenArt.of_npc:
+## its token, else a round crop of its portrait, else its stat block type's art) in the attitude's ring colour.
+## Click: choose a token picture; right-click / x: remove it; "Crop from portrait …" chooses the crop (token_crop).
+func _token_slot() -> Control:
+	var btn := Button.new()
+	btn.name = "TokenWell"
+	btn.theme_type_variation = "Flat"
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.custom_minimum_size = UI.sv(72, 72)
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn.tooltip_text = tr("Choose a token from the library (right-click to remove)")
+	btn.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	btn.add_theme_stylebox_override("pressed", StyleBoxEmpty.new())
+	btn.add_theme_stylebox_override("hover", AppTheme.frame(Color(0, 0, 0, 0), 36, AppTheme.ACCENT_DIM, 1, 0, 0))
+	LibHover.attach(btn, func(_at: Vector2) -> Variant: return str(TokenArt.of_npc(_doc).get("asset_id", "")))
+	var view := CropDialog.round_view(72)
+	view.name = "TokenView"
+	btn.add_child(UI.full_rect(view))
+	var remove := UI.icon_button("x", tr("Remove token"), Callable(), 13)
+	var crop := UI.icon_button("scan", tr("Crop from portrait …"), Callable(), 13)
+	crop.name = "CropToken"
+	var paint := func() -> void:
+		if not is_instance_valid(view):
+			return
+		var art := TokenArt.of_npc(_doc)
+		view.show_art(str(art.get("asset_id", "")), art.get("art_crop", {}), _ring_color())
+		remove.visible = not str(_doc.get("token_asset", "")).is_empty()
+		crop.visible = str(_doc.get("token_asset", "")).is_empty() and not str(_doc.get("portrait_asset", "")).is_empty()
+	var assign := func(key: String, value: Variant) -> void:
+		_put(key, value)
+		flush()
+		paint.call()
+	var owner_id := _id
+	btn.pressed.connect(func() -> void:
+		AssetPicker.pick(self, {"kind": "image", "category": ["token", "portrait"]}, func(item: Dictionary) -> void:
+			if _id == owner_id and item.has("id"):
+				assign.call("token_asset", str(item["id"])), tr("Choose token")))
+	btn.gui_input.connect(func(e: InputEvent) -> void:
+		var mb := e as InputEventMouseButton
+		if mb != null and mb.pressed and mb.button_index == MOUSE_BUTTON_RIGHT and not str(_doc.get("token_asset", "")).is_empty():
+			assign.call("token_asset", ""))
+	remove.pressed.connect(func() -> void: assign.call("token_asset", ""))
+	crop.pressed.connect(func() -> void: crop_token(func() -> void: paint.call()))
+	var prev := _thumb_refresh
+	_thumb_refresh = func() -> void:
+		if prev.is_valid():
+			prev.call()
+		paint.call()
+	paint.call()
+	var caption := UI.hbox([UI.label(tr("Token"), "Small"), UI.spacer(), crop, BlendDialog.follow_button(self, func() -> String: return str(_doc.get("token_asset", "")), remove), remove], 2)   # B2: remove background
+	caption.custom_minimum_size.y = UI.s(24)
+	var box := UI.vbox([btn, caption], 2)
+	box.name = "TokenSlot"
+	return box
+
+
+## "Crop from portrait …": the crop dialog for the NPC's portrait; saves token_crop (then = after saving).
+func crop_token(then: Callable = Callable()) -> void:
+	var portrait := str(_doc.get("portrait_asset", ""))
+	if portrait.is_empty():
+		return
+	var owner_id := _id
+	CropDialog.open(self, portrait, _doc.get("token_crop", {}) if _doc.get("token_crop") is Dictionary else {}, func(c: Dictionary) -> void:
+		if _id != owner_id:
+			return
+		_put("token_crop", c)
+		flush()
+		if then.is_valid():
+			then.call(), _ring_color())
+
+
+## The ring colour of the NPC's tokens (its attitude; unknown = neutral).
+func _ring_color() -> Color:
+	return MapToken.DISPOSITION_COLORS.get(SceneFigures.disposition_of(str(_doc.get("attitude", ""))), MapToken.DISPOSITION_COLORS["neutral"])

@@ -28,9 +28,9 @@ signal view_mode_changed(mode: String)
 
 ## [patterns, English label] — use import_filters() for the translated native-dialog filter list.
 const IMPORT_FILTERS := [
-	["*.png,*.jpg,*.jpeg,*.webp,*.svg,*.bmp,*.tga", "Images"],
+	["*.png,*.apng,*.jpg,*.jpeg,*.webp,*.gif,*.svg,*.bmp,*.tga", "Images"],
 	["*.ogg,*.mp3,*.wav", "Audio##files"],
-	["*.mp4,*.m4v,*.mov,*.webm,*.mkv,*.avi,*.ogv", "Video maps"],
+	["*.mp4,*.m4v,*.mov,*.webm,*.mkv,*.avi,*.ogv", "Videos"],
 	["*.zip,*.7z,*.rar,*.dungeondraft_pack", "Packages"],
 	["*.dd2vtt,*.uvtt,*.df2vtt", "Universal VTT maps"],
 ]

@@ -9,7 +9,8 @@ extends RefCounted
 ## Record (read-only dictionary, rebuilt on every records() call):
 ##   {ref, src: "mine" | "compendium", id, name, cr: "1/4", cr_num: float (-1 unknown), xp: int,
 ##    type: creature type key ("humanoid", "" unknown), type_text: display text, size: "Medium" | "",
-##    envs: Array[String] (ENVIRONMENTS keys), token_asset, portrait_asset, source_name, summary, hp, ac,
+##    envs: Array[String] (ENVIRONMENTS keys), token_asset, portrait_asset, token_crop ({} = TokenArt default; a round
+##    crop of the portrait when there is no token picture), source_name, summary, hp, ac,
 ##    name_en (compendium only: the English name of a packaged entry, e.g. the German SRD 5.2.1; searched too)}
 ## Pure static; headless-safe (works without any scene tree besides the autoloads).
 
@@ -42,7 +43,7 @@ const CR_XP := {
 }
 
 static var _doc_cache: Dictionary = {}       # library item id -> [updated, {envs, size, xp, portrait}]
-static var _overlay: Dictionary = {}         # compendium entry id -> {environments, token_asset, portrait_asset}
+static var _overlay: Dictionary = {}         # compendium entry id -> {environments, token_asset, portrait_asset, token_crop}
 static var _overlay_path := ""
 static var _groups: Array = []
 static var _groups_path := ""
@@ -169,12 +170,15 @@ static func _load_overlay() -> void:
 	_overlay = d if d is Dictionary else {}
 
 
-## Local additions of a compendium monster: {environments: [], token_asset, portrait_asset}.
+## Local additions of a compendium monster: {environments: [], token_asset, portrait_asset, token_crop: {}}.
 static func overlay(entry_id: String) -> Dictionary:
 	_load_overlay()
 	var o: Variant = _overlay.get(entry_id, {})
 	var out: Dictionary = (o as Dictionary).duplicate(true) if o is Dictionary else {}
-	return Model.fill(out, {"environments": [], "token_asset": "", "portrait_asset": ""})
+	Model.fill(out, {"environments": [], "token_asset": "", "portrait_asset": "", "token_crop": {}})
+	if not (out["token_crop"] is Dictionary):
+		out["token_crop"] = {}
+	return out
 
 
 static func set_overlay(entry_id: String, data: Dictionary) -> void:
@@ -186,12 +190,16 @@ static func set_overlay(entry_id: String, data: Dictionary) -> void:
 	for k: String in ["token_asset", "portrait_asset"]:
 		if not str(data.get(k, "")).is_empty():
 			clean[k] = str(data[k])
+	# token art (A3): the round crop of the portrait {x, y, zoom}; an empty one is not stored
+	if data.get("token_crop") is Dictionary and not (data["token_crop"] as Dictionary).is_empty():
+		clean["token_crop"] = TokenArt.normalize_crop(data["token_crop"])
 	if clean.is_empty():
 		_overlay.erase(entry_id)
 	else:
 		_overlay[entry_id] = clean
 	Store.ensure_dir(dir())
 	Store.write_json(_overlay_file(), _overlay)
+	TokenArt.notify("enemy", "cmp:" + entry_id)
 
 # ================================================================ groups
 
@@ -332,6 +340,7 @@ static func _lib_facts(it: Dictionary) -> Dictionary:
 		"envs": (doc.get("environments", []) as Array).duplicate() if doc.get("environments") is Array else [],
 		"size": size_key(str(doc.get("size", ""))), "xp": Store.i(doc.get("xp", 0)),
 		"portrait": str(doc.get("portrait_asset", "")), "token": str(doc.get("token_asset", "")),
+		"token_crop": (doc["token_crop"] as Dictionary).duplicate() if doc.get("token_crop") is Dictionary else {},
 		"type_text": str(doc.get("type", "")), "cr": normalize_cr(doc.get("cr", "")),
 		"hp": Store.i(doc.get("hp", 0)), "ac": Store.i(doc.get("ac", 10)),
 	}
@@ -349,7 +358,7 @@ static func _lib_record(it: Dictionary) -> Dictionary:
 		"ref": "lib:" + str(it["id"]), "src": "mine", "id": str(it["id"]), "name": str(it["name"]),
 		"cr": cr, "cr_num": cr_value(cr), "xp": xp,
 		"type": type_key(type_text), "type_text": type_text, "size": f["size"], "envs": f["envs"],
-		"token_asset": f["token"], "portrait_asset": f["portrait"],
+		"token_asset": f["token"], "portrait_asset": f["portrait"], "token_crop": (f.get("token_crop", {}) as Dictionary).duplicate(),
 		"source_name": I18n.t("My enemies") if col == "local" else col,
 		"hp": f["hp"], "ac": f["ac"],
 	}
@@ -379,6 +388,7 @@ static func _cmp_record(row: Dictionary, sources: Dictionary) -> Dictionary:
 		"type": type_key(type), "type_text": type.capitalize(), "size": size,
 		"envs": (od.get("environments", []) as Array).duplicate() if od.get("environments") is Array else [],
 		"token_asset": str(od.get("token_asset", "")), "portrait_asset": str(od.get("portrait_asset", "")),
+		"token_crop": (od["token_crop"] as Dictionary).duplicate() if od.get("token_crop") is Dictionary else {},
 		"source_name": str(sources.get(str(row["source"]), row["source"])),
 		"hp": -1, "ac": -1, "row_summary": str(row.get("summary", "")),
 	}
@@ -530,6 +540,8 @@ static func creature_doc(ref: String) -> Dictionary:
 			if not str(o["token_asset"]).is_empty():
 				c["token_asset"] = o["token_asset"]
 			c["portrait_asset"] = o["portrait_asset"]
+			if not (o["token_crop"] as Dictionary).is_empty():
+				c["token_crop"] = o["token_crop"]
 			return c
 	return {}
 
@@ -638,15 +650,20 @@ static func delete_custom(item_id: String) -> void:
 
 
 ## Token / portrait / environments of any enemy (library doc or compendium overlay).
-## key: "token_asset" | "portrait_asset" | "environments"
+## key: "token_asset" | "portrait_asset" | "token_crop" ({x, y, zoom}; {} = default) | "environments"
+## Placed tokens of that type follow (TokenArt.hub().source_changed("enemy", ref)).
 static func set_field(ref: String, key: String, value: Variant) -> void:
 	var id := ref_id(ref)
 	if ref_src(ref) == "mine":
 		var doc := Library.load_doc(id)
 		if doc.is_empty():
 			return
-		doc[key] = value
+		if key == "token_crop" and (not (value is Dictionary) or (value as Dictionary).is_empty()):
+			doc.erase(key)
+		else:
+			doc[key] = TokenArt.normalize_crop(value) if key == "token_crop" else value
 		save_custom(id, doc)
+		TokenArt.notify("enemy", ref)
 	elif ref_src(ref) == "compendium":
 		var o := overlay(id)
 		o[key] = value

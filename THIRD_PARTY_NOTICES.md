@@ -65,6 +65,15 @@ only its SRD content is used, not its code.
 The small RAR / 7z files in `tests/fixtures/archives/` are from the test suite of
 [libarchive](https://github.com/libarchive/libarchive), BSD 2-Clause License.
 
+## Trademarks
+
+Obsidian is a trademark of its owner. Table Imp only uses the name to label the sync target that works with it; the
+symbol shown next to it is drawn for Table Imp and is not the Obsidian logo. Table Imp is not affiliated with,
+endorsed or sponsored by Obsidian.
+
+Other product and service names used in the app (for example as sync targets, file formats or marketplace sources)
+belong to their owners and are used only to name the feature that works with them.
+
 ## Content from the marketplace
 
 Assets, maps and sounds downloaded through the marketplace are subject to the licenses of their creators; the origin is

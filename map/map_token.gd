@@ -5,10 +5,39 @@ extends Node2D
 ##
 ## Visibility: `hidden` tokens and tokens outside the players' current vision live on the GM
 ## layer (ghosted for the GM); everything else is on the shared layer.
+##
+## Token art (token art package): `asset_id` may be an ANIMATED picture (frames from Library.request_anim, swapped by
+## MapView's animation clock through advance(), only when the frame index changes; frame 0 while animations are off).
+## `art_crop` {x, y, zoom} (optional) shows the picture as a round crop of a portrait (CropDialog.uv_rect) with a ring
+## in the disposition colour drawn ABOVE it by a child; it stays upright (the facing notch shows the rotation).
+## Condition pictures (Conditions.def(key).art): one child per condition with a picture — "under" (aura behind the
+## token), "over" (effect on top of the art), "badge" (small symbols in a row at the lower right edge, at most
+## MAX_BADGES, then "+n"); opacity and size from the definition; players see a picture only when its `players` flag
+## is set (visibility layer 1, else 2). Conditions without a picture keep the GM-only short-label pill.
+##
+## Node tree, bottom -> top:  [light, dv_light]  _under (behind the token's own drawing)  _sprite  _crop  _ring  _over
+##                            _badges  _label  _gm
+
+## The art or a condition picture started / stopped animating (frames arrived later, art changed): MapView re-evaluates
+## its animated set (no vision work).
+signal anim_changed
 
 const DISPOSITION_COLORS := {
 	"friendly": Color("#4cc38a"), "neutral": Color("#f5c542"), "hostile": Color("#e5484d"),
 }
+## Longest side of animated token / condition frames in memory (the Library caps token and effect pictures at 384).
+const ANIM_SIDE := 384
+## Condition badges shown at the token's edge before "+n".
+const MAX_BADGES := 4
+## Side of a condition badge as a part of the token diameter (times the condition's size).
+const BADGE_FRAC := 0.3
+## Start of the badge row (left end of the first badge, on its centre line) as a part of the token RADIUS (x right,
+## y down), and the gap between two badges as a part of the badge slot. See badge_rect().
+const BADGE_ORIGIN := Vector2(0.45, 0.72)
+const BADGE_GAP := 0.08
+## Token keys that only change how a token LOOKS (MapView.update_token takes the light refresh path when nothing else
+## changed: no vision, light or sound work).
+const VISUAL_KEYS := ["conditions", "hp", "hp_max", "hp_temp", "ac", "asset_id", "art_crop", "art_own", "art_src", "color", "disposition", "name", "gm_note"]
 
 var data: Dictionary = {}
 var cell_px := 100.0
@@ -26,19 +55,65 @@ var show_conditions := true
 ## GM like a hidden token (MapView sets it; the token is GM-only then, the TV does not draw it).
 var layer_dim := false: set = set_layer_dim
 
+## MapView: signature of the non-visual keys at the last full setup (see VISUAL_KEYS, layout_sig()).
+var layout_key := 0
+
 var _asset := ""
+var _art_key := ""                   # asset id + crop of the art shown
+var _crop_data: Dictionary = {}      # normalized art_crop; {} = the whole picture (as before)
+var _art_tex: Texture2D              # the still or the current animation frame ("" art -> null)
+var _anim: AnimFrames                # held while shown (the Library never evicts frames in use)
+var _anim_frame := -1
+var _swaps := 0                      # animation texture swaps (tests: only when the frame index changes)
 var _sprite: Sprite2D
+var _crop: MapDrawNode
+var _ring: MapDrawNode
+var _under: Node2D
+var _over: Node2D
+var _badges: Node2D
 var _label: MapDrawNode
 var _gm: MapDrawNode
 var _shown_rot := 0.0
+var _cond_sig := ""
+## Condition pictures: [{key, asset, placement, scale, opacity, players, overflow, node: Sprite2D, anim, frame}]
+var _conds: Array[Dictionary] = []
+var _more: Array[MapDrawNode] = []   # "+n" of the badge row (GM and / or players)
+var _pills: Array[String] = []       # condition keys without a picture (GM pills)
+var _cond_failed := {}               # review fix C: condition picture ids that did not load -> those keys are pills
+var _cond_miss := {}                 # review fix C: id -> 1 still failed | 2 frames failed (animated: both must fail)
 
 
 func _init() -> void:
+	_under = Node2D.new()
+	_under.name = "CondUnder"
+	_under.show_behind_parent = true      # auras go behind the disc / ring the token draws itself
+	_under.use_parent_material = true
+	add_child(_under)
 	_sprite = Sprite2D.new()
 	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_sprite.use_parent_material = true
 	_sprite.visible = false
 	add_child(_sprite)
+	_crop = MapDrawNode.new()
+	_crop.name = "Crop"
+	_crop.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_crop.use_parent_material = true
+	_crop.visible = false
+	_crop.draw_fn = _draw_crop
+	add_child(_crop)
+	_ring = MapDrawNode.new()
+	_ring.name = "Ring"
+	_ring.use_parent_material = true
+	_ring.visible = false
+	_ring.draw_fn = _draw_ring
+	add_child(_ring)
+	_over = Node2D.new()
+	_over.name = "CondOver"
+	_over.use_parent_material = true
+	add_child(_over)
+	_badges = Node2D.new()
+	_badges.name = "CondBadges"   # material: setup() (lit like the token's art; GM-only symbols are unshaded)
+	add_child(_badges)
 	_label = MapDrawNode.new()
 	_label.material = MapView.unshaded_material()
 	_label.draw_fn = _draw_label
@@ -54,18 +129,16 @@ func setup(d: Dictionary, p_cell_px: float) -> void:
 	data = d
 	cell_px = p_cell_px
 	position = Store.v2(d.get("pos", [0, 0]))
-	var id := str(d.get("asset_id", ""))
-	if id != _asset:
-		_asset = id
-		_sprite.texture = null
-		_sprite.visible = false
-		if not id.is_empty():
-			MapAssets.request_texture(id, self, &"_on_texture")
+	layout_key = layout_sig(d)
+	_sync_art()
 	_fit_sprite()
 	_sprite.rotation = deg_to_rad(get_rotation_deg())
 	# the party's own tokens are always readable (never black in darkness); others are lit normally
 	var k := str(d.get("kind", "pc"))
 	material = MapView.unshaded_material() if (k == "pc" or k == "marker") else null
+	# review fix C: badges the players see are lit like the token (a monster's symbols must not glow in the dark on the
+	# TV); the party's are unshaded with it
+	_badges.material = material
 	# carried light
 	var ld: Variant = d.get("light", {})
 	var has_light := ld is Dictionary and not (ld as Dictionary).is_empty() and maxf(Store.f(ld.get("bright", 0.0)), Store.f(ld.get("dim", 0.0))) > 0.0
@@ -86,15 +159,66 @@ func setup(d: Dictionary, p_cell_px: float) -> void:
 		light = null
 	_shown_rot = get_rotation_deg()
 	_apply_visibility()
-	queue_redraw()
-	_label.queue_redraw()
+	_sync_conditions()
+	_redraw_all()
+
+
+## Light refresh after a change of VISUAL_KEYS only (conditions, HP, art, name, colour, disposition …): no light,
+## position or visibility work. MapView.refresh_token_visuals() / update_token() pick it.
+func refresh_visuals() -> void:
+	_sync_art()
+	_fit_sprite()
+	_sync_conditions()
+	_redraw_all()
+
+
+## Re-read the condition definitions (ConditionStore changed). force: rebuild the picture nodes even when the set
+## looks the same (a picture of the library changed).
+func refresh_conditions(force: bool = false) -> void:
+	if force:
+		_cond_failed.clear()   # a picture changed: try the ones that failed again
+		_cond_miss.clear()
+	_sync_conditions(force)
 	_gm.queue_redraw()
 
 
 ## Re-request the token image (the library asset changed).
 func reload_asset() -> void:
 	_asset = ""
+	_art_key = ""
+	_cond_failed.clear()
+	_cond_miss.clear()
 	setup(data, cell_px)
+
+
+## Signature of the keys that matter beyond the look (position, size, vision, light, layer …): see VISUAL_KEYS.
+static func layout_sig(d: Dictionary) -> int:
+	var c := d.duplicate(false)
+	for k: String in VISUAL_KEYS:
+		c.erase(k)
+	return c.hash()
+
+
+## Does the token show `asset_id` (art or a condition picture)?
+func uses_asset(asset_id: String) -> bool:
+	return asset_id == _asset or uses_condition_asset(asset_id)
+
+
+func uses_condition_asset(asset_id: String) -> bool:
+	if _cond_failed.has(asset_id):
+		return true
+	for e in _conds:
+		if str(e["asset"]) == asset_id:
+			return true
+	return false
+
+
+func _redraw_all() -> void:
+	queue_redraw()
+	_label.queue_redraw()
+	_gm.queue_redraw()
+	_ring.queue_redraw()
+	_crop.queue_redraw()
 
 
 ## Facing in degrees (0 = up / north, clockwise), as stored in data.rotation.
@@ -109,6 +233,7 @@ func show_rotation(deg: float) -> void:
 	if light != null:
 		light.rotation = deg_to_rad(deg)
 	queue_redraw()
+	_ring.queue_redraw()
 
 
 ## interact-fix (wave 10): live preview of a token corner-handle drag (editor + Play): the token scales by k, only the
@@ -120,6 +245,7 @@ func show_pose(k: float, flip: Vector2i = Vector2i.ONE) -> void:
 		_sprite.scale.x = -_sprite.scale.x
 	if flip.y < 0:
 		_sprite.scale.y = -_sprite.scale.y
+	_crop.scale = Vector2(_crop.scale.x * float(signi(flip.x)), _crop.scale.y * float(signi(flip.y)))
 	queue_redraw()
 
 
@@ -146,22 +272,489 @@ func set_darkvision_light(radius_cells: float) -> void:
 	dv_light.set_forced_off(is_hidden())
 
 
-func _on_texture(tex: Texture2D, id: String) -> void:
-	if id != _asset or tex == null:
+# ================================================================ art (static, animated, round crop)
+
+## Load the art when asset_id / art_crop changed (a changed crop alone keeps the loaded picture).
+func _sync_art() -> void:
+	var id := str(data.get("asset_id", ""))
+	var cv: Variant = data.get("art_crop")
+	var crop: Dictionary = CropDialog.normalize(cv) if cv is Dictionary and not id.is_empty() else {}
+	var key := id + "|" + (str(crop) if not crop.is_empty() else "")
+	if key == _art_key:
 		return
-	_sprite.texture = tex
-	_sprite.visible = true
-	_fit_sprite()
-	queue_redraw()
+	_art_key = key
+	_crop_data = crop
+	if id == _asset and (_art_tex != null or _anim != null):
+		_show_tex(_art_tex)          # only the crop changed: same picture, other mode
+		_update_crop_nodes()
+		_fit_sprite()
+		queue_redraw()
+		return
+	var was_anim := has_art_animation()
+	_asset = id
+	_anim = null
+	_anim_frame = -1
+	_art_tex = null
+	_sprite.texture = null
+	_sprite.visible = false
+	_update_crop_nodes()
+	if not id.is_empty():
+		var frames: AnimFrames = null
+		if MapAssets.is_animated(id):
+			frames = MapAssets.request_anim(id, ANIM_SIDE, self, &"_on_anim")
+		if frames != null:
+			_use_anim(frames)
+		else:
+			MapAssets.request_texture(id, self, &"_on_texture")   # the still (frame 0) until the frames arrive
+	if was_anim != has_art_animation():
+		anim_changed.emit()
+
+
+func _on_texture(tex: Texture2D, id: String) -> void:
+	if id != _asset or tex == null or _anim != null:
+		return
+	_show_tex(tex)
+
+
+## The frames of an animated art arrived (null: not animated after all — the still stays).
+func _on_anim(frames: AnimFrames, id: String) -> void:
+	if id != _asset or frames == null or frames.frame_count() == 0 or frames == _anim:
+		return
+	var was_anim := has_art_animation()
+	_use_anim(frames)
+	if was_anim != has_art_animation():
+		anim_changed.emit()
+
+
+func _use_anim(frames: AnimFrames) -> void:
+	_anim = frames
+	_anim_frame = -1
+	_set_art_frame(0)
+
+
+func _set_art_frame(i: int) -> void:
+	if _anim == null or i == _anim_frame or i < 0 or i >= _anim.frame_count():
+		return
+	_anim_frame = i
+	_swaps += 1
+	_show_tex(_anim.textures[i])
+
+
+## Show a still / frame: on the sprite (whole picture) or in the round crop. The token's own drawing (disc / ring) is
+## redrawn only when the art appears or goes, never per animation frame.
+func _show_tex(tex: Texture2D) -> void:
+	var had := _art_tex != null
+	_art_tex = tex
+	if not _crop_data.is_empty():
+		_sprite.texture = null
+		_sprite.visible = false
+		_crop.queue_redraw()
+	else:
+		var refit := _sprite.texture == null or tex == null or _sprite.texture.get_size() != tex.get_size()
+		_sprite.texture = tex
+		_sprite.visible = tex != null
+		if refit:
+			_fit_sprite()
+	if had != (tex != null):
+		_update_crop_nodes()
+		queue_redraw()
+
+
+func _update_crop_nodes() -> void:
+	var on := not _crop_data.is_empty() and _art_tex != null
+	_crop.visible = on
+	_ring.visible = on
+	if on:
+		_crop.queue_redraw()
+		_ring.queue_redraw()
 
 
 func _fit_sprite() -> void:
+	# wave 10 (assets): mirrored token art (name and bars are drawn separately and stay readable)
+	var fx := -1.0 if bool(data.get("flip_h", false)) else 1.0
+	var fy := -1.0 if bool(data.get("flip_v", false)) else 1.0
+	_crop.scale = Vector2(fx, fy)
 	if _sprite.texture == null:
 		return
 	var size := _sprite.texture.get_size()
 	var k := get_diameter_px() / maxf(1.0, maxf(size.x, size.y))
-	# wave 10 (assets): mirrored token art (name and bars are drawn separately and stay readable)
-	_sprite.scale = Vector2(-k if bool(data.get("flip_h", false)) else k, -k if bool(data.get("flip_v", false)) else k)
+	_sprite.scale = Vector2(k * fx, k * fy)
+
+
+## The art is shown as a round crop of a portrait (art_crop set and the picture loaded).
+func is_cropped() -> bool:
+	return not _crop_data.is_empty()
+
+
+## The texture shown now (the still or the current frame; null = disc with initials).
+func art_texture() -> Texture2D:
+	return _art_tex
+
+
+## Index of the art's frame shown now (-1 = not animated).
+func art_frame() -> int:
+	return _anim_frame if _anim != null else -1
+
+
+## Colour of the portrait-crop ring: the disposition; none / unknown = the neutral ring colour.
+func frame_color() -> Color:
+	return DISPOSITION_COLORS.get(str(data.get("disposition", "")), DISPOSITION_COLORS["neutral"])
+
+
+func _draw_crop(ci: MapDrawNode) -> void:
+	if _art_tex == null or _crop_data.is_empty():
+		return
+	var r := get_radius_px()
+	CropDialog.draw_round(ci, _art_tex, _crop_data, Vector2.ZERO, r - maxf(2.0, r * 0.09) * 0.5, 48)
+
+
+## Ring + facing notch over the round crop (the token's own drawing is below the art).
+func _draw_ring(ci: MapDrawNode) -> void:
+	var r := get_radius_px()
+	var ring_w := maxf(2.0, r * 0.09)
+	ci.draw_arc(Vector2.ZERO, r - ring_w * 0.5, 0.0, TAU, 48, frame_color(), ring_w, true)
+	_draw_notch(ci, r, ring_w)
+
+
+func _draw_notch(ci: CanvasItem, r: float, ring_w: float) -> void:
+	var rot := deg_to_rad(_shown_rot)
+	if absf(rot) > 0.001:
+		var dir := Vector2(cos(rot - PI * 0.5), sin(rot - PI * 0.5))
+		ci.draw_line(dir * (r - ring_w * 2.0), dir * r, Color.WHITE, ring_w, true)
+
+# ================================================================ animation (MapView's clock)
+
+## The art (or a condition picture) has more than one frame loaded.
+func has_animation() -> bool:
+	return has_art_animation() or _cond_animated()
+
+
+func has_art_animation() -> bool:
+	return _anim != null and _anim.frame_count() > 1
+
+
+## MapView: animate this token now (it has frames and is shown).
+func is_animated() -> bool:
+	return has_animation() and is_visible_in_tree()
+
+
+## Show the frames at time t (seconds of MapView's clock); textures change only when a frame index changes.
+func advance(t: float) -> void:
+	if has_art_animation():
+		_set_art_frame(_anim.frame_at(t))
+	for e in _conds:
+		var f: AnimFrames = e["anim"]
+		if f != null and f.frame_count() > 1:
+			_set_cond_frame(e, f.frame_at(t))
+
+
+## Animations off (quick bar): every animated picture shows its first frame.
+func show_still() -> void:
+	_set_art_frame(0)
+	for e in _conds:
+		if e["anim"] != null:
+			_set_cond_frame(e, 0)
+
+# ================================================================ condition pictures
+
+## Rebuild the condition picture nodes when the set of pictures changed (or force), lay them out, collect the pills.
+func _sync_conditions(force: bool = false) -> void:
+	var want: Array[Dictionary] = []
+	var pills: Array[String] = []
+	var seen := {}
+	var conds: Variant = data.get("conditions", [])
+	if conds is Array:
+		for c: Variant in conds:
+			if c == null:
+				continue
+			var k := str(c).strip_edges()
+			if k.is_empty():
+				continue
+			var d := MapAssets.condition_def(k)
+			var art: Dictionary = d["art"] if d.get("art") is Dictionary else {}
+			var aid := str(art.get("asset_id", ""))
+			# review fix C: no picture for an own condition the world hides or deleted, nor when its picture did not
+			# load — the GM keeps the pill then; one pill per key
+			var off := not bool(d.get("builtin", false)) and (bool(d.get("hidden", false)) or bool(d.get("removed", false)))
+			if aid.is_empty() or off or _cond_failed.has(aid) or not MapAssets.exists(aid):
+				if not pills.has(k):
+					pills.append(k)
+				continue
+			var dk := str(d.get("key", k))
+			if seen.has(dk):
+				continue
+			seen[dk] = true
+			var place := str(art.get("placement", "over"))
+			want.append({
+				"key": dk, "asset": aid, "placement": place if place in ["over", "under", "badge"] else "over",
+				"scale": clampf(Store.f(art.get("scale", 1.0), 1.0), 0.25, 3.0),
+				"opacity": clampf(Store.f(art.get("opacity", 1.0), 1.0), 0.0, 1.0),
+				"players": bool(d.get("players", true)),
+			})
+	_pills = pills
+	var sig := str(want)
+	if force or sig != _cond_sig:
+		_cond_sig = sig
+		_build_conditions(want)
+	_layout_conditions()
+
+
+func _build_conditions(want: Array[Dictionary]) -> void:
+	var was_anim := _cond_animated()
+	for e in _conds:
+		_free_node(e["node"])
+	for m in _more:
+		_free_node(m)
+	_conds.clear()
+	_more.clear()
+	# badges: the ones players see first, so the TV's row has no gaps; then at most MAX_BADGES, then "+n"
+	var badges: Array[Dictionary] = []
+	for e in want:
+		if e["placement"] == "badge" and e["players"]:
+			badges.append(e)
+	for e in want:
+		if e["placement"] == "badge" and not e["players"]:
+			badges.append(e)
+	var order: Array[Dictionary] = []
+	for e in want:
+		if e["placement"] != "badge":
+			order.append(e)
+	order.append_array(badges)
+	var bi := 0
+	for e in order:
+		var s := Sprite2D.new()
+		s.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		s.use_parent_material = true
+		s.visibility_layer = MapView.LAYER_ALL if e["players"] else MapView.LAYER_GM
+		if not e["players"] and e["placement"] == "badge":
+			_gm_unshaded(s)   # review fix C: GM-only symbols stay readable in darkness (GM layer: no leak)
+		s.self_modulate = Color(1, 1, 1, float(e["opacity"]))
+		s.visible = false
+		s.set_meta("condition", e["key"])
+		e["node"] = s
+		e["anim"] = null
+		e["frame"] = -1
+		e["overflow"] = false
+		match str(e["placement"]):
+			"under":
+				_under.add_child(s)
+			"badge":
+				e["overflow"] = bi >= MAX_BADGES
+				bi += 1
+				_badges.add_child(s)
+			_:
+				_over.add_child(s)
+		_conds.append(e)
+	_add_more_labels(badges)
+	for e in _conds:
+		if bool(e["overflow"]):
+			continue
+		var aid := str(e["asset"])
+		var frames: AnimFrames = null
+		if MapAssets.is_animated(aid):
+			frames = MapAssets.request_anim(aid, ANIM_SIDE, self, &"_on_cond_anim")
+		if frames != null and frames.frame_count() > 0:
+			_cond_use_anim(e, frames)
+		else:
+			MapAssets.request_texture(aid, self, &"_on_cond_texture")
+	if was_anim != _cond_animated():
+		anim_changed.emit()
+
+
+## "+n" after MAX_BADGES badges: the GM counts all hidden ones, the players only the ones they would see. One label
+## for everyone when both counts agree, else a GM-only and a players-only label.
+func _add_more_labels(badges: Array[Dictionary]) -> void:
+	var total := badges.size()
+	if total <= MAX_BADGES:
+		return
+	var seen_by_players := 0
+	for e in badges:
+		if e["players"]:
+			seen_by_players += 1
+	var gm_more := total - MAX_BADGES
+	var pl_more := maxi(0, seen_by_players - MAX_BADGES)
+	if gm_more == pl_more:
+		_more.append(_more_label(gm_more, MapView.LAYER_ALL))
+		return
+	_more.append(_more_label(gm_more, MapView.LAYER_GM))
+	if pl_more > 0:
+		_more.append(_more_label(pl_more, MapView.LAYER_PLAYER))
+
+
+func _more_label(n: int, layer: int) -> MapDrawNode:
+	var m := MapDrawNode.new()
+	m.use_parent_material = true
+	m.visibility_layer = layer
+	if layer == MapView.LAYER_GM:
+		_gm_unshaded(m)
+	m.set_meta("count", n)
+	m.draw_fn = _draw_more
+	_badges.add_child(m)
+	return m
+
+
+## Review fix C: a GM-only part of the badge row keeps its own unshaded material.
+static func _gm_unshaded(ci: CanvasItem) -> void:
+	ci.use_parent_material = false
+	ci.material = MapView.unshaded_material()
+
+
+## The single source of the badge size and place (the map and the condition panel's preview): the rectangle of the
+## FIRST badge of a token of `diameter` px for a condition of size `scale` (1 = 100 %), relative to the token centre.
+## The next badge starts BADGE_GAP x slot to the right of it.
+static func badge_rect(diameter: float, scale: float = 1.0) -> Rect2:
+	var r := diameter * 0.5
+	var b := diameter * BADGE_FRAC * scale
+	return Rect2(r * BADGE_ORIGIN.x, r * BADGE_ORIGIN.y - b * 0.5, b, b)
+
+
+func _draw_more(ci: MapDrawNode) -> void:
+	var slot := get_diameter_px() * BADGE_FRAC
+	var font := ThemeDB.fallback_font
+	var fs := maxi(6, int(slot * 0.5))
+	var text := "+%d" % int(ci.get_meta("count", 0))
+	var ts := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
+	var h := slot * 0.72
+	var box := Rect2(0.0, -h * 0.5, ts.x + fs * 0.6, h)
+	ci.draw_style_box(_pill(Color(0.05, 0.05, 0.07, 0.8), h * 0.5), box)
+	ci.draw_string(font, Vector2(fs * 0.3, font.get_ascent(fs) - (font.get_ascent(fs) + font.get_descent(fs)) * 0.5), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
+
+
+## Size and place the condition pictures: under / over centred (size x the token diameter), badges in a row from the
+## lower right edge.
+func _layout_conditions() -> void:
+	var dia := get_diameter_px()
+	var slot := dia * BADGE_FRAC
+	var first := badge_rect(dia)
+	var x := first.position.x
+	var y := first.get_center().y
+	for e in _conds:
+		var s: Sprite2D = e["node"]
+		var side := 1.0
+		if s.texture != null:
+			side = maxf(1.0, maxf(s.texture.get_width(), s.texture.get_height()))
+		if e["placement"] == "badge":
+			if bool(e["overflow"]):
+				s.visible = false
+				continue
+			var b := badge_rect(dia, float(e["scale"])).size.x
+			s.scale = Vector2.ONE * (b / side)
+			s.position = Vector2(x + b * 0.5, y)
+			x += b + slot * BADGE_GAP
+		else:
+			s.scale = Vector2.ONE * (dia * float(e["scale"]) / side)
+			s.position = Vector2.ZERO
+	for m in _more:
+		m.position = Vector2(x, y)
+		m.queue_redraw()
+
+
+func _on_cond_texture(tex: Texture2D, id: String) -> void:
+	if tex == null:
+		_cond_missing(id, 1)
+		return
+	var hit := false
+	for e in _conds:
+		if str(e["asset"]) == id and e["anim"] == null and not bool(e["overflow"]):
+			var s: Sprite2D = e["node"]
+			s.texture = tex
+			s.visible = true
+			hit = true
+	if hit:
+		_layout_conditions()
+
+
+func _on_cond_anim(frames: AnimFrames, id: String) -> void:
+	if frames == null or frames.frame_count() == 0:
+		_cond_missing(id, 2)   # the still (requested too) shows, or, if it fails as well, the pill comes back
+		return
+	var was_anim := _cond_animated()
+	var hit := false
+	for e in _conds:
+		if str(e["asset"]) == id and e["anim"] != frames and not bool(e["overflow"]):
+			_cond_use_anim(e, frames)
+			hit = true
+	if hit:
+		_layout_conditions()
+	if was_anim != _cond_animated():
+		anim_changed.emit()
+
+
+## Review fix C: the picture `id` did not load (file gone, damaged, not a picture): its conditions show as GM pills
+## again (until the picture changes: reload_asset / refresh_conditions(true)). A condition whose frames did arrive keeps
+## its picture.
+func _cond_missing(id: String, what: int) -> void:
+	var m := int(_cond_miss.get(id, 0)) | what
+	_cond_miss[id] = m
+	if MapAssets.is_animated(id) and m != 3:
+		return   # an animated picture: its frames (or its still) may still come
+	_cond_load_failed(id)
+
+
+func _cond_load_failed(id: String) -> void:
+	_cond_miss.erase(id)
+	var lost := false
+	for e in _conds:
+		if str(e["asset"]) == id and e["anim"] == null:
+			lost = true
+	if not lost:
+		return
+	_cond_failed[id] = true
+	_sync_conditions()
+	_gm.queue_redraw()
+
+
+func _cond_use_anim(e: Dictionary, frames: AnimFrames) -> void:
+	e["anim"] = frames
+	e["frame"] = -1
+	_set_cond_frame(e, 0)
+	(e["node"] as Sprite2D).visible = true
+
+
+func _set_cond_frame(e: Dictionary, i: int) -> void:
+	var f: AnimFrames = e["anim"]
+	if f == null or i == int(e["frame"]) or i < 0 or i >= f.frame_count():
+		return
+	e["frame"] = i
+	_swaps += 1
+	(e["node"] as Sprite2D).texture = f.textures[i]
+
+
+func _cond_animated() -> bool:
+	for e in _conds:
+		var f: AnimFrames = e["anim"]
+		if f != null and f.frame_count() > 1:
+			return true
+	return false
+
+
+## The condition picture nodes (tests, tools): [{key, placement, players, overflow, node}].
+func condition_nodes() -> Array[Dictionary]:
+	return _conds
+
+
+## "+n" labels of the badge row (tests).
+func badge_more_nodes() -> Array[MapDrawNode]:
+	return _more
+
+
+## Condition keys shown as GM pills (no picture) and their pill texts.
+func pill_keys() -> Array[String]:
+	return _pills
+
+
+func pill_labels() -> Array[String]:
+	var out: Array[String] = []
+	for k in _pills:
+		out.append(MapAssets.condition_short(k))
+	return out
+
+
+func _free_node(n: Node) -> void:
+	if is_instance_valid(n):
+		if n.get_parent() != null:
+			n.get_parent().remove_child(n)
+		n.queue_free()
 
 
 func get_diameter_px() -> float:
@@ -240,7 +833,11 @@ func _draw() -> void:
 	var r := get_radius_px()
 	var ring_w := maxf(2.0, r * 0.09)
 	var col := Store.color(data.get("color", "#e0a84a"), Color("#e0a84a"))
-	if _sprite.texture == null:
+	if _art_tex != null and not _crop_data.is_empty():
+		# round portrait crop: a dark backing for transparent portraits; ring + notch are drawn ABOVE it (_ring)
+		draw_circle(Vector2.ZERO, r - ring_w * 0.5, Color(0.08, 0.08, 0.1))
+		return
+	if _art_tex == null:
 		draw_circle(Vector2.ZERO, r - ring_w * 0.5, col.darkened(0.25))
 		draw_circle(Vector2.ZERO, r * 0.78, col)
 		var font := ThemeDB.fallback_font
@@ -252,11 +849,7 @@ func _draw() -> void:
 		if str(data.get("kind", "pc")) == "marker":
 			draw_arc(Vector2.ZERO, r * 0.55, 0.0, TAU, 32, Color(text_col, 0.5), maxf(1.0, r * 0.05), true)
 	draw_arc(Vector2.ZERO, r - ring_w * 0.5, 0.0, TAU, 48, _ring_color(), ring_w, true)
-	# facing notch
-	var rot := deg_to_rad(_shown_rot)
-	if absf(rot) > 0.001:
-		var dir := Vector2(cos(rot - PI * 0.5), sin(rot - PI * 0.5))
-		draw_line(dir * (r - ring_w * 2.0), dir * r, Color.WHITE, ring_w, true)
+	_draw_notch(self, r, ring_w)   # facing notch
 
 
 func _draw_label(ci: MapDrawNode) -> void:
@@ -293,16 +886,16 @@ func _draw_gm(ci: MapDrawNode) -> void:
 		if frac > 0.0:
 			ci.draw_style_box(_pill(col, h * 0.5), Rect2(bar.position, Vector2(maxf(h, w * frac), h)))
 		y -= h + cell_px * 0.06
-	var conds: Variant = data.get("conditions", [])
-	if show_conditions and conds is Array and not (conds as Array).is_empty():
+	# token art package: pills only for conditions without a picture, labelled by the catalogue (translated / own name)
+	if show_conditions and not _pills.is_empty():
 		var fs := clampi(int(cell_px * 0.15), 8, 48)
 		var labels: Array[String] = []
-		for c in conds:
-			labels.append(str(c).substr(0, 3).to_upper())
+		for c in _pills:
+			labels.append(MapAssets.condition_short(c))
 			if labels.size() >= 4:
 				break
-		if (conds as Array).size() > 4:
-			labels.append("+%d" % ((conds as Array).size() - 4))
+		if _pills.size() > 4:
+			labels.append("+%d" % (_pills.size() - 4))
 		var widths: Array[float] = []
 		var total := 0.0
 		var gap := fs * 0.3

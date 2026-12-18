@@ -32,6 +32,8 @@ const MAX_H := 575.0
 
 ## target = {} adds a new target; otherwise edits the given one. provider preselects step 2.
 static func open(owner: Node, target: Dictionary = {}, provider: String = "") -> AcceptDialog:
+	if str(target.get("provider", provider)) == "obsidian":
+		return ObsidianSetup.open(owner, target)             # Obsidian has its own setup
 	var content := SyncTargetDialog.new()
 	content._target = target.duplicate(true)
 	content._dialog = UI.dialog(owner, I18n.t("Edit sync target") if not target.is_empty() else I18n.t("Add sync target"), content, content._on_ok, I18n.t("Save"), 660, 0)
@@ -85,7 +87,7 @@ func _show_picker() -> void:
 	_set_ok(false)
 	_picker = UI.vbox([UI.muted(tr("What should your notes be synced with?"), true)], 8)
 	for p in NotesSync.PROVIDERS:
-		_picker.add_child(_provider_card(NotesSync.provider_title(str(p["id"])), str(p["icon"]), NotesSync.provider_text(str(p["id"])), bool(p["limited"]), _show_form.bind(str(p["id"]))))
+		_picker.add_child(_provider_card(NotesSync.provider_title(str(p["id"])), str(p["icon"]) if str(p["id"]) != "obsidian" else "@obsidian", NotesSync.provider_text(str(p["id"])), bool(p["limited"]), _show_form.bind(str(p["id"]))))
 	add_child(_picker)
 	_fit()
 
@@ -103,7 +105,9 @@ func _provider_card(title: String, icon_name: String, text: String, limited: boo
 		badge.add_theme_color_override("font_color", AppTheme.WARNING)
 		head.add_child(badge)
 	var desc := UI.paragraph(text, "Small")
-	var row := UI.hbox([UI.icon_rect(icon_name, 24, AppTheme.ACCENT if icon_name != "circle-x" else AppTheme.FAINT), UI.vbox([head, desc], 2), UI.icon_rect("chevron-right", 16, AppTheme.FAINT)], 14)
+	var pic: Control = ObsidianLogo.rect(26) if icon_name == "@obsidian" else UI.icon_rect(icon_name, 24, AppTheme.ACCENT if icon_name != "circle-x" else AppTheme.FAINT)
+	pic.custom_minimum_size.x = UI.s(24)
+	var row := UI.hbox([pic, UI.vbox([head, desc], 2), UI.icon_rect("chevron-right", 16, AppTheme.FAINT)], 14)
 	(row.get_child(1) as Control).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var m := UI.margin(row, 0, 12, 8)
 	for c: Control in [row, m, head, desc]:
@@ -120,6 +124,15 @@ func _provider_card(title: String, icon_name: String, text: String, limited: boo
 # ================================================================ step 2: form
 
 func _show_form(provider: String) -> void:
+	if provider == "obsidian":
+		# its own setup dialog takes over; this one closes
+		var host: Node = _dialog.get_parent() if _dialog != null and is_instance_valid(_dialog) else null
+		if _dialog != null and is_instance_valid(_dialog):
+			_dialog.hide()
+			_dialog.queue_free()
+		if host != null:
+			ObsidianSetup.open(host)
+		return
 	UI.clear(self)
 	_provider = provider
 	_fields.clear()

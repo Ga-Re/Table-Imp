@@ -49,7 +49,7 @@ const LIBRARY_KINDS := ["image", "map", "sound", "light", "composite", "creature
 ## "texture" = generic tileable material; "terrain" = tileable ground for the terrain brush / floor
 ## shapes; "path" = horizontally tileable strip drawn along a path (road, river, fence);
 ## "pattern" = tileable fill for pattern shapes (tiles, planks); "roof" = roof material.
-const IMAGE_CATEGORIES := ["object", "token", "map_image", "texture", "terrain", "path", "pattern", "roof", "portal", "wall", "light_texture", "portrait", "other"]
+const IMAGE_CATEGORIES := ["object", "token", "map_image", "texture", "terrain", "path", "pattern", "roof", "portal", "wall", "light_texture", "portrait", "effect", "other"]
 const SOUND_CATEGORIES := ["ambience", "music", "sfx"]
 const CONDITIONS := ["Blinded", "Charmed", "Deafened", "Exhaustion", "Frightened", "Grappled", "Incapacitated", "Invisible", "Paralyzed", "Petrified", "Poisoned", "Prone", "Restrained", "Stunned", "Unconscious", "Concentration"]
 
@@ -185,6 +185,7 @@ static func character(name: String = I18n.t("New character")) -> Dictionary:
 		"conditions": [],
 		"portrait_asset": "", "token_asset": "",   # library item ids
 		"token_size": 1.0,               # cells
+		"token_crop": {},                # token art (A3): {x, y, zoom} of the portrait's round crop when there is no token picture; {} = default
 		"languages": "", "notes": "",
 		"purses": {},                    # money per campaign {campaign id: {coin id: amount}} (CampaignMoney)
 		"ammo": 0, "rations": 0,         # counters of the house rules (CampaignRules)

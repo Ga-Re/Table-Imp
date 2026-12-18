@@ -14,7 +14,7 @@ extends RefCounted
 
 const DIR := "npcs"
 ## What the NPC file keeps when the NPC has a page (name: only so a lost page can be made again).
-const OWN := ["id", "name", "portrait_asset", "statblock", "actions", "note_ids", "source", "campaign_ids", "created", "updated", "page_id", "package"]
+const OWN := ["id", "name", "portrait_asset", "token_asset", "token_crop", "statblock", "actions", "note_ids", "source", "campaign_ids", "created", "updated", "page_id", "package"]
 const ATTITUDES: Array[String] = ["", "friendly", "neutral", "hostile"]
 ## English source labels (translate at display).
 const ATTITUDE_LABELS := {"": "Unknown##attitude", "friendly": "Friendly##attitude", "neutral": "Neutral##attitude", "hostile": "Hostile##attitude"}
@@ -75,6 +75,8 @@ static func blank(name: String = "") -> Dictionary:
 	return {
 		"id": Store.new_id(), "name": name if not name.strip_edges().is_empty() else I18n.t("New NPC"),
 		"portrait_asset": "",                  # library image id
+		"token_asset": "",                     # token picture (library id); "" = a round crop of the portrait (TokenArt)
+		"token_crop": {},                      # {x, y, zoom} of that crop; {} = TokenArt.DEFAULT_CROP
 		"species": "", "gender": "", "age": "",
 		"occupation": "",                      # occupation / role
 		"location": "", "faction": "",         # where to find them · affiliation
@@ -103,6 +105,8 @@ static func normalize(doc: Dictionary) -> Dictionary:
 		doc["statblock"] = {"ref": "", "name": ""}
 	if not (doc["source"] is Dictionary):
 		doc["source"] = {}
+	if not (doc["token_crop"] is Dictionary):
+		doc["token_crop"] = {}
 	if not str(doc["status"]) in STATUSES:
 		doc["status"] = "alive"
 	if not str(doc["attitude"]) in ATTITUDES:

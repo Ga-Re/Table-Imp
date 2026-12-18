@@ -318,6 +318,7 @@ func _build_single(it: Dictionary) -> void:
 		"image", "handout":
 			actions.add_child(UI.button(tr("New map from image …"), "map", func() -> void: action_requested.emit("map_from_image", PackedStringArray([id]))))
 			actions.add_child(UI.button(tr("View full size"), "maximize", func() -> void: _open_viewer(id)))
+			actions.add_child(BlendDialog.library_button(self, id))   # token art (B2): blend / remove background
 		"video":
 			actions.add_child(UI.primary(tr("New map from video …"), "map", func() -> void: action_requested.emit("map_from_image", PackedStringArray([id]))))
 	actions.add_child(UI.hbox([

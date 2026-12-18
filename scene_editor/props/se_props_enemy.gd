@@ -51,7 +51,7 @@ func build() -> void:
 	f.spin_int(I18n.t("Max. HP"), "hp_max", 0, 9999)
 	f.spin_int(I18n.t("AC"), "ac", 0, 99)
 	fold(f, I18n.t("Token"), "", false)
-	f.asset(I18n.t("Picture"), "asset_id", {"kind": "image", "category": ["token", "portrait"]}, I18n.t("Choose a token image"))
+	picture_rows(f, I18n.t("Use the type's picture"))   # token art (A3): own picture + back to the source's
 	f.spin(I18n.t("Size"), "size", 0.25, 12.0, 0.25, I18n.t(" cells"))
 	f.slider(I18n.t("Rotation"), "rotation", 0.0, 359.0, 1.0)
 	f.option(I18n.t("Disposition"), "disposition", EdOps.tr_items(EdForms.DISPOSITIONS))

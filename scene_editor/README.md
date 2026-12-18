@@ -277,6 +277,20 @@ view inherits it and SceneMapOps / Play / lib_align_update find editors as `MapE
   also the "Set type …" dialog of a "?" figure) and NPC; Start points draws ★n via `SeFigureCanvas`
   (se_figure_canvas.gd: also the map drops of dmc_enemy / library creatures / dmc_npc / not placed figures).
   `SePanel.set_footer(c)`: the Enemies tool's "what a click places" box.
+- Pictures (token art, package A3, `people/token_art.gd` `TokenArt`): every factory gives the figure its source's art
+  (type / NPC / character: token picture, else a round crop of the portrait = `asset_id` + `art_crop`; an NPC without
+  pictures takes its stat block type's art). The props' "Picture" row (virtual path `__art`, `SePropsBase.picture_rows`)
+  sets a picture of the figure's own (`art_own: true`): "Set type", art changes of its source and re-resolving leave it
+  alone; "Use the type's / NPC's / character's picture" clears it. Figures without `art_own` follow their source live
+  (`TokenArt.hub().source_changed` → `SceneEditorView.refresh_token_art`, marks the scene dirty, no undo step, never
+  during the test run) and when the scene is opened (in memory, saved with the next save). Play does the same for its
+  running scene (`Play.refresh_token_art`, on load and live). No data loss: re-resolving replaces only an empty picture
+  or the one TokenArt set (`art_src`); any other picture (an old hand-picked one, a remapped one) gets `art_own` and stays
+  (`TokenArt.is_own_picture` / `claim_own`; "Set type" claims it first too).
+- Conditions: while the scene editor (or the map editor) is shown with a scene, condition lookups use the world of the
+  scene's campaign (`MapEditorView.conditions_world()` → `ConditionStore.set_active_world`), so world-only conditions
+  and world overrides show on its figures; a map file of its own uses the global catalogue. Hiding / closing gives
+  Play's world back.
 
 ## 7c. Flow & dressing — flow, areas, doors & lights, fog, music, assets, note pins (package P5)
 

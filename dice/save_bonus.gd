@@ -228,7 +228,7 @@ static func class_levels(data: Dictionary) -> Dictionary:
 static func _character_features(data: Dictionary, ab: String, conditions: Array, out: Dictionary) -> void:
 	var lv := class_levels(data)
 	var incap := false
-	for c: Variant in conditions:
+	for c: Variant in Conditions.rules_keys(conditions):   # own conditions count as the rule conditions they imply
 		if str(c) in INCAPACITATED_CONDITIONS:
 			incap = true
 	var feat: Array = out["features"]
@@ -417,9 +417,11 @@ static func _compendium_class_saves(class_name_text: String) -> Array[String]:
 ##  penalty (int ≤ 0: Exhaustion −2 per level on every d20 test), exhaustion (level, 0 = none),
 ##  exhaustion_assumed (bool: the condition carried no level — level 1 is assumed, the GM can change the bonus)}.
 ## Exhaustion is read as "Exhaustion", "Exhaustion 3", "Exhaustion:3" (dicegap-fix).
+## Own conditions ("custom:<id>") count as the rule conditions they imply (Conditions.rules_keys, active world).
 static func condition_effect(conditions: Array, ability: String) -> Dictionary:
 	var ab := ability_key(ability)
 	var out := {"auto_fail": false, "mode": "", "reason": "", "penalty": 0, "exhaustion": 0, "exhaustion_assumed": false}
+	conditions = Conditions.rules_keys(conditions)
 	for c: Variant in conditions:
 		var name := str(c).strip_edges()
 		if name.begins_with("Exhaustion"):

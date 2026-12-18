@@ -34,7 +34,7 @@ const NAME_KEYS: Array[String] = ["class_text", "subclass_text", "species_text",
 ## Old Model.character() values: an imported value equal to these was probably never typed (override flag "default").
 const FACTORY_DEFAULTS := {"ac": 10, "hp_max": 10, "speed": 30, "init": 0, "passive_perception": 10, "spell_dc": 0, "darkvision_ft": 0}
 const STATE_KEYS: Array[String] = ["hp", "hp_temp", "conditions", "death_saves", "purses", "ammo", "rations", "notes", "status", "player_id",
-	"portrait_asset", "token_asset", "token_size", "light", "vision_range", "name", "alignment"]
+	"portrait_asset", "token_asset", "token_size", "token_crop", "light", "vision_range", "name", "alignment"]
 const PROJECTION_KEYS: Array[String] = ["abilities", "level", "class_name", "subclass", "species", "background", "ac", "hp_max", "init_bonus",
 	"speed", "passive_perception", "spell_save_dc", "darkvision", "save_proficiencies", "languages"]
 ## Override key -> flat projection key (sheet.proj fallback, foreign edits). darkvision_ft <-> darkvision converts ft <-> cells.

@@ -440,3 +440,18 @@ map); `select_squad(name)` selects EVERY member.
 | H / ⌫ / arrows / ⌘D / ⌘C / ⌘X / ⌥drag | the pictures OR the token | the whole mixed selection (⌫ asks once) |
 
 Tests: `tests/playmulti_test.gd` (A–L, through the real input of a play view); screenshots `tests/playmulti_shot.gd`.
+
+### Token art and conditions (token art packages)
+
+* **Token pictures:** Play's tokens get their picture from their source through `TokenArt` (`people/README.md`):
+  `token_from_character` and `spawn_entry` apply it, `_load_scene` re-resolves on load and `Play.refresh_token_art`
+  follows live source changes (redraw + save). "Replace image" sets a picture of the token's own (`art_own`); its undo
+  step also records `art_crop` / `art_own` / `art_src` (`PlayItems.TOKEN_ART_KEYS`; a key that was missing is erased again).
+* **Conditions:** labels, menus and chips read the catalogue of the running campaign's world (`conditions/README.md`);
+  chips show at most 24 characters (`Conditions.chip_text`, full name in the tooltip) with auto-translate off.
+  `_sync_pc_combatants` copies a sheet's conditions AND its `hp` / `hp_temp` / `hp_max` into the combatant, so the
+  initiative mirror never writes stale HP back. "Concentration" is the combatant's flag, never a list entry
+  (`PlayInitiative.take_concentration`, also for older saved states); the sheet's list mirrors it and
+  `Play._same_conditions` ignores its position.
+* **TV level view:** `PlayTvLevel.start` copies the main view's animation switch; `PlayView.set_animations` forwards it
+  while a level peek runs. Tests: `tests/play_review_c_test.gd`, `tests/conditions_test.gd`, `tests/token_art_test.gd`.

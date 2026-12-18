@@ -118,7 +118,8 @@ const CREATURE_FIELDS: Array = [["saves", "Saving throws"], ["skills", "Skills"]
 const ACTION_GROUPS := {"action": "Actions", "bonus": "Bonus actions", "reaction": "Reactions", "legendary": "Legendary actions"}
 
 
-## Conditions are stored as the stable English keys of Model.CONDITIONS; this is their display label.
+## Conditions are stored as the stable English keys of Model.CONDITIONS or as own "custom:<id>" keys; this is their
+## display label (Conditions.label: built-ins translated, own ones the user's name).
 static func condition_label(cond: String, list: Variant = null) -> String:
 	# playgap (wave 8, gengap request): "Exhaustion N" (character sheet / dice format) reads as its level
 	if cond.strip_edges().begins_with("Exhaustion"):
@@ -126,7 +127,7 @@ static func condition_label(cond: String, list: Variant = null) -> String:
 		if lvl > 1:
 			return I18n.t("Exhaustion %d") % lvl
 		return I18n.t("Exhaustion")
-	return I18n.t(cond)
+	return Conditions.label(cond)
 
 
 ## playgap (wave 8): is a condition chip on? "Exhaustion" is on at ANY exhaustion level ("Exhaustion 3" of a sheet).

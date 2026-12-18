@@ -20,6 +20,8 @@ const AREAS := [
 	["campaign", "Adventures (campaigns)", "scroll"],
 	["designs", "Designs", "palette"],
 	["calendars", "Calendars", "calendar"],
+	# token art (B2): condition sets – own conditions and condition pictures, global or of a world (PkgConditions)
+	["conditions", "Conditions", "heart-pulse"],
 	# character sheets (design 4.7): templates of the workspace; ids are kept, a clash is skipped, never copied
 	["sheets", "Character sheet templates", "file-text"],
 ]
@@ -84,6 +86,11 @@ class Export extends RefCounted:
 			var rel := "media/%s.%s" % [asset_id.left(24), path.get_extension().to_lower()]
 			media[path] = rel
 			media_info[rel] = {"name": str(it.get("name", path.get_file().get_basename())), "kind": str(it.get("kind", "image")), "category": str(it.get("category", ""))}
+			# token art (B2): a picture's blend (removed background) travels with it; animated pictures go as their
+			# original file (GIF / APNG / WebP) and get their canonical file made again on import
+			var blend := ImageBlend.normalized((it.get("meta", {}) as Dictionary).get("blend")) if it.get("meta") is Dictionary else {}
+			if not blend.is_empty():
+				media_info[rel]["blend"] = blend
 		return media[path]
 
 	## Any file (a note's picture) as a package file.
@@ -106,6 +113,7 @@ class Import extends RefCounted:
 	var manifest: Dictionary = {}
 	var world_id := ""
 	var campaign_id := ""
+	var cond_target := ""                # token art (B2): where condition entries go ("" = global, else a world id)
 	var assets: Dictionary = {}          # "media/…" -> new library id
 	var remap: Dictionary = {}           # "lib:<old>" -> "lib:<new>"
 	var tmp_dir := ""
@@ -142,7 +150,11 @@ class Import extends RefCounted:
 		var lic: Dictionary = manifest.get("license", {}) if manifest.get("license") is Dictionary else {}
 		var src := {"author": str(manifest.get("author", "")), "license": str(lic.get("spdx", lic.get("name", ""))),
 			"attribution": str(manifest.get("attribution", "")), "package": prov(rel)}
-		var it := Library.import_file(path, {"source": src, "category": str(info.get("category", ""))})
+		var opts := {"source": src, "category": str(info.get("category", ""))}
+		var blend := ImageBlend.normalized(info.get("blend"))   # token art (B2): only a NEW item takes it (a duplicate stays as it is)
+		if not blend.is_empty():
+			opts["meta"] = {"blend": blend}
+		var it := Library.import_file(path, opts)
 		DirAccess.remove_absolute(path)
 		assets[rel] = str(it.get("id", ""))
 		return str(assets[rel])
@@ -154,6 +166,8 @@ class Import extends RefCounted:
 
 ## [{id, title, sub}] of an area, for building a package.
 static func items(area: String) -> Array:
+	if area == PkgConditions.AREA:
+		return PkgConditions.items()
 	if WORLD_AREAS.has(area):
 		var w := PkgWorld.items(area)
 		w.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a["title"]).naturalnocasecmp_to(str(b["title"])) < 0)
@@ -193,6 +207,8 @@ static func items(area: String) -> Array:
 
 ## One entry {area, id, title, data} ({} = gone).
 static func export_entry(area: String, id: String, ex: Export) -> Dictionary:
+	if area == PkgConditions.AREA:
+		return PkgConditions.export_entry(id, ex)
 	if WORLD_AREAS.has(area):
 		return PkgWorld.export_entry(area, id, ex)
 	var title := ""
@@ -216,6 +232,11 @@ static func export_entry(area: String, id: String, ex: Export) -> Dictionary:
 					"voice", "quirk", "motivation", "secret", "notes", "tags"]:
 				data[k] = n.get(k, "")
 			data["portrait_asset"] = ex.asset(str(n.get("portrait_asset", "")))
+			# token art (B2): the NPC's own token picture and the crop of its portrait
+			if not str(n.get("token_asset", "")).is_empty():
+				data["token_asset"] = ex.asset(str(n["token_asset"]))
+			if n.get("token_crop") is Dictionary and not (n["token_crop"] as Dictionary).is_empty():
+				data["token_crop"] = (n["token_crop"] as Dictionary).duplicate()
 			var sb: Dictionary = (n.get("statblock", {}) as Dictionary).duplicate()
 			if str(sb.get("ref", "")).begins_with("lib:"):
 				ex.need("monsters", str(sb["ref"]).trim_prefix("lib:"))
@@ -294,6 +315,8 @@ static func export_entry(area: String, id: String, ex: Export) -> Dictionary:
 
 ## The local id of what an earlier import of the same package made from this entry ("" = none).
 static func existing(area: String, pkg_id: String, entry_id: String) -> String:
+	if area == PkgConditions.AREA:
+		return PkgConditions.existing(entry_id)
 	if WORLD_AREAS.has(area):
 		return PkgWorld.existing(area, pkg_id, entry_id) if not area in ["designs", "calendars"] else ""
 	var same := func(p: Variant) -> bool: return p is Dictionary and str((p as Dictionary).get("id", "")) == pkg_id and str((p as Dictionary).get("entry", "")) == entry_id
@@ -359,6 +382,8 @@ static func import_entry(entry: Dictionary, im: Import) -> String:
 	var area := str(entry.get("area", ""))
 	var eid := str(entry.get("id", ""))
 	var d: Dictionary = entry.get("data", {}) if entry.get("data") is Dictionary else {}
+	if area == PkgConditions.AREA:
+		return PkgConditions.import_entry(d, im)
 	if WORLD_AREAS.has(area):
 		return PkgWorld.import_entry(area, eid, d, im)
 	match area:
@@ -380,6 +405,8 @@ static func import_entry(entry: Dictionary, im: Import) -> String:
 			for k: String in d:
 				fields[k] = d[k]
 			fields["portrait_asset"] = im.asset(str(d.get("portrait_asset", "")))
+			if d.has("token_asset"):
+				fields["token_asset"] = im.asset(str(d["token_asset"]))   # token art (B2)
 			var sb: Dictionary = (d.get("statblock", {}) as Dictionary).duplicate() if d.get("statblock") is Dictionary else {"ref": "", "name": ""}
 			sb["ref"] = im.ref(str(sb.get("ref", "")))
 			fields["statblock"] = sb
@@ -406,6 +433,7 @@ static func import_entry(entry: Dictionary, im: Import) -> String:
 			for k: String in ["portrait_asset", "token_asset"]:
 				c[k] = im.asset(str(d.get(k, "")))
 			c["package"] = im.prov(eid)
+			PkgConditions.remap_keys(c, im)   # review fix B: own conditions imported under a new key (sheet / older packages)
 			Campaigns.save_character(c)
 			im.remap["character:" + eid] = str(c["id"])   # scene editor (P8): scenes' party_order follows
 			return str(c["id"])
@@ -474,6 +502,8 @@ static func update_entry(entry: Dictionary, im: Import, local_id: String) -> boo
 	var area := str(entry.get("area", ""))
 	var eid := str(entry.get("id", ""))
 	var d: Dictionary = entry.get("data", {}) if entry.get("data") is Dictionary else {}
+	if area == PkgConditions.AREA:
+		return PkgConditions.update_entry(d, im, local_id)
 	if WORLD_AREAS.has(area):
 		return PkgWorld.update_entry(area, eid, d, im, local_id)
 	match area:
@@ -500,6 +530,10 @@ static func update_entry(entry: Dictionary, im: Import, local_id: String) -> boo
 				if not k in ["id", "page_id", "campaign_ids", "package", "note_ids"]:
 					n[k] = d[k]
 			n["portrait_asset"] = im.asset(str(d.get("portrait_asset", "")))
+			# token art (B2): the export leaves out an empty token picture / crop, so a missing key means "none" — an
+			# update that dropped the picture or reset the crop must clear them here too (like portrait_asset)
+			n["token_asset"] = im.asset(str(d.get("token_asset", "")))
+			n["token_crop"] = (d["token_crop"] as Dictionary).duplicate() if d.get("token_crop") is Dictionary else {}
 			var sb: Dictionary = (d.get("statblock", {}) as Dictionary).duplicate() if d.get("statblock") is Dictionary else {"ref": "", "name": ""}
 			sb["ref"] = im.ref(str(sb.get("ref", "")))
 			n["statblock"] = sb
@@ -576,6 +610,8 @@ static func update_entry(entry: Dictionary, im: Import, local_id: String) -> boo
 static func import_copy(entry: Dictionary, im: Import, suffix: String) -> String:
 	if KEEP_ID_AREAS.has(str(entry.get("area", ""))):
 		return ""                              # a copied template id would orphan the characters that use it
+	if PkgConditions.is_rule_entry(entry):
+		return ""                              # review fix B: a rule condition exists once – a "copy" would overwrite it
 	var e := entry.duplicate(true)
 	var d: Dictionary = e.get("data", {})
 	for k: String in ["name", "title"]:

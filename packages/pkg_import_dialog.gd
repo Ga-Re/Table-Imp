@@ -12,6 +12,8 @@ var _camp: OptionButton
 var _target: Control
 var _camp_row: Control
 var _note: Label
+var _cond: OptionButton                  # token art (B2): where the package's conditions go ("" = global)
+var _cond_only := false                  # review fix B: the package holds conditions only (no world, no campaign)
 
 
 ## Read the package at `path` and show the preview (an alert when it is no package).
@@ -127,7 +129,9 @@ func show_package(p: Dictionary) -> void:
 		elif str(e["area"]) == "campaign":
 			camp_entry = e
 	var wants_world := areas.has("world") or areas.has("pages") or areas.has("campaign")
-	var first := _first_world()                   # may make the world "General": before the list is built
+	# review fix B: a pure condition set needs no world – just looking at it must not make "General"
+	_cond_only = areas.size() == 1 and areas.has(PkgConditions.AREA)
+	var first := _first_world() if not _cond_only else ""   # may make the world "General": before the list is built
 	_world = UI.option(Wiki.worlds().map(func(w: Dictionary) -> Array: return [str(w["name"]), str(w["id"])]), first, func(_v: Variant) -> void: _fill_campaigns())
 	_world.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	_camp = UI.option([], "")
@@ -151,6 +155,8 @@ func show_package(p: Dictionary) -> void:
 		_camp_row.visible = false
 		_note.text += "\n" + tr("The adventure becomes a new campaign “%s” in this world. It starts fresh: the players know nothing yet.") % str(camp_entry["title"])
 	add_child(_target)
+	if areas.has(PkgConditions.AREA):
+		add_child(_conditions_row())
 
 
 func _plain(l: Label) -> Label:
@@ -158,6 +164,23 @@ func _plain(l: Label) -> Label:
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.custom_minimum_size.x = UI.s(380)
 	return l
+
+
+## Token art (B2): the target of the package's conditions – global (every world) or one world.
+func _conditions_row() -> Control:
+	var items: Array = [[tr("Global (every world)"), ""]]
+	for w: Dictionary in Wiki.worlds():
+		items.append([tr("World: %s") % str(w["name"]), str(w["id"])])
+	_cond = UI.option(items, "")
+	_cond.name = "ConditionsTarget"
+	_cond.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	_cond.clip_text = true                                   # gate: a long world name never widens the dialog
+	_cond.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var hint := UI.muted(tr("Own conditions and condition pictures go to every world, or only to one world."), true)
+	hint.custom_minimum_size.x = UI.s(380)                   # gate: a wrapping label needs a width (else one word per line)
+	var row := UI.vbox([UI.form_row(tr("Conditions"), _cond), hint], 6)
+	row.name = "ConditionsRow"
+	return row
 
 
 ## The world of the campaign in use, else of the first campaign, else "General".
@@ -210,7 +233,7 @@ func _rows() -> Array:
 	return out
 
 
-## The choices: {skip: {entry: true}, copy: {entry: true}, world_id, campaign_id}.
+## The choices: {skip: {entry: true}, copy: {entry: true}, world_id, campaign_id, conditions_target (only with conditions)}.
 func choices() -> Dictionary:
 	var skip := {}
 	var copy := {}
@@ -220,7 +243,10 @@ func choices() -> Dictionary:
 			skip[id] = true
 		elif it.get_cell_mode(1) == TreeItem.CELL_MODE_RANGE and int(it.get_range(1)) == 1:
 			copy[id] = true
-	return {"skip": skip, "copy": copy, "world_id": str(UI.option_value(_world)), "campaign_id": str(UI.option_value(_camp)) if _camp_row.visible else ""}
+	var out := {"skip": skip, "copy": copy, "world_id": str(UI.option_value(_world)) if not _cond_only else "", "campaign_id": str(UI.option_value(_camp)) if _camp_row.visible and not _cond_only else ""}
+	if _cond != null:
+		out["conditions_target"] = str(UI.option_value(_cond))
+	return out
 
 
 func run() -> Dictionary:

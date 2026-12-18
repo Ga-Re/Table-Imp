@@ -6,11 +6,16 @@ extends RefCounted
 ##
 ## Supported: single images / sounds / videos (animated maps, converted through VideoTools), folders
 ## (recursive), .zip, .dungeondraft_pack (GDPC v1), Universal VTT (.dd2vtt / .uvtt / .df2vtt).
+## Animated pictures (GIF, APNG, animated WebP) are images with item.meta.anim (see Library "blend and animated
+## pictures"); a video imported "as animated picture" (opts / per_path video_as "anim", or a token / effect / portrait
+## category) becomes such a picture instead of a video map (ingest_video_anim).
 
-const IMAGE_EXTS: Array[String] = ["png", "jpg", "jpeg", "webp", "svg", "bmp", "tga"]
+const IMAGE_EXTS: Array[String] = ["png", "jpg", "jpeg", "webp", "svg", "bmp", "tga", "gif", "apng"]
 const AUDIO_EXTS: Array[String] = ["ogg", "mp3", "wav"]
 const UVTT_EXTS: Array[String] = ["dd2vtt", "uvtt", "df2vtt"]
-const VIDEO_EXTS: Array[String] = ["mp4", "webm", "mov", "mkv", "avi", "m4v", "ogv", "gif"]
+const VIDEO_EXTS: Array[String] = ["mp4", "webm", "mov", "mkv", "avi", "m4v", "ogv"]
+## Picture categories a video becomes an animated picture for (not a video map) when the import asks for one.
+const ANIM_CATEGORIES: Array[String] = ["token", "effect", "portrait"]
 ## Silently ignored when they show up inside folders / archives.
 const IGNORED_EXTS: Array[String] = ["txt", "md", "pdf", "json", "url", "html", "htm", "ds_store", "ini", "db", "import", "license", "rtf", "docx", ""]
 
@@ -257,12 +262,11 @@ static func ingest(ctx: Ctx, src: Dictionary, file_name: String, rel_dir: String
 	var kind := str(over.get("kind", ctx.opts.get("kind", "")))
 	var by_ext := kind_for_ext(ext)
 	if by_ext == "video":
+		if video_as_anim(ctx, str(src.get("path", "")), over):
+			return ingest_video_anim(ctx, src, file_name, rel_dir, tags, col, over)
 		return ingest_video(ctx, src, file_name, rel_dir, tags, col, over)
 	if by_ext.is_empty():
-		if ext == "gif":
-			ctx.unsupported.append(file_name)
-			ctx.error(T("%s: animated GIFs are not supported (import it as a video instead, e.g. MP4 or WebM)") % file_name)
-		elif report_unsupported or not IGNORED_EXTS.has(ext):
+		if report_unsupported or not IGNORED_EXTS.has(ext):
 			ctx.unsupported.append(file_name)
 			if report_unsupported:
 				ctx.error(T("%s: file type .%s is not supported") % [file_name, ext])
@@ -310,7 +314,13 @@ static func ingest(ctx: Ctx, src: Dictionary, file_name: String, rel_dir: String
 	var meta: Dictionary = {"hash": hash, "size": bytes.size() if has_bytes else _file_size(dest)}
 	var category := str(over.get("category", ctx.opts.get("category", "")))
 	if by_ext == "image":
-		var size := image_size_from_header(bytes if has_bytes else _file_head(dest, 262144), ext)
+		var head := bytes if has_bytes else _file_head(dest, 262144)
+		var size := image_size_from_header(head, ext)
+		# animated pictures: header facts now (cheap), the canonical file below (worker) or later (Library)
+		if not AnimDecode.format_of(head).is_empty():
+			var facts := AnimDecode.info(bytes if has_bytes else FileAccess.get_file_as_bytes(dest))
+			if not facts.is_empty():
+				meta["anim"] = anim_meta(facts)
 		var img: Image = null
 		if size.x <= 0 or size.y <= 0:
 			img = load_image(dest)
@@ -346,6 +356,8 @@ static func ingest(ctx: Ctx, src: Dictionary, file_name: String, rel_dir: String
 			category = guess_sound(file_name, all_tags, dur)
 	meta.merge(external_meta(ctx.opts.get("meta", {})), true)
 	meta.merge(over.get("meta", {}), true)    # over: built by the importers (manifest values are filtered at the source)
+	if meta.get("anim") is Dictionary and not ctx.sync:
+		_build_canonical(ctx, meta, dest, col)  # on the import worker; synchronous imports leave it to the Library
 	if category == "handout" and by_ext == "image":
 		# callers may pass the handout kind as a category
 		item["kind"] = "handout"
@@ -419,6 +431,163 @@ static func _apply_import_align(ctx: Ctx, item: Dictionary, src_path: String) ->
 		meta.erase("align")
 		return
 	MapFit.store(item, rec)
+
+# ================================================================ animated pictures
+
+## item.meta.anim from AnimDecode.info() / AnimBuild facts: {frames, w, h, duration, loops, source}.
+static func anim_meta(facts: Dictionary) -> Dictionary:
+	return {"frames": int(facts.get("frames", 0)), "w": int(facts.get("w", 0)), "h": int(facts.get("h", 0)),
+		"duration": snappedf(float(facts.get("duration", 0.0)), 0.001), "loops": int(facts.get("loops", 0)),
+		"source": str(facts.get("source", facts.get("fmt", "")))}
+
+
+## Write the canonical animated WebP of a just copied animated picture (import worker): meta.anim gets its file and
+## the facts of the canonical file. A picture that cannot be converted stays a still (its first frame).
+static func _build_canonical(ctx: Ctx, meta: Dictionary, dest: String, col: String) -> void:
+	var col_dir := ctx.root.path_join(col)
+	var target := str(ctx.lib.call("_reserve_file", dest + ".anim.webp"))
+	var built := AnimBuild.build_canonical(dest, target)
+	if not bool(built.get("ok", false)):
+		meta.erase("anim")
+		return
+	var canon := dest if bool(built["same"]) else target
+	var anim := anim_meta(built["anim"])
+	anim["source"] = str((meta["anim"] as Dictionary).get("source", anim["source"]))
+	anim["file"] = canon.substr(col_dir.length() + 1)
+	meta["anim"] = anim
+
+
+## Should this video become an animated picture (token / effect) instead of a video map? per_path[path].video_as,
+## then over / opts video_as ("anim" | "map"), then a picture category that wants one (ANIM_CATEGORIES).
+static func video_as_anim(ctx: Ctx, src_path: String, over: Dictionary) -> bool:
+	var per: Variant = ctx.opts.get("per_path", {})
+	if not src_path.is_empty() and per is Dictionary and (per as Dictionary).get(src_path) is Dictionary:
+		var pp: Dictionary = per[src_path]
+		if pp.has("video_as"):
+			return str(pp["video_as"]) == "anim"
+	var how := str(over.get("video_as", ctx.opts.get("video_as", "")))
+	if not how.is_empty():
+		return how == "anim"
+	return ANIM_CATEGORIES.has(str(over.get("category", ctx.opts.get("category", ""))))
+
+
+## Convert one video through VideoTools.convert_anim into an animated picture: a kind "image" item whose file IS the
+## canonical animated WebP (lossy frames, alpha kept when ffmpeg can decode it). BLOCKING (ffmpeg) — import worker.
+## Dedupe is separate from video maps of the same file (hash "<sha256>:anim"). Without ffmpeg's libvpx a VP8 / VP9
+## video loses its transparency: a warning, and the blend starts as "screen" (black vanishes).
+static func ingest_video_anim(ctx: Ctx, src: Dictionary, file_name: String, rel_dir: String, tags: Array, col: String, over: Dictionary = {}) -> Dictionary:
+	var has_bytes := src.has("bytes")
+	var src_path := str(src.get("path", ""))
+	var tmp_dir := ""
+	if has_bytes:
+		tmp_dir = ctx.tmp.path_join(Store.new_id())
+		src_path = tmp_dir.path_join(Store.safe_filename(file_name.get_basename()) + "." + file_name.get_extension().to_lower())
+		if not Store.write_bytes(src_path, src["bytes"]):
+			ctx.error(T("%s: the file cannot be read") % file_name)
+			Store.remove_recursive(tmp_dir)
+			return {}
+	var sha := FileAccess.get_sha256(src_path)
+	if sha.is_empty():
+		ctx.error(T("%s: the file cannot be read") % file_name)
+		if not tmp_dir.is_empty():
+			Store.remove_recursive(tmp_dir)
+		return {}
+	var hash := sha + ":anim"
+	var base := file_name.get_basename()
+	var item := Model.library_item("image", str(over.get("name", ctx.opts.get("name", pretty_name(base)))))
+	var existing := str(ctx.lib.call("_claim_hash", hash, item["id"]))
+	if not existing.is_empty():
+		ctx.duplicates += 1
+		ctx.dupe_ids.append(existing)
+		if not has_bytes:
+			ctx.path_ids[src_path] = existing
+		if not tmp_dir.is_empty():
+			Store.remove_recursive(tmp_dir)
+		return {}
+	var col_dir := ctx.root.path_join(col)
+	var rel := "files".path_join(safe_rel(rel_dir)).path_join(Store.safe_filename(base) + ".webp")
+	var dest := str(ctx.lib.call("_reserve_file", col_dir.path_join(rel)))
+	var label := str(item["name"])
+	var progress := func(fraction: float) -> void:
+		if not ctx.sync:
+			ctx.lib.call_deferred("_video_progress", ctx.gen, label, clampf(fraction, 0.0, 1.0), ctx.opts.get("silent", false) == true)
+	progress.call(0.0)
+	var vopts: Dictionary = (ctx.opts.get("video", {}) as Dictionary).duplicate() if ctx.opts.get("video") is Dictionary else {}
+	if not ctx.sync and not vopts.has("cancel"):
+		vopts["cancel"] = ctx.cancelled
+	var relax := not ctx.sync and OS.get_thread_caller_id() != OS.get_main_thread_id()
+	if relax:
+		Thread.set_thread_safety_checks_enabled(false)
+	var res: Dictionary = VideoTools.convert_anim(src_path, dest, vopts, progress)
+	if relax:
+		Thread.set_thread_safety_checks_enabled(true)
+	if not tmp_dir.is_empty():
+		Store.remove_recursive(tmp_dir)
+	if res.get("ok", false) != true or not FileAccess.file_exists(dest):
+		ctx.lib.call("_release_hash", hash)
+		if FileAccess.file_exists(dest):
+			DirAccess.remove_absolute(dest)
+		ctx.unsupported.append(file_name)
+		ctx.error(video_error_text(file_name, str(res.get("error", ""))))
+		if not ctx.sync:
+			ctx.lib.call_deferred("_video_progress", ctx.gen, label, -1.0, true)
+		return {}
+	var facts: Dictionary = res.get("meta", {}) if res.get("meta") is Dictionary else {}
+	item["collection"] = col
+	item["file"] = dest.substr(col_dir.length() + 1)
+	var all_tags: Array = []
+	for t in ctx.opts.get("tags", []):
+		_add_tag(all_tags, str(t))
+	for t in tags:
+		_add_tag(all_tags, str(t))
+	for t in over.get("tags", []):
+		_add_tag(all_tags, str(t))
+	item["tags"] = all_tags
+	var source: Dictionary = (ctx.opts.get("source", {}) as Dictionary).duplicate(true)
+	source.merge(over.get("source", {}), true)
+	if not source.has("origin"):
+		source["origin"] = file_name if has_bytes else src_path
+	source["imported"] = Store.now_iso()
+	item["source"] = source
+	var anim := anim_meta(facts)
+	anim["source"] = "video"
+	anim["file"] = item["file"]
+	var meta := {"hash": hash, "size": _file_size(dest), "w": int(facts.get("w", 0)), "h": int(facts.get("h", 0)),
+		"original_name": file_name, "anim": anim}
+	if bool(res.get("alpha_lost", false)):
+		meta["blend"] = {"mode": "screen"}
+		ctx.error(T("%s: the video's transparency is lost – this ffmpeg cannot decode it (it needs libvpx). The picture starts with “black vanishes”.") % file_name)
+	meta.merge(external_meta(ctx.opts.get("meta", {})), true)
+	meta.merge(over.get("meta", {}), true)
+	item["meta"] = meta
+	var category := str(over.get("category", ctx.opts.get("category", "")))
+	if not Model.IMAGE_CATEGORIES.has(category) or category == "map_image":
+		category = _anim_category(ctx, src_path if not has_bytes else "")
+	item["category"] = category
+	if category in ["object", "token"] and not meta.has("ppc"):
+		meta["ppc"] = Model.ASSET_PPC
+	_apply_import_defaults(ctx, item, "" if has_bytes else src_path, file_name, false)
+	if ctx.primary_id.is_empty():
+		ctx.primary_id = item["id"]
+	if not has_bytes:
+		ctx.path_ids[src_path] = item["id"]
+	if not ctx.sync:
+		ctx.lib.call_deferred("_video_progress", ctx.gen, label, 2.0, true)
+	ctx.emit(item)
+	return item
+
+
+## Category of a video made into an animated picture: a token on the Characters layer, else an effect.
+static func _anim_category(ctx: Ctx, src_path: String) -> String:
+	var frame := ""
+	var per: Variant = ctx.opts.get("per_path", {})
+	if not src_path.is_empty() and per is Dictionary and (per as Dictionary).get(src_path) is Dictionary:
+		var d: Variant = ((per as Dictionary)[src_path] as Dictionary).get("defaults")
+		if d is Dictionary:
+			frame = str((d as Dictionary).get("frame", ""))
+	if frame.is_empty() and ctx.opts.get("defaults") is Dictionary:
+		frame = str((ctx.opts["defaults"] as Dictionary).get("frame", ""))
+	return "token" if frame == "character" else "effect"
 
 # ================================================================ video (animated maps)
 
@@ -708,7 +877,7 @@ static func _tile_category(low_name: String, tags: Array, w: int, h: int) -> Str
 
 
 static func _maybe_token(size: Vector2i, ext: String) -> bool:
-	if not (ext == "png" or ext == "webp"):
+	if not ext in ["png", "apng", "webp", "gif"]:
 		return false
 	var a := float(size.x) / maxf(1.0, float(size.y))
 	return a > 0.97 and a < 1.03 and size.x >= 64 and size.x <= 2048
@@ -826,6 +995,8 @@ static func image_size_from_header(b: PackedByteArray, ext: String) -> Vector2i:
 				continue
 			p += 2 + _be16(b, p + 2)
 		return Vector2i.ZERO
+	if n >= 10 and b[0] == 0x47 and b[1] == 0x49 and b[2] == 0x46 and b[3] == 0x38:
+		return Vector2i(b.decode_u16(6), b.decode_u16(8))       # GIF logical screen
 	if n >= 30 and b[0] == 0x52 and b[1] == 0x49 and b[2] == 0x46 and b[3] == 0x46 and b[8] == 0x57 and b[9] == 0x45 and b[10] == 0x42 and b[11] == 0x50:
 		var fourcc := b.slice(12, 16).get_string_from_ascii()
 		if fourcc == "VP8 ":
@@ -854,6 +1025,8 @@ static func sniff_image_ext(b: PackedByteArray) -> String:
 		return "jpg"
 	if b[0] == 0x52 and b[1] == 0x49 and b[8] == 0x57 and b[9] == 0x45:
 		return "webp"
+	if b[0] == 0x47 and b[1] == 0x49 and b[2] == 0x46 and b[3] == 0x38:
+		return "gif"
 	return ""
 
 
@@ -996,7 +1169,7 @@ static func is_web_url(url: String) -> bool:
 ## item.meta keys that hold file paths or bookkeeping of the library itself. Values supplied from
 ## outside (pack manifests, import options) never set them — a manifest could otherwise plant e.g.
 ## `wall_end: "../../x"` and make "delete item" remove a folder outside the library.
-const INTERNAL_META_KEYS := ["wall_end", "bundle", "poster", "audio_file", "hash", "shared_file", "thumb_file"]
+const INTERNAL_META_KEYS := ["wall_end", "bundle", "poster", "audio_file", "hash", "shared_file", "thumb_file", "anim"]
 
 
 ## Copy of `meta` without INTERNAL_META_KEYS (non-dictionaries give {}).
@@ -1010,6 +1183,7 @@ static func external_meta(meta: Variant) -> Dictionary:
 
 
 ## Decode an image file (any supported format incl. SVG). null on failure. Thread-safe.
+## Animated pictures (GIF, APNG, animated WebP) give their first frame.
 static func load_image(path: String) -> Image:
 	if not FileAccess.file_exists(path):
 		return null
@@ -1025,9 +1199,22 @@ static func load_image(path: String) -> Image:
 		# decode by content, not by extension (packs often ship mislabelled files)
 		var bytes := FileAccess.get_file_as_bytes(path)
 		match sniff_image_ext(bytes):
-			"png": err = img.load_png_from_buffer(bytes)
+			"png":
+				if AnimDecode.is_apng(bytes) and not AnimDecode.apng_default_is_frame0(bytes):
+					var f := AnimDecode.first_frame(bytes)  # the default image is not part of the animation
+					if f != null and not f.is_empty():
+						return f
+					# no usable animation frame (e.g. a stray acTL left by an editor): the default image it is
+				err = img.load_png_from_buffer(bytes)
 			"jpg": err = img.load_jpg_from_buffer(bytes)
-			"webp": err = img.load_webp_from_buffer(bytes)
+			"webp":
+				if AnimWebP.is_animated(bytes):             # the engine cannot load these (error spam, no frame)
+					img = AnimDecode.first_frame(bytes)
+					return img if img != null and not img.is_empty() else null
+				err = img.load_webp_from_buffer(bytes)
+			"gif":
+				img = AnimDecode.first_frame(bytes)
+				return img if img != null and not img.is_empty() else null
 			_:
 				match ext:
 					"bmp": err = img.load_bmp_from_buffer(bytes)
@@ -1241,9 +1428,6 @@ static func _import_zip(ctx: Ctx, path: String, tags: Array, depth: int, col: St
 			continue
 		var nested := LibArchive.EXTS.has(ext) or ext == "dungeondraft_pack" or UVTT_EXTS.has(ext)
 		if not nested and kind_for_ext(ext).is_empty():
-			if ext == "gif":
-				ctx.unsupported.append(fname)
-				ctx.error(T("%s: animated GIFs are not supported") % fname)
 			continue
 		var told := LibUnpack.over_for(unpack, rel) if not unpack.is_empty() else {}
 		if told.has("skip"):

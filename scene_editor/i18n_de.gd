@@ -886,4 +886,9 @@ const DATA := {
 	"Open in the asset editor ↗": "Im Asset-Editor öffnen ↗",
 	"+ Trigger in the flow": "+ Auslöser im Ablauf",
 	"A new trigger in the flow that switches this – choose its condition there": "Ein neuer Auslöser im Ablauf, der dies schaltet – die Bedingung wählst du dort",
+	# token art (A3)
+	"Use the type's picture": "Bild des Typs verwenden",
+	"Use the NPC's picture": "Bild des NSC verwenden",
+	"Use the character's picture": "Bild des Charakters verwenden",
+	"The figure shows the picture of its source again and follows its changes.": "Die Figur zeigt wieder das Bild ihrer Vorlage und folgt deren Änderungen.",
 }

@@ -22,6 +22,11 @@ extends RefCounted
 ##   item.meta  = {w, h, fps, duration, frames, has_audio, audio_file, original_name, frame_w, frame_h}
 ##                w / h = size of the ORIGINAL video (map space), frame_w / frame_h = stored frames
 ## Playback: VideoPlayback (video/video_playback.gd).
+##
+## Videos can also become ANIMATED PICTURES (tokens, condition effects): convert_anim() writes the app's canonical
+## animated WebP (AnimWebP) from ffmpeg's raw RGBA frames – no .dmcv, no ffmpeg needed later (packages carry the
+## WebP). VP8 / VP9 alpha needs ffmpeg's libvpx decoders before -i; without them the transparency is lost
+## (result alpha_lost = true).
 
 const EXTENSIONS := ["mp4", "m4v", "mov", "webm", "mkv", "avi", "ogv"]
 
@@ -53,6 +58,7 @@ static var _found := ""
 static var _found_checked := false
 static var _found_setting := ""
 static var _encoders: Dictionary = {}       # ffmpeg path -> encoder list text
+static var _decoders: Dictionary = {}       # ffmpeg path -> decoder list text
 static var _cancelled: Dictionary = {}      # src path -> true
 
 
@@ -139,6 +145,7 @@ static func refresh() -> void:
 	_mutex.lock()
 	_found_checked = false
 	_encoders.clear()
+	_decoders.clear()
 	_mutex.unlock()
 
 
@@ -175,6 +182,29 @@ static func has_encoder(name: String, ffmpeg: String = "") -> bool:
 			return true
 	return false
 
+## BLOCKING (first call per binary). True if the ffmpeg build has the given decoder (e.g. "libvpx-vp9").
+static func has_decoder(name: String, ffmpeg: String = "") -> bool:
+	if ffmpeg.is_empty():
+		ffmpeg = ffmpeg_path()
+	if ffmpeg.is_empty():
+		return false
+	_mutex.lock()
+	var known: bool = _decoders.has(ffmpeg)
+	var text := str(_decoders.get(ffmpeg, ""))
+	_mutex.unlock()
+	if not known:
+		var out: Array = []
+		OS.execute(ffmpeg, ["-hide_banner", "-decoders"], out, true)
+		text = "\n".join(PackedStringArray(out))
+		_mutex.lock()
+		_decoders[ffmpeg] = text
+		_mutex.unlock()
+	for line in text.split("\n"):
+		var parts := line.strip_edges().split(" ", false)
+		if parts.size() >= 2 and parts[1] == name:
+			return true
+	return false
+
 # ================================================================ probing
 
 ## BLOCKING. {ok, error, w, h, fps, duration, has_audio} of a source video (display size, i.e.
@@ -202,7 +232,13 @@ static func probe(src: String) -> Dictionary:
 
 
 static func _probe_result(ok: bool, error: String = "") -> Dictionary:
-	return {"ok": ok, "error": error, "w": 0, "h": 0, "fps": 0.0, "duration": 0.0, "has_audio": false}
+	return {"ok": ok, "error": error, "w": 0, "h": 0, "fps": 0.0, "duration": 0.0, "has_audio": false, "codec": "", "alpha": false}
+
+
+## Pixel formats with an alpha channel (ffmpeg names).
+static func pix_fmt_has_alpha(fmt: String) -> bool:
+	var f := fmt.to_lower()
+	return f.begins_with("yuva") or f.begins_with("gbrap") or f.begins_with("ya") or f in ["rgba", "bgra", "argb", "abgr", "rgba64le", "rgba64be", "bgra64le", "bgra64be", "pal8"]
 
 
 static func _ratio(s: String) -> float:
@@ -259,6 +295,10 @@ static func parse_ffprobe_json(text: String) -> Dictionary:
 				h = t
 			res["w"] = w
 			res["h"] = h
+			res["codec"] = str(st.get("codec_name", ""))
+			# VP8 / VP9 keep alpha in a side stream: only the tag tells (the JSON key is lower case)
+			var alpha_tag := tags is Dictionary and (str((tags as Dictionary).get("alpha_mode", (tags as Dictionary).get("ALPHA_MODE", ""))) == "1")
+			res["alpha"] = alpha_tag or pix_fmt_has_alpha(str(st.get("pix_fmt", "")))
 			var fps := _ratio(str(st.get("avg_frame_rate", "0")))
 			if fps <= 0.0 or fps > 240.0:
 				fps = _ratio(str(st.get("r_frame_rate", "0")))
@@ -304,6 +344,10 @@ static func parse_ffmpeg_info(text: String) -> Dictionary:
 			have_video = true
 			res["w"] = sm.get_string(1).to_int()
 			res["h"] = sm.get_string(2).to_int()
+			var cm := RegEx.create_from_string("Video:\\s*([a-z0-9_]+)").search(line)
+			if cm != null:
+				res["codec"] = cm.get_string(1)
+			res["alpha"] = line.contains("yuva") or line.contains("rgba") or line.contains("argb") or line.contains("bgra")
 			var fm := re_fps.search(line)
 			if fm == null:
 				fm = re_tbr.search(line)
@@ -483,6 +527,164 @@ static func convert(src: String, dest_dir: String, opts: Dictionary = {}, progre
 		return _fail(T("The video file cannot be saved: %s") % dest_dir)
 	_report(progress, 1.0)
 	return {"ok": true, "error": "", "file": file, "meta": meta, "cancelled": false}
+
+
+## Animated pictures from videos: longest side, frames, frame rate and WebP quality of convert_anim().
+const ANIM_MAX_SIDE := 512
+const ANIM_MAX_FRAMES := 240
+const ANIM_MAX_FPS := 24.0
+const ANIM_MIN_FPS := 8.0
+const ANIM_QUALITY := 0.88
+## Raw RGBA frames of a running convert_anim (up to ~250 MB) live in the app's cache, never in the library.
+const ANIM_TMP_SUBDIR := "video_tmp"
+const ANIM_TMP_STALE_SEC := 15 * 60     # older raw files are left over from a crash (an export writes continuously)
+
+
+## Frame size of an animated picture made from a w x h video (longest side capped; any size, rawvideo needs no even
+## numbers).
+static func anim_size(w: int, h: int, max_side: int = ANIM_MAX_SIDE) -> Vector2i:
+	if w <= 0 or h <= 0:
+		return Vector2i.ZERO
+	var k := minf(1.0, float(max_side) / float(maxi(w, h)))
+	return Vector2i(maxi(1, roundi(w * k)), maxi(1, roundi(h * k)))
+
+
+## Frame rate for an animated picture: the source's (at most max_fps), lowered for long clips so that max_frames
+## cover them, never below ANIM_MIN_FPS (longer clips are cut at max_frames).
+static func anim_fps(src_fps: float, duration: float, max_fps: float = ANIM_MAX_FPS, max_frames: int = ANIM_MAX_FRAMES) -> float:
+	var fps := max_fps if src_fps <= 0.0 else minf(src_fps, max_fps)
+	if duration > 0.0 and fps * duration > max_frames:
+		fps = maxf(ANIM_MIN_FPS, float(max_frames) / duration)
+	return snappedf(fps, 0.001)
+
+
+## The ffmpeg decoder to name BEFORE -i so a VP8 / VP9 video keeps its alpha ("" = the default decoder is fine).
+static func alpha_decoder(info: Dictionary) -> String:
+	if not bool(info.get("alpha", false)):
+		return ""
+	match str(info.get("codec", "")):
+		"vp9":
+			return "libvpx-vp9"
+		"vp8":
+			return "libvpx"
+	return ""
+
+
+## BLOCKING — call on a worker thread. Converts the video `src` into an ANIMATED PICTURE: the app's canonical animated
+## WebP (AnimWebP, lossy frames with lossless alpha) written to the absolute path `dest`.
+## ffmpeg writes raw RGBA frames into a temporary file (stdout carries the progress); the app encodes them.
+## opts: max_side (default 512), max_fps (24), max_frames (240), quality (0..1, 0.88), cancel (Callable -> bool),
+## tmp_dir (folder of the raw frames; default anim_tmp_dir()).
+## progress: Callable(fraction) from the worker. Returns {ok, error, cancelled, file: dest file name, alpha_lost
+## (VP8 / VP9 alpha that this ffmpeg cannot decode: no libvpx), meta: {frames, w, h, duration, loops, fps, has_alpha}}.
+static func convert_anim(src: String, dest: String, opts: Dictionary = {}, progress: Callable = Callable()) -> Dictionary:
+	_mutex.lock()
+	_cancelled.erase(src)
+	_mutex.unlock()
+	var ffmpeg := ffmpeg_path()
+	if ffmpeg.is_empty():
+		return _fail(install_hint())
+	if not FileAccess.file_exists(src):
+		return _fail(T("File not found: %s") % src.get_file())
+	if DirAccess.make_dir_recursive_absolute(dest.get_base_dir()) != OK and not DirAccess.dir_exists_absolute(dest.get_base_dir()):
+		return _fail(T("The destination folder cannot be created: %s") % dest.get_base_dir())
+	_report(progress, 0.0)
+	var info := probe(src)
+	if not bool(info.get("ok", false)):
+		return _fail(str(info.get("error", T("The video cannot be read."))))
+	var max_frames := clampi(int(opts.get("max_frames", ANIM_MAX_FRAMES)), 1, ANIM_MAX_FRAMES)
+	var fps := anim_fps(float(info["fps"]), float(info["duration"]), clampf(float(opts.get("max_fps", ANIM_MAX_FPS)), 1.0, 60.0), max_frames)
+	var size := anim_size(int(info["w"]), int(info["h"]), clampi(int(opts.get("max_side", ANIM_MAX_SIDE)), 16, ANIM_MAX_SIDE))
+	var quality := clampf(float(opts.get("quality", ANIM_QUALITY)), 0.1, 1.0)
+	var dec := alpha_decoder(info)
+	var alpha_lost := false
+	if not dec.is_empty() and not has_decoder(dec, ffmpeg):
+		dec = ""
+		alpha_lost = true
+	var tmp_dir := str(opts.get("tmp_dir", ""))
+	if tmp_dir.is_empty():
+		tmp_dir = anim_tmp_dir()
+	if DirAccess.make_dir_recursive_absolute(tmp_dir) != OK and not DirAccess.dir_exists_absolute(tmp_dir):
+		return _fail(T("The destination folder cannot be created: %s") % tmp_dir)
+	var raw := tmp_dir.path_join("%s.%s.rgba" % [Store.safe_filename(dest.get_file().get_basename()), Store.new_id()])
+	var args: PackedStringArray = ["-hide_banner", "-nostdin", "-y", "-loglevel", "error", "-nostats", "-progress", "pipe:1"]
+	if not dec.is_empty():
+		args.append_array(["-c:v", dec])          # before -i: the decoder of the INPUT (keeps VP8 / VP9 alpha)
+	args.append_array(["-i", src, "-map", "0:v:0", "-an", "-sn", "-dn",
+		"-vf", "fps=%s,scale=%d:%d:flags=lanczos,format=rgba" % [str(fps), size.x, size.y],
+		"-frames:v", str(max_frames), "-f", "rawvideo", "-pix_fmt", "rgba", raw])
+	var duration := minf(float(info["duration"]), max_frames / fps) if float(info["duration"]) > 0.0 else 0.0
+	var run := _run_ffmpeg(ffmpeg, args, src, opts, duration, progress)
+	if not bool(run["ok"]):
+		_remove(raw)
+		if bool(run["cancelled"]):
+			return _fail(T(ERR_CANCELLED), true)
+		var detail := str(run["error"]).strip_edges()
+		if detail.length() > 300:
+			detail = detail.substr(detail.length() - 300)
+		if detail.is_empty():
+			return _fail(T("ffmpeg could not convert “%s”.") % src.get_file())
+		return _fail(T("ffmpeg could not convert “%s”: %s") % [src.get_file(), detail])
+	_report(progress, 0.95)
+	var f := FileAccess.open(raw, FileAccess.READ)
+	var frame_len := size.x * size.y * 4
+	var count := int(f.get_length() / frame_len) if f != null and frame_len > 0 else 0
+	if count < 1:
+		if f != null:
+			f.close()
+		_remove(raw)
+		return _fail(T("“%s” contains no video frames.") % src.get_file())
+	# alpha: from the source's format, else from the frames themselves (HEVC with alpha says yuv420p)
+	var has_alpha := bool(info.get("alpha", false)) and not alpha_lost
+	var ms := roundi(1000.0 / fps)
+	var wr := AnimWebP.Writer.new(size.x, size.y, 0, true, quality)
+	for i in count:
+		if i % 8 == 0 and _is_cancelled(src, opts):
+			f.close()
+			_remove(raw)
+			return _fail(T(ERR_CANCELLED), true)
+		var img := Image.create_from_data(size.x, size.y, false, Image.FORMAT_RGBA8, f.get_buffer(frame_len))
+		if not has_alpha and i < 3 and img.detect_alpha() != Image.ALPHA_NONE:
+			has_alpha = true
+		if not has_alpha:
+			img.convert(Image.FORMAT_RGB8)        # smaller: no ALPH chunk
+		if not wr.add(img, ms):
+			break
+		_report(progress, 0.95 + 0.05 * float(i + 1) / float(count))
+	f.close()
+	_remove(raw)
+	var data := wr.finish()
+	if data.is_empty() or not AnimBuild.write_atomic(dest, data):
+		return _fail(T("The video file cannot be written."))
+	_report(progress, 1.0)
+	return {"ok": true, "error": "", "cancelled": false, "file": dest.get_file(), "alpha_lost": alpha_lost,
+		"meta": {"frames": wr.frames, "w": size.x, "h": size.y, "duration": snappedf(wr.duration_ms / 1000.0, 0.001),
+			"loops": 0, "fps": fps, "has_alpha": has_alpha}}
+
+
+## Folder of convert_anim's raw frames: <workspace>/cache/video_tmp.
+static func anim_tmp_dir() -> String:
+	return App.cache_dir(ANIM_TMP_SUBDIR)
+
+
+## Remove raw frame files a crashed conversion left behind (only files older than max_age_sec, so a conversion that
+## runs in another app instance on the same workspace keeps its file). Returns how many were removed. Main thread.
+static func clean_anim_tmp(dir: String = "", max_age_sec: int = ANIM_TMP_STALE_SEC) -> int:
+	if dir.is_empty():
+		if App.workspace.is_empty():
+			return 0
+		dir = App.workspace.path_join("cache").path_join(ANIM_TMP_SUBDIR)
+	if not DirAccess.dir_exists_absolute(dir):
+		return 0
+	var now := int(Time.get_unix_time_from_system())
+	var n := 0
+	for f: String in DirAccess.get_files_at(dir):
+		if f.get_extension().to_lower() != "rgba":
+			continue
+		var p := dir.path_join(f)
+		if now - int(FileAccess.get_modified_time(p)) >= max_age_sec and DirAccess.remove_absolute(p) == OK:
+			n += 1
+	return n
 
 
 static func _remove(path: String) -> void:

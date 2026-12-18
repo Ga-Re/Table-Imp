@@ -68,7 +68,8 @@ func run() -> void:
 	if _browser == null:
 		return
 	eq(_browser.listed_ids().size(), Library.item_count(), "grid lists the whole library")
-	check((_view.get("_kinds") as ItemList).item_count == 12, "twelve kind filters (incl. Map pictures, Videos, Terrain & textures)")
+	# token art: + "Effects" (A1) and the "Conditions" entry after the kinds (B2)
+	check((_view.get("_kinds") as ItemList).item_count == 14, "thirteen kind filters (incl. Map pictures, Videos, Terrain & textures, Effects) + Conditions")
 	check((_view.get("_cols") as ItemList).item_count >= 4, "collections listed")
 	check((_view.get("_tags") as ItemList).item_count >= 5, "tags listed")
 

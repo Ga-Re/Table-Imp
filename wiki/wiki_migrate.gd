@@ -6,8 +6,10 @@ extends RefCounted
 ##           party, journeys and what its players know.
 ##   step 3: every place of a map and every NPC becomes a wiki page (Atlas, NpcStore, WikiNpc); an NPC put at a place
 ##           lives there; the players know an NPC they met or heard of (met()) and the places they knew.
+##   step 4: the folders of the worlds get their English names ("Welten/X/NSCs" -> "Worlds/X/NPCs"), as sync
+##           targets show them; the pages move along.
 
-const STEP := 3                          # the last step this app version knows
+const STEP := 4                          # the last step this app version knows
 const SETTING := "world_migration"
 
 
@@ -33,7 +35,53 @@ static func run() -> Array:
 	if done < 3:
 		_step3()
 		out.append(3)
+	if done < 4:
+		_step4()
+		out.append(4)
 	App.set_setting(SETTING, STEP)
+	return out
+
+
+## Step 4: translated folder names of the worlds become the English ones. A name that is taken stays as it is.
+static func _step4() -> void:
+	Notes.rescan()
+	var worlds_names := _names_of("Worlds")
+	for w: Dictionary in Wiki.worlds():
+		var folder := str(w["folder"])
+		# the "Worlds" folder above the world
+		var top := folder.get_slice("/", 0)
+		if folder.contains("/") and top != Wiki.WORLDS_FOLDER and worlds_names.has(top.to_lower()):
+			var to := Wiki.WORLDS_FOLDER + folder.substr(top.length())
+			if Notes.list_folders("").has(folder):
+				var moved := NotesOps.rename_folder("", folder, to)
+				if not moved.is_empty():
+					folder = moved
+			else:
+				folder = Notes.clean_folder(to)
+			if folder != str(w["folder"]):
+				w["folder"] = folder
+				Wiki.save_world(w)
+		# the folders of the built-in kinds
+		for k: Array in Wiki.KINDS:
+			var want := Wiki.kind_folder(k)
+			for have: String in _names_of(str(k[4])):
+				var from := "%s/%s" % [folder, have]
+				for f: String in Notes.list_folders(""):
+					if f.to_lower() == from.to_lower() and f.get_file() != want:
+						NotesOps.rename_folder("", f, "%s/%s" % [folder, want])
+	Notes.rescan()
+
+
+## Lower-case names an English folder key may have had: in the app's language and in German.
+static func _names_of(key: String) -> Array:
+	var out: Array = [Store.safe_filename(I18n.t(key)).to_lower()]
+	for path: String in ["res://wiki/i18n_de.gd", "res://notes/i18n_de.gd", "res://ui/i18n_de.gd", "res://campaign/i18n_de.gd"]:
+		var cat: Variant = load(path) if ResourceLoader.exists(path) else null
+		var data: Variant = (cat as GDScript).get_script_constant_map().get("DATA") if cat is GDScript else null
+		if data is Dictionary and (data as Dictionary).has(key):
+			var n := Store.safe_filename(str(data[key])).to_lower()
+			if not out.has(n):
+				out.append(n)
 	return out
 
 

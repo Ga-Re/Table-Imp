@@ -373,15 +373,15 @@ func _build_token() -> void:
 		var conds := Play.token_conditions(id)
 		var head := _action(tr("Conditions (%d)") % conds.size() if not conds.is_empty() else tr("Conditions"), "chevron-down" if _cond_open else "chevron-right", func() -> void: pass)
 		var chips := UI.flow([], 4)
-		var order: Array = QUICK_CONDITIONS.duplicate()
-		for c: String in Model.CONDITIONS:
-			if not order.has(c):
-				order.append(c)
-		for c: String in order:
+		for c: String in condition_order(conds):
 			var cond := c
-			var chip := UI.chip(PlayPanel.condition_label(cond, conds), PlayPanel.condition_on(conds, cond), func(_on: bool) -> void: Play.token_toggle_condition(id, cond))
+			var text := PlayPanel.condition_label(cond, conds)
+			var chip := UI.chip(Conditions.chip_text(text), PlayPanel.condition_on(conds, cond), func(_on: bool) -> void: Play.token_toggle_condition(id, cond))
+			chip.tooltip_text = text   # gate: a long own name is cut on the chip
+			chip.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED   # review fix C: already translated; own names stay as typed
 			chip.focus_mode = Control.FOCUS_ALL
 			chips.add_child(chip)
+		chips.add_child(ConditionsPanel.manage_button(self, close))   # token art (B2)
 		var fold := UI.collapsible(UI.margin(chips, 0, 6, 2), _cond_open)
 		_box.add_child(fold)
 		head.pressed.connect(func() -> void:
@@ -623,16 +623,19 @@ func _build_multi() -> void:
 		# conditions: a chip is on when EVERY token has it; a click sets it on all (or, all have it, removes it)
 		var head := _action(tr("Conditions"), "chevron-down" if _cond_open else "chevron-right", func() -> void: pass)
 		var chips := UI.flow([], 4)
-		var order: Array = QUICK_CONDITIONS.duplicate()
-		for c: String in Model.CONDITIONS:
-			if not order.has(c):
-				order.append(c)
-		for c: String in order:
+		var present: Array = []
+		for t: Variant in fighters:
+			present.append_array(Play.token_conditions(str(t)))
+		for c: String in condition_order(present):
 			var cond := c
 			var all_on := fighters.all(func(t: String) -> bool: return PlayPanel.condition_on(Play.token_conditions(t), cond))
-			var chip := UI.chip(PlayPanel.condition_label(cond), all_on, func(_on: bool) -> void: group_condition(fighters, cond))
+			var text := PlayPanel.condition_label(cond)
+			var chip := UI.chip(Conditions.chip_text(text), all_on, func(_on: bool) -> void: group_condition(fighters, cond))
+			chip.tooltip_text = text   # gate: a long own name is cut on the chip
+			chip.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED   # review fix C: already translated; own names stay as typed
 			chip.focus_mode = Control.FOCUS_ALL
 			chips.add_child(chip)
+		chips.add_child(ConditionsPanel.manage_button(self, close))   # token art (B2)
 		var fold := UI.collapsible(UI.margin(chips, 0, 6, 2), _cond_open)
 		_box.add_child(fold)
 		head.pressed.connect(func() -> void:
@@ -717,6 +720,20 @@ static func group_to_layer(ents: Array, frame: String) -> int:
 func _group_hp(tids: Array, delta: int) -> void:
 	for t: Variant in tids:
 		Play.token_add_hp(str(t), delta)
+
+
+## Chip order of the condition menus: the quick conditions first, then the rest of the catalogue (rule conditions, then
+## own ones of the running world); hidden ones only when a token carries them (`present`), so they can be switched off.
+static func condition_order(present: Variant = null) -> Array:
+	var keys := Conditions.chip_keys(present)
+	var order: Array = []
+	for c: String in QUICK_CONDITIONS:
+		if keys.has(c):
+			order.append(c)
+	for c: String in keys:
+		if not order.has(c):
+			order.append(c)
+	return order
 
 
 ## A condition on every token (or, when all of them have it, off for all).

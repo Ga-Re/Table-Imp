@@ -34,7 +34,7 @@ Every enemy is addressed by a **ref** string: `"lib:<library item id>"` (custom)
 ## Workspace files
 
 ```
-<workspace>/enemies/overlay.json        token / portrait / environments of compendium monsters (the compendium cache is read-only)
+<workspace>/enemies/overlay.json        token / portrait / token_crop / environments of compendium monsters (the compendium cache is read-only)
 <workspace>/enemies/groups.json         enemy groups ("themes" for the generator): {version, groups: [{id, name, refs}]}
 <workspace>/enemies/tables/<id>.json    random encounter tables (Model.encounter_table())
 ```
@@ -107,7 +107,7 @@ with I18n.t at display]}`.
 ```gdscript
 static func records() -> Array[Dictionary]            # all enemies (library creatures + compendium monsters)
 static func record(ref) -> Dictionary                 # {ref, src, id, name, cr, cr_num, xp, type, type_text, size, envs,
-                                                       #  token_asset, portrait_asset, source_name, summary, hp, ac}
+                                                       #  token_asset, portrait_asset, token_crop, source_name, summary, hp, ac}
 static func filter(recs, f: Dictionary) -> Array[Dictionary]   # text, source, cr_min, cr_max, types, sizes, envs, group_id, refs, exclude, xp_min, xp_max
 static func sort(recs: Array[Dictionary], by := "name")        # name | cr | cr_desc | type | source
 static func creature_doc(ref) -> Dictionary            # Model.creature() of any enemy (compendium converted, overlay applied)
@@ -116,7 +116,8 @@ static func drag_data(rec) -> Dictionary               # {type: "dmc_enemy", ref
 static func create_custom(name := "") -> Dictionary    # new library creature item
 static func duplicate_custom(ref) -> Dictionary        # copy (compendium monster or custom) into an editable custom enemy
 static func save_custom(item_id, doc) / delete_custom(item_id)
-static func set_field(ref, key, value)                 # "token_asset" | "portrait_asset" | "environments" (custom: doc, compendium: overlay)
+static func set_field(ref, key, value)                 # "token_asset" | "portrait_asset" | "token_crop" | "environments" (custom: doc,
+                                                       #  compendium: overlay); placed tokens follow (TokenArt.notify("enemy", ref))
 static func overlay(entry_id) / set_overlay(entry_id, data)
 static func groups() / get_group(id) / create_group(name) / rename_group(id, name) / delete_group(id)
 static func set_in_group(group_id, ref, on: bool) / groups_of(ref) -> PackedStringArray / forget(ref)
@@ -129,7 +130,8 @@ static func reset_cache()
 **Drag & drop:** rows of the bestiary list are draggable; drop targets accept
 `data is Dictionary and data.get("type") == "dmc_enemy"` and call
 `EnemyDB.encounter_entry(data.ref, 1)` (scene encounter) or `EnemyDB.creature_doc(data.ref)` (map token:
-`token_asset`, `token_size`).
+`token_size`; its picture comes from `TokenArt.of_ref(ref)`: the token picture, else a round crop of the portrait
+(`token_crop` {x, y, zoom}, "Artwork → Crop token from portrait …")).
 
 ### EncounterTables (storage)
 

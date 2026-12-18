@@ -2,7 +2,8 @@ extends Control
 ## Library view (view id "library"): kind / collection / tag rail on the left, thumbnail grid in the
 ## middle (AssetBrowser), detail pane on the right (LibDetail). Import by toolbar or drag & drop.
 ## Navigation: App.navigate("library", {kind, text, item_id})
-##   kind: all | map | map_image | video | image | surface | token | sound | light | composite | creature | handout
+##   kind: all | map | map_image | video | image | surface | token | effect | sound | light | composite | creature | handout
+##         | conditions (token art B2: the condition manager, global, in place of the grid)
 ##   wave 12 (KEY library, N6): "map" = map FILES only, "map_image" = map pictures + video maps (Library.is_map_picture)
 
 ## Labels are English source strings, translated where the rail is filled.
@@ -14,6 +15,7 @@ const RAIL := [
 	{"key": "image", "label": "Images / objects", "icon": "image", "filter": {"kind": "image", "category": ["object", "portal", "wall", "light_texture", "portrait", "other", ""]}},
 	{"key": "surface", "label": "Terrain & textures", "icon": "mountain", "filter": {"kind": "image", "category": ["texture", "terrain", "path", "pattern", "roof"]}},
 	{"key": "token", "label": "Tokens", "icon": "circle-dot", "filter": {"kind": "image", "category": "token"}},
+	{"key": "effect", "label": "Effects", "icon": "sparkles", "filter": {"kind": "image", "category": "effect"}},
 	{"key": "sound", "label": "Sounds", "icon": "volume-2", "filter": {"kind": "sound"}},
 	{"key": "light", "label": "Lights", "icon": "lightbulb", "filter": {"kind": "light"}},
 	{"key": "composite", "label": "Assets (composite)", "icon": "component", "filter": {"kind": "composite"}},
@@ -50,6 +52,10 @@ var _sub_cat := ""                     # category chip chosen inside the current
 var _rail_timer: Timer
 
 var _rail_key := "all"
+var _browse_area: Control               # grid + detail (hidden while the condition manager shows)
+var _cond_host: MarginContainer         # token art (B2): holds the browse area and the condition manager
+var _cond_panel: ConditionsPanel
+var _cond_on := false
 var _collection := ""
 var _sel_tags: Array = []
 var _col_ids: Array = []               # row -> collection id ("" = all)
@@ -105,7 +111,11 @@ func _ready() -> void:
 	var middle := UI.vbox([_cat_bar, _browser], 6)
 	middle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var right := UI.hsplit(middle, _detail, 0)
-	var body := UI.hsplit(_build_rail(), right, 0)
+	_browse_area = right
+	_cond_host = MarginContainer.new()
+	_cond_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_cond_host.add_child(right)
+	var body := UI.hsplit(_build_rail(), _cond_host, 0)
 	add_child(UI.full_rect(UI.margin(UI.vbox([header, _progress_row, body], 12), AppDesign.view_margin(20))))
 
 	_rail_timer = Timer.new()
@@ -144,11 +154,14 @@ func open(args: Dictionary) -> void:
 		var key := str(args["kind"])
 		if key.is_empty():
 			key = "all"
+		_show_conditions(key == "conditions")
 		for r in RAIL:
 			if r["key"] == key and _rail_key != key:
 				_rail_key = key
 				_sub_cat = ""
 				changed = true
+	elif args.has("text") or not str(args.get("item_id", "")).is_empty():
+		_show_conditions(false)                  # gate (B2): a search or an item to show needs the grid
 	if args.has("text"):
 		_browser.set_text(str(args["text"]))
 	if changed:
@@ -192,6 +205,9 @@ func _build_rail() -> Control:
 	_kinds = _rail_list()
 	_kinds.auto_height = true
 	_kinds.item_selected.connect(func(i: int) -> void:
+		_show_conditions(i >= RAIL.size())
+		if i >= RAIL.size():
+			return
 		_rail_key = str(RAIL[i]["key"])
 		_sub_cat = ""
 		_apply_filter()
@@ -201,6 +217,7 @@ func _build_rail() -> Control:
 	_cols.custom_minimum_size.y = UI.s(60)       # fitted to its rows (max. 7) in _fit_collections()
 	_cols.allow_rmb_select = true
 	_cols.item_selected.connect(func(i: int) -> void:
+		_show_conditions(false)                  # gate (B2): a collection shows the grid again
 		_collection = str(_col_ids[i]) if i < _col_ids.size() else ""
 		_apply_filter()
 		_refresh_rail.call_deferred())
@@ -224,7 +241,40 @@ func _build_rail() -> Control:
 
 	var v := UI.vbox([_kinds, col_head, _cols, tag_head, _tag_search, _tags], 6)
 	v.custom_minimum_size.x = UI.s(206)       # wide enough for the longest German rail entry plus its count
-	return v
+	# gate (token art B2): with "Effects" and "Conditions" the rail is taller than the smallest window (680 px) once there
+	# are a few collections – it scrolls then instead of pushing the tag list out of the window
+	v.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var sc := ScrollContainer.new()
+	sc.name = "RailScroll"
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sc.add_child(v)
+	return sc
+
+
+## Token art (B2): the condition manager (global target) in place of the grid and the detail pane.
+func _show_conditions(on: bool) -> void:
+	if on == _cond_on and (not on or _cond_panel != null):
+		return
+	_cond_on = on
+	if on and _cond_panel == null:
+		_cond_panel = ConditionsPanel.new()
+		_cond_panel.name = "Conditions"
+		_cond_host.add_child(_cond_panel)
+		_cond_panel.setup("")
+	if _cond_panel != null:
+		_cond_panel.visible = on
+		if not on:
+			_cond_panel.flush()
+	_browse_area.visible = not on
+	if _kinds != null and _kinds.item_count > RAIL.size():
+		if on:
+			_kinds.select(RAIL.size())
+		else:
+			for i in RAIL.size():
+				if RAIL[i]["key"] == _rail_key:
+					_kinds.select(i)
 
 
 func _rail_list() -> ItemList:
@@ -350,8 +400,13 @@ func _refresh_rail() -> void:
 		f.merge(scope, true)
 		var n := Library.count(f)
 		_kinds.add_item("%s  ·  %d" % [tr(str(RAIL[i]["label"])), n], UI.icon(RAIL[i]["icon"], 16, AppTheme.MUTED))
-		if RAIL[i]["key"] == _rail_key:
+		if RAIL[i]["key"] == _rail_key and not _cond_on:
 			_kinds.select(i)
+	# token art (B2): the condition manager (global) after the kinds
+	_kinds.add_item(tr("Conditions"), UI.icon("heart-pulse", 16, AppTheme.MUTED))
+	_kinds.set_item_tooltip(_kinds.item_count - 1, tr("Conditions: pictures on tokens, own conditions, who sees what"))
+	if _cond_on:
+		_kinds.select(_kinds.item_count - 1)
 
 	# ---- collections
 	_cols.clear()
@@ -421,6 +476,7 @@ func _refresh_tags() -> void:
 func _on_tag_toggled(idx: int, selected: bool) -> void:
 	if idx >= _tag_rows.size():
 		return
+	_show_conditions(false)                      # gate (B2): a tag shows the grid again
 	var t: String = _tag_rows[idx]
 	if selected and not _sel_tags.has(t):
 		_sel_tags.append(t)

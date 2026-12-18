@@ -135,9 +135,11 @@ func _ready() -> void:
 	App.workspace_leaving.connect(_on_workspace_leaving)
 	Play.state_changed.connect(_sync_tv_hold)
 	Play.scene_changed.connect(_sync_tv_hold)
+	TokenArt.hub().source_changed.connect(_on_token_art_source)   # token art (A3): figures follow their source's art
 
 
 func _exit_tree() -> void:
+	super()   # review fix D: the conditions' world goes back to Play's (MapEditorView)
 	if Play.is_tv_held(TV_HOLD_KEY):
 		Play.set_tv_hold(TV_HOLD_KEY, false)
 
@@ -476,12 +478,40 @@ func _base_outdated() -> bool:
 func _on_scene_opened(sid: String) -> void:
 	_base_sig = MapOverlay.file_sig(Library.doc_path(scene.base_id))
 	_load_record(sid)
+	refresh_token_art("", "", false)   # token art (A3): figures show their source's art as it is now (saved with the next save)
 	_dropped_told = ""
 	_panel_tool = ""
 	rebuild_options()
 	_sync_scene_ui()
 	_sync_tv_hold()
 	record_changed.emit()
+
+
+## Token art (A3): the scene's figures without a hand-picked picture (art_own) take the art of their character / NPC /
+## enemy type again (TokenArt) — on opening the scene and live when a source changes (TokenArt.hub()). kind / id = only
+## the figures that follow that source ("" = all). Not an undo step; save = mark the scene dirty when something changed.
+## Never during the test run (its document is restored afterwards). Returns the ids of the changed figures.
+func refresh_token_art(kind: String = "", id: String = "", save: bool = true) -> Array:
+	var out: Array = []
+	if figures == null or scene == null or not scene.active() or doc.is_empty() or is_test_running():
+		return out
+	for t: Variant in figures.tokens():
+		var td: Dictionary = t
+		if not kind.is_empty() and not TokenArt.follows(td, kind, id):
+			continue
+		if TokenArt.resolve_token(td):
+			var tid := str(td.get("id", ""))
+			out.append(tid)
+			if view != null and view.get_token_node(tid) != null:
+				view.update_token(tid)
+	if save and not out.is_empty():
+		mark_dirty()
+	return out
+
+
+func _on_token_art_source(kind: String, id: String) -> void:
+	if is_inside_tree():
+		refresh_token_art(kind, id)
 
 
 func close_map() -> void:

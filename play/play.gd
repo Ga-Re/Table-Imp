@@ -207,6 +207,7 @@ func _ready() -> void:
 	Library.loaded.connect(_on_library_changed_map)
 	Library.changed.connect(_on_library_changed_map)
 	Library.item_changed.connect(_on_library_item_changed)
+	TokenArt.hub().source_changed.connect(_on_token_art_source)   # token art (A3): placed tokens follow their source
 	get_tree().node_added.connect(_on_node_added)   # scene (wave 12): map editors' overlay saves → live reload
 
 
@@ -745,6 +746,7 @@ func _load_scene(use_saved: bool) -> void:
 	# audio: mixer bound to the scene (ambience layers + pads from the scene doc, live state from state.json)
 	sky.prepare_scene(_scene)   # playint-fix: weather sounds follow the weather across scenes (before the mixer binds)
 	audio.load_scene(_scene, st.get("audio", {}) if st.get("audio") is Dictionary else {})
+	refresh_token_art()   # token art (A3): figures without a hand-picked picture show their source's art as it is now
 	_sync_pc_tokens()
 	if window != null:
 		window.attach(view, not _map.is_empty())
@@ -949,7 +951,57 @@ func _on_campaigns_changed(kind: String, id: String) -> void:
 		_push_overlays()
 		state_changed.emit()
 	elif kind == "character":
+		_sync_pc_combatants()
 		_sync_pc_tokens()
+
+
+## A2 (conditions): a character sheet changed while its character fights — the sheet's conditions go into the
+## combatant, else the next initiative change would write the combatant's old list back into the sheet.
+## Review fix C: HP (current, temporary, maximum) come along too — the initiative mirror writes the combatant's HP into
+## the sheet, so a sheet HP edit followed by a condition tick must not be undone. The sheet's "Concentration" entry is
+## the combatant's concentration flag (PlayInitiative.take_concentration).
+func _sync_pc_combatants() -> void:
+	var any := false
+	for c: Dictionary in initiative.combatants:
+		var ch: Dictionary = Campaigns.get_character(str(c["character_id"]))
+		if ch.is_empty():
+			continue
+		var conds: Array = []
+		var conc := false
+		for k: Variant in (ch.get("conditions", []) if ch.get("conditions") is Array else []):
+			if str(k) == "Concentration":
+				conc = true
+			else:
+				conds.append(str(k))
+		if conds != c["conditions"]:
+			c["conditions"] = conds
+			any = true
+		if conc != bool(c["concentration"]):
+			c["concentration"] = conc
+			any = true
+		for k: String in ["hp", "hp_temp", "hp_max"]:
+			var v := Store.i(ch.get(k, 0))
+			if v != Store.i(c[k]):
+				c[k] = v
+				any = true
+	if any:
+		initiative.changed.emit()
+
+
+## Review fix C: same conditions, ignoring where "Concentration" stands (the combatant keeps it as a flag, appended
+## last; a sheet may list it anywhere).
+static func _same_conditions(a: Variant, b: Array) -> bool:
+	if not (a is Array):
+		return b.is_empty()
+	if a == b:
+		return true
+	var x := (a as Array).duplicate()
+	var y := b.duplicate()
+	var cx := x.has("Concentration")
+	var cy := y.has("Concentration")
+	x.erase("Concentration")
+	y.erase("Concentration")
+	return cx == cy and x == y
 
 
 func _abort_scene() -> void:
@@ -1465,10 +1517,7 @@ static func token_from_character(ch: Dictionary) -> Dictionary:
 	var t := Model.token(str(ch.get("name", I18n.t("Character"))))
 	t["kind"] = "pc"
 	t["character_id"] = str(ch.get("id", ""))
-	var asset := str(ch.get("token_asset", ""))
-	if asset.is_empty():
-		asset = str(ch.get("portrait_asset", ""))
-	t["asset_id"] = asset
+	TokenArt.apply(t, TokenArt.of_character(ch))   # token art (A3): token picture, else the portrait's round crop
 	t["size"] = maxf(0.25, Store.f(ch.get("token_size", 1.0), 1.0))
 	var player: Dictionary = Campaigns.get_player(str(ch.get("player_id", "")))
 	if not player.is_empty():
@@ -1807,6 +1856,7 @@ func token_conditions(id: String) -> Array:
 	var c := initiative.find_by_token(id)
 	if not c.is_empty():
 		var list: Array = (c["conditions"] as Array).duplicate()
+		list.erase("Concentration")   # review fix C: the flag is the one truth (PlayInitiative.take_concentration)
 		if bool(c["concentration"]):
 			list.append("Concentration")
 		return list
@@ -1966,6 +2016,9 @@ func spawn_entry(entry: Dictionary, with_tokens: bool, with_initiative: bool, po
 		if creature.is_empty() and not str(entry.get("compendium_id", "")).is_empty():
 			creature = EnemyDB.creature_doc("cmp:" + str(entry["compendium_id"]))
 		var size := maxf(0.5, Store.f(creature.get("token_size", 1.0), 1.0))
+		var cref := ("lib:" + str(entry["creature_id"])) if Library.has_item(str(entry.get("creature_id", ""))) \
+			else (("cmp:" + str(entry["compendium_id"])) if not str(entry.get("compendium_id", "")).is_empty() else "")
+		var art := TokenArt.of_ref(cref)   # token art (A3): the type's token, else its portrait's round crop
 		var spots := placement_positions(pos, count, _map["grid"], occupied, Callable(), view.get_map_rect(), size)
 		for i in count:
 			var t := Model.token(_unique_token_name(base, count > 1))
@@ -1973,7 +2026,7 @@ func spawn_entry(entry: Dictionary, with_tokens: bool, with_initiative: bool, po
 			t["disposition"] = "hostile"
 			t["color"] = "#b3423a"
 			t["creature_id"] = str(entry.get("creature_id", ""))
-			t["asset_id"] = str(creature.get("token_asset", ""))
+			TokenArt.apply(t, art)
 			t["size"] = size
 			t["hidden"] = hidden
 			t["vision"] = {"enabled": false, "range": 0.0, "darkvision": Store.f(creature.get("darkvision", 0.0))}
@@ -2103,6 +2156,34 @@ func _on_token_moved(id: String, from: Vector2, to: Vector2) -> void:
 	flow.on_token_moved(id, from, to)   # scene editor P7: a figure entering an area of the scene's triggers
 
 
+## Token art (A3): tokens without a hand-picked picture (art_own) take their character's / NPC's / enemy type's art again
+## (TokenArt). kind / id = only the tokens that follow that source ("" = every token). Returns the ids that changed.
+func refresh_token_art(kind: String = "", id: String = "") -> Array:
+	var out: Array = []
+	if _map.is_empty() or view == null:
+		return out
+	var shown := MapLevels.active_id(_map)
+	for e in MapLevels.all_tokens(_map):
+		var t: Dictionary = e["token"]
+		if not kind.is_empty() and not TokenArt.follows(t, kind, id):
+			continue
+		if TokenArt.resolve_token(t):
+			out.append(str(t.get("id", "")))
+			if str(e["level"]) == shown:
+				view.update_token(str(t["id"]))
+			else:
+				tv_level.token_changed(str(t["id"]))   # the TV may show that level right now
+	return out
+
+
+## A character's / NPC's / enemy type's art changed (TokenArt.hub()): the running scene's tokens follow live.
+func _on_token_art_source(kind: String, id: String) -> void:
+	if not _running or _loading:
+		return
+	if not refresh_token_art(kind, id).is_empty():
+		mark_dirty()
+
+
 ## PC tokens mirror hp / conditions of their character sheets.
 func _sync_pc_tokens() -> void:
 	if _map.is_empty() or view == null:
@@ -2133,7 +2214,8 @@ func _on_initiative_changed() -> void:
 	# mirror hp / conditions to linked tokens and character sheets
 	for c in initiative.combatants:
 		var conds: Array = (c["conditions"] as Array).duplicate()
-		if bool(c["concentration"]) and not conds.has("Concentration"):
+		conds.erase("Concentration")   # review fix C: the flag is the one truth (PlayInitiative.take_concentration)
+		if bool(c["concentration"]):
 			conds.append("Concentration")
 		var tid := str(c["token_id"])
 		if not tid.is_empty() and not _map.is_empty():
@@ -2145,7 +2227,7 @@ func _on_initiative_changed() -> void:
 				t = find_token_any(tid)
 			if t.is_empty():
 				c["token_id"] = ""
-			elif Store.i(t.get("hp", 0)) != Store.i(c["hp"]) or Store.i(t.get("hp_max", 0)) != Store.i(c["hp_max"]) or t.get("conditions", []) != conds:
+			elif Store.i(t.get("hp", 0)) != Store.i(c["hp"]) or Store.i(t.get("hp_max", 0)) != Store.i(c["hp_max"]) or not _same_conditions(t.get("conditions", []), conds):
 				t["hp"] = Store.i(c["hp"])
 				t["hp_max"] = Store.i(c["hp_max"])
 				t["conditions"] = conds
@@ -2157,11 +2239,12 @@ func _on_initiative_changed() -> void:
 		if not chid.is_empty():
 			var ch: Dictionary = Campaigns.get_character(chid)
 			if not ch.is_empty():
-				var plain: Array = (c["conditions"] as Array).duplicate()
-				if Store.i(ch.get("hp", 0)) != Store.i(c["hp"]) or Store.i(ch.get("hp_temp", 0)) != Store.i(c["hp_temp"]) or ch.get("conditions", []) != plain:
+				# review fix C: the sheet's Concentration chip mirrors the flag (it was left out before, so a sheet entry
+				# could never be switched off in Play)
+				if Store.i(ch.get("hp", 0)) != Store.i(c["hp"]) or Store.i(ch.get("hp_temp", 0)) != Store.i(c["hp_temp"]) or not _same_conditions(ch.get("conditions", []), conds):
 					ch["hp"] = Store.i(c["hp"])
 					ch["hp_temp"] = Store.i(c["hp_temp"])
-					ch["conditions"] = plain
+					ch["conditions"] = conds.duplicate()
 					_dirty_chars[chid] = true
 	mark_dirty()
 	_push_overlays()

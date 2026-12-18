@@ -105,3 +105,6 @@ Table Imp is free software under the [GNU General Public License v3.0](LICENSE).
 Lucide and Phosphor icons, the heading fonts of the designs, SRD 5.2.1 item names, libarchive test files) is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 Rules content is loaded at runtime from the sources you enable and keeps its own licence. Assets from the marketplace
 keep the licences of their creators; the origin is stored with every library entry.
+
+Product names such as Obsidian belong to their owners and only name the feature that works with them; Table Imp is not
+affiliated with them (see the notices).

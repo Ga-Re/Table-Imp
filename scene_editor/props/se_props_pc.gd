@@ -27,7 +27,7 @@ func build() -> void:
 	fold(f, I18n.t("Token"), I18n.t("only this scene"))
 	f.text(I18n.t("Name"), "name")
 	f.option(I18n.t("Type"), "kind", EdOps.tr_items(EdForms.TOKEN_KINDS))
-	f.asset(I18n.t("Picture"), "asset_id", {"kind": "image", "category": ["token", "portrait"]}, I18n.t("Choose a token image"))
+	picture_rows(f, I18n.t("Use the character's picture"))   # token art (A3): own picture + back to the source's
 	f.spin(I18n.t("Size"), "size", 0.25, 12.0, 0.25, I18n.t(" cells"))
 	f.slider(I18n.t("Rotation"), "rotation", 0.0, 359.0, 1.0)
 	f.check(I18n.t("Visible at the start"), "__visible")

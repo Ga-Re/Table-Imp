@@ -237,7 +237,7 @@ func _test_b_rail() -> void:
 	await settle()
 	var browser: AssetBrowser = view.get("_browser")
 	var kinds: ItemList = view.get("_kinds")
-	eq(kinds.item_count, 12, "(B) twelve rail entries")
+	eq(kinds.item_count, 14, "(B) rail entries: twelve + Effects (token art A1) + Conditions (B2)")
 	var keys: Array = []
 	for r: Dictionary in (load("res://library/library_view.gd") as GDScript).get_script_constant_map()["RAIL"]:
 		keys.append(str(r["key"]))

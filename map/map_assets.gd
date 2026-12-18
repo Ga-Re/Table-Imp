@@ -12,6 +12,7 @@ static var _textures: Dictionary = {}
 static var _composites: Dictionary = {}
 static var _audio: Dictionary = {}
 static var _videos: Dictionary = {}          # asset id -> {path, meta}
+static var _anims: Dictionary = {}           # asset id -> AnimFrames (in-memory animated pictures: tools, tests)
 
 
 static func register_texture(id: String, tex: Texture2D) -> void:
@@ -32,7 +33,13 @@ static func register_video(id: String, playable_path: String, meta: Dictionary =
 	_videos[id] = {"path": playable_path, "meta": meta}
 
 
+## In-memory animated picture (tests, tools): is_animated(id) is true and request_anim() returns these frames.
+static func register_anim(id: String, frames: AnimFrames) -> void:
+	_anims[id] = frames
+
+
 static func unregister(id: String) -> void:
+	_anims.erase(id)
 	_videos.erase(id)
 	_textures.erase(id)
 	_composites.erase(id)
@@ -47,7 +54,7 @@ static func kind(id: String) -> String:
 		return "video"
 	if _composites.has(id):
 		return "composite"
-	if _textures.has(id):
+	if _textures.has(id) or _anims.has(id):
 		return "image"
 	if _audio.has(id):
 		return "sound"
@@ -169,3 +176,49 @@ static func _deliver(oid: int, method: StringName, tex: Texture2D, id: String) -
 	var o := instance_from_id(oid)
 	if o != null and is_instance_valid(o) and o.has_method(method):
 		o.call(method, tex, id)
+
+
+# ================================================================ animated pictures, conditions (token art)
+
+## Does the picture animate (GIF / animated WebP / APNG / video made into a picture)? An older library item may turn
+## animated later (Library sniffs it once, then item_changed follows and MapView reloads it).
+static func is_animated(id: String) -> bool:
+	if id.is_empty():
+		return false
+	if _anims.has(id):
+		return true
+	if _textures.has(id) or not Library.has_method("is_animated"):
+		return false
+	return bool(Library.call("is_animated", id))
+
+
+## The frames of an animated picture at most `max_side` px. In memory -> returned at once (no call). Else null, and
+## `target.<method>(frames_or_null, id)` follows on the main thread (dropped if `target` was freed meanwhile).
+## Hold the returned frames while they are shown: the Library never evicts frames something still holds.
+static func request_anim(id: String, max_side: int, target: Object, method: StringName) -> AnimFrames:
+	if id.is_empty() or target == null:
+		return null
+	if _anims.has(id):
+		return _anims[id]
+	if not Library.has_method("request_anim"):
+		return null
+	var oid := target.get_instance_id()
+	var cb := func(frames: Variant) -> void: _deliver_anim(oid, method, frames as AnimFrames, id)
+	return Library.call("request_anim", id, max_side, cb) as AnimFrames
+
+
+static func _deliver_anim(oid: int, method: StringName, frames: AnimFrames, id: String) -> void:
+	var o := instance_from_id(oid)
+	if o != null and is_instance_valid(o) and o.has_method(method):
+		o.call(method, frames, id)
+
+
+## The condition's merged definition (global + the active world, Conditions.def): static, so every MapView (the GM
+## view, the editors, the TV's own level view) reads the same catalogue without any wiring.
+static func condition_def(key: String) -> Dictionary:
+	return Conditions.def(key)
+
+
+## Pill text of a condition without a picture (Conditions.short: translated, own conditions by their name).
+static func condition_short(key: String) -> String:
+	return Conditions.short(key)

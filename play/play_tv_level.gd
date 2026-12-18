@@ -63,6 +63,9 @@ func start(lid: String, fog_snap: Dictionary = {}) -> bool:
 		(items as PlayItems).apply_to(view)
 	var main: MapView = p.call("get_view")
 	view.audio_active = main.audio_active if main != null else false
+	# review fix C: the quick bar's animation switch holds for the TV's level view too (token art, condition pictures,
+	# water, video)
+	view.set_animations_enabled(main.animations_enabled if main != null else bool(App.get_setting("play_qb_anim", true)))
 	if not fog_snap.is_empty():
 		view.fog.restore(fog_snap)             # the mask the GM view had in memory (newer than the file)
 	else:

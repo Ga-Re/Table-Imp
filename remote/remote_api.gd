@@ -142,6 +142,13 @@ static func _speed_text(ch: Dictionary) -> String:
 	return CampaignUnits.feet(cid, Store.f(ch.get("speed", 30)), true) if bool(CampaignUnits.of(cid)["on"]) else ""
 
 
+## The world whose conditions a character's labels use: the world of its campaign (the running one first), "-" (global
+## only) without one — so a world's own condition reads by its name on the phone even when no scene of it runs.
+static func condition_world(character_id: String) -> String:
+	var wid := Conditions.world_of_campaign(CampaignUnits.campaign_of(character_id))
+	return wid if not wid.is_empty() else "-"
+
+
 static func character_view(ch: Dictionary) -> Dictionary:
 	if ch.is_empty():
 		return {}
@@ -152,9 +159,12 @@ static func character_view(ch: Dictionary) -> Dictionary:
 		abil[k] = v
 	var conds: Array = []
 	var raw: Array = ch.get("conditions", []) if ch.get("conditions") is Array else []
+	var wid := condition_world(str(ch.get("id", "")))
 	for c in raw:
 		# remotegap (gengap / playgap request): "Exhaustion 3" of a sheet reads as its level, translated
-		conds.append({"key": str(c), "label": PlayPanel.condition_label(str(c), raw)})
+		var key := str(c)
+		var label := PlayPanel.condition_label(key, raw) if key.strip_edges().begins_with("Exhaustion") else Conditions.label(key, wid)
+		conds.append({"key": key, "label": label})
 	return {
 		"id": str(ch["id"]), "name": str(ch.get("name", "")), "line": _class_line(ch),
 		"subclass": str(ch.get("subclass", "")), "background": str(ch.get("background", "")),
@@ -325,10 +335,12 @@ static func gm_state(allow: Dictionary, fog_rev: int, map_rev: int) -> Dictionar
 	return st
 
 
+## Condition chips of the GM phone: the catalogue of the running world (rule conditions, then own ones; labels from
+## Conditions — own names are never translated).
 static func _conditions() -> Array:
 	var out: Array = []
-	for c: String in Model.CONDITIONS:
-		out.append({"key": c, "label": I18n.t(c)})
+	for c: String in Conditions.menu_keys():
+		out.append({"key": c, "label": Conditions.label(c)})
 	return out
 
 
@@ -341,12 +353,14 @@ static func _gm_initiative() -> Dictionary:
 		# on) and the text uses its label ("Exhaustion 3", translated)
 		var list: Array = c["conditions"]
 		var on: Array = []
-		for k: String in Model.CONDITIONS:
+		for k: String in Conditions.chip_keys(list):
 			if k == "Concentration":
 				if bool(c["concentration"]):
 					on.append(k)
 			elif PlayPanel.condition_on(list, k):
 				on.append(k)
+		if bool(c["concentration"]) and not on.has("Concentration"):
+			on.append("Concentration")
 		var labels: Array = []
 		for k in list:
 			labels.append(PlayPanel.condition_label(str(k), list))
@@ -519,7 +533,8 @@ static func _cmd_init(cmd: String, args: Dictionary) -> Dictionary:
 		"init.cond":
 			var id := _str(args, "id", 64)
 			var cond := _str(args, "cond", 40)
-			if ini.find(id).is_empty() or not Model.CONDITIONS.has(cond):
+			# rule conditions and own "custom:<id>" keys; exhaustion levels only through the plain "Exhaustion" chip
+			if ini.find(id).is_empty() or not Conditions.is_known(cond) or Conditions.base_key(cond) != cond:
 				return _fail("condition")
 			if cond == "Concentration":
 				ini.set_concentration(id, not bool(ini.find(id)["concentration"]))

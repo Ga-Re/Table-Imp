@@ -207,8 +207,11 @@ func _build_table(chars: Array[Dictionary], in_campaign: bool) -> Control:
 		var conds := PackedStringArray()
 		var raw: Variant = ch.get("conditions", [])
 		if raw is Array:
+			# the character's world (the shown campaign's, else its own campaign's; "-" = global only), so a world's
+			# own condition reads by its name even when no scene of that world runs
+			var wid := Conditions.world_of_campaign(_campaign_id if in_campaign else CampaignUnits.campaign_of(id))
 			for c: Variant in raw:
-				conds.append(PeopleUtil.condition_label(c))
+				conds.append(PeopleUtil.condition_label(c, wid if not wid.is_empty() else "-"))
 		var cond := UI.label(", ".join(conds) if not conds.is_empty() else "—", "Muted")
 		cond.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		cond.custom_minimum_size.x = UI.s(92)

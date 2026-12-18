@@ -5,7 +5,8 @@ extends RefCounted
 ##
 ## Token factories (a new token dictionary with an id; pos is set by the caller):
 ##   enemy_token(ref, opts) -> Dictionary        a bestiary enemy ("lib:<id>" | "cmp:<id>"): kind monster, creature_id /
-##                                               compendium_id, HP / AC / size / picture / darkvision from the stat block
+##                                               compendium_id, HP / AC / size / darkvision from the stat block, picture
+##                                               from TokenArt (token, else the portrait's round crop: asset_id + art_crop)
 ##   unknown_token(name, opts) -> Dictionary     a "?" figure (kind monster, unknown: true) whose type comes later
 ##   npc_token(npc, opts) -> Dictionary          a wiki NPC (kind npc, npc_id, picture, stats from its stat block)
 ##   opts: {name, group_id, hidden, hp_roll, entry_id, attitude, player_name}
@@ -81,10 +82,7 @@ static func enemy_token(ref: String, opts: Dictionary = {}) -> Dictionary:
 	t["hp_max"] = hp
 	t["ac"] = Store.i(e.get("ac", 10), 10)
 	t["size"] = cells_of(cdoc) if not cdoc.is_empty() else float(EnemyDB.SIZE_CELLS.get(str(rec.get("size", "Medium")), 1.0))
-	var art := str(cdoc.get("token_asset", "")) if not cdoc.is_empty() else ""
-	if art.is_empty():
-		art = str(rec.get("token_asset", ""))
-	t["asset_id"] = art
+	TokenArt.apply(t, TokenArt.of_enemy(rec))   # token art (A3): the type's token, else its portrait's round crop
 	t["vision"] = {"enabled": false, "range": 0.0, "darkvision": Store.f(cdoc.get("darkvision", 0.0))}
 	_apply_opts(t, opts)
 	return t
@@ -105,7 +103,8 @@ static func unknown_token(name: String, opts: Dictionary = {}) -> Dictionary:
 	return t
 
 
-## A wiki NPC (NpcStore document). Picture: the portrait, else the stat block's token art; HP / AC / size / darkvision
+## A wiki NPC (NpcStore document). Picture (TokenArt.of_npc): its token, else its portrait's round crop, else the stat
+## block type's art; HP / AC / size / darkvision
 ## from the stat block; disposition from the attitude (opts.attitude = this scene's override, "" = as in the wiki).
 static func npc_token(npc: Dictionary, opts: Dictionary = {}) -> Dictionary:
 	var t := Model.token(str(npc.get("name", I18n.t("NPC"))))
@@ -115,10 +114,7 @@ static func npc_token(npc: Dictionary, opts: Dictionary = {}) -> Dictionary:
 	var sb: Dictionary = npc.get("statblock", {}) if npc.get("statblock") is Dictionary else {}
 	var ref := str(sb.get("ref", ""))
 	var cdoc := EnemyDB.creature_doc(ref) if not ref.is_empty() else {}
-	var art := str(npc.get("portrait_asset", ""))
-	if art.is_empty() and not cdoc.is_empty():
-		art = str(cdoc.get("token_asset", ""))
-	t["asset_id"] = art
+	TokenArt.apply(t, TokenArt.of_npc(npc))
 	if not cdoc.is_empty():
 		var e := EnemyDB.encounter_entry(ref, 1)
 		t["hp"] = maxi(1, Store.i(e.get("hp", 4), 4))

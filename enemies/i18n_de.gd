@@ -289,4 +289,8 @@ const DATA := {
 	"Saved as note “%s”.": "Als Notiz „%s“ gespeichert.",
 	# package 1 task 8: difficulty without any CR
 	"Unknown##difficulty": "Unbekannt",
+	# token art (A3)
+	"Crop token from portrait …": "Token aus dem Porträt zuschneiden …",
+	"The token picture is used. Remove it to use a crop of the portrait.": "Das Token-Bild wird verwendet. Entferne es, um einen Ausschnitt des Porträts zu nutzen.",
+	"Token: a crop of the portrait (Artwork → Crop token from portrait …)": "Token: ein Ausschnitt des Porträts (Bilder → Token aus dem Porträt zuschneiden …)",
 }

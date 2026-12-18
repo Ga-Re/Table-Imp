@@ -3,10 +3,14 @@ extends SheetWidget
 ## array stays the format Play, tokens, phones and SaveBonus read ("Exhaustion" = level 1, "Exhaustion N"). The effect of
 ## the exhaustion level comes from the rules edition (2024: −2 per level on d20 tests, −5 ft speed per level; 2014: the
 ## six-step table). Conditions the character is immune to are marked. Hook "exh_spin": the exhaustion level SpinBox.
+## The chips come from the condition catalogue of the character's world (Conditions: rule conditions, then own ones;
+## a condition the character carries but the menu hides stays as a chip so it can be switched off).
 
 const H := preload("res://sheets/stats/stat_kit.gd")
 
 var _chips: Dictionary = {}      # condition -> Button
+var _flow: HFlowContainer
+var _chip_keys: Array = []       # keys the chips were built for (rebuilt when the catalogue or an orphan key changes)
 var _exh_chip: Button
 var _exh_spin: SpinBox
 var _effect: Label
@@ -14,19 +18,12 @@ var _effect: Label
 
 func _build() -> void:
 	add_theme_constant_override("separation", UI.s(8))
-	var flow := UI.flow([], 6)
-	flow.name = "Chips"
-	for cond: String in Model.CONDITIONS:
-		if cond == "Exhaustion":
-			continue
-		var chip := UI.chip(PeopleUtil.condition_label(cond), false, _on_chip.bind(cond))
-		PeopleUtil.style_chip(chip)
-		chip.name = "Cond_" + cond
-		chip.tooltip_text = PeopleUtil.condition_label(cond)
-		chip.disabled = not editable()
-		_chips[cond] = chip
-		flow.add_child(chip)
-	add_child(flow)
+	_flow = UI.flow([], 6)
+	_flow.name = "Chips"
+	add_child(_flow)
+	_build_chips()
+	if not ConditionStore.changed.is_connected(_on_catalogue_changed):
+		ConditionStore.changed.connect(_on_catalogue_changed)
 	_exh_chip = UI.chip(PeopleUtil.condition_label("Exhaustion"), false, _on_exh_chip)
 	PeopleUtil.style_chip(_exh_chip)
 	_exh_chip.name = "Cond_Exhaustion"
@@ -48,13 +45,16 @@ func refresh() -> void:
 	if session == null or _exh_spin == null:
 		return
 	var list := _conditions()
+	if _keys() != _chip_keys:
+		_build_chips()
 	var immune := H.arr(session.derived.get("cond_immune"))
+	var wid := _world()
 	for cond: String in _chips:
 		var chip: Button = _chips[cond]
 		if chip.button_pressed != (cond in list):
 			chip.set_pressed_no_signal(cond in list)
 		var imm := cond.to_lower() in immune
-		chip.tooltip_text = PeopleUtil.condition_label(cond) + ("\n" + I18n.t("Immune to this condition") if imm else "")
+		chip.tooltip_text = PeopleUtil.condition_label(cond, wid) + ("\n" + I18n.t("Immune to this condition") if imm else "")
 		chip.modulate.a = 0.55 if imm and not (cond in list) else 1.0
 	var lv := PeopleUtil.exhaustion_level(list)
 	if _exh_chip.button_pressed != (lv > 0):
@@ -69,6 +69,45 @@ func hook(hook_name: String) -> Object:
 	if hook_name.trim_prefix("_") == "exh_spin":
 		return _exh_spin
 	return null
+
+
+## The world whose condition catalogue the sheet shows ("" = global only; never makes a world).
+func _world() -> String:
+	var cid := session.campaign_id() if session != null else ""
+	var wid := Conditions.world_of_campaign(cid)
+	return wid if not wid.is_empty() else "-"
+
+
+## Chip keys: the catalogue's menu keys plus the conditions the character carries; Exhaustion has its own row.
+func _keys() -> Array:
+	var keys := Conditions.chip_keys(_conditions() if session != null else [], _world())
+	keys.erase("Exhaustion")
+	return keys
+
+
+func _build_chips() -> void:
+	for c: Node in _flow.get_children():
+		_flow.remove_child(c)
+		c.queue_free()
+	_chips.clear()
+	_chip_keys = _keys()
+	var wid := _world()
+	for cond: String in _chip_keys:
+		var chip := UI.chip(Conditions.chip_text(PeopleUtil.condition_label(cond, wid)), false, _on_chip.bind(cond))   # gate: long names cut
+		PeopleUtil.style_chip(chip)
+		chip.name = "Cond_" + cond.replace(":", "_")
+		chip.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED   # already translated; an own name stays as typed
+		chip.tooltip_text = PeopleUtil.condition_label(cond, wid)
+		chip.disabled = not editable()
+		_chips[cond] = chip
+		_flow.add_child(chip)
+
+
+func _on_catalogue_changed(_world_id: String) -> void:
+	if _flow == null or session == null:
+		return
+	_build_chips()
+	refresh()
 
 
 func _conditions() -> Array:

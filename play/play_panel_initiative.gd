@@ -137,6 +137,7 @@ func _row(c: Dictionary, current: bool, opening: String = "", closing: String = 
 		for k in conds:
 			names.append(PlayPanel.condition_label(str(k), conds))   # playgap: "Exhaustion 3" → its level
 		var cl := UI.label(", ".join(names), "Small")
+		cl.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED   # review fix C: already translated; own names stay as typed
 		cl.add_theme_color_override("font_color", AppTheme.WARNING)
 		cl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		body.add_child(cl)
@@ -207,9 +208,14 @@ func _details(c: Dictionary) -> Control:
 	var temp := UI.button(tr("Temp"), "shield-half", func() -> void: ini.set_temp_hp(id, _amount), "", tr("Set temporary HP to the amount"))
 	var hp_row := UI.hbox([amount, dmg, heal, temp], 6)
 	var chips := UI.flow([], 4)
-	for cond: String in Model.CONDITIONS:
+	for cond: String in _chip_keys(c):   # rule conditions, then own ones (Conditions catalogue of the running world)
 		var on := bool(c["concentration"]) if cond == "Concentration" else PlayPanel.condition_on(c["conditions"], cond)   # playgap
-		chips.add_child(UI.chip(PlayPanel.condition_label(cond, c["conditions"]), on, func(_on: bool) -> void: ini.toggle_condition(id, cond)))
+		var text := PlayPanel.condition_label(cond, c["conditions"])
+		var chip := UI.chip(Conditions.chip_text(text), on, func(_on: bool) -> void: ini.toggle_condition(id, cond))
+		chip.tooltip_text = text   # gate: a long own name is cut on the chip
+		chip.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED   # review fix C: already translated; own names stay as typed
+		chips.add_child(chip)
+	chips.add_child(ConditionsPanel.manage_button(self))   # token art (B2)
 	var actions := UI.flow([], 6)
 	if not str(c["creature_id"]).is_empty() or not str(c["compendium_id"]).is_empty() or not str(c["character_id"]).is_empty():
 		actions.add_child(UI.button(tr("Stat block"), "book-open", func() -> void:
@@ -222,6 +228,15 @@ func _details(c: Dictionary) -> Control:
 	actions.add_child(UI.button(tr("Revive") if bool(c["dead"]) else tr("Kill"), "skull", func() -> void: ini.set_dead(id, not bool(c["dead"]))))
 	actions.add_child(UI.button(tr("Remove"), "trash-2", func() -> void: ini.remove(id)))
 	return UI.vbox([hp_row, chips, actions], 8)
+
+
+## Condition chips of a combatant: the catalogue's menu keys plus what it carries (a hidden / deleted condition stays
+## switchable); a set concentration flag keeps its chip.
+static func _chip_keys(c: Dictionary) -> Array:
+	var keys := Conditions.chip_keys(c["conditions"])
+	if bool(c["concentration"]) and not keys.has("Concentration"):
+		keys.append("Concentration")
+	return keys
 
 
 func _fmt_init(c: Dictionary) -> String:

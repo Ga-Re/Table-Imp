@@ -150,4 +150,7 @@ const DATA := {
 	"from another package": "aus einem anderen Paket",
 	"Template %s is already installed (%s).": "Die Vorlage %s ist schon installiert (%s).",
 	"Sheet templates cannot be copied (characters point at them by id). Remove the installed one first.": "Bogenvorlagen können nicht kopiert werden (Charaktere verweisen über die ID auf sie). Entferne zuerst die installierte.",
+	# ---- token art B2: condition sets
+	"Own conditions and condition pictures go to every world, or only to one world.": "Eigene Zustände und Zustandsbilder gelten für alle Welten oder nur für eine Welt.",
+	"Global": "Global",
 }

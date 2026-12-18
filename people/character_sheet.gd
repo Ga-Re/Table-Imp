@@ -150,7 +150,7 @@ func sync(kind: String, changed_id: String) -> void:
 ## Called by the people view when the Library index changed: thumbnails and light presets.
 func library_changed() -> void:
 	if _view != null and is_instance_valid(_view):
-		_view.refresh(["portrait_asset", "token_asset", "light"])
+		_view.refresh(["portrait_asset", "token_asset", "token_crop", "light"])
 
 
 ## The session of the shown character (null when none).

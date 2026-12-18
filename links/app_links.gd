@@ -195,7 +195,7 @@ static func resolve(meta: String) -> Dictionary:
 			var rec := EnemyDB.record(id)
 			if not rec.is_empty():
 				out.merge({"exists": true, "title": str(rec["name"]), "sub": "%s · %s" % [EnemyDB.type_label(str(rec.get("type", ""))), I18n.t("CR %s") % str(rec.get("cr", "–"))],
-					"picture": str(rec.get("portrait", rec.get("token_asset", ""))), "go": App.navigate.bind("people", {"tab": "enemies", "ref": id})}, true)
+					"picture": str(rec["portrait_asset"]) if not str(rec.get("portrait_asset", "")).is_empty() else str(rec.get("token_asset", "")), "go": App.navigate.bind("people", {"tab": "enemies", "ref": id})}, true)
 				out["md"] = PlayPanel.stat_block_md(EnemyDB.ref_id(id) if EnemyDB.ref_src(id) == "mine" else "", EnemyDB.ref_id(id) if EnemyDB.ref_src(id) == "compendium" else "", "")
 				out["short"] = str(rec.get("summary", ""))
 	return out

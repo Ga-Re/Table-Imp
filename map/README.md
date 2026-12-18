@@ -232,6 +232,43 @@ are public, other names GM-only), GM-only HP bar + condition pills, optional car
 `hidden` tokens are GM-only and ghosted; with fog on, non-PC tokens outside the players' visible
 area are moved to the GM layer automatically (`MapToken.player_visible`).
 
+### 7a. Token art, animated pictures, condition pictures
+
+```gdscript
+view.refresh_token_visuals(id)      # look-only refresh: conditions, HP, art, name, colour, disposition (no vision work)
+view.vision_updates                 # number of vision recomputes of this view (diagnostics, tests)
+MapToken.VISUAL_KEYS                # keys whose change alone takes the light path in update_token()
+token_node.refresh_conditions(force := false)   token_node.is_cropped()   token_node.frame_color()
+token_node.art_texture()   token_node.art_frame()   token_node.condition_nodes()   token_node.pill_keys()
+```
+
+* **Light refresh:** `update_token(id)` compares the token's non-visual keys with its last full setup
+  (`MapToken.layout_sig`); when only `VISUAL_KEYS` changed (same dictionary, same cell size) the node refreshes its
+  look only — no light, sound, vision or token-visibility recompute. Everything else takes the full path as before.
+* **Animated art:** an `asset_id` that `MapAssets.is_animated()` shows its still at once, then the frames of
+  `Library.request_anim(id, 384)` (held by the token so the Library never evicts them). MapView animates tokens like
+  composites: collected in `_collect_emitters()` (and again when frames arrive later: signal `MapToken.anim_changed`),
+  the clock runs (`_update_culling` → continuous) while an animated token is on a GM or player camera, `_process`
+  calls `MapToken.advance(t)`, which swaps a texture only when a frame index changes. Animations off (quick bar): every
+  animated token and condition picture shows frame 0.
+* **Round portrait crop:** `art_crop {x, y, zoom}` (optional token key, see `TokenArt`) draws the picture as a disc
+  (`CropDialog.draw_round`, child `Crop`) with a ring + facing notch in the disposition colour drawn ABOVE it (child
+  `Ring`; no / unknown disposition = neutral yellow). The crop stays upright (the notch shows the facing); `flip_h /
+  flip_v` mirror it. Static and animated pictures both work.
+* **Condition pictures:** for every condition in `token.conditions` whose `Conditions.def(key).art.asset_id` exists
+  (`MapAssets.condition_def`, static — the GM view, editors and the TV's own level view read the same catalogue): a
+  Sprite2D child — `under` in `CondUnder` (`show_behind_parent`, centred, size × diameter), `over` in `CondOver`,
+  `badge` in `CondBadges` (row at the lower right edge; size and place from `MapToken.badge_rect(diameter, scale)`,
+  the one source the condition panel's preview uses too; lit like the token — the party's unshaded, a monster's dark in
+  darkness — GM-only badges unshaded; at most `MAX_BADGES` = 4, players' badges first, then "+n": one label for
+  everyone when the counts agree, else a GM-only and a players-only one). Opacity from the definition;
+  `visibility_layer` 1 when `players`, else 2 (a hidden / unseen token keeps all of them off the TV through its own
+  layer). Conditions without a picture keep the GM-only pill (one per key), labelled `Conditions.short()`; so do own
+  conditions the world hides or deleted, and conditions whose picture does not load (file gone / damaged) — until the
+  picture changes (`Library.item_changed`).
+* **Live:** `ConditionStore.changed` re-reads every token's conditions; `Library.item_changed` reloads tokens whose art
+  or condition picture is that item (blend changes, frames). Neither recomputes vision.
+
 ## 8. Positional sound
 
 `Model.sound()` emitters loop a Library stream. Volume = `volume` × eased falloff to the nearest
@@ -298,8 +335,10 @@ vision and sound for its components.
 ## 12. In-memory assets (tools, tests, demo)
 
 `MapAssets.register_texture(id, tex)`, `register_composite(id, doc)`, `register_audio(id, stream)`,
-`unregister(id)` — ids resolve before the Library. `MapAssets.kind(id)`, `exists(id)`,
-`image_size(id)`, `ppc(id)`, `composite_doc(id)`, `request_texture(id, target, method, mipmaps)`.
+`register_anim(id, frames: AnimFrames)`, `unregister(id)` — ids resolve before the Library. `MapAssets.kind(id)`,
+`exists(id)`, `image_size(id)`, `ppc(id)`, `composite_doc(id)`, `request_texture(id, target, method, mipmaps)`,
+`is_animated(id)`, `request_anim(id, max_side, target, method) -> AnimFrames` (in memory: returned at once; else
+`target.<method>(frames_or_null, id)` later), `condition_def(key)`, `condition_short(key)`.
 
 ## 12b. Video-Karten (animated map backgrounds)
 

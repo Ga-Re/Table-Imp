@@ -72,6 +72,10 @@ const MAP_OVER_KEYS := {
 }
 ## interact: token fields a handle / replace step changes (remembered for undo with checkpoint(token_fields)).
 const TOKEN_POSE_KEYS: Array[String] = ["size", "rotation", "flip_h", "flip_v", "asset_id"]
+## Review fix C: the token art keys "Replace image" changes besides asset_id (TokenArt.set_own erases art_crop and
+## art_src and sets art_own) — remembered with that step, so undo restores the round crop and the token follows its
+## source again exactly as before.
+const TOKEN_ART_KEYS: Array[String] = ["art_crop", "art_own", "art_src"]
 
 ## The scene items of the running scene (every level).
 var list: Array = []
@@ -1930,9 +1934,9 @@ func replace_asset(kind: String, id: String, asset_id: String, mode: String) -> 
 				return false
 			var on := LibReplace.natural_px(str(t.get("asset_id", "")), cell)
 			var nn := LibReplace.natural_px(asset_id, cell)
-			checkpoint({id: TOKEN_POSE_KEYS})
+			checkpoint({id: TOKEN_POSE_KEYS + TOKEN_ART_KEYS})   # review fix C: undo brings back the crop and "follows its source"
 			t["size"] = LibReplace.token_size(Store.f(t.get("size", 1.0), 1.0), on, nn, mode)
-			t["asset_id"] = asset_id
+			TokenArt.set_own(t, asset_id)   # token art (A3): a picture chosen by hand stays when its source's art changes
 			Play.token_updated(id)
 			_dirty(true, [])
 			return true
@@ -2638,9 +2642,8 @@ func _merge_batch_fields(token_fields: Dictionary) -> void:
 			continue   # a token made inside the batch: undo removes it anyway
 		var f: Dictionary = tf.get(str(tid), {})
 		for k: Variant in token_fields[tid]:
-			if not f.has(str(k)) and t.has(str(k)):
-				var val: Variant = t[str(k)]
-				f[str(k)] = (val as Array).duplicate() if val is Array else val
+			if not f.has(str(k)):
+				f[str(k)] = _field_value(t, str(k))   # review fix C: a missing key is remembered as missing (null)
 		tf[str(tid)] = f
 	snap["token_fields"] = tf
 
@@ -2721,6 +2724,19 @@ func clear_kept() -> void:
 	selection_changed.emit()
 
 
+## Review fix C: a token field for an undo step — a copy of its value, null when the token has no such key.
+static func _field_value(t: Dictionary, k: String) -> Variant:
+	return _copy_value(t[k]) if t.has(k) else null
+
+
+static func _copy_value(v: Variant) -> Variant:
+	if v is Array:
+		return (v as Array).duplicate(true)
+	if v is Dictionary:
+		return (v as Dictionary).duplicate(true)
+	return v
+
+
 ## {token id: [field, …]} of the extra token fields a snapshot holds.
 static func _field_keys(snap: Dictionary) -> Dictionary:
 	var out := {}
@@ -2750,9 +2766,7 @@ func snapshot(token_fields: Dictionary = {}) -> Dictionary:
 			if token_fields.has(tid):
 				var f := {}
 				for k: Variant in token_fields[tid]:
-					if t.has(str(k)):
-						var v2: Variant = t[str(k)]
-						f[str(k)] = (v2 as Array).duplicate() if v2 is Array else v2
+					f[str(k)] = _field_value(t, str(k))   # review fix C: a missing key is remembered as missing (null)
 				extra[tid] = f
 	var snap_list := list.duplicate(true)
 	if not fit_base.is_empty():   # fitplay: a step taken while an alignment runs remembers the item as it was before it
@@ -2834,10 +2848,17 @@ func restore(snap: Dictionary) -> void:
 			var f: Dictionary = tfs[tid4]
 			var diff4 := false
 			for k: String in f:
-				if t4.get(k) != f[k]:
+				if f[k] == null:
+					# review fix C: the key did not exist at the step (e.g. art_crop / art_own before "Replace image")
+					if t4.has(k):
+						if k == "hidden":
+							_mirror_hidden(tid4, false)
+						t4.erase(k)
+						diff4 = true
+				elif t4.get(k) != f[k]:
 					if k == "hidden":
 						_mirror_hidden(tid4, bool(f[k]))
-					t4[k] = (f[k] as Array).duplicate() if f[k] is Array else f[k]
+					t4[k] = _copy_value(f[k])
 					diff4 = true
 			if diff4 and str(e["level"]) == level():
 				v.update_token(tid4)

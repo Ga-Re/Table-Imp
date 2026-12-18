@@ -151,4 +151,8 @@ const DATA := {
 	"Select (V)": "Auswählen (V)",
 	"Pan (hold Space)": "Verschieben (Leertaste halten)",
 	"Fit the whole map (⇧1)": "Ganze Karte einpassen (⇧1)",
+	# token art (A3)
+	"Token from the portrait": "Token aus dem Porträt",
+	"Zoom": "Zoom",
+	"Drag the picture to move it, scroll to zoom. The token shows what lies inside the circle.": "Bild ziehen zum Verschieben, scrollen zum Zoomen. Der Token zeigt, was im Kreis liegt.",
 }

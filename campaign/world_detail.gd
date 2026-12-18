@@ -12,6 +12,7 @@ var _maps_box: VBoxContainer
 var _npcs_box: VBoxContainer
 var _currency_label: Label
 var _calendar_label: Label
+var _cond_label: Label                   # token art (B2): "Conditions of this world"
 
 
 func build() -> void:
@@ -96,6 +97,45 @@ func _build_settings(body: VBoxContainer) -> void:
 	CampaignUi.ellipsis(_currency_label)
 	_currency_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_child(CampaignUi.card(tr("Currency"), UI.hbox([_currency_label, UI.button(tr("Change currency …"), "pencil", _edit_currency)], 10), [], "package"))
+	body.add_child(_conditions_card())
+
+
+## Token art (B2): the world's own conditions and changes of the global ones (pictures, who sees them); the manager
+## opens with this world as its target.
+func _conditions_card() -> Control:
+	_cond_label = UI.label("")
+	_cond_label.name = "ConditionsSummary"
+	_cond_label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	CampaignUi.ellipsis(_cond_label)
+	_cond_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var manage := UI.button(tr("Manage conditions …"), "heart-pulse", func() -> void: ConditionsPanel.open(self, str(doc["id"])), "",
+		tr("Pictures on tokens, own conditions and who sees them – only in this world"))
+	manage.name = "ManageConditions"
+	ConditionStore.changed.connect(_on_conditions_changed)
+	_sync_conditions()
+	return CampaignUi.card(tr("Conditions of this world"), UI.vbox([UI.hbox([_cond_label, manage], 10),
+		UI.muted(tr("Without changes here the world uses the global conditions (Library → Conditions)."), true)], 6), [], "heart-pulse")
+
+
+func _on_conditions_changed(wid: String) -> void:
+	if wid.is_empty() or wid == str(doc.get("id", "")):
+		_sync_conditions()
+
+
+func _sync_conditions() -> void:
+	if not is_instance_valid(_cond_label):
+		return
+	var data := ConditionStore.world_data(str(doc["id"]))
+	var own := 0
+	for e: Variant in data.get("custom", []):
+		if e is Dictionary and not bool((e as Dictionary).get("removed", false)):
+			own += 1
+	var n_changed := (data.get("defs", {}) as Dictionary).size() if data.get("defs") is Dictionary else 0
+	var parts := PackedStringArray()
+	parts.append(tr("1 own condition") if own == 1 else tr("%d own conditions") % own)
+	parts.append(tr("1 change of the global ones") if n_changed == 1 else tr("%d changes of the global ones") % n_changed)
+	_cond_label.text = " · ".join(parts)
+	_cond_label.tooltip_text = _cond_label.text
 
 
 func _refresh() -> void:

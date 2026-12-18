@@ -359,4 +359,6 @@ const DATA := {
 	"With the assistant …": "Mit Assistent …",
 	"Empty sheet …": "Leer …",
 	"Open sheet": "Bogen öffnen",
+	# token art (A3)
+	"Crop from portrait …": "Aus dem Porträt zuschneiden …",
 }

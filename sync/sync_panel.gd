@@ -138,11 +138,11 @@ func _target_card(t: Dictionary, busy: bool) -> Control:
 			func() -> void: NotesSync.remove_target(id), tr("Remove")))
 	edit.disabled = busy
 	remove.disabled = busy
-	var icon := UI.icon_rect(str(info.get("icon", "cloud")), 24, AppTheme.ACCENT if t["enabled"] else AppTheme.FAINT)
+	var icon := NotesSync.provider_icon(str(t["provider"]), 24, AppTheme.ACCENT if t["enabled"] else AppTheme.FAINT, not bool(t["enabled"]))
 	icon.custom_minimum_size.x = UI.s(34)
 	var row := UI.hbox([icon, texts, enabled, now], 8)
 	var dir := str((t.get("config", {}) as Dictionary).get("path", ""))
-	if not dir.is_empty() and t["provider"] == "folder":
+	if not dir.is_empty() and (t["provider"] == "folder" or t["provider"] == "obsidian"):
 		var show := UI.icon_button("folder-open", tr("Show folder in Finder"), func() -> void:
 			if DirAccess.dir_exists_absolute(dir):
 				OS.shell_show_in_file_manager(dir)
@@ -166,6 +166,15 @@ func _target_card(t: Dictionary, busy: bool) -> Control:
 	var pics: Array = res.get("img_problems", [])
 	if not pics.is_empty():
 		box.add_child(picture_problems(pics))
+	if t["provider"] == "folder" and not dir.is_empty() and NotesSync.in_obsidian_vault(dir):
+		# a cloud-folder target inside a vault: offer the Obsidian setup (same folder, the sync state stays)
+		var offer := UI.paragraph(tr("This folder lies in an Obsidian vault. As an Obsidian target its wiki pages look like in Table Imp and you get templates for new pages."), "Small")
+		offer.add_theme_color_override("font_color", AppTheme.MUTED)
+		offer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var convert := UI.button(tr("Set up as Obsidian target"), "book-open", func() -> void: ObsidianSetup.open(self, NotesSync.get_target(id)))
+		convert.disabled = busy
+		convert.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		box.add_child(UI.hbox([offer, convert], 10))
 	if res.get("guard", false):
 		# the summary of a guarded run is the engine's safety-stop message
 		var detail := str(res.get("summary", ""))
@@ -261,7 +270,7 @@ static func style_switch(b: BaseButton) -> void:
 static func describe_location(t: Dictionary) -> String:
 	var cfg: Dictionary = t.get("config", {})
 	match str(t.get("provider", "")):
-		"folder":
+		"folder", "obsidian":
 			return shorten_path(str(cfg.get("path", "")))
 		"notion":
 			var ds := str(cfg.get("data_source_id", ""))

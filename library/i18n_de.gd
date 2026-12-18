@@ -405,8 +405,6 @@ const DATA := {
 	"Untitled": "Unbenannt",
 	"%s: file not found": "%s: Datei nicht gefunden",
 	"%s: nested too deeply": "%s: zu tief verschachtelt",
-	"%s: animated GIFs are not supported (import it as a video instead, e.g. MP4 or WebM)": "%s: GIF-Animationen werden nicht unterstützt (bitte als Video, z. B. MP4 oder WebM, importieren)",
-	"%s: animated GIFs are not supported": "%s: GIF-Animationen werden nicht unterstützt",
 	"%s: file type .%s is not supported": "%s: Dateityp .%s wird nicht unterstützt",
 	"%s: the file cannot be read": "%s: Datei kann nicht gelesen werden",
 	"%s: copying failed": "%s: Kopieren fehlgeschlagen",
@@ -747,4 +745,13 @@ const DATA := {
 	# package 1 review fix: no backup
 	"The damaged file is kept as “%s”. “Continue without it” starts this collection again empty.": "Die beschädigte Datei bleibt als „%s“ erhalten. „Ohne Sicherung weiter“ beginnt diese Sammlung leer neu.",
 	"“%s” is read-only until you decide – see the notice at the top.": "„%s“ ist schreibgeschützt, bis du entscheidest – siehe Hinweis oben.",
+	# animated pictures and blend (token art A1)
+	"Effect picture": "Effektbild",
+	"Effects": "Effekte",
+	"animated, %d frames": "animiert, %d Bilder",
+	"%s s": "%s s",
+	"As video map": "Als Video-Karte",
+	"As animated picture (token / effect)": "Als animiertes Bild (Token / Effekt)",
+	"Animated picture": "Animiertes Bild",
+	"%s: the video's transparency is lost – this ffmpeg cannot decode it (it needs libvpx). The picture starts with “black vanishes”.": "%s: Die Transparenz des Videos geht verloren – dieses ffmpeg kann sie nicht lesen (es braucht libvpx). Das Bild beginnt mit „Schwarz verschwindet“.",
 }

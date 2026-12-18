@@ -14,6 +14,8 @@ extends VBoxContainer
 ## folder (sounds, archives, packs, UVTT maps) are listed too (no layer; ticked by default only in the library, a canvas
 ## drop places pictures), files past LibDrop.FOLDER_MAX are imported only with "Also import the N files …" ticked.
 ## The folder walk runs once, on a worker (LibDrop.collect_async), and the result is passed in as opts.collected.
+## Videos: "As video map" (the Maps layer, today's behaviour) or "As animated picture (token / effect)" (any other
+## layer) – one choice for all videos in the shared defaults, or per video through its layer. -> per_path video_as.
 
 signal changed
 
@@ -42,6 +44,7 @@ var _char: OptionButton
 var _count: Label
 var _place_check: CheckBox
 var _extra_check: CheckBox
+var _videos: OptionButton             # "map" | "anim" for every listed video (null when there is none)
 var _job := {"cancel": false}
 var _task := -1
 ## wave 11 (fitlibrary): alignment records made in the preview, per file (ORIGINAL picture px) → opts.per_path[path].align
@@ -124,6 +127,13 @@ func _build(more: bool) -> void:
 	g.add_child(_char)
 	g.add_child(UI.spacer())
 	g.add_child(_visible)
+	var has_video := false
+	for p in files:
+		has_video = has_video or VideoTools.is_video(p)
+	if has_video:
+		_videos = UI.option([[tr("As video map"), "map"], [tr("As animated picture (token / effect)"), "anim"]], "map", func(v: Variant) -> void: set_videos_as(str(v)))
+		g.add_child(UI.label(tr("Videos"), "Small"))
+		g.add_child(_videos)
 	var shared := UI.fold(tr("Defaults for all"), UI.margin(g, 4), true)
 	add_child(shared)
 	# ---- the list
@@ -221,7 +231,21 @@ func _set_all_frames(f: String) -> void:
 		r["frame"] = f if not f.is_empty() else str(r["detected"])
 		(r["item"] as TreeItem).set_range(COL_LAYER, LibDefaults.FRAMES.find(str(r["frame"])))
 	_refresh_sizes()
+	_sync_videos_choice()
 	changed.emit()
+
+
+## The shared "Videos" choice follows the rows: all listed videos video maps -> "map", all animated pictures ->
+## "anim" (mixed: left as it is).
+func _sync_videos_choice() -> void:
+	if _videos == null:
+		return
+	var seen := {}
+	for r: Dictionary in _rows:
+		if str(r["kind"]) == "video":
+			seen[video_as(r)] = true
+	if seen.size() == 1 and str(UI.option_value(_videos)) != str(seen.keys()[0]):
+		UI.option_select(_videos, str(seen.keys()[0]))
 
 
 func _check_all(on: bool) -> void:
@@ -277,7 +301,26 @@ func _row(path: String) -> Dictionary:
 
 ## Map rows (Maps layer, video maps) can be aligned before the import.
 static func _alignable(r: Dictionary) -> bool:
-	return str(r.get("kind", "")) == "video" or str(r.get("frame", "")) == "map"
+	return str(r.get("frame", "")) == "map"
+
+
+## How a listed video is imported: "map" (video map, on the Maps layer) or "anim" (animated picture, any other layer).
+static func video_as(r: Dictionary) -> String:
+	return "map" if str(r.get("frame", "")) == "map" else "anim"
+
+
+## Every listed video as video maps ("map") or animated pictures ("anim": on the Characters layer, a token).
+func set_videos_as(how: String) -> void:
+	for r: Dictionary in _rows:
+		if str(r["kind"]) != "video":
+			continue
+		r["frame"] = "map" if how == "map" else "character"
+		(r["item"] as TreeItem).set_range(COL_LAYER, LibDefaults.FRAMES.find(str(r["frame"])))
+		_refresh_row(r)
+	if _videos != null and str(UI.option_value(_videos)) != how:
+		UI.option_select(_videos, how)
+	_update_count()
+	changed.emit()
 
 
 func _sync_align_button(r: Dictionary) -> void:
@@ -296,6 +339,7 @@ func _on_edited() -> void:
 		if r["item"] == it and str(r["kind"]) != "other":
 			r["frame"] = LibDefaults.FRAMES[clampi(int(it.get_range(COL_LAYER)), 0, LibDefaults.FRAMES.size() - 1)]
 			_refresh_row(r)
+	_sync_videos_choice()
 	_update_count()
 	changed.emit()
 
@@ -353,12 +397,13 @@ func set_frame(path: String, frame: String) -> void:
 			r["frame"] = frame
 			(r["item"] as TreeItem).set_range(COL_LAYER, LibDefaults.FRAMES.find(frame))
 			_refresh_row(r)
+	_sync_videos_choice()
 
 
 func row_info(path: String) -> Dictionary:
 	for r: Dictionary in _rows:
 		if str(r["path"]) == path:
-			return {"frame": r["frame"], "detected": r["detected"], "size": (r["item"] as TreeItem).get_text(COL_SIZE), "included": (r["item"] as TreeItem).is_checked(COL_FILE), "has_thumb": r.has("thumb"),
+			return {"frame": r["frame"], "detected": r["detected"], "size": (r["item"] as TreeItem).get_text(COL_SIZE), "included": (r["item"] as TreeItem).is_checked(COL_FILE), "has_thumb": r.has("thumb"), "video_as": video_as(r) if str(r["kind"]) == "video" else "",
 				"align_button": (r["item"] as TreeItem).get_button_count(COL_SIZE) > 0, "aligned": aligns.has(path)}
 	return {}
 
@@ -392,6 +437,8 @@ func result() -> Dictionary:
 		if (r["item"] as TreeItem).is_checked(COL_FILE):
 			if str(r["kind"]) != "other":
 				per[str(r["path"])] = {"defaults": {"frame": str(r["frame"])}}
+				if str(r["kind"]) == "video":
+					per[str(r["path"])]["video_as"] = video_as(r)
 				if aligns.has(str(r["path"])) and _alignable(r):
 					per[str(r["path"])]["align"] = (aligns[str(r["path"])] as Dictionary).duplicate()   # wave 11 (fitlibrary)
 		else:
@@ -493,7 +540,7 @@ func _refresh_row(r: Dictionary) -> void:
 		return
 	var fake: Dictionary = (r["fake"] as Dictionary).duplicate(true)
 	if str(fake["kind"]) == "video":
-		it.set_text(COL_SIZE, tr("Video map"))
+		it.set_text(COL_SIZE, tr("Video map") if str(r["frame"]) == "map" else tr("Animated picture"))
 		return
 	var meta: Dictionary = fake["meta"]
 	var lm := LibDefaults.meta_for_layer(str(r["path"]).get_file().get_basename(), Store.f(meta.get("w", 0)), Store.f(meta.get("h", 0)), str(r["frame"]))

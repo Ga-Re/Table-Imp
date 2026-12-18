@@ -223,6 +223,7 @@ func _ready() -> void:
 	Library.import_progress.connect(_on_import_progress)
 	visibility_changed.connect(_on_visibility_changed)
 	App.workspace_changed.connect(_on_workspace_changed)
+	Play.state_changed.connect(_on_play_state_conditions)   # conditions (review fix D): Play sets its world; ours wins while shown
 	Campaigns.changed.connect(_on_campaigns_changed)   # overlay-fix: the open scene moved / deleted
 	resized.connect(_queue_rail_layout)
 	set_process(false)
@@ -929,6 +930,7 @@ func open_scene(sid: String) -> bool:
 		_show_orphans(scene.orphans)
 		scene.write()   # listed once: the next open does not list them again
 	_sync_scene_ui()
+	_sync_conditions_world()   # review fix D: the tokens show the conditions of the scene's world
 	scene_opened.emit(sid)
 	return true
 
@@ -994,6 +996,7 @@ func open_map(id: String) -> bool:
 	levels.claim_painted_files()
 	App.set_setting("editor_last_map", id)
 	_sync_scene_ui()
+	_sync_conditions_world()   # review fix D: a map file of its own shows the global condition catalogue
 	map_opened.emit(id)
 	return true
 
@@ -1100,6 +1103,7 @@ func close_map() -> void:
 	if _start != null:
 		_start.visible = true
 	_refresh_start()
+	_sync_conditions_world()   # review fix D: no map open — Play's world (or none) again
 
 
 func _finish_current() -> void:
@@ -1324,6 +1328,7 @@ func _commit_name() -> void:
 
 
 func _on_visibility_changed() -> void:
+	_sync_conditions_world()
 	if not is_visible_in_tree():
 		if _map_settings != null:
 			_map_settings.hide()   # the non-modal window belongs to this view
@@ -1336,6 +1341,51 @@ func _on_visibility_changed() -> void:
 			view.audio_active = false
 	elif not _check_map_exists() and not has_map():
 		_refresh_start()
+
+
+# ---------------------------------------------------------------- conditions of the scene's world (review fix D)
+
+static var _cond_owner: WeakRef = null   # the editor view whose world Conditions.active_world is now
+
+
+## The world whose condition overrides and own conditions this editor's tokens show: the open scene's campaign's world;
+## a map file of its own (no scene) shows the global catalogue ("").
+func conditions_world() -> String:
+	if scene != null and scene.active():
+		return Conditions.world_of_campaign(str(scene.scene.get("campaign_id", "")))
+	return ""
+
+
+## While this view is shown with a map, the condition lookups without an explicit world (map tokens) use its world
+## (ConditionStore.set_active_world: the tokens are redrawn). Hidden, closed or freed: Play's world (or none) again —
+## only by the view that set it, so switching between the map and the scene editor does not undo the other's world.
+func _sync_conditions_world() -> void:
+	if is_inside_tree() and is_visible_in_tree() and has_map():
+		_cond_owner = weakref(self)
+		ConditionStore.set_active_world(conditions_world())
+	elif _cond_owner != null and _cond_owner.get_ref() == self:
+		_cond_owner = null
+		_restore_play_conditions_world()
+
+
+## Play's world back (its campaign's world while Play runs, else none).
+func _restore_play_conditions_world() -> void:
+	var cs := get_node_or_null("/root/ConditionStore")
+	if cs != null:
+		cs.call("restore_play_world")
+
+
+## Play started / stopped / changed its scene: ConditionStore made Play's world active — while this view is shown, its
+## own world is set again (after ConditionStore's handler).
+func _on_play_state_conditions() -> void:
+	if is_inside_tree() and is_visible_in_tree() and has_map():
+		_sync_conditions_world.call_deferred()
+
+
+func _exit_tree() -> void:
+	if _cond_owner != null and _cond_owner.get_ref() == self:
+		_cond_owner = null
+		_restore_play_conditions_world()
 
 
 func _notification(what: int) -> void:
@@ -3196,7 +3246,7 @@ func replace_image_with(kind: String, id: String, asset_id: String, mode: String
 		"token":
 			var size := LibReplace.token_size(Store.f(it.get("size", 1.0), 1.0), LibReplace.natural_px(str(it.get("asset_id", "")), cell), LibReplace.natural_px(asset_id, cell), mode)
 			edit(tr("Replace image"), [{"kind": kind, "id": id}], func(d: Dictionary) -> void:
-				d["asset_id"] = asset_id
+				TokenArt.set_own(d, asset_id)   # token art (A3 gate): a picture chosen by hand stays (art_own)
 				d["size"] = size)
 	return true
 

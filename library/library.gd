@@ -39,7 +39,7 @@ const KIND_LABELS := {
 const CATEGORY_LABELS := {
 	"object": "Object", "token": "Token", "map_image": "Map image", "texture": "Texture",
 	"terrain": "Terrain", "path": "Path", "pattern": "Pattern", "roof": "Roof", "portal": "Door / portal",
-	"wall": "Wall", "light_texture": "Light texture", "portrait": "Portrait", "other": "Other",
+	"wall": "Wall", "light_texture": "Light texture", "portrait": "Portrait", "effect": "Effect picture", "other": "Other",
 	"ambience": "Ambience", "music": "Music", "sfx": "Effect", "map_video": "Video map",
 }
 ## Image categories that are tileable surface art (terrain brush, path tool, pattern fill, roofs).
@@ -110,6 +110,21 @@ var _tex_bytes := 0
 var _tex_tick := 0
 var _tex_wait: Dictionary = {}         # id -> [Callable]
 
+## Animated pictures (anim/, see request_anim): frames in memory, counted in the same texture budget as _tex.
+## Longest side of the frames per picture category (request_anim caps the caller's max_side to it).
+const ANIM_SIDE_CAPS := {"token": 384, "effect": 384, "portrait": 512}
+const ANIM_SIDE_DEFAULT := 384
+const _ANIM_PARTS_MAX := 4                # workers sharing one picture's frames
+var _anim: Dictionary = {}             # "id|blend hash|side" -> [AnimFrames, bytes, tick]
+var _anim_bytes := 0
+var _anim_wait: Dictionary = {}        # key -> [Callable]
+var _anim_jobs: Dictionary = {}        # key -> {parts, done, images: Array, plan, id, bh}
+var _anim_probed: Dictionary = {}      # id -> true: an older item was sniffed for animation this session
+var _anim_building: Dictionary = {}    # id -> [[key, side, blend], …]: its canonical animated WebP is being written;
+                                       # request_anim calls that wait for it (one build per item, never two at once)
+var _anim_build_failed: Dictionary = {} # id -> "<path>|<mtime>": building the canonical file of THIS original failed
+                                       # (not retried this session until the file changes)
+
 var _thumb_mem: Dictionary = {}        # key -> [Texture2D, bytes, tick]
 var _thumb_bytes := 0
 var _thumb_wait: Dictionary = {}       # key -> [Callable]
@@ -157,6 +172,7 @@ func _ready() -> void:
 	App.language_changed.connect(_on_language_changed)
 	_build_cat_words()
 	_reload()
+	VideoTools.clean_anim_tmp()       # raw frames a crashed video conversion left behind
 
 
 func _build_cat_words() -> void:
@@ -276,6 +292,8 @@ func _reload() -> void:
 	_order_keys.clear(); _order_ids.clear(); _order_ok = false; _order_ops.clear()
 	_facet.clear(); _facet_n.clear(); _query_cache.clear()
 	_tex.clear(); _tex_bytes = 0; _tex_wait.clear()
+	_anim.clear(); _anim_bytes = 0; _anim_wait.clear(); _anim_jobs.clear(); _anim_probed.clear(); _anim_building.clear()
+	_anim_build_failed.clear()
 	_thumb_mem.clear(); _thumb_bytes = 0; _thumb_wait.clear(); _thumb_queue.clear(); _thumb_failed.clear()
 	_audio.clear(); _audio_wait.clear()
 	_poster_tried.clear()
@@ -1288,6 +1306,9 @@ func delete_items(ids: Array) -> void:
 			var wall_end := _payload_rel(str(meta.get("wall_end", "")))
 			if not wall_end.is_empty():
 				_trash(_root.path_join(col).path_join(wall_end))
+			var anim_file := _anim_rel(it)          # the canonical animated WebP next to the original
+			if not anim_file.is_empty() and anim_file != file:
+				_trash(_root.path_join(col).path_join(anim_file))
 		var doc := _root.path_join(col).path_join("docs").path_join(id + ".json")
 		if FileAccess.file_exists(doc):
 			if str(it["kind"]) == "map":
@@ -1296,6 +1317,8 @@ func delete_items(ids: Array) -> void:
 			_mask_ref_cache.erase(doc)
 		_thumb_file_drop(col, id)
 		_tex_drop(id)
+		_anim_drop_item(id)
+		_anim_build_failed.erase(id)
 		_audio.erase(id)
 		_mark_dirty(col)
 	if not map_docs.is_empty():
@@ -1585,6 +1608,9 @@ func _job_batch(gen: int, items: Array, cols: Array) -> void:
 		# mapgap (wave 8): new map pictures get their grid detected on a worker (never blocks the import)
 		if str(it["collection"]) != "starter" and _wants_grid_detection(it):
 			request_grid_detection(str(it["id"]))
+		# animated pictures imported synchronously (import_file, packages) get their canonical file on a worker
+		if it["meta"] is Dictionary and (it["meta"] as Dictionary).get("anim") is Dictionary and _anim_path(it).is_empty():
+			_ensure_canonical(str(it["id"]))
 	if not items.is_empty() or not cols.is_empty():
 		_emit_changed()
 
@@ -2082,6 +2108,9 @@ func _image_path(it: Dictionary) -> String:
 	var file := str(it["file"])
 	if file.is_empty() or not LibImport.IMAGE_EXTS.has(file.get_extension().to_lower()):
 		return ""
+	var canon := _anim_path(it)           # animated: frame 0 of the canonical WebP is the fastest still
+	if not canon.is_empty():
+		return canon
 	return _root.path_join(str(it["collection"])).path_join(file)
 
 
@@ -2135,19 +2164,34 @@ func _tex_store(id: String, img: Image) -> Texture2D:
 	_tex_tick += 1
 	_tex[id] = [tex, bytes, _tex_tick, img.has_mipmaps()]
 	_tex_bytes += bytes
+	_evict_budget(id, "")
+	return tex
+
+
+## Keep pictures and animation frames together within texture_budget_mb(): the least recently used entry nobody
+## shows goes first. Soft limit (package 3): pictures a map still shows are never dropped – dropping one only makes a
+## second copy. keep_tex / keep_anim: the entry just stored.
+func _evict_budget(keep_tex: String, keep_anim: String) -> void:
 	var budget := texture_budget_mb() * 1024 * 1024
-	while _tex_bytes > budget and _tex.size() > 1:
-		# soft limit (package 3): pictures a map still shows are never dropped – dropping one only makes a second copy
+	while _tex_bytes + _anim_bytes > budget:
 		var oldest := ""
+		var is_anim := false
 		var tick := _tex_tick
 		for k: String in _tex:
-			if int(_tex[k][2]) < tick and k != id and not _tex_in_use(k):
+			if int(_tex[k][2]) < tick and k != keep_tex and not _tex_in_use(k):
 				tick = int(_tex[k][2])
 				oldest = k
+		for k: String in _anim:
+			if int(_anim[k][2]) < tick and k != keep_anim and not _anim_in_use(k):
+				tick = int(_anim[k][2])
+				oldest = k
+				is_anim = true
 		if oldest.is_empty():
 			break
-		_tex_drop(oldest)
-	return tex
+		if is_anim:
+			_anim_drop(oldest)
+		else:
+			_tex_drop(oldest)
 
 
 ## The texture memory limit in MB (setting "library_texture_budget_mb", default 384).
@@ -2169,11 +2213,14 @@ func _tex_in_use(id: String) -> bool:
 
 ## Let go of every cached picture nobody shows any more (Play stopped, the editor left or switched maps). -> bytes.
 func drop_unused_textures() -> int:
-	var before := _tex_bytes
+	var before := _tex_bytes + _anim_bytes
 	for k: String in _tex.keys():
 		if not _tex_in_use(k):
 			_tex_drop(k)
-	return before - _tex_bytes
+	for k: String in _anim.keys():
+		if not _anim_in_use(k):
+			_anim_drop(k)
+	return before - _tex_bytes - _anim_bytes
 
 
 ## The same after the views' nodes are really freed (they go at the end of the frame).
@@ -2206,23 +2253,27 @@ func texture_has_mipmaps(id: String) -> bool:
 	return _tex.has(id) and (_tex[id] as Array).size() > 3 and bool(_tex[id][3])
 
 
-## Bytes currently held by the texture cache (LRU, budget = setting "library_texture_budget_mb").
+## Bytes currently held by the texture cache (LRU, budget = setting "library_texture_budget_mb"): pictures and the
+## frames of animated pictures (request_anim).
 func texture_cache_bytes() -> int:
-	return _tex_bytes
+	return _tex_bytes + _anim_bytes
 
 
 ## Synchronous, cached texture (may block on first use for big files). null if not an image.
 ## Video items return their poster (still frame); play them with VideoPlayback.
+## The picture's blend (blend_of) is baked in; an animated picture gives its first frame (request_anim for all).
 func get_texture(id: String) -> Texture2D:
 	if _tex.has(id):
 		return _tex_hit(id)
-	var path := _image_path(get_item(id))
+	var it := get_item(id)
+	var path := _image_path(it)
 	if path.is_empty():
 		return null
 	var img := LibImport.load_image(path)
 	if img == null:
 		return null
 	LibImport.fit_image(img, MAX_TEXTURE_PX)
+	_bake_still(img, _blend_snapshot(it))
 	if not img.is_compressed():
 		img.generate_mipmaps()
 	return _tex_store(id, img)
@@ -2234,7 +2285,8 @@ func request_texture(id: String, cb: Callable) -> void:
 	if _tex.has(id):
 		cb.call(_tex_hit(id))
 		return
-	var path := _image_path(get_item(id))
+	var it := get_item(id)
+	var path := _image_path(it)
 	if path.is_empty():
 		cb.call(null)
 		return
@@ -2242,19 +2294,21 @@ func request_texture(id: String, cb: Callable) -> void:
 		(_tex_wait[id] as Array).append(cb)
 		return
 	_tex_wait[id] = [cb]
-	_spawn(_tex_thread.bind(id, path, _gen), false, "Library texture")
+	var blend := _blend_snapshot(it)
+	_spawn(_tex_thread.bind(id, path, _gen, blend), false, "Library texture")
 
 
-func _tex_thread(id: String, path: String, gen: int) -> void:
+func _tex_thread(id: String, path: String, gen: int, blend: Dictionary = {}) -> void:
 	var img := LibImport.load_image(path)
 	if img != null:
 		LibImport.fit_image(img, MAX_TEXTURE_PX)
+		_bake_still(img, blend)
 		if not img.is_compressed():
 			img.generate_mipmaps()
-	call_deferred("_tex_done", id, img, gen)
+	call_deferred("_tex_done", id, img, gen, ImageBlend.hash_of(blend))
 
 
-func _tex_done(id: String, img: Image, gen: int) -> void:
+func _tex_done(id: String, img: Image, gen: int, blend_hash: String = "") -> void:
 	if gen != _gen:
 		return
 	var cbs: Array = _tex_wait.get(id, [])
@@ -2263,10 +2317,394 @@ func _tex_done(id: String, img: Image, gen: int) -> void:
 	if _tex.has(id):
 		tex = _tex_hit(id)
 	elif img != null and _items.has(id):
-		tex = _tex_store(id, img)
+		if blend_hash == ImageBlend.hash_of(blend_of(id)):
+			tex = _tex_store(id, img)
+		else:
+			# the blend changed meanwhile (gate A1): every waiting caller – also those who asked after set_blend and
+			# joined this load – gets the picture with the CURRENT blend, loaded again
+			for cb: Callable in cbs:
+				if cb.is_valid():
+					request_texture(id, cb)
+			return
 	for cb: Callable in cbs:
 		if cb.is_valid():
 			cb.call(tex)
+
+
+## The blend record of an item to hand to a worker ({} = normal). Only pictures have one.
+func _blend_snapshot(it: Dictionary) -> Dictionary:
+	if it.is_empty() or not str(it.get("kind", "")) in ["image", "handout"] or not (it.get("meta") is Dictionary):
+		return {}
+	return ImageBlend.normalized((it["meta"] as Dictionary).get("blend"))
+
+
+## Bake a blend into a still (worker-safe). GPU-compressed pictures (DDS / KTX) are left as they are.
+static func _bake_still(img: Image, blend: Dictionary) -> void:
+	if blend.is_empty() or img == null or img.is_compressed():
+		return
+	ImageBlend.apply(img, blend)
+
+# ---- blend and animated pictures (anim/)
+#
+# Blend (per PICTURE): item.meta.blend = {mode, color, tolerance, softness} (ImageBlend; none = normal). It is baked
+# into the pixels: get_texture / request_texture / thumbnails / request_anim all show it. set_blend drops the caches.
+# Animated picture: kind "image" (or "handout") + item.meta.anim = {file, frames, w, h, duration, loops, source}.
+#   item.file      the ORIGINAL file (GIF, APNG, animated WebP; for a video: the WebP made from it)
+#   meta.anim.file the canonical animated WebP (AnimWebP; "<file>.anim.webp" next to it, or item.file itself when the
+#                  original already is canonical). Missing (packages, import_file, older items): built on a worker.
+#   frames / w / h / duration / loops: of the canonical file; source: "gif" | "apng" | "webp" | "video".
+
+## The picture's blend record ({} = normal).
+func blend_of(item_id: String) -> Dictionary:
+	return _blend_snapshot(get_item(item_id))
+
+
+## Set a picture's blend (normal / {} removes it): saves meta.blend, drops its textures, frames and thumbnails from
+## memory and emits item_changed. Unchanged values do nothing.
+func set_blend(item_id: String, blend: Dictionary) -> void:
+	var it := get_item(item_id)
+	if it.is_empty() or not str(it["kind"]) in ["image", "handout"]:
+		return
+	var n := ImageBlend.normalized(blend)
+	var meta: Dictionary = it["meta"]
+	if n.is_empty():
+		if not meta.has("blend"):
+			return
+		meta.erase("blend")
+	else:
+		if meta.get("blend") is Dictionary and ImageBlend.normalized(meta["blend"]) == n:
+			return
+		meta["blend"] = n
+	_tex_drop(item_id)
+	_anim_drop_item(item_id)
+	save_item(it)
+
+
+## Does the item show an animation (meta.anim)? An older animated WebP / APNG imported before animation support is
+## sniffed once on a worker: when it turns out animated, item_changed follows and this returns true.
+func is_animated(item_id: String) -> bool:
+	var it := get_item(item_id)
+	if it.is_empty() or not str(it["kind"]) in ["image", "handout"]:
+		return false
+	if (it["meta"] as Dictionary).get("anim") is Dictionary:
+		return true
+	_anim_probe(it)
+	return false
+
+
+## Longest side of an animated picture's frames in memory for its category (token / effect 384, portrait 512).
+func anim_side_cap(item_id: String) -> int:
+	return int(ANIM_SIDE_CAPS.get(str(get_item(item_id).get("category", "")), ANIM_SIDE_DEFAULT))
+
+
+## The frames of an animated picture at most max_side px (capped by anim_side_cap), blend baked, shared by every
+## caller. Cached -> returned at once (cb is not called). Else returns null and cb.call(frames_or_null) follows on
+## the main thread (decoded on workers; a missing canonical file is built first). Not animated -> null and
+## cb.call(null) on the next idle step. The frames count in the texture budget; entries something still shows
+## (a reference to the AnimFrames or one of its textures) are never dropped.
+func request_anim(item_id: String, max_side: int, cb: Callable) -> AnimFrames:
+	var it := get_item(item_id)
+	if it.is_empty() or not is_animated(item_id):
+		_anim_reply.call_deferred(cb, null)
+		return null
+	var side := clampi(max_side, 16, anim_side_cap(item_id))
+	var blend := _blend_snapshot(it)
+	var key := "%s|%s|%d" % [item_id, ImageBlend.hash_of(blend), side]
+	if _anim.has(key):
+		_tex_tick += 1
+		_anim[key][2] = _tex_tick
+		return _anim[key][0]
+	if _anim_wait.has(key):
+		(_anim_wait[key] as Array).append(cb)
+		return null
+	var canon := _anim_path(it)
+	if canon.is_empty():
+		# the canonical file comes first: one build per item (a request during a running build waits for it);
+		# a build that failed for this very file is not tried again this session
+		if not _ensure_canonical(item_id):
+			_anim_reply.call_deferred(cb, null)
+			return null
+		_anim_wait[key] = [cb]
+		(_anim_building[item_id] as Array).append([key, side, blend])
+		return null
+	_anim_wait[key] = [cb]
+	_spawn(_anim_prep.bind(key, item_id, canon, side, blend, _gen), false, "Library animation")
+	return null
+
+
+## Is the animation of `item_id` in memory at this size with its current blend?
+func is_anim_cached(item_id: String, max_side: int) -> bool:
+	var side := clampi(max_side, 16, anim_side_cap(item_id))
+	return _anim.has("%s|%s|%d" % [item_id, ImageBlend.hash_of(blend_of(item_id)), side])
+
+
+## Bytes held by animation frames (part of texture_cache_bytes()).
+func anim_cache_bytes() -> int:
+	return _anim_bytes
+
+
+func _anim_reply(cb: Callable, frames: AnimFrames) -> void:
+	if cb.is_valid():
+		cb.call(frames)
+
+
+## Safe relative path of the canonical file ("" if none).
+func _anim_rel(it: Dictionary) -> String:
+	var anim: Variant = (it.get("meta", {}) as Dictionary).get("anim") if it.get("meta") is Dictionary else null
+	if not (anim is Dictionary):
+		return ""
+	return _payload_rel(str((anim as Dictionary).get("file", "")))
+
+
+## Absolute path of the canonical file when it exists ("" if not).
+func _anim_path(it: Dictionary) -> String:
+	var rel := _anim_rel(it)
+	if rel.is_empty():
+		return ""
+	var p := _root.path_join(str(it["collection"])).path_join(rel)
+	return p if FileAccess.file_exists(p) else ""
+
+
+## Where a new canonical file goes: "<file>.anim.webp" next to the original. Deterministic (two builds of the same
+## picture write the same file, atomically); a name another item uses as its payload is skipped ("….anim-2.webp").
+func _anim_target(it: Dictionary) -> String:
+	var rel := _payload_rel(str(it.get("file", "")))
+	if rel.is_empty():
+		return ""
+	var col := str(it["collection"])
+	var cand := rel + ".anim.webp"
+	var n := 2
+	while _file_in_use(col, cand) and n < 50:
+		cand = "%s.anim-%d.webp" % [rel, n]
+		n += 1
+	return _root.path_join(col).path_join(cand)
+
+
+func _anim_in_use(key: String) -> bool:
+	var f: AnimFrames = _anim[key][0]
+	if f.get_reference_count() > 2:       # the cache's own reference + this variable
+		return true
+	for t: Texture2D in f.textures:
+		if t.get_reference_count() > 2:   # the frames' array + this variable: anything more is a sprite showing it
+			return true
+	return false
+
+
+func _anim_drop(key: String) -> void:
+	if _anim.has(key):
+		_anim_bytes -= int(_anim[key][1])
+		_anim.erase(key)
+
+
+## Drop every cached size / blend of an item's frames.
+func _anim_drop_item(id: String) -> void:
+	for k: String in _anim.keys():
+		if k.begins_with(id + "|"):
+			_anim_drop(k)
+
+
+## Worker: read and index the canonical file, plan the frames.
+func _anim_prep(key: String, id: String, canon: String, side: int, blend: Dictionary, gen: int) -> void:
+	var bytes := FileAccess.get_file_as_bytes(canon)
+	var ix := AnimWebP.index(bytes)
+	if not AnimWebP.is_canonical(ix):
+		call_deferred("_anim_failed", key, gen)
+		return
+	var plan := AnimBuild.plan(ix, side)
+	call_deferred("_anim_prepped", key, id, gen, bytes, ix, plan, blend)
+
+
+func _anim_failed(key: String, gen: int) -> void:
+	if gen != _gen:
+		return
+	var cbs: Array = _anim_wait.get(key, [])
+	_anim_wait.erase(key)
+	_anim_jobs.erase(key)
+	for cb: Callable in cbs:
+		if cb.is_valid():
+			cb.call(null)
+
+
+func _anim_prepped(key: String, id: String, gen: int, bytes: PackedByteArray, ix: Dictionary, plan: Dictionary, blend: Dictionary) -> void:
+	if gen != _gen:
+		return
+	var n := int(plan["n"])
+	if n <= 0:
+		_anim_failed(key, gen)
+		return
+	var parts := clampi(ceili(n / 12.0), 1, _ANIM_PARTS_MAX)
+	var images: Array = []
+	images.resize(n)
+	_anim_jobs[key] = {"parts": parts, "done": 0, "images": images, "plan": plan, "id": id, "bh": ImageBlend.hash_of(blend)}
+	for k in parts:
+		_spawn(_anim_part.bind(key, gen, bytes, ix, plan, blend, k, parts), false, "Library animation frames")
+
+
+func _anim_part(key: String, gen: int, bytes: PackedByteArray, ix: Dictionary, plan: Dictionary, blend: Dictionary, part: int, parts: int) -> void:
+	var got := AnimBuild.load_frames(bytes, ix, plan, blend, part, parts)
+	call_deferred("_anim_part_done", key, gen, got)
+
+
+func _anim_part_done(key: String, gen: int, got: Array) -> void:
+	if gen != _gen or not _anim_jobs.has(key):
+		return
+	var job: Dictionary = _anim_jobs[key]
+	var images: Array = job["images"]
+	for e: Array in got:
+		# gate A1: textures are made as each part arrives (the upload is spread over the parts, and the decoded
+		# images are let go at once instead of all of them being held until the last part)
+		images[int(e[0])] = ImageTexture.create_from_image(e[1]) if e[1] is Image else null
+	job["done"] = int(job["done"]) + 1
+	if int(job["done"]) < int(job["parts"]):
+		return
+	_anim_jobs.erase(key)
+	var textures: Array[Texture2D] = []
+	for tex: Variant in images:
+		if not (tex is Texture2D):
+			_anim_failed(key, gen)
+			return
+		textures.append(tex)
+	var frames := AnimFrames.new()
+	frames.setup(textures, (job["plan"] as Dictionary)["delays"])
+	var id := str(job["id"])
+	# a blend changed meanwhile: the callers still get what they asked for, but it is not kept
+	if _items.has(id) and str(job["bh"]) == ImageBlend.hash_of(blend_of(id)):
+		_anim_drop(key)
+		_tex_tick += 1
+		_anim[key] = [frames, frames.bytes, _tex_tick]
+		_anim_bytes += frames.bytes
+		_evict_budget("", key)
+	var cbs: Array = _anim_wait.get(key, [])
+	_anim_wait.erase(key)
+	for cb: Callable in cbs:
+		if cb.is_valid():
+			cb.call(frames)
+
+
+## Record a freshly built canonical file in the item (no item_changed: the picture looks the same).
+## false: the item is gone or lives elsewhere now (the file is not recorded).
+func _canon_store(id: String, built: Dictionary, canon_abs: String) -> bool:
+	if not _items.has(id):
+		return false
+	var it: Dictionary = _items[id]
+	var col_dir := _root.path_join(str(it["collection"]))
+	if not canon_abs.begins_with(col_dir + "/"):
+		return false
+	var meta: Dictionary = it["meta"]
+	var anim: Dictionary = (meta["anim"] as Dictionary).duplicate() if meta.get("anim") is Dictionary else {}
+	var facts: Dictionary = built.get("anim", {})
+	for k in ["frames", "w", "h", "duration", "loops"]:
+		if facts.has(k):
+			anim[k] = facts[k]
+	if not anim.has("source"):
+		anim["source"] = str(facts.get("source", ""))
+	anim["file"] = canon_abs.substr(col_dir.length() + 1)
+	meta["anim"] = anim
+	_mark_dirty(str(it["collection"]))
+	return true
+
+
+## Build the canonical file of an animated item on a worker unless it exists. true: a build runs for it now (just
+## started or already running). A build that failed for the item's current original is not started again.
+func _ensure_canonical(id: String) -> bool:
+	if _anim_building.has(id):
+		return true
+	var it := get_item(id)
+	if it.is_empty() or not _anim_path(it).is_empty():
+		return false
+	var src := file_path(id)
+	var target := _anim_target(it)
+	if src.is_empty() or target.is_empty() or not FileAccess.file_exists(src):
+		return false
+	if str(_anim_build_failed.get(id, "")) == _anim_src_sig(src):
+		return false
+	_anim_building[id] = []
+	_spawn(_canon_thread.bind(id, src, target, _gen), false, "Library animation file")
+	return true
+
+
+## Identity of an original file for _anim_build_failed (path + modification time).
+static func _anim_src_sig(path: String) -> String:
+	return "%s|%d" % [path, FileAccess.get_modified_time(path)]
+
+
+func _canon_thread(id: String, src: String, target: String, gen: int) -> void:
+	var built := AnimBuild.build_canonical(src, target)
+	call_deferred("_canon_done", id, built, src, target, gen)
+
+
+func _canon_done(id: String, built: Dictionary, src: String, target: String, gen: int) -> void:
+	if gen != _gen:
+		return
+	var waiting: Array = _anim_building.get(id, [])
+	_anim_building.erase(id)
+	if bool(built.get("ok", false)):
+		_anim_build_failed.erase(id)
+		var same := bool(built.get("same", false))
+		if not _canon_store(id, built, src if same else target) and not same:
+			_canon_orphan(target)       # the item was deleted (or moved) while its file was built
+	elif _items.has(id):
+		_anim_build_failed[id] = _anim_src_sig(src)
+	var canon := _anim_path(get_item(id))
+	for w: Array in waiting:
+		if canon.is_empty():
+			_anim_failed(str(w[0]), gen)
+		else:
+			_spawn(_anim_prep.bind(str(w[0]), id, canon, int(w[1]), w[2] as Dictionary, gen), false, "Library animation")
+
+
+## A canonical file written for an item that no longer exists there: removed unless an item of its collection uses
+## it (as payload or canonical file) or may build it itself (an item with the same original name: it would write
+## the same "<file>.anim.webp" again).
+func _canon_orphan(canon_abs: String) -> void:
+	if not canon_abs.begins_with(_root + "/") or not FileAccess.file_exists(canon_abs):
+		return
+	var rest := canon_abs.substr(_root.length() + 1)
+	var slash := rest.find("/")
+	if slash <= 0:
+		return
+	var col := rest.left(slash)
+	var rel := rest.substr(slash + 1)
+	for oid: String in _by_col.get(col, {}):
+		var o: Dictionary = _items[oid]
+		var f := str(o["file"])
+		if f == rel or _anim_rel(o) == rel or (not f.is_empty() and rel.begins_with(f + ".anim")):
+			return
+	DirAccess.remove_absolute(canon_abs)
+
+
+## An item without meta.anim whose file may be animated (WebP / PNG / GIF), imported before animation support:
+## sniffed once per session on a worker.
+func _anim_probe(it: Dictionary) -> void:
+	var id := str(it["id"])
+	if _anim_probed.has(id) or not str(it["file"]).get_extension().to_lower() in ["webp", "png", "apng", "gif"]:
+		return
+	_anim_probed[id] = true
+	var path := file_path(id)
+	if path.is_empty():
+		return
+	_spawn(_anim_probe_thread.bind(id, path, _gen), false, "Library animation sniff")
+
+
+func _anim_probe_thread(id: String, path: String, gen: int) -> void:
+	var facts := {}
+	if not AnimDecode.format_of(LibImport._file_head(path, 65536)).is_empty():
+		facts = AnimDecode.info(FileAccess.get_file_as_bytes(path))
+	call_deferred("_anim_probe_done", id, facts, gen)
+
+
+func _anim_probe_done(id: String, facts: Dictionary, gen: int) -> void:
+	if gen != _gen or facts.is_empty() or not _items.has(id):
+		return
+	var it: Dictionary = _items[id]
+	var meta: Dictionary = it["meta"]
+	if meta.get("anim") is Dictionary:
+		return
+	meta["anim"] = LibImport.anim_meta(facts)
+	_tex_drop(id)
+	_mark_dirty(str(it["collection"]))
+	item_changed.emit(id)
+	_ensure_canonical(id)
 
 # ---- thumbnails
 
@@ -2293,6 +2731,11 @@ func _thumb_key(it: Dictionary, bucket: int) -> String:
 		h = (str(it["collection"]) + "/" + str(meta.get("thumb_file", "")) + "#" + str(meta.get("thumb_stamp", ""))).md5_text()
 	elif h.is_empty():
 		h = (str(it["collection"]) + "/" + str(it["file"])).md5_text()
+	elif h.contains(":"):
+		h = h.md5_text()        # "<sha256>:anim" (animated picture made from a video): not the video map's key
+	var bh := ImageBlend.hash_of(meta.get("blend")) if str(it["kind"]) in ["image", "handout"] else ""
+	if not bh.is_empty():
+		return "%s-%s_%d" % [h.left(24), bh, bucket]      # the thumbnail shows the picture's blend
 	return "%s_%d" % [h.left(24), bucket]
 
 
@@ -2341,6 +2784,7 @@ func request_thumbnail(id: String, cb: Callable, size: int = 128) -> void:
 		"key": key, "src": src, "bucket": bucket,
 		"cache": App.cache_dir("thumbs").path_join(key.left(2)).path_join(key + ".webp"),
 		"direct": small > 0 and small <= bucket and src.get_extension().to_lower() != "svg",
+		"blend": _blend_snapshot(it),
 	})
 	while _thumb_queue.size() > _THUMB_QUEUE_MAX:
 		var old: Dictionary = _thumb_queue.pop_front()
@@ -2812,7 +3256,7 @@ func _thumb_pump() -> void:
 
 ## Worker: load the cached thumbnail or build (and cache) it. Pure Image work, no GPU.
 func _thumb_thread(job: Dictionary, gen: int) -> void:
-	var img := make_thumbnail_image(str(job["src"]), str(job["cache"]), int(job["bucket"]), bool(job["direct"]))
+	var img := make_thumbnail_image(str(job["src"]), str(job["cache"]), int(job["bucket"]), bool(job["direct"]), job.get("blend", {}))
 	call_deferred("_thumb_done", str(job["key"]), img, gen)
 
 
@@ -2821,7 +3265,9 @@ func _thumb_thread(job: Dictionary, gen: int) -> void:
 ## Decoding a big source (4k-8k maps) is the expensive part, so one decode fills the cache files of
 ## ALL buckets ("…_128.webp", "…_256.webp", "…_512.webp"): changing the preview size afterwards only
 ## reads small files. A smaller bucket is also derived from a bigger cached one when that exists.
-static func make_thumbnail_image(src: String, cache_path: String, bucket: int, direct: bool = false) -> Image:
+## blend: the picture's blend record (Library.blend_of), baked into the thumbnail (cache files of a blended picture
+## have their own key, see _thumb_key).
+static func make_thumbnail_image(src: String, cache_path: String, bucket: int, direct: bool = false, blend: Dictionary = {}) -> Image:
 	var img: Image = null
 	if not direct and FileAccess.file_exists(cache_path):
 		img = Image.load_from_file(cache_path)
@@ -2843,18 +3289,24 @@ static func make_thumbnail_image(src: String, cache_path: String, bucket: int, d
 		return null
 	if direct:
 		LibImport.make_thumb(img, bucket)
+		_bake_still(img, blend)
 		return img
 	if not siblings:
 		LibImport.make_thumb(img, bucket)
+		_bake_still(img, blend)
 		_save_thumb(img, cache_path)
 		return img
 	var out: Image = null
 	var longest := maxi(img.get_width(), img.get_height())
+	var baked := blend.is_empty()
 	for i in range(THUMB_BUCKETS.size() - 1, -1, -1):       # big to small, each from the previous one
 		var b := THUMB_BUCKETS[i]
 		if b != bucket and (b < bucket or longest <= b):    # only the bigger buckets the source really fills:
 			continue                                        # smaller ones are derived from this file on demand
 		LibImport.make_thumb(img, b)
+		if not baked:                                       # bake once, on the biggest bucket; the smaller follow
+			_bake_still(img, blend)
+			baked = true
 		var path := cache_path.trim_suffix(suffix) + "_%d.webp" % b
 		if b == bucket:
 			out = img.duplicate()
@@ -3073,6 +3525,11 @@ func describe(it: Dictionary) -> String:
 				parts.append(tr("%d × %d cells") % [roundi(Store.f(meta["w"]) / pa.x), roundi(Store.f(meta["h"]) / pa.y)])
 			elif meta.has("grid_px") and Store.f(meta["grid_px"]) > 0.0 and Store.i(meta.get("w", 0)) > 0:
 				parts.append(tr("%d × %d cells") % [roundi(Store.f(meta["w"]) / Store.f(meta["grid_px"])), roundi(Store.f(meta["h"]) / Store.f(meta["grid_px"]))])
+			if meta.get("anim") is Dictionary:
+				var an: Dictionary = meta["anim"]
+				parts.append(tr("animated, %d frames") % Store.i(an.get("frames", 0)))
+				if Store.f(an.get("duration", 0.0)) > 0.0:
+					parts.append(tr("%s s") % str(snappedf(Store.f(an["duration"]), 0.1)).replace(".", I18n.t(".##decimal separator")))
 		"sound":
 			parts.append(format_duration(Store.f(meta.get("duration", 0.0))))
 		"video":
@@ -3081,7 +3538,7 @@ func describe(it: Dictionary) -> String:
 			if Store.f(meta.get("duration", 0.0)) > 0.0:
 				parts.append(format_duration(Store.f(meta["duration"])))
 			if Store.f(meta.get("fps", 0.0)) > 0.0:
-				parts.append(tr("%s fps") % str(snappedf(Store.f(meta["fps"]), 0.01)))
+				parts.append(tr("%s fps") % str(snappedf(Store.f(meta["fps"]), 0.01)).replace(".", I18n.t(".##decimal separator")))
 		"light":
 			parts.append(I18n.t("bright %s / dim %s cells##library") % [str(snappedf(Store.f(meta.get("bright", 0)), 0.1)), str(snappedf(Store.f(meta.get("dim", 0)), 0.1))])
 		"creature":

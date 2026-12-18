@@ -48,7 +48,7 @@ func build() -> void:
 	f.multiline(I18n.t("Behaviour"), "behavior", 54.0, I18n.t("e.g. stays at the jetty; flees when combat starts"))
 	# ---- token
 	fold(f, I18n.t("Token"), I18n.t("only this scene"))
-	f.asset(I18n.t("Picture"), "asset_id", {"kind": "image", "category": ["token", "portrait"]}, I18n.t("Choose a token image"))
+	picture_rows(f, I18n.t("Use the NPC's picture"))   # token art (A3): own picture + back to the source's
 	f.spin(I18n.t("Size"), "size", 0.25, 12.0, 0.25, I18n.t(" cells"))
 	f.slider(I18n.t("Rotation"), "rotation", 0.0, 359.0, 1.0)
 	f.spin(I18n.t("Darkvision"), "vision.darkvision", 0.0, 500.0, 1.0, I18n.t(" cells"))

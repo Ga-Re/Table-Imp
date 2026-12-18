@@ -7,7 +7,7 @@ extends RefCounted
 ## Import order: monsters and maps first (others point at them), the world before its pages, pages before NPCs (an NPC takes
 ## its page) and world maps (places point at pages), the campaign before its notes and travel encounters, sheet templates
 ## (and the rule sets they bring) before the characters that use them.
-const ORDER := ["designs", "calendars", "monsters", "maps", "world", "pages", "npcs", "world_maps", "sheets", "characters", "roll_tables", "encounter_tables",
+const ORDER := ["designs", "calendars", "conditions", "monsters", "maps", "world", "pages", "npcs", "world_maps", "sheets", "characters", "roll_tables", "encounter_tables",
 	"campaign", "notes", "travel"]
 
 static var _bus: Bus
@@ -157,7 +157,10 @@ static func inspect(path: String) -> Dictionary:
 		var full := DmcPack.json_of(r["files"], str(e.get("file", "")))
 		if full.is_empty() or str(full.get("area", "")) != area:
 			continue
-		out.append({"area": area, "id": str(full.get("id", "")), "title": str(full.get("title", e.get("title", ""))), "file": str(e.get("file", "")),
+		var title := str(full.get("title", e.get("title", "")))
+		if area == PkgConditions.AREA:
+			title = PkgConditions.title_of(full)   # review fix B: a rule condition in this app's language
+		out.append({"area": area, "id": str(full.get("id", "")), "title": title, "file": str(e.get("file", "")),
 			"existing": PkgAreas.existing(area, str(m.get("id", "")), str(full.get("id", ""))), "data": full,
 			"error": PkgAreas.entry_error(full), "note": PkgAreas.clash_note(full, str(m.get("id", "")))})
 	r["entries"] = out
@@ -186,6 +189,8 @@ static func install(pre: Dictionary, opts: Dictionary = {}) -> Dictionary:
 				continue
 			var eid := str(e["id"])
 			var have := str(e.get("existing", ""))
+			if area == PkgConditions.AREA:
+				have = PkgConditions.existing_in(eid, im.cond_target)   # review fix B: "already there" in the chosen target
 			if PkgAreas.KEEP_ID_AREAS.has(area) and not skip.has(eid):
 				if not str(e.get("error", "")).is_empty():
 					failed += 1
@@ -230,8 +235,10 @@ static func new_import(pre: Dictionary, opts: Dictionary) -> PkgAreas.Import:
 	im.manifest = m
 	im.world_id = str(opts.get("world_id", ""))
 	im.campaign_id = str(opts.get("campaign_id", ""))
+	im.cond_target = str(opts.get("conditions_target", ""))   # token art (B2): "" = global, else a world id
 	im.tmp_dir = App.cache_dir("package_import").path_join(Store.safe_filename(str(m.get("id", "pkg"))).left(40))
-	if im.world_id.is_empty() and not (pre.get("entries", []) as Array).any(func(e: Dictionary) -> bool: return str(e["area"]) in ["world", "pages", "campaign"]):
+	if im.world_id.is_empty() and not (pre.get("entries", []) as Array).any(func(e: Dictionary) -> bool: return str(e["area"]) in ["world", "pages", "campaign"]) \
+			and not (pre.get("entries", []) as Array).all(func(e: Dictionary) -> bool: return str(e["area"]) == PkgConditions.AREA):   # B2: no world for a condition set
 		im.world_id = str(Wiki.general_world().get("id", ""))
 	return im
 

@@ -301,4 +301,6 @@ static func mime_for(path: String) -> String:
 		"png": return "image/png"
 		"jpg", "jpeg": return "image/jpeg"
 		"webp": return "image/webp"
+		"gif": return "image/gif"
+		"apng": return "image/apng"
 	return "application/octet-stream"

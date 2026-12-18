@@ -26,6 +26,17 @@ static func combatant(name: String = "", kind: String = "monster") -> Dictionary
 		"token_id": "", "character_id": "", "creature_id": "", "compendium_id": "",
 	}
 
+## Review fix C: "Concentration" is the combatant's `concentration` FLAG, never an entry of its conditions list. A list
+## entry (a sheet's Concentration chip, an older saved state) becomes the flag, so Play can switch it off and damage
+## asks for the concentration check. Returns true when the combatant changed.
+static func take_concentration(c: Dictionary) -> bool:
+	if not (c.get("conditions") is Array) or not (c["conditions"] as Array).has("Concentration"):
+		return false
+	while (c["conditions"] as Array).has("Concentration"):
+		(c["conditions"] as Array).erase("Concentration")
+	c["concentration"] = true
+	return true
+
 # ================================================================ roster
 
 func is_empty() -> bool:
@@ -71,6 +82,7 @@ func find_by_character(character_id: String) -> Dictionary:
 ## Add a combatant dictionary (missing keys are filled). Keeps the current turn on the same combatant.
 func add(c: Dictionary) -> Dictionary:
 	Model.fill(c, combatant())
+	take_concentration(c)
 	var cur := current_id()
 	combatants.append(c)
 	if in_combat():
@@ -505,6 +517,7 @@ func from_dict(d: Dictionary) -> void:
 				for k in ["init_bonus", "hp", "hp_max", "hp_temp", "ac"]:
 					cc[k] = Store.i(cc[k])
 				cc["init"] = Store.f(cc["init"])
+				take_concentration(cc)
 				combatants.append(cc)
 	round_no = maxi(0, Store.i(d.get("round", 0)))
 	turn = clampi(Store.i(d.get("turn", -1), -1), -1, combatants.size() - 1)

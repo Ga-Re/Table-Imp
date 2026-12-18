@@ -69,14 +69,16 @@ func get_image(asset_id: String, max_px: int, cb: Callable) -> void:
 	if path.is_empty() or it.is_empty() or not LibImport.IMAGE_EXTS.has(path.get_extension().to_lower()):
 		cb.call(PackedByteArray(), "")
 		return
-	var key := "img:%s:%d:%s" % [asset_id, max_px, str(it.get("updated", ""))]
+	# The picture's blend (Remove background …) is baked here too, so phones show what the map and TV show.
+	var blend := Library.blend_of(asset_id)
+	var key := "img:%s:%d:%s:%s" % [asset_id, max_px, str(it.get("updated", "")), ImageBlend.hash_of(blend)]
 	if _hit(key, cb):
 		return
 	var gen := _gen
-	WorkerThreadPool.add_task(_image_task.bind(key, path, max_px, gen), false, "Remote image")
+	WorkerThreadPool.add_task(_image_task.bind(key, path, max_px, gen, blend), false, "Remote image")
 
 
-func _image_task(key: String, path: String, max_px: int, gen: int) -> void:
+func _image_task(key: String, path: String, max_px: int, gen: int, blend: Dictionary = {}) -> void:
 	var out := PackedByteArray()
 	var img := LibImport.load_image(path)
 	if img != null and not img.is_empty():
@@ -85,6 +87,7 @@ func _image_task(key: String, path: String, max_px: int, gen: int) -> void:
 		if img.get_format() != Image.FORMAT_RGBA8:
 			img.convert(Image.FORMAT_RGBA8)
 		LibImport.fit_image(img, max_px)
+		ImageBlend.apply(img, blend)   # after the shrink: cheaper; lossy WebP keeps the alpha
 		out = img.save_webp_to_buffer(true, 0.85)
 	call_deferred("_done", key, out, "image/webp", gen)
 

@@ -2227,6 +2227,8 @@ func set_snap(on: bool) -> void:
 
 func set_animations(on: bool) -> void:
 	Play.get_view().set_animations_enabled(on)
+	if Play.tv_level != null and Play.tv_level.is_active():
+		Play.tv_level.view.set_animations_enabled(on)   # review fix C: the TV's level view during a GM peek
 	if bool(App.get_setting("play_qb_anim", true)) != on:
 		App.set_setting("play_qb_anim", on)
 	_sync_quickbar()

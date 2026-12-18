@@ -199,6 +199,7 @@ var _plain_lights: Array[MapLight] = []
 var _all_lights: Array[MapLight] = []
 var _all_sounds: Array[MapSound] = []
 var _anim_objects: Array[MapObject] = []
+var _anim_tokens: Array[MapToken] = []   # token art package: tokens with animated art / condition pictures
 var _players: Array[Dictionary] = []     # [{vp: WeakRef, cam: MapCamera}]
 
 var _dirty := 0
@@ -206,6 +207,8 @@ var _flush_queued := false
 var _animated := false
 var _video_on := false               # a video background is on screen and playing
 var _time := 0.0
+## Vision recomputes of this view (diagnostics / tests: visual-only token refreshes must not add to it).
+var vision_updates := 0
 var _env_factor := 1.0
 var _limited := false
 var _gizmo_scale := 1.0
@@ -407,6 +410,13 @@ func _enter_tree() -> void:
 	var lib := get_node_or_null("/root/Library")
 	if lib != null and lib.has_signal("item_changed") and not lib.is_connected("item_changed", _on_library_item_changed):
 		lib.connect("item_changed", _on_library_item_changed)
+	# token art gate: items added / deleted -> a condition picture that appears / goes switches picture <-> pill
+	if lib != null and lib.has_signal("changed") and not lib.is_connected("changed", _on_library_changed):
+		lib.connect("changed", _on_library_changed)
+	# token art package: condition pictures / pill labels follow the condition catalogue (global + active world)
+	var cs := get_node_or_null("/root/ConditionStore")
+	if cs != null and cs.has_signal("changed") and not cs.is_connected("changed", _on_conditions_changed):
+		cs.connect("changed", _on_conditions_changed)
 	if not _images.is_empty():
 		_dirty |= D_CULL             # video backgrounds resume
 	if _cam_anim:
@@ -615,6 +625,14 @@ func update_item(kind: String, id: String) -> void:
 		"drawing":
 			_put_drawing(d)
 		"token":
+			# token art package: only the look changed (conditions, HP, art, name …) -> light refresh, no vision work
+			var tn: MapToken = _tokens.get(id)
+			# review fix C: the node must also stand where the data says (a move / undo writes pos in place)
+			if tn != null and is_instance_valid(tn) and is_same(tn.data, d) and tn.cell_px == _cell \
+					and tn.layout_key == MapToken.layout_sig(d) and not _drag.has(id) \
+					and tn.position.is_equal_approx(Store.v2(d.get("pos", [0, 0]))):
+				_refresh_token_node(tn)
+				return
 			_put_token(d, true)
 			_invalidate(D_LIGHTS | D_SOUND | D_VISION | D_TOKENS)
 			_after_pose_change(d)
@@ -1308,6 +1326,7 @@ func _put_token(d: Dictionary, sort: bool) -> void:
 	var n: MapToken = _tokens.get(id)
 	if n == null:
 		n = MapToken.new()
+		n.anim_changed.connect(_on_token_anim_changed)
 		_tokens[id] = n
 	n.show_name = show_token_names
 	n.show_hp = show_token_hp
@@ -1401,6 +1420,56 @@ func _put_wall_occluder(w: Dictionary) -> void:
 	n.occluder.polygon = pts
 
 
+## Refresh how a token LOOKS after a change of its conditions, HP, art (asset_id / art_crop), name, colour or
+## disposition only: no vision, light or sound recompute (update_token() picks this path by itself when nothing else
+## of the token changed).
+func refresh_token_visuals(id: String) -> void:
+	var n: MapToken = _tokens.get(id)
+	if n == null or not is_instance_valid(n):
+		update_token(id)
+		return
+	_refresh_token_node(n)
+
+
+func _refresh_token_node(n: MapToken) -> void:
+	n.show_name = show_token_names
+	n.show_hp = show_token_hp
+	n.show_conditions = show_token_conditions
+	n.refresh_visuals()
+
+
+## The condition catalogue changed (ConditionStore.changed): every token re-reads its condition pictures and pills.
+func _on_conditions_changed(_world_id: String = "") -> void:
+	for t: MapToken in _tokens.values():
+		if is_instance_valid(t):
+			t.refresh_conditions()
+
+
+## Library items were added / deleted (Library.changed, once per frame): tokens with conditions re-check which condition
+## pictures exist (a deleted picture falls back to the pill, a newly imported one replaces it). Nodes are rebuilt only
+## when a token's picture set changed; no vision work.
+func _on_library_changed() -> void:
+	for t: MapToken in _tokens.values():
+		if not is_instance_valid(t):
+			continue
+		var c: Variant = t.data.get("conditions")
+		if c is Array and not (c as Array).is_empty():
+			t.refresh_conditions()
+
+
+## A token's art or condition pictures started / stopped animating (frames arrive later): re-evaluate the animated set.
+func _on_token_anim_changed() -> void:
+	_collect_anim_tokens()
+	_invalidate(D_CULL)
+
+
+func _collect_anim_tokens() -> void:
+	_anim_tokens.clear()
+	for t: MapToken in _tokens.values():
+		if is_instance_valid(t) and t.has_animation():
+			_anim_tokens.append(t)
+
+
 func _on_item_loaded(kind: String, id: String) -> void:
 	if _help_on and kind == "image":
 		_setup_helper()
@@ -1442,8 +1511,13 @@ func reload_asset(asset_id: String) -> int:
 			im.reload_asset()
 			n += 1
 	for t: MapToken in _tokens.values():
-		if is_instance_valid(t) and str(t.data.get("asset_id", "")) == asset_id:
+		if not is_instance_valid(t):
+			continue
+		if str(t.data.get("asset_id", "")) == asset_id:
 			t.reload_asset()
+			n += 1
+		if t.uses_condition_asset(asset_id):   # token art package: a condition picture (blend, frames, file) changed
+			t.refresh_conditions(true)
 			n += 1
 	if objs:
 		_invalidate(D_LIGHTS | D_SOUND | D_VISION | D_CULL)
@@ -2000,6 +2074,7 @@ func _collect_emitters() -> void:
 		_all_lights.append_array(o.composite.lights)
 		_all_sounds.append_array(o.composite.sounds)
 		_anim_objects.append(o)
+	_collect_anim_tokens()
 	var gb := MapGeo.ground_basis(get_grid())   # iso-fix: radii in cells are floor radii (2:1 ellipses on iso)
 	for l in _all_lights:
 		l.env_factor = _env_factor
@@ -2058,6 +2133,7 @@ func _update_culling() -> void:
 			if is_instance_valid(o) and o.is_animated():
 				_animated = true
 				break
+	_update_token_animation(rects)
 	_update_videos()
 	_update_water(rects)
 	_refresh_continuous()
@@ -2113,6 +2189,28 @@ func _refresh_continuous() -> void:
 	set_process(on or _cam_anim)
 
 
+## Animated token art / condition pictures: animations off -> first frame; else the clock runs while one of them is
+## on screen (GM camera or a player camera). Off-screen ones are advanced along (cheap: a texture swap only when the
+## frame index changes) so they are right when they scroll in.
+func _update_token_animation(rects: Array[Rect2]) -> void:
+	if not animations_enabled:
+		for t in _anim_tokens:
+			if is_instance_valid(t):
+				t.show_still()
+		return
+	if _animated:
+		return
+	for t in _anim_tokens:
+		if not is_instance_valid(t) or not t.is_animated():
+			continue
+		var r := t.get_radius_px() * 3.0 * maxf(1.0, t.scale.x)   # auras / effects may reach beyond the token
+		var box := Rect2(t.global_position - Vector2(r, r), Vector2(r, r) * 2.0)
+		for vr in rects:
+			if vr.intersects(box):
+				_animated = true
+				return
+
+
 func _process(delta: float) -> void:
 	if _cam_anim:
 		_step_camera(delta)
@@ -2124,6 +2222,9 @@ func _process(delta: float) -> void:
 		for o in _anim_objects:
 			if is_instance_valid(o):
 				o.advance(_time)
+		for t in _anim_tokens:
+			if is_instance_valid(t):
+				t.advance(_time)
 	elif not _cam_anim:
 		set_process(false)
 
@@ -2166,6 +2267,7 @@ func _vision_lights() -> Array:
 
 
 func _update_vision() -> void:
+	vision_updates += 1
 	vision.set_ground(MapGeo.ground_basis(get_grid()))   # iso-fix
 	var polys: Array[PackedVector2Array] = []
 	if fog.enabled and fog.uses_vision():
@@ -2575,6 +2677,7 @@ func move_token(id: String, pos: Vector2, animate: bool = false) -> void:
 		return
 	var from := Store.v2(t.data.get("pos", [0, 0]))
 	t.data["pos"] = Store.arr(pos)
+	t.layout_key = MapToken.layout_sig(t.data)   # review fix C: an undo that writes the old pos back takes the full path
 	if animate and is_inside_tree() and not App.is_headless() and t.position.distance_to(pos) > 1.0:
 		var tw := t.create_tween()
 		tw.tween_property(t, "position", pos, 0.14).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
@@ -3910,6 +4013,7 @@ func set_token_rotation(id: String, degrees: float, animate: bool = false) -> vo
 	var from := t.get_rotation_deg()
 	var to := fposmod(degrees, 360.0)
 	t.data["rotation"] = snappedf(to, 0.01)
+	t.layout_key = MapToken.layout_sig(t.data)   # review fix C: as in move_token
 	if animate and is_inside_tree() and not App.is_headless():
 		var target := from + wrapf(to - from, -180.0, 180.0)
 		var tw := t.create_tween()

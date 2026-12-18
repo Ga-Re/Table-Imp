@@ -49,6 +49,31 @@ static func walk(v: Variant, fn: Callable) -> void:
 			if x is Dictionary or x is Array:
 				walk(x, fn)
 
+## Imported tokens (nested anywhere in `v`, after the asset and source remaps): `art_src` was written with the exporter's
+## ids. A token keeps following its source only when the source here gives exactly its picture; otherwise the picture is
+## its own (art_own when it has a source), so a later re-resolve never replaces or blanks a shipped picture (e.g. a
+## compendium monster without local art). Tokens without art_src are left to TokenArt's rule for old tokens.
+static func settle_token_art(v: Variant) -> void:
+	if v is Dictionary:
+		var t := v as Dictionary
+		if t.has("art_src"):
+			var cur := str(t.get("asset_id", ""))
+			if cur.is_empty() or bool(t.get("art_own", false)):
+				t.erase("art_src")
+			elif str(TokenArt.art_of_source(TokenArt.source_of(t)).get("asset_id", "")) == cur:
+				t["art_src"] = cur
+			else:
+				t.erase("art_src")
+				if not str(TokenArt.source_of(t)["kind"]).is_empty():
+					t["art_own"] = true
+		for k: Variant in t:
+			if t[k] is Dictionary or t[k] is Array:
+				settle_token_art(t[k])
+	elif v is Array:
+		for x: Variant in v:
+			if x is Dictionary or x is Array:
+				settle_token_art(x)
+
 # ================================================================ listing
 
 static func items(area: String) -> Array:
@@ -96,6 +121,7 @@ static func export_entry(area: String, id: String, ex: PkgAreas.Export) -> Dicti
 			var data := {"name": w["name"], "description": w.get("description", ""), "settings": (w.get("settings", {}) as Dictionary).duplicate(true),
 				"calendar": (w.get("calendar", {}) as Dictionary).duplicate(true), "kinds": (w.get("kinds", []) as Array).duplicate(true),
 				"templates": (w.get("templates", {}) as Dictionary).duplicate(true)}
+			PkgConditions.export_world((data["settings"] as Dictionary).get("conditions"), ex)   # token art (B2): condition pictures go along
 			return {"area": area, "id": id, "title": str(w["name"]), "data": data}
 		"pages":
 			var n := Notes.get_note(id)
@@ -325,9 +351,11 @@ static func import_entry(area: String, eid: String, d: Dictionary, im: PkgAreas.
 				for k: String in ["settings", "calendar", "templates"]:
 					if d.get(k) is Dictionary:
 						w[k] = (d[k] as Dictionary).duplicate(true)
+				PkgConditions.import_world((w["settings"] as Dictionary).get("conditions"), im)   # token art (B2): picture ids of this workspace
 				w["kinds"] = (d.get("kinds", []) as Array).duplicate(true) if d.get("kinds") is Array else []
 				w["package"] = im.prov(eid)
 				Wiki.save_world(w)
+				ConditionStore.notify(im.world_id)
 			else:
 				var w := Wiki.get_world(im.world_id)                   # into an existing world: own kinds it lacks come along
 				var have := (w.get("kinds", []) as Array).map(func(k: Variant) -> String: return str((k as Dictionary).get("key", "")) if k is Dictionary else "")
@@ -335,6 +363,11 @@ static func import_entry(area: String, eid: String, d: Dictionary, im: PkgAreas.
 					if k is Dictionary and not have.has(str((k as Dictionary).get("key", ""))):
 						(w["kinds"] as Array).append((k as Dictionary).duplicate(true))
 				Wiki.save_world(w)
+				# token art (B2): own conditions and condition changes the world lacks come along too
+				var inc: Variant = (d.get("settings", {}) as Dictionary).get("conditions") if d.get("settings") is Dictionary else null
+				if inc is Dictionary:
+					# review fix B: merge first – only the pictures of what the world lacks are imported
+					PkgConditions.merge_world(im.world_id, (inc as Dictionary).duplicate(true), im)
 			im.remap["world:" + eid] = im.world_id
 			return im.world_id
 		"pages":
@@ -377,6 +410,8 @@ static func import_entry(area: String, eid: String, d: Dictionary, im: PkgAreas.
 				_use_render(doc, im.asset(render))
 			for e: Dictionary in Library.map_mask_entries(doc):
 				(e["st"] as Dictionary)["file"] = ""
+			PkgConditions.remap_keys(doc, im)   # review fix B: tokens carry own conditions imported as a copy under their new key
+			settle_token_art(doc)
 			var it := Library.create_item(str(d.get("kind", "map")), str(doc.get("name", eid)), {"doc": doc, "tags": d.get("tags", []),
 				"source": {"author": str(im.manifest.get("author", "")), "package": im.prov(eid)}})
 			_masks(it, doc, d.get("masks", {}), im)
@@ -478,6 +513,8 @@ static func import_entry(area: String, eid: String, d: Dictionary, im: PkgAreas.
 								amb.append(nl)
 					nsc["ambience"] = amb
 					_import_scene_record(sc, nsc, ids, im)   # scene editor (F1): groups, start points, triggers …
+					PkgConditions.remap_keys(nsc, im)        # review fix B: figures / encounter entries with remapped own conditions
+					settle_token_art(nsc)
 					Campaigns.save_scene(nsc)
 					_import_scene_overlay(sc, nsc, ids, im)
 					im.remap["scene:" + str(sc.get("id", ""))] = str(nsc["id"])
@@ -757,6 +794,8 @@ static func _import_scene_overlay(sc: Dictionary, nsc: Dictionary, ids: Dictiona
 		var eid := str(t.get("entry_id", ""))
 		if not eid.is_empty():
 			t["entry_id"] = str(ids.get(eid, ""))
+	PkgConditions.remap_keys(ov, im)   # review fix B: token conditions follow own conditions imported under a new key
+	settle_token_art(ov)               # final gate: a shipped picture is never replaced by a re-resolve
 	ov = SceneRules.filter_overlay(ov)["overlay"]
 	ov["version"] = MapOverlay.VERSION
 	ov["base_id"] = mid
@@ -852,9 +891,11 @@ static func update_entry(area: String, eid: String, d: Dictionary, im: PkgAreas.
 			for k: String in ["settings", "calendar", "templates"]:
 				if d.get(k) is Dictionary:
 					w[k] = (d[k] as Dictionary).duplicate(true)
+			PkgConditions.import_world((w["settings"] as Dictionary).get("conditions"), im)   # token art (B2)
 			if d.get("kinds") is Array:
 				w["kinds"] = (d["kinds"] as Array).duplicate(true)
 			Wiki.save_world(w)
+			ConditionStore.notify(local_id)
 			im.world_id = local_id
 			return true
 		"pages", "notes":
@@ -899,6 +940,8 @@ static func update_entry(area: String, eid: String, d: Dictionary, im: PkgAreas.
 				_use_render(doc, im.asset(render))
 			for e: Dictionary in Library.map_mask_entries(doc):
 				(e["st"] as Dictionary)["file"] = ""
+			PkgConditions.remap_keys(doc, im)   # review fix B
+			settle_token_art(doc)
 			Library.save_doc(local_id, doc)
 			_masks(Library.get_item(local_id), doc, d.get("masks", {}), im)
 			it = Library.get_item(local_id)

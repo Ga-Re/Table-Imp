@@ -51,7 +51,7 @@ static func character_template(c: Dictionary) -> Dictionary:
 	var t := blank_template("pc")
 	t["name"] = str(c.get("name", I18n.t("Hero")))
 	t["character_id"] = str(c.get("id", ""))
-	t["asset_id"] = str(c.get("token_asset", "")) if not str(c.get("token_asset", "")).is_empty() else str(c.get("portrait_asset", ""))
+	TokenArt.apply(t, TokenArt.of_character(c))   # token art (A3): token picture, else the portrait's round crop
 	t["size"] = maxf(0.25, Store.f(c.get("token_size", 1.0), 1.0))
 	t["vision"] = {"enabled": true, "range": Store.f(c.get("vision_range", 0.0)), "darkvision": Store.f(c.get("darkvision", 0.0))}
 	var l: Variant = c.get("light", {})
@@ -70,7 +70,7 @@ static func creature_template(item: Dictionary, cdoc: Dictionary) -> Dictionary:
 	var t := blank_template("monster")
 	t["name"] = str(item.get("name", cdoc.get("name", I18n.t("Enemy"))))
 	t["creature_id"] = str(item.get("id", ""))
-	t["asset_id"] = str(cdoc.get("token_asset", ""))
+	TokenArt.apply(t, TokenArt.of_doc(cdoc))   # token art (A3): the creature's token, else its portrait's round crop
 	var sz := Store.f(cdoc.get("token_size", 0.0))
 	t["size"] = sz if sz > 0.0 else float(SIZE_CELLS.get(str(cdoc.get("size", "Medium")), 1.0))
 	t["hp"] = Store.i(cdoc.get("hp", 0))
@@ -107,9 +107,9 @@ func accept_asset(item: Dictionary) -> bool:
 		"image":
 			var cur := ed.single("token")
 			if not cur.is_empty():
-				ed.edit(I18n.t("Change token image"), [{"kind": "token", "id": str(cur["id"])}], func(d: Dictionary) -> void: d["asset_id"] = str(item.get("id", "")))
+				ed.edit(I18n.t("Change token image"), [{"kind": "token", "id": str(cur["id"])}], func(d: Dictionary) -> void: TokenArt.set_own(d, str(item.get("id", ""))))
 			else:
-				template["asset_id"] = str(item.get("id", ""))
+				TokenArt.set_own(template, str(item.get("id", "")))   # token art (A3): a picture chosen by hand stays
 				if _form != null and is_instance_valid(_form):
 					_form.refresh()
 			return true
@@ -311,12 +311,30 @@ func build_options(box: VBoxContainer) -> void:
 	_src = UI.label("", "Small")
 	box.add_child(_src)
 	_form = bound_form("token", template, I18n.t("Change token"))
+	own_picture_setter(_form)
 	_head = _form.title(I18n.t("New token"))
 	EdForms.token(_form, false)
 	EdForms.token_light(_form)
 	box.add_child(_form)
 	opt_note(box, I18n.t("Drag tokens: the vision of the player characters and the fog are computed live. Areas explored this way are not saved – only what is revealed manually (fog tool) is part of the initial state."))
 	_refresh()
+
+
+## Token art (A3 gate): the form's "Image" is a picture chosen by hand (TokenArt.set_own: art_own on a token with a
+## source) — on the selected token and on the template — so re-resolving on load / live does not replace it.
+func own_picture_setter(f: EdForm) -> void:
+	var base: Callable = f.setter
+	f.setter = func(path: String, value: Variant) -> void:
+		if path != "asset_id":
+			base.call(path, value)
+			return
+		var aid := str(value)
+		var it := ed.single("token")
+		if not it.is_empty():
+			ed.edit(I18n.t("Change token"), [{"kind": "token", "id": str(it["id"])}], func(d: Dictionary) -> void:
+				TokenArt.set_own(d, aid), "token:asset_id")
+		TokenArt.set_own(template, aid)
+		redraw()
 
 
 ## Place all active characters in a row around the view center.

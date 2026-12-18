@@ -147,7 +147,7 @@ static func _fights(t: Dictionary) -> bool:
 		return false
 	if Store.i(t.get("hp_max", 0)) > 0 and Store.i(t.get("hp", 0)) <= 0:
 		return false
-	for c: Variant in (t.get("conditions", []) if t.get("conditions") is Array else []):
+	for c: Variant in Conditions.rules_keys(t.get("conditions", [])):   # own conditions count as what they imply
 		if str(c) in ["Incapacitated", "Paralyzed", "Petrified", "Stunned", "Unconscious"]:
 			return false
 	return true

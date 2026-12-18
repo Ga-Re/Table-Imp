@@ -54,6 +54,8 @@ const RELATIONS := [
 	["related", "Connected with", "Connected with", ["*"], ["*"], true],
 ]
 const STATES := ["unknown", "rumour", "known"]
+## Folder names are English in every language (they show up in sync targets and packages).
+const WORLDS_FOLDER := "Worlds"
 const GM_MARK := "[!gm]"
 
 static var _bus: Bus
@@ -100,7 +102,7 @@ static func _fill_world(w: Dictionary) -> Dictionary:
 		if not (w[k] is Dictionary):
 			w[k] = {}
 	if str(w["folder"]).is_empty():
-		w["folder"] = Notes.clean_folder("%s/%s" % [I18n.t("Worlds"), w["name"]])
+		w["folder"] = Notes.clean_folder("%s/%s" % [WORLDS_FOLDER, w["name"]])
 	return w
 
 
@@ -243,6 +245,13 @@ static func kinds(wid: String = "") -> Array:
 	return out
 
 
+## The notes folder of a kind inside its world's folder: the English name (own kinds: as the GM named them).
+static func kind_folder(k: Array) -> String:
+	var name := str(k[4])
+	var i := name.find("##")
+	return name.substr(0, i) if i >= 0 and k.size() <= 6 else name
+
+
 static func kind(wid: String, key: String) -> Array:
 	for k: Array in kinds(wid):
 		if str(k[0]) == key:
@@ -377,7 +386,7 @@ static func create_page(wid: String, kind_key: String, title: String, body: Stri
 		return {}
 	var k := kind(wid, kind_key)
 	var t := title.strip_edges() if not title.strip_edges().is_empty() else I18n.t("New page")
-	var folder := "%s/%s" % [w["folder"], str(k[4]) if k.size() > 6 else I18n.t(str(k[4]))]
+	var folder := "%s/%s" % [w["folder"], kind_folder(k)]
 	var n := Notes.create_note("", unique_title(wid, t), {"folder": folder, "type": str(k[3]), "body": body})
 	n["extra"] = {"dmc_world": wid, "dmc_kind": kind_key}
 	Notes.save_note(n)

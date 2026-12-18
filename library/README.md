@@ -120,14 +120,22 @@ func file_path(id: String) -> String                    # absolute path of the b
 func doc_path(id: String) -> String
 func load_doc(id: String) -> Dictionary                 # Model.fill()ed map / composite / creature / light doc
 func save_doc(id: String, doc: Dictionary) -> void      # also refreshes item.meta (size, grid, thumb_asset, …)
-func get_texture(id: String) -> Texture2D               # sync, LRU cached (setting "library_texture_budget_mb", default 1024)
+func get_texture(id: String) -> Texture2D               # sync, LRU cached (setting "library_texture_budget_mb", default 384); blend baked, animated: frame 0
 func request_texture(id: String, cb: Callable) -> void  # worker decode, cb.call(Texture2D or null) on the main thread
 func texture_scale(id: String) -> float                 # original px per texture px (> 1 if downscaled above 8192 px)
 func texture_cache_bytes() -> int
 func request_thumbnail(id: String, cb: Callable, size: int = 128) -> void   # any kind; buckets 128 / 256 / 512
 func thumb_cache_path(id: String, size: int = 128) -> String
 static func thumb_bucket(size: int) -> int
-static func make_thumbnail_image(src: String, cache_path: String, bucket: int, direct: bool = false) -> Image
+static func make_thumbnail_image(src: String, cache_path: String, bucket: int, direct: bool = false, blend: Dictionary = {}) -> Image
+# --- blend and animated pictures (token art A1, anim/) – see "Animated pictures and blend" below
+func blend_of(id: String) -> Dictionary                 # {} = normal
+func set_blend(id: String, blend: Dictionary) -> void   # saves meta.blend, drops caches, emits item_changed
+func is_animated(id: String) -> bool                    # meta.anim (older animated WebP / APNG items are sniffed once)
+func request_anim(id: String, max_side: int, cb: Callable) -> AnimFrames   # cached -> returned; else null + cb(frames|null)
+func anim_side_cap(id: String) -> int                   # token / effect 384, portrait 512
+func is_anim_cached(id: String, max_side: int) -> bool
+func anim_cache_bytes() -> int                          # part of texture_cache_bytes()
 static func kind_label(kind: String) -> String          # translated: "map" -> "Karte"
 static func category_label(category: String) -> String  # translated: "terrain" -> "Gelände"; unknown keys are returned as is
 const KIND_LABELS / CATEGORY_LABELS                     # ENGLISH source labels (translate with the two functions above)
@@ -200,7 +208,9 @@ Notes for renderers:
 | .dungeondraft_pack | GDPC v1 parsed with FileAccess (never mounted); `textures/<folder>` → categories (`objects` → object, `portals` → portal, `walls` → wall, `lights` → light_texture, `terrain` → terrain, `paths` → path, `patterns` / `materials` / `tilesets` → pattern, `roofs` → roof, `caves` → texture; `LibImport.DD_FOLDERS`) with tiling meta at 256 px per cell (`tile_cells`, `path_width_cells`, `dd_tileset`, `roof_part`, `roof_set`); tags from `data/default.dungeondraft_tags` + sub-folders; wall end caps in `meta.wall_end`; packs with `allow_3rd_party_mapping_software_to_read=false` are refused |
 | .dd2vtt / .uvtt / .df2vtt | image item (embedded image) + map item (`Model.map()`: size, grid px, walls, doors, lights, ambient darkness; `map_origin` honoured). Pure conversion: `LibImport.uvtt_to_map(data, name, image_asset_id)` |
 | mp4 / m4v / mov / webm / mkv / avi / ogv (`VideoTools.is_video`) | item of kind `video`, category `map_video`: converted on the import worker thread with `VideoTools.convert(src, <collection>/files/…/<name>-video/, opts.video, progress)`; `file` = playable file, `meta` = `{w, h, duration, fps, frames, has_audio, original_name, grid_px?}` (+ grid from `32x18` in the name), thumbnail = `VideoTools.poster()` (film icon as fallback). Progress: `Library.video_progress(name, fraction)` + toasts; a failed conversion (e.g. ffmpeg missing) ends in a German error toast and no item. Also inside folders and zips. |
-| gif / anything else | skipped with a clear message |
+| gif, APNG (png with acTL), animated WebP | image item with `meta.anim` = `{file, frames, w, h, duration, loops, source}` from the header; the canonical animated WebP (`<file>.anim.webp`, or the file itself when it already is canonical) is written on the import worker (`AnimBuild.build_canonical`); synchronous imports (`import_file`, packages) get it from a Library worker right after. Category guess as for pictures (a round GIF can be a token). |
+| a video imported "as animated picture" (`opts.video_as` / `per_path[path].video_as = "anim"`, or a `token` / `effect` / `portrait` category) | image item (category from the call, else `token` on the Characters layer, else `effect`) whose `file` IS the canonical animated WebP made by `VideoTools.convert_anim` (≤ 512 px, ≤ 240 frames, ≤ 24 fps); dedupe hash `<sha256>:anim`, so the same file as video map stays a separate item; ffmpeg without libvpx: VP8 / VP9 alpha is lost → warning + `meta.blend = {mode: "screen"}` |
+| anything else | skipped with a clear message |
 
 ### Starter content (collection `starter`, stable ids)
 
@@ -547,3 +557,42 @@ The record (`item.meta.align`, owner = the library PICTURE, map/README §43 `Map
 Ein Leser für ZIP, 7z und RAR: `LibArchive.open(path, App.cache_dir("import_tmp"))`, dann `get_files()`, `read_file()`, `sizes()`,
 `close(true)`. Für 7z / RAR blockiert `open()` (Entpacken in einen Zwischenordner): auf einem Worker aufrufen oder vorher
 `is_ready()` prüfen. Verknüpfungen in Archiven werden gelöscht, nie verfolgt.
+
+## Animated pictures and blend (token art A1, `anim/`)
+
+* An animated picture is `kind: "image"` (or `"handout"`) plus `meta.anim = {file, frames, w, h, duration, loops, source}`:
+  every picker, filter, thumbnail and drop keeps working. `item.file` is the original (GIF / APNG / animated WebP, or
+  the WebP made from a video); `meta.anim.file` is the app's canonical animated WebP: every frame full canvas, "do not
+  blend", so frames decode independently and natively (`AnimWebP`). Packages ship `item.file`; the canonical file is
+  rebuilt lazily (`Library._ensure_canonical`): one build per item at a time (`request_anim` calls during a build wait
+  for it); a build that failed for the current original is not tried again this session; a file built for an item
+  deleted meanwhile is removed (`_canon_orphan`). `.apng` files are accepted like `.png`; a PNG with a stray `acTL`
+  but no animation frames loads as its default image.
+* Thumbnail keys of pictures made from a video (`meta.hash = "<sha256>:anim"`) are hashed again, so the video map of
+  the same file keeps its own thumbnail.
+* Decoders: `AnimDecode` (GIF in GDScript, APNG rebuilt frame by frame, animated WebP frame wrapping), muxer
+  `AnimWebP.Writer`, conversion and memory plan `AnimBuild`, runtime object `AnimFrames` (textures + delays,
+  `frame_at(t)` loops forever). `LibImport.load_image` returns frame 0 of every animated format (so stills,
+  thumbnails, remote media and RichImage paths work; animated WebP used to fail completely).
+* `request_anim(id, max_side, cb)`: worker decode in up to 4 parts, the side capped per category (`ANIM_SIDE_CAPS`),
+  at most 240 frames and about 48 MB per picture (`AnimBuild.plan`: frames thinned first while >= 8 fps remain, then
+  smaller). Cache key `id|blend hash|side`; the bytes count in `library_texture_budget_mb` with the pictures (one LRU,
+  `_evict_budget`); frames something still holds (the `AnimFrames` or one of its textures) are never dropped;
+  `drop_unused_textures` sweeps them too.
+* Blend per picture: `meta.blend = {mode: normal|screen|multiply|key, color, tolerance, softness}` (`ImageBlend`).
+  BAKED into the pixels on workers (bake → `fix_alpha_edges` → mipmaps), so map, TV, thumbnails and UI agree.
+  Thumbnail cache keys of a blended picture carry the blend hash (`_thumb_key`); textures, frames and thumbnails
+  follow `set_blend`.
+* Picture category `effect` (condition / spell art) next to `token` and `portrait`; Library rail entry "Effects".
+
+## Conditions entry and "Remove background …" (token art B2, `conditions/ui/`)
+
+* The library rail ends with **Conditions**: the condition manager (`ConditionsPanel`, global target; a world can be
+  chosen in its own target menu) replaces the grid and the detail pane while it is selected
+  (`App.navigate("library", {kind: "conditions"})`).
+* The item detail of a picture (`image` / `handout`) has **Remove background …** (`BlendDialog.library_button`): the
+  blend editor of `conditions/ui/blend_dialog.gd` (Normal, Brighten, Multiply, Remove colour with eyedropper, tolerance,
+  softness; preview baked with `ImageBlend` on a checkerboard and a dark and a light map tile; saved with
+  `Library.set_blend`). Pictures over 2048 px cannot get a blend there (baking them would freeze the map on load).
+* Packages: a picture's blend travels in the manifest's media info (`blend`) and is set on the NEW library item on
+  import (an existing duplicate is left as it is); animated pictures go as their original file.

@@ -6,7 +6,9 @@ extends VBoxContainer
 ##   item() -> Dictionary                  the shown item (live document entry; {} when it is gone)
 ##   form() -> EdForm                      a form bound to the item: every edit is ONE undoable step (merged while
 ##                                         typing); virtual paths: "__visible" (= not hidden), "__attitude" (scene
-##                                         attitude + disposition), "__player_name"
+##                                         attitude + disposition), "__player_name", "__art" (the figure's own picture:
+##                                         asset_id + art_own, TokenArt.set_own)
+##   picture_rows(f, use_text)             "Picture" (own picture) + "Use the type's picture" (shown while art_own)
 ##   fold(f, title, tag)                   a foldable section of the form, header in small capitals + a muted tag
 ##   ro_row(box, label, value)             a read-only value with a lock (map items, wiki values)
 ##   actions(box, [Button])                the footer buttons
@@ -70,6 +72,8 @@ func form() -> EdForm:
 				return not bool(it.get("hidden", false))
 			"__attitude":
 				return str(it.get("attitude", ""))
+			"__art":
+				return str(it.get("asset_id", ""))
 		return EdForm.get_value(it, path)
 	f.setter = func(path: String, value: Variant) -> void:
 		if path == "group_id" and k == "token" and ed.figures != null:
@@ -92,8 +96,40 @@ static func apply_path(d: Dictionary, path: String, value: Variant) -> void:
 			if not str(d.get("npc_id", "")).is_empty():
 				wiki = str(NpcStore.get_npc(str(d["npc_id"])).get("attitude", ""))
 			d["disposition"] = disposition_of(str(value) if not str(value).is_empty() else wiki)
+		"__art":
+			TokenArt.set_own(d, str(value))   # token art (A3): chosen for this figure — its source's art no longer replaces it
 		_:
 			EdForm.set_value(d, path, value.duplicate(true) if (value is Array or value is Dictionary) else value)
+
+
+## Token art (A3): the figure's "Picture" row — a picture chosen here belongs to this figure (art_own: "Set type" and art
+## changes of its type / NPC / character leave it alone) — and a button that gives the figure its source's picture again
+## (shown while the figure has its own picture). use_text: "Use the type's picture" / "… the NPC's …" / "… the character's …".
+func picture_rows(f: EdForm, use_text: String) -> void:
+	f.asset(I18n.t("Picture"), "__art", {"kind": "image", "category": ["token", "portrait"]}, I18n.t("Choose a token image"))
+	var b := UI.button(use_text, "rotate-ccw", func() -> void: use_source_picture(use_text), "Flat")
+	b.name = "UseSourcePicture"
+	b.tooltip_text = I18n.t("The figure shows the picture of its source again and follows its changes.")
+	var sync := func() -> void:
+		if is_instance_valid(b):
+			b.visible = own_picture()
+	custom(f, "", b, sync)
+	sync.call()
+
+
+## Does the figure have a picture of its own (art_own) and a source to go back to? (A "?" figure keeps its own
+## picture until it gets a type; the button would do nothing visible before that.)
+func own_picture() -> bool:
+	var it := item()
+	return bool(it.get("art_own", false)) and not str(TokenArt.source_of(it)["kind"]).is_empty()
+
+
+## The figure takes its source's picture again (one undo step).
+func use_source_picture(action: String = "") -> void:
+	if not own_picture():
+		return
+	ed.edit(action if not action.is_empty() else I18n.t("Use the type's picture"), [{"kind": kind, "id": id}], func(d: Dictionary) -> void:
+		TokenArt.use_source(d))
 
 
 ## A foldable section (open state kept per title): header "TITLE · tag".
@@ -198,11 +234,14 @@ static func token_ref(t: Dictionary) -> String:
 	return ""
 
 
-## Give a token (in place) the type `ref` from the bestiary: name (unless renamed), links, HP / AC, picture, size;
-## a "?" figure stops being unknown. Returns false when the ref is unknown.
+## Give a token (in place) the type `ref` from the bestiary: name (unless renamed), links, HP / AC, picture (TokenArt;
+## kept when it was chosen for this figure: art_own), size; a "?" figure stops being unknown. Returns false when the ref
+## is unknown.
 static func apply_type(t: Dictionary, ref: String) -> bool:
 	if ref.is_empty() or EnemyDB.record(ref).is_empty():
 		return false
+	# review fix D: a picture the old type / no type did not give (hand-picked before art_own existed) is the figure's own
+	TokenArt.claim_own(t)
 	var e := EnemyDB.encounter_entry(ref, 1)
 	var doc := EnemyDB.creature_doc(ref)
 	var old_unknown := bool(t.get("unknown", false))
@@ -216,9 +255,8 @@ static func apply_type(t: Dictionary, ref: String) -> bool:
 	t["kind"] = "monster"
 	if str(t.get("disposition", "")).is_empty() or old_unknown:
 		t["disposition"] = "hostile"
+	TokenArt.apply(t, TokenArt.of_ref(ref))   # token art (A3): a picture chosen for this figure (art_own) stays
 	if not doc.is_empty():
-		if not str(doc.get("token_asset", "")).is_empty():
-			t["asset_id"] = str(doc["token_asset"])
 		t["size"] = maxf(0.25, Store.f(doc.get("token_size", 1.0), 1.0))
 	t.erase("unknown")
 	return true

@@ -195,6 +195,8 @@ func _build_single(kind: String, id: String) -> void:
 		ed.edit(tr("Change %s") % EdOps.kind_inline(kind), [{"kind": kind, "id": id}], func(d: Dictionary) -> void:
 			if kind == "wall" and path == "preset":
 				EdOps.apply_preset(d, str(value))
+			elif kind == "token" and path == "asset_id":
+				TokenArt.set_own(d, str(value))   # token art (A3): a picture chosen by hand stays when its source's art changes
 			else:
 				EdForm.set_value(d, path, value.duplicate(true) if (value is Array or value is Dictionary) else value)
 				if kind == "wall":

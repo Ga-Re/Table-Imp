@@ -64,6 +64,10 @@ static func plan(pre: Dictionary) -> Array:
 static func apply(pre: Dictionary, rows: Array, choices: Dictionary = {}, opts: Dictionary = {}) -> Dictionary:
 	var rec := installed_for(pre)
 	var m: Dictionary = pre.get("manifest", {})
+	if not opts.has("conditions_target"):
+		# review fix B: new conditions go where the installed ones are (global or that world), not always global
+		opts = opts.duplicate()
+		opts["conditions_target"] = PkgConditions.target_of_rows(rows + (rec.get("entries", []) as Array))
 	var im := Packages.new_import(pre, opts)
 	var suffix := I18n.t("version %s") % str(m.get("version", ""))
 	var res := {"updated": 0, "made": 0, "copies": 0, "kept": 0, "failed": 0}
@@ -100,6 +104,8 @@ static func apply(pre: Dictionary, rows: Array, choices: Dictionary = {}, opts: 
 						done.append(_row(entry, id))
 				"conflict":
 					var how := str(pick) if pick is String else "keep"
+					if how == "both" and PkgConditions.is_rule_entry(entry):
+						how = "keep"          # review fix B: a rule condition exists once; a copy would overwrite yours
 					if how == "take":
 						if PkgAreas.update_entry(entry, im, str(r["local"])):
 							res["updated"] += 1

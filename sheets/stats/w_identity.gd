@@ -40,7 +40,7 @@ func refresh() -> void:
 			I18n.t("Remove portrait"), I18n.t("Choose portrait")], "portrait", 96, 120, "user"))
 	if "token" in fields:
 		images.add_child(_image_slot("token_asset", [I18n.t("Token"), I18n.t("Choose a token from the library (right-click to remove)"),
-			I18n.t("Remove token"), I18n.t("Choose token")], "token", 72, 72, "circle-dot"))
+			I18n.t("Remove token"), I18n.t("Choose token")], "token", 72, 72, "circle-dot", "portrait_asset"))
 	var right := UI.vbox([], 10)
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right.custom_minimum_size.x = UI.s(200)
@@ -297,7 +297,9 @@ func _suggest(e: LineEdit, key: String, type: String) -> void:
 # ---------------------------------------------------------------- portrait / token
 
 ## Clickable image well bound to a library asset id in `key`. texts = [caption, tooltip, remove tooltip, picker title].
-func _image_slot(key: String, texts: Array, category: String, w: float, h: float, icon_name: String) -> Control:
+## crop_from (token art, A3): the portrait key — while `key` is empty the well shows the round crop of that portrait the
+## token gets (TokenArt), and "Crop from portrait …" chooses it (token_crop).
+func _image_slot(key: String, texts: Array, category: String, w: float, h: float, icon_name: String, crop_from: String = "") -> Control:
 	var btn := Button.new()
 	btn.name = "Image_" + key
 	btn.theme_type_variation = "Flat"
@@ -327,6 +329,14 @@ func _image_slot(key: String, texts: Array, category: String, w: float, h: float
 	tex.offset_right = -k
 	tex.offset_bottom = -k
 	var remove := UI.icon_button("x", str(texts[2]), Callable(), 13)
+	var round_view: CropDialog.Round = null
+	var crop_btn: Button = null
+	if not crop_from.is_empty():
+		round_view = CropDialog.round_view(w)
+		round_view.name = "TokenCrop"
+		btn.add_child(UI.full_rect(round_view))
+		crop_btn = UI.icon_button("scan", I18n.t("Crop from portrait …"), func() -> void: crop_token(), 13)
+		crop_btn.name = "CropToken"
 	var paint := func() -> void:
 		if not is_instance_valid(tex):
 			return
@@ -334,6 +344,13 @@ func _image_slot(key: String, texts: Array, category: String, w: float, h: float
 		tex.texture = null
 		placeholder.visible = true
 		remove.visible = not asset.is_empty() and editable()
+		if round_view != null:
+			var from_portrait := asset.is_empty() and not str(doc.get(crop_from, "")).is_empty()
+			round_view.visible = from_portrait
+			crop_btn.visible = from_portrait and editable()
+			if from_portrait:
+				placeholder.visible = false
+				round_view.show_art(str(doc.get(crop_from, "")), TokenArt.crop_of(doc), MapToken.DISPOSITION_COLORS["friendly"])
 		if asset.is_empty():
 			return
 		var tex_ref: WeakRef = weakref(tex)
@@ -360,5 +377,23 @@ func _image_slot(key: String, texts: Array, category: String, w: float, h: float
 	_thumbs.append(paint)
 	paint.call()
 	var caption := UI.hbox([UI.label(str(texts[0]), "Small"), UI.spacer(), remove], 2)
+	if crop_btn != null:
+		caption.add_child(crop_btn)
+		caption.move_child(crop_btn, caption.get_child_count() - 2)
 	caption.custom_minimum_size.y = UI.s(24)
 	return UI.vbox([btn, caption], 2)
+
+
+## Token art (A3): "Crop from portrait …" — the crop dialog for the character's portrait; saves token_crop (a state key),
+## so tokens of the character show that round crop while it has no token picture.
+func crop_token() -> void:
+	if session == null or session.is_closed() or not editable():
+		return
+	var portrait := str(session.doc.get("portrait_asset", ""))
+	if portrait.is_empty():
+		return
+	var cur: Variant = session.doc.get("token_crop", {})
+	CropDialog.open(self, portrait, cur if cur is Dictionary else {}, func(c: Dictionary) -> void:
+		if session != null and not session.is_closed():
+			H.report(session.set_value("token_crop", c))
+			session.flush(), MapToken.DISPOSITION_COLORS["friendly"])

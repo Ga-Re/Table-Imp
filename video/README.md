@@ -23,6 +23,18 @@ VideoTools.convert(src, dest_dir, opts = {}, progress = Callable()) -> {ok, erro
     # opts: max_width (2560), max_fps (30), quality 0..1 (0.8), audio (true), cancel: Callable -> bool
     # progress(fraction) is called from the worker thread; missing ffmpeg -> German error (ERR_NO_FFMPEG)
 VideoTools.cancel(src)                               # thread-safe; convert returns cancelled = true, temp files removed
+VideoTools.convert_anim(src, dest, opts = {}, progress = Callable()) -> {ok, error, cancelled, file, alpha_lost, meta}   # BLOCKING
+    # an ANIMATED PICTURE (token / effect), not a video map: ffmpeg -> raw RGBA frames (temp file in
+    # cache/video_tmp, never in the library; stdout carries the progress) -> the app's canonical animated WebP
+    # (AnimWebP, lossy + lossless alpha) at `dest`.
+    # opts: max_side (512), max_fps (24; long clips down to 8), max_frames (240), quality (0.88), cancel, tmp_dir
+VideoTools.anim_tmp_dir() / clean_anim_tmp(dir = "", max_age_sec = 900) -> int   # Library removes stale raw files at start
+    # VP8 / VP9 with alpha (ffprobe tag alpha_mode=1): "-c:v libvpx[-vp9]" BEFORE -i, else the native decoder drops
+    # the alpha; without those decoders: alpha_lost = true (the importer warns and preselects blend "screen")
+    # meta: {frames, w, h, duration, loops: 0, fps, has_alpha}
+VideoTools.has_decoder(name) -> bool                 # like has_encoder, from `ffmpeg -decoders`
+VideoTools.alpha_decoder(probe) / anim_size(w, h) / anim_fps(src_fps, duration)
+# probe() / parse_ffprobe_json() / parse_ffmpeg_info() also return codec and alpha
 VideoTools.read_info(playable) -> {ok, error, frames, fps, duration, frame_w, frame_h, w, h, offsets, meta, audio_path}
 VideoTools.poster(playable) -> Image                 # first frame; VideoTools.frame(playable, i)
 VideoTools.companion_files(playable) -> PackedStringArray   # container + audio sidecar (delete / move)
