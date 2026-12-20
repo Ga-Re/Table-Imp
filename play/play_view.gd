@@ -36,7 +36,6 @@ var _scene_opt: OptionButton
 var _prev: Button
 var _next: Button
 var _tv_open: Button
-var _tv_more: Button
 var _tv_states: HBoxContainer                # pause / blackout / freeze, while they are on (click: off)
 # option bar
 var _bar: Control
@@ -441,12 +440,12 @@ func _build_top_bar() -> Control:
 	_scene_opt.tooltip_text = tr("Switch to another scene of the session (the current scene's state is saved)")
 	_scene_opt.item_selected.connect(_on_scene_selected)
 
-	# the player display: one split button (left: open / close, right: everything else), states as small icons beside it
-	_tv_open = UI.button(tr("Player display"), "cast", func() -> void: PlayTvMenu.toggle_window(), "Primary", tr("Open / close the player display on the TV"))
-	_tv_more = UI.icon_button("chevron-down", tr("Player display: screen, view, rotation, pause, blackout, freeze, calibration"), func() -> void: PlayTvMenu.open(_tv_open), 16)
-	_tv_more.theme_type_variation = "Primary"
+	# the player display: ONE button that opens its window (PlayTvMenu) and tells the state (the icon's colour + a word);
+	# what covers the players' picture also shows as a small icon beside it (a click ends it)
+	_tv_open = UI.button(tr("Player display"), "cast", func() -> void: PlayTvMenu.open(_tv_open), "", tr("Player display: open / close, pause, black, freeze, codes for the phones, screen, view, rotation, calibration"))
+	_tv_open.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	_tv_states = UI.hbox([], 2)
-	var tv_split := UI.hbox([_tv_open, _tv_more], 1)
+	var tv_split := UI.hbox([_tv_open], 1)
 	var menu := UI.icon_button("ellipsis-vertical", tr("Scene: reset, end …"), _scene_menu)
 	_menu_btn = menu
 	# playint (wave 7): in-game date / time / weather of the campaign (click: calendar dialog) + dice tray
@@ -839,7 +838,7 @@ func _apply_compact() -> void:
 	var open := Play.is_player_window_open()
 	# levels: 0 all texts · 1 calendar without date · 2 "+10 min" / "+1 h" into the calendar menu · 3–4 narrower
 	# scene picker · 5 (last) no text on the player display button
-	_tv_open.text = tr("Player display")
+	_tv_open.text = "%s · %s" % [tr("Player display"), str(PlayTvMenu.state().get("text", ""))]
 	_scene_opt.custom_minimum_size.x = UI.s(150)
 	_calendar.compact = false
 	_calendar.quick = true
@@ -879,16 +878,15 @@ func _apply_compact() -> void:
 func _sync_tv() -> void:
 	if not _built:
 		return
-	var open := Play.is_player_window_open()
-	for b: Button in [_tv_open, _tv_more]:
-		b.theme_type_variation = "" if open else "Primary"
-	_tv_open.icon = UI.icon("x" if open else "cast", 16)
-	_tv_open.tooltip_text = tr("Close the player display") if open else tr("Open the player display on the TV")
+	var state_col: Color = PlayTvMenu.state().get("color", AppTheme.MUTED)
+	for c: String in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_hover_pressed_color", "icon_focus_color"]:
+		_tv_open.add_theme_color_override(c, state_col)
 	UI.clear(_tv_states)
 	for st: Array in [["ready", "hourglass", tr("Pause screen is on – click to start"), func() -> void: Play.set_ready_screen(false)],
 			["blackout", "eclipse", tr("The player display is black – click to show the picture (B)"), func() -> void: Play.set_blackout(false, str(Play.tv["blackout_text"]))],
-			["freeze", "snowflake", tr("The players' picture is frozen – click to go live (F)"), func() -> void: Play.set_freeze(false)]]:
-		if bool(Play.tv[st[0]]):
+			["freeze", "snowflake", tr("The players' picture is frozen – click to go live (F)"), func() -> void: Play.set_freeze(false)],
+			["qr", "scan", tr("The players see the codes for their phones – click to hide them"), func() -> void: Play.set_qr_screen(false)]]:
+		if Play.tv_qr if st[0] == "qr" else bool(Play.tv[st[0]]):
 			var b := UI.icon_button(str(st[1]), str(st[2]), st[3], 16)
 			b.modulate = Color(1.0, 0.75, 0.45) if st[0] != "freeze" else Color(0.6, 0.85, 1.0)
 			_tv_states.add_child(b)

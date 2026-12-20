@@ -15,6 +15,7 @@ var _new: LineEdit
 
 
 func _build() -> void:
+	CompArt.hub().changed.connect(_on_art_changed)      # pictures assigned in the Compendium
 	_list = UI.vbox([], 4)
 	add_child(_list)
 	_carry = SheetGearUI.detail("")
@@ -30,6 +31,11 @@ func _build() -> void:
 		var bar := UI.flow([_new, UI.button(I18n.t("Add"), "plus", func() -> void: add_by_name(_new.text), "Flat"),
 			UI.button(I18n.t("Add…"), "package", _open_panel, "Flat", I18n.t("Items from the rules package and the compendium"))], 6)
 		add_child(bar)
+
+
+func _on_art_changed(_id: String) -> void:
+	if is_inside_tree():
+		refresh_soon()
 
 
 func wants(keys: Array) -> bool:
@@ -88,6 +94,9 @@ func _row(item: Dictionary, cols: Array[String]) -> Control:
 		eb.name = "Equipped"
 		line.add_child(eb)
 	var nm := SheetGearUI.item_name(session, item)
+	var pic := SheetGearUI.entry_thumb(session, str(card.get("id", "")))
+	if pic != null:
+		line.add_child(pic)
 	var rt := SheetGearUI.rich(SheetGearUI.link_bb(nm, str(card.get("id", ""))))
 	rt.name = "Name"
 	line.add_child(rt)

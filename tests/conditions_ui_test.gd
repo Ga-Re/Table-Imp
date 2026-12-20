@@ -13,6 +13,7 @@ var checks := 0
 var _dir := ""
 var wid := ""
 var pic := ""        # a static effect picture: green ground, red disc
+var pic2 := ""       # a second picture (the symbol)
 var anim := ""       # an animated (GIF) effect picture
 
 
@@ -75,6 +76,11 @@ func _make_pictures() -> void:
 	img.save_png(p)
 	pic = str(Library.import_file(p, {"category": "effect"}).get("id", ""))
 	check(not pic.is_empty(), "a picture in the library")
+	var img2 := Image.create(32, 32, false, Image.FORMAT_RGBA8)
+	img2.fill(Color(0.2, 0.4, 1.0))
+	var p2 := _dir.path_join("mark.png")
+	img2.save_png(p2)
+	pic2 = str(Library.import_file(p2, {"category": "other"}).get("id", ""))
 	var pal := [Color.BLACK, Color.RED, Color.YELLOW, Color.BLUE]
 	var fr: Array = []
 	for i in 4:
@@ -132,13 +138,37 @@ func _test_edits() -> void:
 	(p.ctl["Size"] as HSlider).value = 150.0
 	check(is_equal_approx(float(Conditions.def("Prone", "-")["art"]["scale"]), 1.0), "a slider drag is not written at once")
 	check(is_equal_approx(float(p.current_def()["art"]["scale"]), 1.5), "… but shown (current_def)")
-	eq((p.ctl["SizeValue"] as Label).text, "150 %", "size value label")
+	eq((p.ctl["SizeValue"] as SpinBox).value, 150.0, "the size as a number next to the slider")
+	(p.ctl["SizeValue"] as SpinBox).value = 140.0
+	check(is_equal_approx((p.ctl["Size"] as HSlider).value, 140.0) and is_equal_approx(float(p.current_def()["art"]["scale"]), 1.4), "a typed size moves the slider")
+	(p.ctl["Size"] as HSlider).value = 150.0
 	p.flush()
 	check(is_equal_approx(float(Conditions.def("Prone", "-")["art"]["scale"]), 1.5), "flush writes the size")
 	(p.ctl["Opacity"] as HSlider).value = 60.0
 	check(await _wait(func() -> bool: return is_equal_approx(float(Conditions.def("Prone", "-")["art"]["opacity"]), 0.6), 3.0), "the drag is written after a short pause")
-	(p.ctl["Players"] as Button).button_pressed = false
-	check(not bool(Conditions.def("Prone", "-")["players"]), "players switch")
+	((p.ctl["Players"] as Control).get_meta("buttons")[false] as Button).pressed.emit()
+	check(not bool(Conditions.def("Prone", "-")["players"]), "visibility: GM only")
+	# the symbol at the edge: a picture, size and opacity of its own, next to the effect
+	check(not (p.ctl["BadgeSettings"] as Control).visible and (p.ctl["UsePicture"] as Control).visible, "no symbol yet: no sliders, the Compendium switch is offered")
+	p.set_picture(pic2, "badge")
+	var both := Conditions.def("Prone", "-")
+	check(str(both["badge"]["asset_id"]) == pic2 and str(both["art"]["asset_id"]) == pic and str(both["art"]["placement"]) == "under", "the symbol has its own picture, the aura keeps its own: %s" % str(both))
+	check((p.ctl["BadgeSettings"] as Control).visible and not (p.ctl["UsePicture"] as Control).visible and (p.ctl["RemoveBadge"] as Control).visible, "with a symbol: its sliders and remove")
+	eq(p.preview.shown_assets(), [pic, pic2], "the preview shows the aura and the symbol together")
+	(p.ctl["BadgeSize"] as HSlider).value = 200.0
+	p.flush()
+	check(is_equal_approx(float(Conditions.def("Prone", "-")["badge"]["scale"]), 2.0) and is_equal_approx(float(Conditions.def("Prone", "-")["art"]["scale"]), 1.5), "the symbol's size is its own")
+	check(p.find_child("Row_Prone", true, false).find_child("Symbol", true, false) != null, "the row marks the symbol")
+	p.set_picture("", "badge")
+	eq(Conditions.badge_asset(Conditions.def("Prone", "-")), "", "symbol removed")
+	# … or the Compendium picture as the symbol
+	ConditionStore.set_def("", "Prone", {"picture": {"asset_id": pic2}})
+	(p.ctl["UsePicture"] as Button).button_pressed = true
+	eq(Conditions.badge_asset(Conditions.def("Prone", "-")), pic2, "switch on: the Compendium picture is the symbol")
+	check((p.ctl["BadgePicture"] as AnimThumb).asset == pic2 and not (p.ctl["RemoveBadge"] as Control).visible, "the tile shows it; nothing of its own to remove")
+	(p.ctl["UsePicture"] as Button).button_pressed = false
+	eq(Conditions.badge_asset(Conditions.def("Prone", "-")), "", "switch off: no symbol")
+	ConditionStore.set_def("", "Prone", {"picture": {"asset_id": ""}})
 	(p.ctl["Hidden"] as Button).button_pressed = true
 	check(bool(Conditions.def("Prone", "-")["hidden"]) and not Conditions.menu_keys("-").has("Prone") and p.keys().has("Prone"), "hidden: gone from menus, still listed here")
 	(p.ctl["Hidden"] as Button).button_pressed = false
@@ -221,15 +251,25 @@ func _test_custom() -> void:
 
 func _test_preview() -> void:
 	var p := _panel("", "Prone")
-	check(p.preview != null and p.preview.squares.size() == 2, "preview: light and dark square")
+	check(p.preview != null and p.preview.squares.size() == 1, "preview: one square")
 	eq(p.preview.shown_asset(), pic, "preview shows the picture")
 	((p.ctl["Placement"] as Control).get_meta("buttons")["under"] as Button).pressed.emit()
 	var sq: ConditionPreview.Square = p.preview.squares[0]
 	check(sq.under.visible and not sq.over.visible and not sq.badge.visible and not sq.pill.visible, "placement under: the aura")
-	((p.ctl["Placement"] as Control).get_meta("buttons")["badge"] as Button).pressed.emit()
-	check(sq.badge.visible and not sq.under.visible, "placement badge")
+	p.set_picture(pic, "badge")
+	check(sq.badge.visible and sq.under.visible, "a symbol next to the aura")
 	await frames(2)
 	check(sq.badge.size.x > 0.0 and sq.badge.size.x < sq.token.size.x, "the badge is smaller than the token")
+	# the switches: ground and whose view
+	((p.preview.find_child("Ground", true, false) as Control).get_meta("buttons")[true] as Button).pressed.emit()
+	check(p.preview.dark and sq.bg == ConditionPreview.DARK, "dark ground")
+	ConditionStore.set_def("", "Prone", {"players": false})
+	((p.preview.find_child("View", true, false) as Control).get_meta("buttons")[true] as Button).pressed.emit()
+	check(p.preview.as_players and p.preview.shown_assets().is_empty() and not sq.pill.visible, "players' view of a GM-only condition: nothing")
+	ConditionStore.set_def("", "Prone", {"players": true})
+	check(p.preview.shown_assets().size() == 2, "… and everything once players see it")
+	p.preview.as_players = false
+	p.set_picture("", "badge")
 	((p.ctl["Placement"] as Control).get_meta("buttons")["over"] as Button).pressed.emit()
 	(p.ctl["Opacity"] as HSlider).value = 40.0
 	check(sq.over.visible and is_equal_approx(sq.over.tint.a, 0.4), "over, live opacity before it is written")
@@ -238,7 +278,7 @@ func _test_preview() -> void:
 	check(sq.over.size.x > sq.token.size.x * 1.9, "size 200 %: twice the token")
 	p.flush()
 	p.select("Stunned")
-	var sq2: ConditionPreview.Square = p.preview.squares[1]
+	var sq2: ConditionPreview.Square = p.preview.squares[0]
 	check(sq2.pill.visible and sq2.pill.text == Conditions.short("Stunned") and p.preview.shown_asset() == "", "no picture: the pill")
 	p.queue_free()
 	await frames()
@@ -382,20 +422,16 @@ func _test_entry_points() -> void:
 	check(not closed.is_empty() and cp != null and cp.target == wid, "manage button: menu closed, manager for the running world")
 	await _close_dialogs()
 	mb.queue_free()
-	# library view: the rail entry "Conditions"
+	# library view: no Conditions entry any more (the manager lives in the Compendium)
 	var lv_script: GDScript = load("res://library/library_view.gd")
 	var lv: Control = lv_script.new()
 	lv.size = Vector2(1044, 680)
 	add_child(lv)
 	await frames(2)
-	lv.call("open", {"kind": "conditions"})
-	var panel := lv.get("_cond_panel") as ConditionsPanel
-	check(panel != null and panel.visible and not (lv.get("_browse_area") as Control).visible and panel.target == "", "library: Conditions shows the manager (global)")
 	lv.call("_refresh_rail")
 	var kinds := lv.get("_kinds") as ItemList
-	check(kinds.item_count == (lv_script.RAIL as Array).size() + 1 and kinds.is_selected(kinds.item_count - 1), "rail: the Conditions entry is selected")
-	lv.call("open", {"kind": "token"})
-	check(not panel.visible and (lv.get("_browse_area") as Control).visible, "another rail entry shows the grid again")
+	eq(kinds.item_count, (lv_script.RAIL as Array).size(), "rail: the library lists no Conditions entry")
+	check(lv.get("_cond_panel") == null, "library: no condition manager")
 	lv.queue_free()
 	await frames(2)
 
@@ -474,12 +510,13 @@ func _test_gate() -> void:
 	p.flush()
 	check(not (Wiki.get_world(old)["settings"] as Dictionary).has("conditions"), "gate: an old world gets no conditions section from looking / same-value clicks")
 	# … a real change still goes in
-	((p.ctl["Placement"] as Control).get_meta("buttons")["badge"] as Button).pressed.emit()
-	eq(str(ConditionStore.world_data(old)["defs"]["Prone"]["art"]["placement"]), "badge", "gate: a real placement change is written")
+	((p.ctl["Placement"] as Control).get_meta("buttons")["under"] as Button).pressed.emit()
+	eq(str(ConditionStore.world_data(old)["defs"]["Prone"]["art"]["placement"]), "under", "gate: a real placement change is written")
 	# the preview's badge has the map's size and place
+	p.edit({"badge": {"asset_id": pic, "scale": 1.5}}, true)
 	await frames(2)
 	var sq: ConditionPreview.Square = p.preview.squares[0]
-	var sc := float(p.current_def()["art"]["scale"])
+	var sc := float(p.current_def()["badge"]["scale"])
 	check(is_equal_approx(sq.badge.size.x, sq.token.size.x * MapToken.BADGE_FRAC * sc), "gate: preview badge = token x MapToken.BADGE_FRAC x size (%s / %s / %s)" % [sq.badge.size.x, sq.token.size.x, sc])
 	check(sq.badge.position.x > sq.token.position.x + sq.token.size.x * 0.5, "gate: the badge sits on the right half, as on the map")
 	p.reset_selected()
@@ -498,12 +535,6 @@ func _test_gate() -> void:
 	var inner := lv.get_child(0) as Control
 	check(inner.get_combined_minimum_size().y <= 680.0, "gate: library view fits 680 px high (%s)" % str(inner.get_combined_minimum_size()))
 	check((lv.get("_kinds") as Node).get_parent().get_parent() is ScrollContainer, "gate: the rail scrolls")
-	lv.call("open", {"kind": "conditions"})
-	(lv.get("_cols") as ItemList).item_selected.emit(0)
-	check((lv.get("_browse_area") as Control).visible and not (lv.get("_cond_panel") as Control).visible, "gate: a collection click shows the grid again")
-	lv.call("open", {"kind": "conditions"})
-	lv.call("open", {"item_id": pic})
-	check((lv.get("_browse_area") as Control).visible, "gate: a link to an item shows the grid again")
 	lv.queue_free()
 	await frames(2)
 

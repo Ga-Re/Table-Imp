@@ -10,8 +10,9 @@ extends Node2D
 ## MapView's animation clock through advance(), only when the frame index changes; frame 0 while animations are off).
 ## `art_crop` {x, y, zoom} (optional) shows the picture as a round crop of a portrait (CropDialog.uv_rect) with a ring
 ## in the disposition colour drawn ABOVE it by a child; it stays upright (the facing notch shows the rotation).
-## Condition pictures (Conditions.def(key).art): one child per condition with a picture — "under" (aura behind the
-## token), "over" (effect on top of the art), "badge" (small symbols in a row at the lower right edge, at most
+## Condition pictures (Conditions.def(key).art; its Compendium picture never shows here): one child per condition with a
+## picture — "under" (aura behind the token), "over" (effect on top of the art), "badge" (small symbols in a row at the
+## lower right edge, at most
 ## MAX_BADGES, then "+n"); opacity and size from the definition; players see a picture only when its `players` flag
 ## is set (visibility layer 1, else 2). Conditions without a picture keep the GM-only short-label pill.
 ##
@@ -471,12 +472,22 @@ func _sync_conditions(force: bool = false) -> void:
 			if k.is_empty():
 				continue
 			var d := MapAssets.condition_def(k)
+			# a condition has two pictures, each optional: the effect (over the token or an aura below it) and the
+			# symbol at its edge (its own picture, or the Compendium picture when the condition says so)
 			var art: Dictionary = d["art"] if d.get("art") is Dictionary else {}
-			var aid := str(art.get("asset_id", ""))
+			var badge: Dictionary = d["badge"] if d.get("badge") is Dictionary else {}
+			var place := str(art.get("placement", "over"))
+			var layers: Array = [[str(art.get("asset_id", "")), place if place in ["over", "under"] else "over", art],
+				[Conditions.badge_asset(d), "badge", badge]]
 			# review fix C: no picture for an own condition the world hides or deleted, nor when its picture did not
 			# load — the GM keeps the pill then; one pill per key
 			var off := not bool(d.get("builtin", false)) and (bool(d.get("hidden", false)) or bool(d.get("removed", false)))
-			if aid.is_empty() or off or _cond_failed.has(aid) or not MapAssets.exists(aid):
+			var shown: Array = []
+			for l: Array in layers:
+				var aid := str(l[0])
+				if not (aid.is_empty() or off or _cond_failed.has(aid) or not MapAssets.exists(aid)):
+					shown.append(l)
+			if shown.is_empty():
 				if not pills.has(k):
 					pills.append(k)
 				continue
@@ -484,13 +495,14 @@ func _sync_conditions(force: bool = false) -> void:
 			if seen.has(dk):
 				continue
 			seen[dk] = true
-			var place := str(art.get("placement", "over"))
-			want.append({
-				"key": dk, "asset": aid, "placement": place if place in ["over", "under", "badge"] else "over",
-				"scale": clampf(Store.f(art.get("scale", 1.0), 1.0), 0.25, 3.0),
-				"opacity": clampf(Store.f(art.get("opacity", 1.0), 1.0), 0.0, 1.0),
-				"players": bool(d.get("players", true)),
-			})
+			for l: Array in shown:
+				var set_: Dictionary = l[2]
+				want.append({
+					"key": dk, "asset": str(l[0]), "placement": str(l[1]),
+					"scale": clampf(Store.f(set_.get("scale", 1.0), 1.0), 0.25, 3.0),
+					"opacity": clampf(Store.f(set_.get("opacity", 1.0), 1.0), 0.0, 1.0),
+					"players": bool(d.get("players", true)),
+				})
 	_pills = pills
 	var sig := str(want)
 	if force or sig != _cond_sig:

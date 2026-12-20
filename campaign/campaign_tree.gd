@@ -13,6 +13,10 @@ const DRAG_TYPE := "dmc_campaign_tree"
 
 var filter_text := ""
 var hide_done := false
+## World area (December 2026): the campaign view shows one campaign – the current one – without world rows.
+## single = true: only the campaign `only_campaign` ("" = none) is listed.
+var single := false
+var only_campaign := ""
 
 ## Animate expand / collapse (rows unfold one after another). Off in headless runs.
 var animate_folds := DisplayServer.get_name() != "headless"
@@ -106,7 +110,7 @@ func _rebuild() -> void:
 		if not by_world.has(w):
 			by_world[w] = []
 		(by_world[w] as Array).append(c)
-	for w: Dictionary in Wiki.worlds():
+	for w: Dictionary in ([] if single else Wiki.worlds()):
 		var wid := str(w["id"])
 		var w_match := q.is_empty() or str(w["name"]).to_lower().contains(q)
 		var kids: Array = by_world.get(wid, [])
@@ -121,6 +125,8 @@ func _rebuild() -> void:
 	var ci := 0
 	for c in Campaigns.list_campaigns():
 		var cid := str(c["id"])
+		if single and cid != only_campaign:
+			continue
 		var holder: Array = parents.get(str(c.get("world_id", "")), [])
 		var c_parent: TreeItem = holder[0] if not holder.is_empty() else root
 		var c_match := q.is_empty() or str(c["name"]).to_lower().contains(q) or (not holder.is_empty() and bool(holder[2]))

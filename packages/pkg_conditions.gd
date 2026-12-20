@@ -4,9 +4,11 @@ extends RefCounted
 ## an own condition, or a rule condition with a picture / other settings – of the global set or of one world.
 ##
 ## Item and local ids: "<scope>/<key>", scope "-" = global, else a world id ("-/Prone", "<world>/custom:<id>").
-## Entry data: {key, builtin, name (own ones), patch: {art: {asset_id: "media/…", placement, scale, opacity}, players,
-## hidden, implies}} – only what differs from the defaults; the picture goes along as a package file (the original
-## file, its blend in the manifest's media info) and is imported into the library again.
+## Entry data: {key, builtin, name (own ones), patch: {art: {asset_id: "media/…", placement, scale, opacity},
+## badge: {asset_id: "media/…", scale, opacity, use_picture} (the symbol at the token's edge),
+## picture: {asset_id} (the Compendium picture), players, hidden, implies}} – only what differs from the defaults; each
+## picture goes along as a package file (the original file, its blend in the manifest's media info) and is imported into
+## the library again.
 ## Import target (Packages.install opts.conditions_target): "" = global, or a world id. Own conditions keep their key
 ## (tokens and scenes that carry it keep working); a key the target has already gets a new one (a copy).
 ## World packages carry their conditions inside the world's settings (PkgWorld remaps the picture ids there).
@@ -77,8 +79,9 @@ static func export_entry(id: String, ex: PkgAreas.Export) -> Dictionary:
 	if bool(d.get("removed", false)) or (not builtin and str(d.get("scope", "")).is_empty()):
 		return {}
 	var patch := _diff(d)
-	if patch.get("art") is Dictionary and (patch["art"] as Dictionary).has("asset_id"):
-		patch["art"]["asset_id"] = ex.asset(str(patch["art"]["asset_id"]))
+	for slot: String in Conditions.PICTURE_FIELDS:
+		if patch.get(slot) is Dictionary and (patch[slot] as Dictionary).has("asset_id"):
+			patch[slot]["asset_id"] = ex.asset(str(patch[slot]["asset_id"]))
 	var data := {"key": key, "builtin": builtin, "patch": patch}
 	if not builtin:
 		data["name"] = str(d.get("name", ""))
@@ -106,15 +109,18 @@ static func is_rule_entry(full: Dictionary) -> bool:
 static func _diff(d: Dictionary) -> Dictionary:
 	var key := str(d.get("key", ""))
 	var builtin := bool(d.get("builtin", true))
-	var base := Conditions.builtin_def(key) if builtin else {"art": Conditions.ART_DEFAULT.duplicate(), "players": true, "hidden": false}
+	var base := Conditions.builtin_def(key) if builtin else {"art": Conditions.ART_DEFAULT.duplicate(),
+		"badge": Conditions.BADGE_DEFAULT.duplicate(), "picture": Conditions.PICTURE_DEFAULT.duplicate(), "players": true, "hidden": false}
 	var out := {}
-	var art: Dictionary = d.get("art", {}) if d.get("art") is Dictionary else {}
-	var a := {}
-	for f: String in ["asset_id", "placement", "scale", "opacity"]:
-		if art.has(f) and art[f] != base["art"][f]:
-			a[f] = art[f]
-	if not a.is_empty():
-		out["art"] = a
+	for slot: String in Conditions.PICTURE_FIELDS:
+		var pic: Dictionary = d.get(slot, {}) if d.get(slot) is Dictionary else {}
+		var dflt: Dictionary = base[slot]
+		var a := {}
+		for f: String in dflt:
+			if pic.has(f) and pic[f] != dflt[f]:
+				a[f] = pic[f]
+		if not a.is_empty():
+			out[slot] = a
 	for f: String in ["players", "hidden"]:
 		if d.has(f) and bool(d[f]) != bool(base[f]):
 			out[f] = bool(d[f])
@@ -156,7 +162,7 @@ static func existing_in(entry_id: String, target: String) -> String:
 ## rows: the update plan's rows or the install record's entries ({area, local}).
 static func target_of_rows(rows: Array) -> String:
 	for r: Variant in rows:
-		if r is Dictionary and str((r as Dictionary).get("area", "")) == AREA and not str((r as Dictionary).get("local", "")).is_empty():
+		if r is Dictionary and str((r as Dictionary).get("area", "")) in [AREA, "comp_art"] and not str((r as Dictionary).get("local", "")).is_empty():
 			var t := target_of(str(split(str(r["local"]))[0]))
 			if t.is_empty() or not Wiki.get_world(t).is_empty():
 				return t
@@ -259,8 +265,9 @@ static func update_entry(d: Dictionary, im: PkgAreas.Import, local_id: String) -
 ## The entry's patch with its picture imported, cleaned (Conditions.clean_patch).
 static func _patch_in(key: String, d: Dictionary, im: PkgAreas.Import) -> Dictionary:
 	var patch: Dictionary = (d.get("patch", {}) as Dictionary).duplicate(true) if d.get("patch") is Dictionary else {}
-	if patch.get("art") is Dictionary and (patch["art"] as Dictionary).has("asset_id"):
-		patch["art"]["asset_id"] = im.asset(str(patch["art"]["asset_id"]))
+	for slot: String in Conditions.PICTURE_FIELDS:
+		if patch.get(slot) is Dictionary and (patch[slot] as Dictionary).has("asset_id"):
+			patch[slot]["asset_id"] = im.asset(str(patch[slot]["asset_id"]))
 	patch.erase("name")
 	return Conditions.clean_patch(key, patch)
 

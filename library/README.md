@@ -587,9 +587,8 @@ Ein Leser für ZIP, 7z und RAR: `LibArchive.open(path, App.cache_dir("import_tmp
 
 ## Conditions entry and "Remove background …" (token art B2, `conditions/ui/`)
 
-* The library rail ends with **Conditions**: the condition manager (`ConditionsPanel`, global target; a world can be
-  chosen in its own target menu) replaces the grid and the detail pane while it is selected
-  (`App.navigate("library", {kind: "conditions"})`).
+* The Library holds pictures, sounds, assets and textures, no assignments: the condition manager moved to the
+  Compendium (type "Conditions", see `compendium/README.md`). `App.navigate("library", {kind: "conditions"})` leads there.
 * The item detail of a picture (`image` / `handout`) has **Remove background …** (`BlendDialog.library_button`): the
   blend editor of `conditions/ui/blend_dialog.gd` (Normal, Brighten, Multiply, Remove colour with eyedropper, tolerance,
   softness; preview baked with `ImageBlend` on a checkerboard and a dark and a light map tile; saved with

@@ -115,6 +115,7 @@ func run() -> void:
 	_test_structure()
 	_test_placements()
 	_test_badges()
+	_test_effect_and_symbol()
 	_test_pills()
 	_test_crop()
 	await _test_animation()
@@ -151,6 +152,50 @@ func _test_structure() -> void:
 	check(not n._crop.visible and not n._ring.visible, "no crop / ring without art_crop")
 	check(n.condition_nodes().is_empty() and n.pill_keys().is_empty() and not n.has_animation(), "a token without conditions has no condition nodes")
 	view.remove_token(str(t["id"]))
+
+
+## The Compendium picture of a condition shows on a token only as its symbol and only when the condition says so; the
+## symbol has a picture of its own next to the effect.
+func _test_effect_and_symbol() -> void:
+	ConditionStore.set_def("", "Frightened", {"art": {"asset_id": "tr_over", "placement": "over"}, "picture": {"asset_id": "tr_portrait"}})
+	var t := _token("Both", ["Frightened"])
+	view.add_token(t)
+	view.flush_updates()
+	var n := _node(t)
+	var assets: Array = []
+	for e in n.condition_nodes():
+		assets.append(str(e["asset"]))
+	eq(assets, ["tr_over"], "only the token picture is drawn, not the Compendium picture")
+	ConditionStore.reset_def("", "Frightened")
+	ConditionStore.set_def("", "Frightened", {"badge": {"asset_id": "tr_badge", "opacity": 0.6}})
+	view.update_token(str(t["id"]))
+	var nodes := n.condition_nodes()
+	check(nodes.size() == 1 and (nodes[0]["node"] as Node).get_parent() == n._badges and absf((nodes[0]["node"] as Sprite2D).self_modulate.a - 0.6) < 0.001,
+		"a stored separate symbol shows at the edge with its opacity")
+	# an aura and a symbol of its own on the same token, each with its own picture, size and opacity
+	ConditionStore.set_def("", "Frightened", {"art": {"asset_id": "tr_under", "placement": "under", "scale": 2.0}})
+	view.update_token(str(t["id"]))
+	nodes = n.condition_nodes()
+	var where := {}
+	for e in nodes:
+		where[str(e["asset"])] = [(e["node"] as Node).get_parent(), float(e["scale"]), (e["node"] as Sprite2D).self_modulate.a]
+	check(nodes.size() == 2 and where.has("tr_under") and where.has("tr_badge") and where["tr_under"][0] == n._under and where["tr_badge"][0] == n._badges,
+		"aura and symbol together: %s" % str(where.keys()))
+	check(is_equal_approx(float(where["tr_under"][1]), 2.0) and is_equal_approx(float(where["tr_badge"][1]), 1.0) and absf(float(where["tr_badge"][2]) - 0.6) < 0.001,
+		"each keeps its own size and opacity")
+	# without a symbol picture of its own: the Compendium picture, when the condition says so
+	ConditionStore.set_def("", "Frightened", {"badge": {"asset_id": ""}, "picture": {"asset_id": "tr_portrait"}})
+	view.update_token(str(t["id"]))
+	eq(n.condition_nodes().size(), 1, "no symbol: the Compendium picture stays off the token")
+	ConditionStore.set_def("", "Frightened", {"badge": {"use_picture": true}})
+	view.update_token(str(t["id"]))
+	var sym: Array = []
+	for e in n.condition_nodes():
+		if (e["node"] as Node).get_parent() == n._badges:
+			sym.append(str(e["asset"]))
+	eq(sym, ["tr_portrait"], "use_picture: the Compendium picture is the symbol at the edge")
+	view.remove_token(str(t["id"]))
+	ConditionStore.reset_def("", "Frightened")
 
 
 func _test_placements() -> void:

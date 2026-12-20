@@ -8,6 +8,8 @@ const Render := preload("res://compendium/compendium_render.gd")
 const Norm := preload("res://compendium/compendium_normalize.gd")
 
 const MAX_ROWS := 6000
+## Below this width of the entry pane its pictures stand above the text instead of left of it.
+const ART_SIDE_MIN_PX := 600.0
 const RECOMMENDED := "open5e-srd-2024"
 const CR_STEPS := [["0", 0.0], ["1/8", 0.125], ["1/4", 0.25], ["1/2", 0.5], ["1", 1.0], ["2", 2.0], ["3", 3.0], ["4", 4.0],
 	["5", 5.0], ["6", 6.0], ["7", 7.0], ["8", 8.0], ["9", 9.0], ["10", 10.0], ["11", 11.0], ["12", 12.0], ["13", 13.0],
@@ -45,6 +47,9 @@ var _pkg_offers: Array[Dictionary] = []  # compendium packages of the app's repo
 var _pkg_state := ""                  # "" not asked yet | "loading" | "ok" | "offline" (asked again with "Try again")
 var _pkg_busy := false                # a package is being downloaded / installed
 var _entry_sig := ""                 # state the shown entry was built with (see _entry_signature)
+var _world := ""                      # target of pictures and condition settings: "" = global, else a world id
+var _force_browse := false            # browse without any loaded source (conditions and own entries)
+var _worlds_shown: Array = []
 
 # ---- nodes
 var _tabs: AppTabs
@@ -56,6 +61,15 @@ var _sources_panel: Control
 var _sources_box: VBoxContainer
 var _system_opt_box: HBoxContainer
 var _search: LineEdit
+var _world_opt: OptionButton
+var _pic_opt: OptionButton             # all entries / with picture / without picture
+var _pic_filter := ""                  # "" | "with" | "without"
+var _art_bar: CompArtBar               # picture row of the shown entry
+var _thumbs: Dictionary = {}           # library item id -> Texture2D (list icons)
+var _thumbs_pending: Dictionary = {}   # library item id -> true while its thumbnail loads
+var _own_btn: Button                   # "+ Own condition" below the list
+var _cond_box: VBoxContainer           # "Effect on tokens": the condition's picture on tokens and settings below its rules text
+var _cond_panel: ConditionsPanel
 var _fav_chip: Button
 var _type_row: HFlowContainer
 var _type_buttons: Dictionary = {}      # type -> Button (Chip)
@@ -66,7 +80,11 @@ var _count_label: Label
 var _list_empty: Control
 var _list_empty_box: VBoxContainer
 var _detail_empty: Control
-var _detail: VBoxContainer
+var _detail: SideBox
+var _detail_body: VBoxContainer          # what scrolls: (pictures, when the pane is narrow,) stat block, text, token settings
+var _art_side: ScrollContainer         # the entry's pictures left of it (wide pane)
+var _art_col: VBoxContainer            # … in it: the pictures, below them a condition's token preview
+var _cond_side: MarginContainer        # where a condition's token preview stands in a wide pane (ConditionsPanel.preview_host)
 var _title: Label
 var _subtitle: Label
 var _fav_btn: Button
@@ -125,6 +143,14 @@ func _ready() -> void:
 		if key == "campaigns_selection" or key == TermLinker.SETTING or key == TermLinker.SETTING_NOTES:
 			_refresh_if_needed.call_deferred())
 	visibility_changed.connect(_refresh_if_needed)
+	CompArt.hub().changed.connect(func(_id: String) -> void:
+		_list_dirty = true                   # list icons, the picture filter
+		_entry_sig = ""                      # the shown entry's actions ("Show on TV") follow its picture
+		_refresh_if_needed.call_deferred())
+	ConditionStore.changed.connect(func(_w: String) -> void:
+		_struct_dirty = true                 # own conditions count in the type pills
+		_list_dirty = true
+		_refresh_if_needed.call_deferred())
 	_refresh_if_needed()
 
 
@@ -135,6 +161,10 @@ func open(args: Dictionary) -> void:
 		_sources_dirty = true
 	elif args.has("entry_id") or args.has("query") or args.has("type"):
 		_mode = "browse"
+		if str(args.get("type", "")) == "condition" or CompConditions.is_pseudo(str(args.get("entry_id", ""))):
+			_force_browse = true             # conditions need no loaded source
+	if args.has("world"):
+		_world = str(args["world"]) if not Wiki.get_world(str(args["world"])).is_empty() else ""
 	_struct_dirty = true
 	_refresh_if_needed.call_deferred()
 
@@ -186,9 +216,11 @@ func _update_mode() -> void:
 	var has_rows := Compendium.count() > 0
 	var show_sources := _mode == "sources"
 	_sources_panel.visible = show_sources
-	_first_run.visible = not show_sources and not has_sources
-	_not_loaded.visible = not show_sources and has_sources and not has_rows
-	_browse.visible = not show_sources and has_rows
+	if has_rows:
+		_force_browse = false
+	_first_run.visible = not show_sources and not has_sources and not has_rows and not _force_browse
+	_not_loaded.visible = not show_sources and has_sources and not has_rows and not _force_browse
+	_browse.visible = not show_sources and (has_rows or _force_browse)
 	_tabs.select(_mode)
 	if _not_loaded.visible:
 		_rebuild_not_loaded()
@@ -205,7 +237,7 @@ func _apply_args() -> void:
 	var args := _pending_args
 	_pending_args = {}
 	if args.has("entry_id"):
-		var row := Compendium.get_row(str(args["entry_id"]))
+		var row := _row_of(str(args["entry_id"]))
 		if row.is_empty():
 			App.toast(tr("This entry is not (or no longer) in the compendium."), "warning")
 			return
@@ -258,6 +290,7 @@ func _build_first_run() -> Control:
 	var more := UI.button(tr("Browse other sources"), "database", _toggle_sources, "Flat")
 	more.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	v.add_child(more)
+	v.add_child(_conditions_link())
 	var c := CenterContainer.new()
 	c.add_child(v)
 	return UI.expand(c)
@@ -304,6 +337,15 @@ func _rebuild_not_loaded() -> void:
 	var more := UI.button(tr("Manage sources"), "database", _toggle_sources, "Flat")
 	more.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_not_loaded_box.add_child(more)
+	_not_loaded_box.add_child(_conditions_link())
+
+
+## Conditions (pictures on tokens, own conditions) work without any rules source.
+func _conditions_link() -> Button:
+	var b := UI.button(tr("Conditions and their pictures"), "heart-pulse", func() -> void: open({"type": "condition"}), "Flat",
+		tr("Conditions: pictures on tokens, own conditions, who sees what"))
+	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	return b
 
 # ================================================================ browse UI
 
@@ -318,7 +360,21 @@ func _build_browse() -> Control:
 		_fav_only = on
 		_refresh_list())
 	_fav_chip.icon = _star
-	var toolbar := UI.hbox([_system_opt_box, _search, _fav_chip], 8)
+	_world_opt = UI.option([], "", func(v: Variant) -> void: _set_world(str(v)))
+	_world_opt.name = "World"
+	_world_opt.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED     # world names are user data
+	_world_opt.clip_text = true
+	_world_opt.custom_minimum_size.x = UI.s(170)
+	_world_opt.tooltip_text = tr("Pictures and condition settings apply to every world, or only to the chosen one")
+	_pic_opt = UI.option([[tr("All entries"), ""], [tr("With picture"), "with"], [tr("Without picture"), "without"]], "", func(v: Variant) -> void:
+		_pic_filter = str(v)
+		_refresh_list())
+	_pic_opt.name = "PictureFilter"
+	_pic_opt.tooltip_text = tr("Show only entries that have a picture, or only those still without one")
+	var bulk := UI.icon_button("folder-plus", tr("Assign pictures from a folder: the file names are matched to the entries (“goblin.webp” → Goblin), with a check list first"),
+		func() -> void: CompArtBulk.open(self, _type, _world), 18)
+	bulk.name = "BulkPictures"
+	var toolbar := UI.hbox([_system_opt_box, _search, _fav_chip, _pic_opt, bulk, _world_opt], 8)
 
 	# type selector: wrapping pills instead of a TabBar (12 types with counts never fit one row)
 	_type_row = UI.flow([], 6)
@@ -350,7 +406,11 @@ func _build_browse() -> Control:
 	le_center.add_child(_list_empty_box)
 	_list_empty = UI.expand(le_center)
 	_list_empty.visible = false
-	var left := UI.vbox([_tree, _list_empty, _count_label], 6)
+	_own_btn = UI.button(tr("+ Own entry"), "", _add_own, "", tr("An entry of your own in this category"))
+	_own_btn.name = "AddOwn"
+	_own_btn.visible = false
+	_count_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var left := UI.vbox([_tree, _list_empty, UI.hbox([_count_label, _own_btn], 8)], 6)
 	left.custom_minimum_size.x = UI.s(320)
 
 	# detail pane
@@ -372,7 +432,11 @@ func _build_browse() -> Control:
 	TermLinker.attach(_text, self)
 	_stat_head = UI.vbox([], 6)
 	_stat_head.visible = false
-	_detail_scroll = UI.scroll(UI.margin(UI.vbox([_stat_head, _text], 10), 0, 0, 2))
+	_cond_box = UI.vbox([], 8)
+	_cond_box.name = "OnTokens"
+	_cond_box.visible = false
+	_detail_body = UI.vbox([_stat_head, _text, _cond_box], 10)
+	_detail_scroll = UI.scroll(UI.margin(_detail_body, 0, 0, 2))
 	(_detail_scroll.get_child(0) as MarginContainer).add_theme_constant_override("margin_right", UI.s(12))
 	_attribution = UI.label("", "Small")
 	_attribution.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -386,7 +450,27 @@ func _build_browse() -> Control:
 	_src_line.mouse_filter = Control.MOUSE_FILTER_STOP
 	_src_line.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	var foot := UI.vbox([_src_line, _attribution], 2)
-	_detail = UI.vbox([UI.hbox([_title, _fav_btn]), _subtitle, _actions, UI.sep(), _detail_scroll, foot], 8)
+	_art_bar = CompArtBar.new()
+	_art_bar.name = "ArtBar"
+	# the pictures stand left of the entry (title, text …); in a narrow pane above its text (_place_art)
+	_cond_side = MarginContainer.new()
+	_cond_side.name = "CondPreview"
+	_cond_side.visible = false
+	for m: String in ["margin_left", "margin_right", "margin_bottom"]:
+		_cond_side.add_theme_constant_override(m, 0)
+	_art_col = UI.vbox([_art_bar, _cond_side], 0)
+	_art_side = UI.scroll(_art_col)
+	_art_side.name = "ArtSide"
+	_art_side.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_art_side.visible = false
+	var entry_col := UI.vbox([UI.hbox([_title, _fav_btn]), _subtitle, _art_bar.add_row, _actions, UI.sep(), _detail_scroll, foot], 8)
+	UI.expand(entry_col)
+	_detail = SideBox.new()
+	_detail.sep = UI.s(16)
+	_detail.add_child(_art_side)
+	_detail.add_child(entry_col)
+	_detail.resized.connect(_place_art)
+	_art_bar.layout_changed.connect(_place_art)
 	_detail.visible = false
 	UI.expand(_detail)
 	var right_stack := UI.vbox([_detail_empty, _detail], 0)
@@ -501,8 +585,12 @@ func _rebuild_selectors() -> void:
 		src_items.append([str(s["name"]), str(s["id"])])
 		if str(s["id"]) == _source:
 			src_ok = true
+	src_items.append([tr("Own entries"), Compendium.OWN])
+	if _source == Compendium.OWN:
+		src_ok = true
 	if not src_ok:
 		_source = ""
+	_fill_worlds()
 	if sys_items.size() > 2:
 		var so := UI.option(sys_items, _system, func(v: Variant) -> void:
 			_system = str(v)
@@ -528,6 +616,9 @@ func _rebuild_selectors() -> void:
 
 	# type tabs with counts
 	var counts := Compendium.type_counts(_scope())
+	var pseudo := CompConditions.count(_world_key(), _scope())
+	if pseudo > 0:
+		counts["condition"] = int(counts.get("condition", 0)) + pseudo
 	var types: Array[String] = [""]
 	for t: String in Compendium.TYPES:
 		types.append(t)
@@ -720,6 +811,17 @@ func _refresh_list() -> void:
 		return
 	var types: Array = [] if _type.is_empty() else [_type]
 	var rows := Compendium.search(_query, types, 0, _search_opts())
+	if _type.is_empty() or _type == "condition":
+		var extra := CompConditions.rows(_world_key(), _query, _search_opts())
+		if not extra.is_empty():
+			rows.append_array(extra)
+			rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a["name"]).naturalnocasecmp_to(str(b["name"])) < 0)
+	_own_btn.visible = _type == "condition" or _type == "monster" or Compendium.OWN_TYPES.has(_type)
+	_own_btn.tooltip_text = tr("A condition of your own (Burning, Blessed …)") if _type == "condition" else \
+		(tr("An enemy of your own (opens Players & characters → Enemies)") if _type == "monster" else tr("An entry of your own in this category"))
+	if not _pic_filter.is_empty():
+		var want := _pic_filter == "with"
+		rows = rows.filter(func(r: Dictionary) -> bool: return (not _row_picture(r).is_empty()) == want)
 	var total := rows.size()
 	_tree.clear()
 	var root := _tree.create_item()
@@ -734,9 +836,16 @@ func _refresh_list() -> void:
 		it.set_metadata(0, id)
 		if Compendium.is_favorite(id):
 			it.set_icon(0, _star)
+		var pic := _row_picture(row)
+		if not pic.is_empty():
+			_set_thumb(it, pic)
 		var summary := Compendium.row_summary(row)
 		if show_type:
 			summary = Compendium.type_label(str(row["type"])) + (" · " + summary if not summary.is_empty() else "")
+		if bool(row.get("own", false)):
+			# own entries are marked as such (and found with the source filter "Own entries")
+			summary = (tr("Own · this world") if bool(row.get("world", false)) else tr("Own")) + (" · " + summary if not summary.is_empty() else "")
+			it.set_icon(1, UI.icon("user", 14, AppTheme.ACCENT))
 		it.set_text(1, summary)
 		it.set_custom_color(1, AppTheme.MUTED)
 		var en := str(row.get("name_en", row["name"]))
@@ -748,7 +857,7 @@ func _refresh_list() -> void:
 		_building = true
 		selected.select(0)
 		_building = false
-		_tree.scroll_to_item.call_deferred(selected, true)
+		_scroll_to_selected.call_deferred()      # by id at call time: the list may be rebuilt again before it runs
 	var label := (tr("%d entry") if total == 1 else tr("%d entries")) % total
 	if total > n:
 		label = tr("%d entries · showing the first %d – narrow them down with search or filters") % [total, n]
@@ -764,10 +873,20 @@ func _refresh_list() -> void:
 		_rebuild_list_empty()
 	# keep the detail pane in sync with the cache (entry may have been re-normalized or removed)
 	if not _selected_id.is_empty():
-		if Compendium.get_row(_selected_id).is_empty():
+		if _row_of(_selected_id).is_empty():
 			_show_entry("")
 		elif _entry.is_empty():
 			_show_entry(_selected_id)
+
+
+## Scroll the list to the selected row. Looked up when it runs – a row object kept across a deferred call would be
+## gone when the list was rebuilt meanwhile (two changes in one frame), and the tree would crash on it.
+func _scroll_to_selected() -> void:
+	if not is_instance_valid(_tree) or _tree.get_root() == null:
+		return
+	var it := _tree.get_selected()
+	if it != null and str(it.get_metadata(0)) == _selected_id:
+		_tree.scroll_to_item(it, true)
 
 
 ## Empty list: say why and offer the way out (clear search / favorites / quick filters).
@@ -823,6 +942,9 @@ func _on_tree_mouse(_pos: Vector2, button: int) -> void:
 		return
 	var id := str(it.get_metadata(0))
 	var fav := Compendium.is_favorite(id)
+	if CompConditions.is_pseudo(id):
+		UI.context_menu(self, [[tr("Remove from favorites") if fav else tr("Add to favorites"), "star", func() -> void: _set_favorite(id, not fav)]])
+		return
 	var items: Array = [
 		[tr("Remove from favorites") if fav else tr("Add to favorites"), "star", func() -> void: _set_favorite(id, not fav)],
 		[tr("Copy as Markdown"), "copy", func() -> void: _copy_markdown(id)],
@@ -840,6 +962,10 @@ func _on_tree_mouse(_pos: Vector2, button: int) -> void:
 func _entry_signature(id: String) -> String:
 	if id.is_empty():
 		return ""
+	if CompConditions.is_pseudo(id):
+		return "cond"
+	if Compendium.is_own(id):
+		return "own|%d" % hash(Compendium.own_entry(id))
 	var row := Compendium.get_row(id)
 	var src := Compendium.get_source(str(row.get("source", "")))
 	var units := CompUnits.current_campaign() if Compendium.uses_units(id) else "-"
@@ -856,13 +982,20 @@ func _drop_stale_entry() -> bool:
 
 func _show_entry(id: String) -> void:
 	_selected_id = id
+	if CompConditions.is_pseudo(id):
+		_show_pseudo(id)
+		return
 	_entry = Compendium.get_entry(id) if not id.is_empty() else {}
 	_entry_sig = _entry_signature(id)
 	var has := not _entry.is_empty()
 	_detail.visible = has
 	_detail_empty.visible = not has
 	if not has:
+		_show_on_tokens("")
+		_art_bar.show_entry("")
 		return
+	_fav_btn.visible = true
+	_art_bar.show_entry(id, _world)
 	var src := Compendium.get_source(str(_entry.get("source", "")))
 	var type := str(_entry.get("type", ""))
 	_title.text = str(_entry.get("name", ""))
@@ -888,6 +1021,13 @@ func _show_entry(id: String) -> void:
 			# enemiestab (wave 9): the bestiary is the people view's Enemies tab
 			_actions.add_child(UI.button(tr("Open in Enemies"), "swords", func() -> void: App.navigate("people", {"tab": "enemies", "entry_id": id}), "",
 				tr("Show this monster in the bestiary (Players & characters → Enemies)")))
+	if Compendium.is_own(id):
+		_subtitle.text = "%s · %s" % [Compendium.type_label(type), tr("Own entry")]
+		if not str(_entry.get("system", "")).is_empty():
+			_subtitle.text += " · " + Compendium.system_label(str(_entry["system"]))
+		_actions.add_child(UI.button(tr("Edit"), "pencil", func() -> void: _edit_own(id), "", tr("Change this own entry")))
+		_actions.add_child(UI.button(tr("Delete"), "trash-2", func() -> void: _delete_own(id), "Danger"))
+	_add_tv_button(id)
 	_actions.add_child(UI.button(tr("Copy"), "copy", func() -> void: _copy_markdown(id), "", tr("Copy the entry to the clipboard as Markdown")))
 	var url := str(_entry.get("url", ""))
 	if url.begins_with("http"):
@@ -922,6 +1062,275 @@ func _show_entry(id: String) -> void:
 		# the stat block has its own footer (source, licence, attribution)
 		_src_line.visible = false
 		_attribution.visible = false
+	_show_on_tokens(CompConditions.key_for_row(Compendium.get_row(id)))
+
+# ================================================================ conditions (catalogue: pictures on tokens, own ones)
+
+## "-" = global only, else the chosen world (Conditions / CompConditions world argument).
+func _world_key() -> String:
+	return "-" if _world.is_empty() else _world
+
+
+## Index row of a compendium entry or pseudo row of a condition ({} if unknown).
+func _row_of(id: String) -> Dictionary:
+	if CompConditions.is_pseudo(id):
+		return CompConditions.row_for(CompConditions.key_of(id), _world_key())
+	return Compendium.get_row(id)
+
+
+func _world_items() -> Array:
+	var items: Array = [[tr("Global (every world)"), ""]]
+	for w: Dictionary in Wiki.worlds():
+		items.append([tr("World: %s") % str(w["name"]), str(w["id"])])
+	return items
+
+
+func _fill_worlds() -> void:
+	var items := _world_items()
+	if not _world.is_empty() and Wiki.get_world(_world).is_empty():
+		_world = ""
+	if items != _worlds_shown or str(UI.option_value(_world_opt)) != _world:
+		_worlds_shown = items
+		UI.option_set_items(_world_opt, items, _world)
+	_world_opt.visible = items.size() > 1
+
+
+## The target of pictures and condition settings ("" = global).
+func _set_world(wid: String) -> void:
+	_world = wid if wid.is_empty() or not Wiki.get_world(wid).is_empty() else ""
+	UI.option_select(_world_opt, _world)
+	if _cond_panel != null:
+		_cond_panel.set_target(_world)
+	if not _art_bar.entry_id.is_empty():
+		_art_bar.show_entry(_art_bar.entry_id, _world)
+	_struct_dirty = true                     # a world has own conditions of its own
+	_list_dirty = true
+	_refresh_if_needed()
+
+
+## A condition without an entry in the sources: an own condition, or a rule condition no active source describes.
+func _show_pseudo(id: String) -> void:
+	var row := _row_of(id)
+	_entry = {"id": id, "type": "condition", "pseudo": true} if not row.is_empty() else {}
+	_art_bar.show_entry(id if not row.is_empty() else "", _world)      # its Compendium picture, as for every entry
+	_entry_sig = _entry_signature(id)
+	_detail.visible = not row.is_empty()
+	_detail_empty.visible = row.is_empty()
+	if row.is_empty():
+		_show_on_tokens("")
+		return
+	var own := bool(row.get("own", false))
+	_title.text = str(row["name"])
+	_title.tooltip_text = _title.text
+	_subtitle.text = "%s · %s" % [Compendium.type_label("condition"), tr("Own entry") if own else tr("Rule condition")]
+	_subtitle.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	_fav_btn.visible = true
+	_update_fav_button()
+	UI.clear(_actions)
+	_add_tv_button(id)
+	UI.clear(_stat_head)
+	_stat_head.visible = false
+	_text.visible = not own
+	_text.text = "" if own else "[color=#%s]%s[/color]" % [AppTheme.MUTED.to_html(false), tr("No loaded source describes this condition. Its rules text appears here once a rules source is active.")]
+	_src_line.visible = false
+	_attribution.visible = false
+	_detail_scroll.scroll_vertical = 0
+	_show_on_tokens(str(row["cond_key"]))
+
+
+## The token settings of a condition below its text (key "" = none: the shown entry is no known condition).
+func _show_on_tokens(key: String) -> void:
+	if key.is_empty():
+		_cond_box.visible = false
+		if _cond_panel != null:
+			_cond_panel.flush()
+		_place_art()
+		return
+	if _cond_panel == null:
+		_cond_panel = ConditionsPanel.new()
+		_cond_panel.name = "Conditions"
+		_cond_panel.embedded = true
+		_cond_box.add_child(UI.sep())
+		_cond_box.add_child(UI.h3(tr("Effect on tokens")))
+		_cond_box.add_child(_cond_panel)
+		_cond_panel.setup(_world, key)
+	else:
+		if _cond_panel.target != _world:
+			_cond_panel.set_target(_world)
+		_cond_panel.select(key)
+	_cond_box.visible = true
+	_place_art()
+
+
+## The picture of a list row as it applies to the chosen world ("" = none): a condition's Compendium picture (not its
+## pictures on tokens), else CompArt.
+func _row_picture(row: Dictionary) -> String:
+	if str(row.get("type", "")) == "condition":
+		var key := str(row.get("cond_key", "")) if row.has("cond_key") else CompConditions.key_for_row(row)
+		return Conditions.picture_of(key, _world_key()) if not key.is_empty() else ""
+	return CompArt.picture_of(CompArt.art_of_row(row, _world_key()))
+
+
+## The row's picture as a small icon before its name (loaded in the background, kept for the session). The loaded
+## picture is put on the rows by their entry (no row object is kept while it loads: the list may be rebuilt meanwhile).
+func _set_thumb(it: TreeItem, asset_id: String) -> void:
+	it.set_icon_max_width(0, UI.s(22))
+	it.set_meta("pic", asset_id)
+	if _thumbs.has(asset_id):
+		it.set_icon(0, _thumbs[asset_id])
+		return
+	if _thumbs_pending.has(asset_id):
+		return
+	_thumbs_pending[asset_id] = true
+	Library.request_thumbnail(asset_id, _on_thumb.bind(asset_id), 64)
+
+
+func _on_thumb(tex: Variant, asset_id: String) -> void:
+	_thumbs_pending.erase(asset_id)
+	if not (tex is Texture2D) or not is_instance_valid(_tree) or not is_inside_tree():
+		return
+	_thumbs[asset_id] = tex
+	var root := _tree.get_root()
+	var it := root.get_first_child() if root != null else null
+	while it != null:
+		if str(it.get_meta("pic", "")) == asset_id:
+			it.set_icon(0, tex)
+		it = it.get_next()
+
+
+## "Show on TV" for an entry with a picture, while a scene runs. The GM decides: nothing is ever shown by itself.
+func _add_tv_button(id: String) -> void:
+	if not Play.is_running() or _row_picture(_row_of(id)).is_empty():
+		return
+	var b := UI.button(tr("Show on TV"), "tv", func() -> void: show_on_tv(id), "", tr("Show this entry's picture to the players"))
+	b.name = "ShowOnTv"
+	_actions.add_child(b)
+
+
+## The entry's picture as a handout on the player display (title = the entry's name). False = nothing to show.
+func show_on_tv(id: String) -> bool:
+	var row := _row_of(id)
+	var pic := _row_picture(row)
+	if pic.is_empty() or not Play.is_running():
+		return false
+	Play.show_handout({"id": "cmp-image-" + id, "title": str(row.get("name", "")), "caption": "", "asset_id": pic})
+	if Play.is_player_window_open():
+		App.toast(tr("Shown on the player display."), "success")
+	else:
+		App.toast(tr("The player display is closed – the picture appears as soon as you open it."), "info")
+	return true
+
+
+## The entry pane: a side column (the first child, as wide as it needs) left of the entry (the second child, the rest).
+## Its smallest width is the entry's alone, so the column never makes the pane wider – _place_art() hides the column
+## when the pane has no room for both (room_needed()).
+class SideBox extends Container:
+	var sep := 16
+
+	func _get_minimum_size() -> Vector2:
+		return (get_child(1) as Control).get_combined_minimum_size() if get_child_count() > 1 else Vector2.ZERO
+
+	## The width at which both stand side by side.
+	func room_needed() -> float:
+		if get_child_count() < 2:
+			return 0.0
+		return (get_child(0) as Control).get_combined_minimum_size().x + sep + (get_child(1) as Control).get_combined_minimum_size().x
+
+	func _notification(what: int) -> void:
+		if what != NOTIFICATION_SORT_CHILDREN or get_child_count() < 2:
+			return
+		var side := get_child(0) as Control
+		var main := get_child(1) as Control
+		var x := 0.0
+		if side.visible:
+			var w := side.get_combined_minimum_size().x
+			fit_child_in_rect(side, Rect2(0, 0, w, size.y))
+			x = w + sep
+		fit_child_in_rect(main, Rect2(x, 0, maxf(main.get_combined_minimum_size().x, size.x - x), size.y))
+
+
+## Where the entry's pictures stand: left of the entry when the pane is wide enough for both, else above its text.
+## Without a picture the column is gone (the entry has the whole width).
+func _place_art() -> void:
+	if _art_bar == null or _detail == null:
+		return
+	var has := _art_bar.has_pictures()
+	# wide: the pane has room for the column next to everything the entry needs
+	var wide := _detail.size.x >= maxf(UI.s(ART_SIDE_MIN_PX), _detail.room_needed())
+	var above := has and not wide
+	var home: Node = _detail_body if above else _art_col
+	if _art_bar.get_parent() != home:
+		_art_bar.get_parent().remove_child(_art_bar)
+		home.add_child(_art_bar)
+		home.move_child(_art_bar, 0)
+	_art_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# a condition's token preview stands below the entry's picture and stays there while its settings scroll; in a
+	# narrow pane it is part of the settings
+	var preview_here := wide and _cond_box != null and _cond_box.visible and _cond_panel != null
+	_cond_side.visible = preview_here
+	_cond_side.add_theme_constant_override("margin_top", UI.s(14) if has else 0)
+	if _cond_panel != null:
+		_cond_panel.set_preview_host(_cond_side if preview_here else null)
+	_art_side.visible = (has and not above) or preview_here
+
+
+## A picture file dropped on the window while an entry is shown: imported into the Library and assigned to the entry
+## (a condition: its picture on tokens).
+func handle_files_dropped(files: PackedStringArray) -> bool:
+	if not _browse.visible or not _detail.visible or files.is_empty():
+		return false
+	for path in files:
+		if not LibImport.IMAGE_EXTS.has(path.get_extension().to_lower()):
+			continue
+		if _art_bar.drop_file(path):          # the entry's picture (a condition: its Compendium picture)
+			return true
+	return false
+
+
+## "+ Own entry" below the list: an own entry of the shown type.
+func _add_own() -> void:
+	match _type:
+		"condition":
+			_ask_own_condition()
+		"monster":
+			App.navigate("people", {"tab": "enemies"})
+		_:
+			if Compendium.OWN_TYPES.has(_type):
+				CompOwnEditor.open(self, _type, {}, _system, _on_own_saved)
+
+
+func _edit_own(id: String) -> void:
+	var e := Compendium.own_entry(id)
+	if not e.is_empty():
+		CompOwnEditor.open(self, str(e["type"]), e, "", _on_own_saved)
+
+
+func _on_own_saved(id: String) -> void:
+	_selected_id = id
+	_entry = {}                              # shown again (changed text) with the list refresh
+	_list_dirty = true
+	_refresh_if_needed()
+	_show_entry(id)
+
+
+func _delete_own(id: String) -> void:
+	var name := str(Compendium.get_row(id).get("name", ""))
+	UI.confirm(self, tr("Delete own entry"), tr("“%s” is deleted. Links to it in notes stay as plain text.") % name, func() -> void:
+		CompArt.clear(id, "", false)
+		Compendium.own_delete(id), tr("Delete"))
+
+
+func _ask_own_condition() -> void:
+	UI.prompt(self, tr("Own condition"), tr("Name"), "", func(text: String) -> void:
+		if text.strip_edges().is_empty():
+			return
+		var key := ConditionStore.add_custom(_world, text)
+		if key.is_empty():
+			return
+		_selected_id = CompConditions.pseudo_id(key)
+		_entry = {}
+		_list_dirty = true
+		_refresh_if_needed())
 
 
 ## Options of the term links of the shown entry.

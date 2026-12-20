@@ -1,8 +1,10 @@
 class_name TermCard
 extends PanelContainer
-## Card of a linked term (variant B: colour + icon per kind). Header with icon, KIND, title and the English term, a short
-## text (TermLinker.describe), footer with the licence of the source and – by mode – the buttons:
-##   "hover"   Pin + Open          (TermHover)
+## Card of a linked term (variant B: colour + icon per kind). At the top the entry's picture over the whole width (when
+## it has one; its height follows its shape), then the header with icon, KIND, title and the English term, a short text
+## (TermLinker.describe; a longer one scrolls and fades out at its lower end), footer with the licence of the source
+## and – by mode – the buttons. No frame in the kind's colour: a soft shadow lifts the card.
+##   "hover"   Pin (a pin icon) + Open (TermHover)
 ##   "pinned"  × in the header + Open (TermPins)
 ##   "tooltip" no buttons, "Click for everything" (AppLinks.card: tooltips cannot be clicked)
 
@@ -15,6 +17,13 @@ const WIDTH := 360.0
 ## fit the window). The window can make it smaller still: the whole card always fits its height.
 const TEXT_MAX_PX := 320.0
 const PINNED_TEXT_PX := 150.0
+## The entry's picture fills the card's width; its height follows the picture's shape up to this (a square picture is
+## shown whole, a taller one is cut at top and bottom). Pinned cards and low windows get less (_picture_height).
+const PICTURE_MAX_PX := 360.0
+const PICTURE_MIN_PX := 90.0
+const PINNED_PICTURE_PX := 150.0
+## Height of the soft fade at the lower end of a text that goes on (it scrolls).
+const FADE_PX := 34.0
 
 var meta := ""
 var mode := "hover"
@@ -22,6 +31,9 @@ var info: Dictionary = {}
 var _body: RichTextLabel = null
 var _title: Label = null
 var _shrink_queued := false
+var _pic_box: Control = null           # the picture's frame (its height: _fit_picture)
+var _pic_shape := Vector2.ONE          # the picture's width : height
+var _fade: TextureRect = null          # over the lower end of a text that scrolls
 
 
 static func build(link: String, card_mode: String = "hover") -> TermCard:
@@ -46,20 +58,56 @@ func _build() -> void:
 	var col := TermLinker.kind_color(kind)
 	var bg := AppTheme.SURFACE2
 	custom_minimum_size.x = UI.s(WIDTH)
-	add_theme_stylebox_override("panel", AppTheme.sb(bg, 12, col.lerp(bg, 0.45), 1, 0, 0))
+	# no frame in the kind's colour: a faint edge, and a soft shadow lifts the card off what is below it (a tooltip is a
+	# window of its own, a shadow would be cut at its edge)
+	var card_sb := AppTheme.sb(bg, 12, AppTheme.BORDER.lerp(bg, 0.4), 1, 0, 0)
+	if mode != "tooltip":
+		card_sb.shadow_color = Color(0, 0, 0, 0.45)
+		card_sb.shadow_size = UI.s(16)
+		card_sb.shadow_offset = Vector2(0, UI.s(5))
+	add_theme_stylebox_override("panel", card_sb)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 0)
 	box.mouse_filter = Control.MOUSE_FILTER_PASS
 	add_child(box)
-	# header: icon, KIND / title, English term
+	var exists := bool(info.get("exists", false))
+	# the picture assigned in the Compendium, over the whole width at the top (animated ones play); its height follows
+	# its shape
+	var pic := str(info.get("picture", ""))
+	var has_pic := exists and not pic.is_empty() and Library.has_item(pic)
+	if has_pic:
+		var meta_: Dictionary = Library.get_item(pic).get("meta", {})
+		if float(meta_.get("w", 0)) > 0.0 and float(meta_.get("h", 0)) > 0.0:
+			_pic_shape = Vector2(float(meta_["w"]), float(meta_["h"]))
+		var thumb := AnimThumb.new()
+		thumb.name = "Picture"
+		thumb.side = 512
+		thumb.cover = true
+		thumb.show_asset(pic)
+		var clip := Panel.new()            # cuts the picture to the card's round upper corners
+		var cs := StyleBoxFlat.new()
+		cs.bg_color = Color.WHITE
+		cs.corner_radius_top_left = card_sb.corner_radius_top_left
+		cs.corner_radius_top_right = card_sb.corner_radius_top_right
+		clip.add_theme_stylebox_override("panel", cs)
+		clip.clip_children = CanvasItem.CLIP_CHILDREN_ONLY
+		clip.mouse_filter = Control.MOUSE_FILTER_PASS
+		clip.add_child(UI.full_rect(thumb))
+		_pic_box = clip
+		_fit_picture()
+		box.add_child(clip)
+	# header: icon, KIND / title, English term – tinted in the kind's colour when it is the top of the card, plain below
+	# a picture
 	var head := PanelContainer.new()
-	var hs := AppTheme.sb(bg.lerp(col, 0.12), 12, Color.TRANSPARENT, 0, 14, 10)
+	var hs := AppTheme.sb(Color.TRANSPARENT if has_pic else bg.lerp(col, 0.12), 12, Color.TRANSPARENT, 0, 14, 10)
 	hs.corner_radius_bottom_left = 0
 	hs.corner_radius_bottom_right = 0
+	if has_pic:
+		hs.content_margin_top = UI.s(12)
+		hs.content_margin_bottom = UI.s(2)
 	head.add_theme_stylebox_override("panel", hs)
 	head.mouse_filter = Control.MOUSE_FILTER_PASS
 	var kl := _label(TermLinker.kind_label(kind).to_upper(), col, 11)
-	var exists := bool(info.get("exists", false))
 	var title := _label(str(info.get("title", "")) if exists else I18n.t("Not found"), AppTheme.TEXT, 0, "H3")
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -93,6 +141,28 @@ func _build() -> void:
 		_body.mouse_filter = Control.MOUSE_FILTER_PASS
 		_body.text = Markdown.to_bbcode(str(info["text_md"]), {"images": "off"})
 		_body.add_theme_color_override("default_color", AppTheme.TEXT.lerp(AppTheme.MUTED, 0.25))
+		# a text that goes on (it scrolls) fades out softly at its lower end instead of being cut
+		var grad := Gradient.new()
+		grad.set_color(0, Color(bg, 0.0))
+		grad.set_color(1, bg)
+		var gt := GradientTexture2D.new()
+		gt.gradient = grad
+		gt.width = 4
+		gt.height = 32
+		gt.fill_from = Vector2(0, 0)
+		gt.fill_to = Vector2(0, 1)
+		_fade = TextureRect.new()
+		_fade.name = "Fade"
+		_fade.texture = gt
+		_fade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_fade.stretch_mode = TextureRect.STRETCH_SCALE
+		_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_fade.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+		_fade.offset_top = -UI.s(FADE_PX)
+		_fade.offset_bottom = 0
+		_fade.visible = false
+		_body.add_child(_fade)
+		_body.get_v_scroll_bar().value_changed.connect(func(_v: float) -> void: _sync_fade())
 		box.add_child(UI.margin(_body, 14, 16, 10))
 	# footer: licence + buttons
 	var foot := UI.hbox([], 8)
@@ -101,7 +171,7 @@ func _build() -> void:
 	lic.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	foot.add_child(lic)
 	if exists and mode == "hover":
-		var pin := UI.button(I18n.t("Pin##card"), "", func() -> void: pin_pressed.emit(meta), "", I18n.t("Keep this card open"))
+		var pin := UI.icon_button("map-pin", I18n.t("Keep this card open"), func() -> void: pin_pressed.emit(meta), 16)
 		pin.name = "Pin"
 		foot.add_child(pin)
 	if exists and mode != "tooltip":
@@ -124,11 +194,16 @@ func _build() -> void:
 
 
 func _ready() -> void:
+	# Hover and pinned cards hang on a CanvasLayer, and a theme does not reach through one: without this the card had
+	# the engine's font and sizes (title and text too small on a scaled screen) instead of the app's.
+	if theme == null and mode != "tooltip" and get_tree().root.theme != null:
+		theme = get_tree().root.theme
 	if _body != null:
 		MarkdownEditor.ensure_styles(_body)
 	# A tooltip window takes the card's minimum size right after adding it – before any container has laid it out – and
 	# only ever grows. So the sizes are made right here, not after the first layout:
 	_fit_title()
+	_fit_picture()
 	_fit_text()
 	minimum_size_changed.connect(_queue_shrink)
 	_queue_shrink()
@@ -154,6 +229,29 @@ func _fit_title() -> void:
 	_title.update_minimum_size()
 
 
+## The picture is as wide as the card and as high as its shape asks, between PICTURE_MIN_PX and what the card may give
+## it: PICTURE_MAX_PX (pinned: PINNED_PICTURE_PX), and never more than about two fifths of the window, so the text
+## keeps its room.
+func _fit_picture() -> void:
+	if _pic_box == null:
+		return
+	var w := float(UI.s(WIDTH))
+	var cap := float(UI.s(PINNED_PICTURE_PX if mode == "pinned" else PICTURE_MAX_PX))
+	var room := _room_height()
+	if room > 0.0:
+		cap = minf(cap, room * 0.42)
+	var h := w * _pic_shape.y / maxf(1.0, _pic_shape.x)
+	_pic_box.custom_minimum_size = Vector2(w, roundf(clampf(h, minf(float(UI.s(PICTURE_MIN_PX)), cap), cap)))
+
+
+## The fade shows while there is more text below.
+func _sync_fade() -> void:
+	if _fade == null or _body == null:
+		return
+	var bar := _body.get_v_scroll_bar()
+	_fade.visible = _body.scroll_active and bar.value < bar.max_value - bar.page - 1.0
+
+
 ## The text hugs its content up to the highest it may be (text_max_height); a longer text scrolls.
 func _fit_text() -> void:
 	if _body == null:
@@ -168,6 +266,8 @@ func _fit_text() -> void:
 		_body.fit_content = false
 		_body.scroll_active = true
 		_body.custom_minimum_size.y = cap
+	if _fade != null:
+		_fade.visible = full > cap
 
 
 ## Highest the text of this card may be: TEXT_MAX_PX (pinned: PINNED_TEXT_PX), less when the window is lower than the

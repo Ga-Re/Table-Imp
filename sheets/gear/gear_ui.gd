@@ -107,6 +107,23 @@ static func rich(bb: String, wrapped: bool = true) -> RichTextLabel:
 	return rt
 
 
+## The picture assigned to a compendium entry in the Compendium, as a small thumbnail before a row's name (animated
+## ones play); null when the entry has none. The world of the character's campaign decides (else the global set).
+static func entry_thumb(session: SheetSession, entry_id: String, px: float = 22.0) -> Control:
+	if entry_id.is_empty():
+		return null
+	var wid := Conditions.world_of_campaign(session.campaign_id()) if session != null else ""
+	var pic := CompArt.picture(entry_id, wid if not wid.is_empty() else "-")
+	if pic.is_empty() or not Library.has_item(pic):
+		return null
+	var t := AnimThumb.make(px)
+	t.name = "Picture"
+	t.side = 64
+	t.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	t.show_asset(pic)
+	return t
+
+
 ## BBCode of a name: a link to its compendium entry (info card) when there is one, else the escaped text.
 static func link_bb(label: String, entry_id: String, bold: bool = false) -> String:
 	var t := SheetWidget.esc(label)

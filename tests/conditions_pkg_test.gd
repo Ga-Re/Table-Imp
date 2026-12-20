@@ -99,13 +99,13 @@ func _make_source() -> Dictionary:
 	var tok := str(Library.import_file(out_dir.path_join("mara token.png"), {"category": "token"})["id"])
 	check(not pic.is_empty() and Library.is_animated(anim) and not tok.is_empty(), "source pictures")
 	# global: a rule condition with a picture, an own condition with an animated picture
-	ConditionStore.set_def("", "Prone", {"art": {"asset_id": pic, "placement": "under", "scale": 1.5}, "players": false})
+	ConditionStore.set_def("", "Prone", {"art": {"asset_id": pic, "placement": "under", "scale": 1.5}, "picture": {"asset_id": tok}, "players": false})
 	var burn := ConditionStore.add_custom("", "Burning")
 	ConditionStore.set_def("", burn, {"art": {"asset_id": anim, "opacity": 0.8}, "implies": ["Restrained"]})
 	# a world: an own condition + a changed rule condition
 	var w := str(Wiki.create_world("Frostland")["id"])
 	var frozen := ConditionStore.add_custom(w, "Frozen")
-	ConditionStore.set_def(w, frozen, {"art": {"asset_id": pic, "placement": "badge"}})
+	ConditionStore.set_def(w, frozen, {"art": {"asset_id": pic, "placement": "badge"}, "picture": {"asset_id": anim}})
 	ConditionStore.set_def(w, "Stunned", {"art": {"asset_id": anim, "placement": "over"}})
 	var npc := NpcStore.create("Mara", {"world_id": w})
 	var n := NpcStore.get_npc(str(npc["id"]))
@@ -126,7 +126,7 @@ func _build(src: Dictionary) -> Dictionary:
 	var r := DmcPack.read(p1)
 	var m: Dictionary = r["manifest"]
 	var media: Dictionary = m["media"]
-	eq(media.size(), 2, "two pictures in the package")
+	eq(media.size(), 3, "three pictures in the package (Prone's token and Compendium pictures, Burning's)")
 	var with_blend := media.values().filter(func(i: Dictionary) -> bool: return i.has("blend"))
 	eq(with_blend.size(), 2, "both pictures carry their blend")
 	check(media.keys().any(func(k: String) -> bool: return k.ends_with(".gif")), "the animated picture goes as its original GIF")
@@ -137,6 +137,7 @@ func _build(src: Dictionary) -> Dictionary:
 	var patch: Dictionary = entry.get("data", {}).get("patch", {})
 	check(str(patch.get("art", {}).get("asset_id", "")).begins_with("media/") and str(patch["art"]["placement"]) == "under" and not bool(patch.get("players", true)), "entry: only the changes, picture as a package file: %s" % str(patch))
 	check(not (patch["art"] as Dictionary).has("opacity"), "defaults are not written")
+	check(str(patch.get("picture", {}).get("asset_id", "")).begins_with("media/"), "entry: the Compendium picture as a package file")
 	# a second version (the size changed) for the update test
 	ConditionStore.set_def("", "Prone", {"art": {"scale": 2.0}})
 	var p1b := out_dir.path_join("conds-1.1.timp")
@@ -181,6 +182,7 @@ func _test_import_global(src: Dictionary, paths: Dictionary) -> void:
 	check(Library.has_item(pid) and pid != str(src["pic"]), "Prone's picture was imported with a new id")
 	check(str(prone["art"]["placement"]) == "under" and is_equal_approx(float(prone["art"]["scale"]), 1.5) and not bool(prone["players"]), "Prone's settings")
 	eq(Library.blend_of(pid), ImageBlend.normalized(KEY_BLEND), "the picture's blend came along")
+	check(Library.has_item(Conditions.picture_of("Prone", "-")), "Prone's Compendium picture was imported")
 	var burn := str(src["burn"])
 	check(Conditions.menu_keys("-").has(burn), "the own condition keeps its key")
 	var bd := Conditions.def(burn, "-")
@@ -231,8 +233,9 @@ func _test_world_package(src: Dictionary, paths: Dictionary) -> void:
 	check(not nw.is_empty(), "the world was made")
 	var frozen := str(src["frozen"])
 	var fd := Conditions.def(frozen, nw)
-	check(str(fd["name"]) == "Frozen" and str(fd["art"]["placement"]) == "badge", "the world's own condition: %s" % str(fd))
-	check(Library.has_item(str(fd["art"]["asset_id"])), "its picture id was remapped to this workspace")
+	check(str(fd["name"]) == "Frozen" and Conditions.effect_asset(fd).is_empty(), "the world's own condition, its picture is the symbol at the edge: %s" % str(fd))
+	check(Library.has_item(Conditions.badge_asset(fd)), "its picture id was remapped to this workspace")
+	check(Library.has_item(str(fd["picture"]["asset_id"])) and Library.is_animated(str(fd["picture"]["asset_id"])), "its Compendium picture came along")
 	var sd := Conditions.def("Stunned", nw)
 	check(Library.has_item(str(sd["art"]["asset_id"])) and Library.is_animated(str(sd["art"]["asset_id"])), "the world's change of Stunned: animated picture remapped")
 	check(Conditions.menu_keys(nw).has(frozen), "menus of the world list it")
@@ -358,7 +361,7 @@ class CountingImport extends PkgAreas.Import:
 ## condition of a world, an NPC whose token picture is removed in version 1.1.
 func _build_review(src: Dictionary) -> Dictionary:
 	var lic := {"spdx": "CC0-1.0"}
-	ConditionStore.set_def("", "Deafened", {"art": {"asset_id": str(src["pic"]), "placement": "badge"}})
+	ConditionStore.set_def("", "Deafened", {"art": {"asset_id": str(src["pic"]), "placement": "over"}})
 	var spark := ConditionStore.add_custom("", "Spark")
 	var picks := [["conditions", "-/Deafened"], ["conditions", "-/" + spark]]
 	var u1 := out_dir.path_join("upd-1.0.timp")
@@ -437,7 +440,7 @@ func _test_review_b(paths: Dictionary) -> void:
 	check(not Conditions.menu_keys("-").has(blessed), "review B: … not to the global set")
 	check(not (ConditionStore.global_data()["defs"] as Dictionary).has("Deafened"), "review B: 'keep both' on a rule condition never writes the global one")
 	var fd := Conditions.def("Deafened", frost)
-	check(is_equal_approx(float(fd["art"]["opacity"]), 0.3) and str(fd["art"]["placement"]) == "badge", "review B: … and keeps yours (%s)" % str(fd["art"]))
+	check(is_equal_approx(float(fd["art"]["opacity"]), 0.3) and str(fd["art"]["placement"]) == "over", "review B: … and keeps yours (%s)" % str(fd["art"]))
 	check(int(res["copies"]) == 0 and int(res["kept"]) >= 1 and int(res["failed"]) == 0, "review B: counted as kept (%s)" % str(res))
 	var rule_entry := {}
 	for e: Dictionary in pre2["entries"]:

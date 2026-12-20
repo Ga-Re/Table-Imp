@@ -1,5 +1,5 @@
 extends "res://tests/atlas_land_shot.gd"
-## Visual driver (worlds above campaigns): tree, world page tabs, wizard.
+## Visual driver (world area, December 2026): world view tabs and settings groups, campaign view, wizard.
 ##   C1_OUT=<dir> C1_SIZE=1500x940 tools/shot.sh dashboard <dir>/end.png 5 '{}' res://tests/world_shot.gd
 
 
@@ -41,46 +41,28 @@ func run() -> void:
 	NpcStore.link_note(str(mara["id"]), str(note["id"]))
 	Wiki.set_known(str(a["id"]), str(NpcStore.get_npc(str(mara["id"]))["page_id"]), "known")
 	Atlas.set_status(str(a["id"]), str(city["id"]), "known")
-	App.navigate("campaigns", {"world_id": wid})
-	await get_tree().create_timer(1.0).timeout
+	var done := CampaignOps.create_session(str(a["id"]), "Prolog")
+	done["status"] = "done"
+	done["summary"] = "Die Gruppe kam mit der letzten Fähre nach Grauenfels und hörte von der verlorenen Glocke."
+	Campaigns.save_session(done)
+	WorldContext.set_campaign(str(a["id"]))
+	App.navigate("world", {"world_id": wid})
+	await get_tree().create_timer(1.2).timeout
 	await snap("v1_world")
-	var view := get_tree().root.find_children("*", "CampaignView", true, false)[0] as CampaignView
-	view.detail_panel().show_tab("wiki")
-	await snap("v2_wiki")
-	view.detail_panel().show_tab("maps")
+	var wv := get_tree().root.find_children("*", "WorldView", true, false)[0] as WorldView
+	wv.show_tab("maps")
 	await get_tree().create_timer(0.8).timeout
-	await snap("v2b_maps")
-	view.detail_panel().show_tab("npcs")
-	await get_tree().create_timer(0.8).timeout
-	await snap("v2e_npcs")
-	view.detail_panel().call("_open_map", str(sub["id"]), false)
+	await snap("v2_maps")
+	for g: String in ["general", "time", "content", "share"]:
+		wv.open({"tab": "settings", "group": g})
+		await get_tree().create_timer(0.5).timeout
+		await snap("v3_settings_" + g)
+	App.navigate("campaigns", {})
 	await get_tree().create_timer(1.0).timeout
-	await snap("v2c_map_opened")
-	view.select_world(wid)
-	await get_tree().create_timer(0.3).timeout
-	view.detail_panel().show_tab("settings")
-	await snap("v3_settings")
-	view.select_campaign(str(b["id"]))
-	view.detail_panel().show_tab("settings")
-	await snap("v4_campaign_settings")
-	App.navigate("notes", {"note_id": str(Atlas.get_place(str(a["id"]), str(city["id"]))["page_id"])})
-	await get_tree().create_timer(1.0).timeout
-	await snap("v7_place_page")
-	App.navigate("notes", {"note_id": str(NpcStore.get_npc(str(mara["id"]))["page_id"])})
-	await get_tree().create_timer(1.0).timeout
-	await snap("v8_npc_page")
-	App.navigate("people", {"tab": "npcs", "npc_id": str(mara["id"])})
-	await get_tree().create_timer(1.0).timeout
-	await snap("v9_npc_panel")
-	App.navigate("campaigns", {"world_id": wid})
+	await snap("v4_campaign")
+	App.navigate("world", {"tab": "overview"})
 	await get_tree().create_timer(0.6).timeout
-	view.new_campaign(wid)
+	WorldOps.new_campaign(wv, wid)
 	await get_tree().create_timer(0.6).timeout
 	var dlgs := get_tree().root.find_children("*", "AcceptDialog", true, false)
 	await snap("v5_wizard", (dlgs.back() as Window) if not dlgs.is_empty() else null)
-	if not dlgs.is_empty():
-		var wz := (dlgs.back() as Node).find_children("*", "CampaignWizard", true, false)
-		if not wz.is_empty():
-			(wz[0] as CampaignWizard).find_children("*", "LineEdit", true, false)[0].set("text", "Dritte Gruppe")
-			(wz[0] as CampaignWizard).go(1)
-			await snap("v6_wizard_time", dlgs.back() as Window)

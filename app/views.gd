@@ -9,7 +9,10 @@ extends RefCounted
 ##   * use `visibility_changed` / `is_visible_in_tree()` to pause work while hidden.
 ##
 ## Navigation args by view:
-##   campaigns   {campaign_id, session_id, scene_id}
+##   world       {world_id} | {tab = "overview"|"maps"|"settings", group = "general"|"time"|"content"|"share"}
+##               (the current world, WorldContext; a world_id makes that world current)
+##   campaigns   {campaign_id, session_id, scene_id} (shows the current campaign only; a campaign_id makes it current)
+##               | {world_id} → forwarded to "world"
 ##   play        {scene_id} | {tab = "tv"} (settings link: player display / calibration)
 ##   map_editor  {map_id}  (library item id of kind "map")  |  {new = true}  |  {map_id, align = true}
 ##               | {scene_id}  → redirected to scene_editor (the map editor edits map files only)
@@ -32,8 +35,9 @@ extends RefCounted
 
 ## "title" is the English source string; display it with I18n.t(def["title"]).
 const LIST: Array[Dictionary] = [
-	{"id": "dashboard", "title": "Dashboard", "icon": "layout-dashboard", "script": "res://app/views/dashboard_view.gd", "group": 0},
-	{"id": "campaigns", "title": "Campaigns", "icon": "scroll", "script": "res://campaign/campaign_view.gd", "group": 0},
+	{"id": "dashboard", "title": "Start##view", "icon": "house", "script": "res://app/views/dashboard_view.gd", "group": 0},
+	{"id": "world", "title": "World##view", "icon": "globe", "script": "res://world/world_view.gd", "group": 0},
+	{"id": "campaigns", "title": "Campaign##view", "icon": "scroll", "script": "res://campaign/campaign_view.gd", "group": 0},
 	{"id": "play", "title": "Play", "icon": "circle-play", "script": "res://play/play_view.gd", "group": 0},
 	{"id": "map_editor", "title": "Map editor", "icon": "map", "script": "res://editor/map_editor_view.gd", "group": 1},
 	{"id": "asset_editor", "title": "Asset editor", "icon": "component", "script": "res://asset_editor/asset_editor_view.gd", "group": 1},

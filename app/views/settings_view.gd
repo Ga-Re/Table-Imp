@@ -14,9 +14,8 @@ const DEVELOPER_MODE := "developer_mode"
 ## Tabs shown only in developer mode.
 const DEV_TABS := ["accounts"]
 ## Appearance: height of the design list, width of the preview, smallest width of the two cards below (logical px).
-const LIST_H := 200.0
+const LIST_H := 168.0
 const PREVIEW_W := 330.0
-const SIDE_CARD_W := 400.0
 
 var _ws_label: Label
 var _ff_label: Label
@@ -30,6 +29,13 @@ var _picked_look := ""
 var _big: TextureRect
 var _big_name: Label
 var _apply_btn: Button
+var _undo_btn: Button
+var _pending_note: Label
+var _look_opts: VBoxContainer           # colour, ornament and icons of the picked design
+var _pend_accent := ""                   # picked but not in use yet: accent of the picked design ("" = its own colours)
+var _pend_orn := "full"
+var _pend_icons := ""
+var _want_preview := ""                  # key of the preview asked for last
 var _tiles: Dictionary = {}              # look id -> PanelContainer (a row of the design list)
 var _own_btn: Button
 var _packages_link: Control              # Content: the link to "My packages" (developer mode)
@@ -179,8 +185,9 @@ func _general(body: VBoxContainer) -> void:
 # ---------------------------------------------------------------- appearance
 
 func _appearance(body: VBoxContainer) -> void:
-	_intro(body, "palette", tr("A design changes colours, frames, buttons and ornaments of the whole app and of handouts on the player display. Click a design to see it here; “Use this design” switches the app."))
-	# left: the designs as a compact list (small picture, name, a check at the one in use) and the buttons below it
+	_intro(body, "palette", tr("A design changes colours, frames, buttons and ornaments of the whole app and of handouts on the player display. Choose design, colour, ornament and icons – the preview shows them at once, “Apply” switches the app."))
+	# left: the designs as a compact list (small picture, name, a check at the one in use), below it colour, ornament and
+	# icons of the picked design
 	var list := UI.vbox([], 2)
 	for c: Array in AppLooks.choices():
 		list.add_child(_tile(str(c[1]), str(c[0])))
@@ -191,10 +198,12 @@ func _appearance(body: VBoxContainer) -> void:
 	_own_btn = UI.button(tr("Own designs"), "folder-open", Callable(), "", tr("Make, change, add and pass on designs"))
 	_own_btn.pressed.connect(_design_menu)
 	_own_btn.visible = developer_mode()
-	var left := UI.vbox([UI.panel(UI.margin(list_scroll, 4), "Inset"), UI.flow([more_btn, _own_btn], 8)], 8)
+	_look_opts = UI.vbox([], 8)
+	_look_opts.name = "LookOptions"
+	var left := UI.vbox([UI.panel(UI.margin(list_scroll, 4), "Inset"), UI.flow([more_btn, _own_btn], 8), UI.sep(), _look_opts], 8)
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left.custom_minimum_size.x = UI.s(220)
-	# right: the picked design small, its name and "Use this design"
+	# right: the picked design with the choices on the left, its name, and the one button that puts all of it to use
 	_big = TextureRect.new()
 	_big.custom_minimum_size = UI.sv(PREVIEW_W, PREVIEW_W * DesignPreview.H / DesignPreview.W)
 	_big.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -204,62 +213,128 @@ func _appearance(body: VBoxContainer) -> void:
 	_big_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_big_name.clip_text = true
 	_big_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_apply_btn = UI.primary(tr("Use this design"), "check", func() -> void:
-		if not _picked_look.is_empty() and _picked_look != AppLooks.current:
-			LookChoice.choose_look(self, _picked_look))
-	var right := UI.vbox([UI.panel(_big, "Inset"), UI.hbox([_big_name, _apply_btn], 8)], 8)
+	_apply_btn = UI.primary(tr("Apply##look"), "check", _apply_look)
+	_undo_btn = UI.button(tr("Discard##look"), "undo-2", func() -> void: _pick(AppLooks.current), "Flat", tr("Back to what is in use"))
+	_pending_note = UI.muted("", true)
+	_pending_note.custom_minimum_size.x = UI.s(PREVIEW_W)
+	var right := UI.vbox([UI.panel(_big, "Inset"), UI.hbox([_big_name, _undo_btn, _apply_btn], 8), _pending_note], 8)
 	right.size_flags_horizontal = Control.SIZE_SHRINK_END
-	body.add_child(UI.card(I18n.t("Design##look"), UI.hbox([left, right], 16), [], "palette"))
-	# below: colour and ornament next to the icons (one under the other when the window is too narrow)
-	var look_rows := UI.vbox([], 8)
-	if AppLooks.tintable:
-		look_rows.add_child(UI.form_row(tr("Accent colour"), _accent_row(), 120))
-		look_rows.add_child(UI.muted(tr("The accent colour of buttons, highlights and the graph. It belongs to the design in use."), true))
-	var orn_opt := UI.option(AppDesign.LEVELS.map(func(l: Array) -> Array: return [tr(str(l[0])), l[1]]), AppDesign.level, func(v: Variant) -> void: AppLooks.choose_ornament(str(v)))
-	orn_opt.disabled = AppDesign.parts.is_empty()
-	orn_opt.tooltip_text = tr("The map editor and Play never use more than “Subtle”, so that the map keeps its room")
-	look_rows.add_child(UI.form_row(tr("Ornament"), orn_opt, 120))
-	look_rows.add_child(UI.muted(tr("How much of the frames and ornaments is drawn. Also changes handouts and waiting screens on the player display."), true))
-	for t: Array in AppLooks.troubles():
-		var l := UI.muted("%s: %s" % [t[0], t[1]], true)
-		l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-		l.add_theme_color_override("font_color", AppTheme.WARNING)
-		look_rows.add_child(l)
-	var colour := UI.card(tr("Colour and ornament"), look_rows, [], "sparkles")
-	var icons := _icons_card()
-	for c: Control in [colour, icons]:
-		c.custom_minimum_size.x = UI.s(SIDE_CARD_W)
-		c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	body.add_child(UI.flow([colour, icons], 18))
+	right.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	body.add_child(UI.card(tr("Appearance##settings"), UI.hbox([left, right], 16), [], "palette"))
+	body.add_child(_start_card())
 	_design_stamp = DesignFolder.stamp(AppLooks.current)
 	_pick(AppLooks.current)
 
 
-## Icons: as the design draws them, the built-in ones, or an icon set; a row of samples in the current style.
-func _icons_card() -> Control:
-	var own := I18n.t("As the design (its own icons)") if IconPacks.design_has_icons() else I18n.t("As the design")
+## Colour, ornament and icons of the picked design (below the design list). Nothing here changes the app: the choices
+## go into the preview, “Apply” puts them to use.
+func _fill_look_options() -> void:
+	UI.clear(_look_opts)
+	var w := 120
+	if LookChoice.tintable(_picked_look):
+		_look_opts.add_child(UI.form_row(tr("Accent colour"), _accent_row(), w))
+	else:
+		var fixed := UI.muted(tr("This design has its own fixed colours."))
+		fixed.clip_text = true
+		fixed.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_look_opts.add_child(UI.form_row(tr("Accent colour"), fixed, w))
+	var orn_opt := UI.option(AppDesign.LEVELS.map(func(l: Array) -> Array: return [tr(str(l[0])), l[1]]), _pend_orn, func(v: Variant) -> void:
+		_pend_orn = str(v)
+		_show_pending())
+	orn_opt.name = "Ornament"
+	orn_opt.tooltip_text = tr("The map editor and Play never use more than “Subtle”, so that the map keeps its room")
+	orn_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_look_opts.add_child(UI.form_row(tr("Ornament"), orn_opt, w))
+	var own := I18n.t("As the design (its own icons)") if LookChoice.has_icons(_picked_look) else I18n.t("As the design")
 	var items: Array = [[own, ""], [tr("Built-in icons"), IconPacks.PLAIN]]
 	for p: Dictionary in IconPacks.installed():
 		items.append([str(p["name"]), str(p["id"])])
-	var opt: OptionButton
-	opt = UI.option(items, IconPacks.chosen(), func(v: Variant) -> void:
-		if str(v) != IconPacks.chosen():
-			LookChoice.choose_icons(self, str(v), func() -> void:
-				if is_instance_valid(opt):
-					UI.option_select(opt, IconPacks.chosen())))
-	opt.clip_text = true
-	var samples := UI.flow([], 12)
-	for n: String in ["house", "map", "users", "scroll-text", "dices", "swords", "sparkles", "settings", "search", "trash-2", "music", "book-open"]:
-		if UI.has_icon(n):
-			samples.add_child(UI.icon_rect(n, 20, AppTheme.TEXT))
+	var icon_opt := UI.option(items, _pend_icons, func(v: Variant) -> void:
+		_pend_icons = str(v)
+		_show_pending())
+	icon_opt.name = "Icons"
+	icon_opt.clip_text = true
+	icon_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var more := UI.button(tr("More icon sets …"), "download", func() -> void: PackDialog.open(self, "icons", _refresh_appearance))
-	return UI.card(tr("Icons"), UI.vbox([
-		UI.form_row(tr("Icons"), UI.flow([opt, more], 8), 120),
-		UI.panel(UI.margin(samples, 8), "Inset"),
-		UI.muted(tr("An icon set changes the icons of the whole app. If the design brings its own icons and you choose an icon set, the app asks which one wins."), true),
-	], 8), [], "shapes")
+	_look_opts.add_child(UI.form_row(tr("Icons"), UI.hbox([icon_opt, more], 8), w))
+	_look_opts.add_child(UI.muted(tr("The accent colour belongs to the design. Ornament: how much of the frames is drawn, also on handouts and waiting screens of the player display. An icon set changes the icons of the whole app."), true))
+	if _picked_look == AppLooks.current:
+		for t: Array in AppLooks.troubles():
+			var l := UI.muted("%s: %s" % [t[0], t[1]], true)
+			l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+			l.add_theme_color_override("font_color", AppTheme.WARNING)
+			_look_opts.add_child(l)
 
 
+## The accent colour saved for a design ("" = the design's own colours).
+func _saved_accent(look: String) -> String:
+	var all: Variant = App.settings.get("accents", {})
+	var v := str((all as Dictionary).get(look, "")) if all is Dictionary else ""
+	return v if Color.html_is_valid(v) and LookChoice.tintable(look) else ""
+
+
+## Is something picked that is not in use yet?
+func _has_pending() -> bool:
+	return _picked_look != AppLooks.current or _pend_accent != _saved_accent(_picked_look) \
+		or _pend_orn != AppDesign.level or _pend_icons != IconPacks.chosen()
+
+
+## The preview and the buttons follow the choices.
+func _show_pending() -> void:
+	var pending := _has_pending()
+	_apply_btn.disabled = not pending
+	_apply_btn.text = tr("Apply##look") if pending else tr("In use")
+	_undo_btn.visible = pending
+	_pending_note.text = tr("Preview only – “Apply” puts it to use.") if pending else ""
+	_pending_note.visible = pending
+	if not is_inside_tree():
+		return
+	var look := _picked_look
+	var opts := {"accent": _pend_accent, "ornament": _pend_orn, "icons": _pend_icons}
+	var want := DesignPreview.key_of(look, opts)
+	_want_preview = want
+	DesignPreview.request(self, look, func(t: Texture2D) -> void:
+		if is_instance_valid(_big) and _want_preview == want:
+			_big.texture = t, opts)
+
+
+## “Apply”: design, colour, ornament and icons go into use together.
+func _apply_look() -> void:
+	if _picked_look.is_empty() or not _has_pending():
+		return
+	LookChoice.choose_all(self, _picked_look, _pend_accent if LookChoice.tintable(_picked_look) else null, _pend_orn, _pend_icons)
+
+
+## The start screen (app/views/dashboard_view.gd): shown at every start, moving background, and what it shows behind a
+## campaign without a world map.
+func _start_card() -> Control:
+	var pic_name := UI.muted("", true)
+	var show_pic := func() -> void:
+		var it := Library.get_item(str(App.get_setting("start_image", "")))
+		pic_name.text = str(it.get("name", "")) if not it.is_empty() else tr("No picture chosen yet")
+	show_pic.call()
+	var pick := UI.button(tr("Choose picture …"), "image", func() -> void:
+		AssetPicker.pick(self, {"kind": "image"}, func(item: Dictionary) -> void:
+			App.set_setting("start_image", str(item["id"]))
+			show_pic.call(), tr("Picture for the start screen")))
+	var pic_row := UI.hbox([pick, pic_name], 10)
+	pic_row.visible = str(App.get_setting("start_fallback", "cover")) == "image"
+	var fallback := UI.option([[tr("Cover picture of the campaign, blurred"), "cover"], [tr("Background of the design"), "design"],
+		[tr("Own picture, blurred"), "image"]], str(App.get_setting("start_fallback", "cover")), func(v: Variant) -> void:
+			App.set_setting("start_fallback", str(v))
+			pic_row.visible = str(v) == "image")
+	return UI.card(tr("Start screen"), UI.vbox([
+		UI.check(tr("Show the start screen at every start of the app"), bool(App.get_setting("start_screen", true)),
+			func(on: bool) -> void: App.set_setting("start_screen", on)),
+		UI.check(tr("Moving background (the view wanders over the world map)"), bool(App.get_setting("start_motion", true)),
+			func(on: bool) -> void: App.set_setting("start_motion", on)),
+		UI.form_row(tr("Without a world map"), fallback, 200),
+		pic_row,
+		UI.muted(tr("Behind a campaign the start screen shows its world map and wanders from place to place over it. A campaign whose world has no world map with a picture shows what you choose here."), true),
+	], 10), [], "house")
+
+
+## Icons: as the design draws them, the built-in ones, or an icon set; a row of samples in the current style.
 ## One row of the design list: a small picture, the name and a check at the design in use. Click = show it on the right.
 func _tile(look: String, name: String) -> Control:
 	var pic := TextureRect.new()
@@ -288,9 +363,12 @@ func _tile(look: String, name: String) -> Control:
 	return p
 
 
-## Show a design in the preview (without switching to it).
+## Show a design in the preview (without switching to it). Colour, ornament and icons start as they are saved.
 func _pick(look: String) -> void:
 	_picked_look = look
+	_pend_accent = _saved_accent(look)
+	_pend_orn = AppDesign.level
+	_pend_icons = IconPacks.chosen()
 	for id: String in _tiles:
 		var on := id == look
 		(_tiles[id] as PanelContainer).add_theme_stylebox_override("panel", AppTheme.frame(AppTheme.SURFACE3 if on else Color(AppTheme.SURFACE3, 0.0), 6,
@@ -301,12 +379,8 @@ func _pick(look: String) -> void:
 			name = str(c[0])
 	_big_name.text = name
 	_big_name.tooltip_text = name
-	_apply_btn.disabled = look == AppLooks.current
-	_apply_btn.text = tr("In use") if look == AppLooks.current else tr("Use this design")
-	if is_inside_tree():
-		DesignPreview.request(self, look, func(t: Texture2D) -> void:
-			if is_instance_valid(_big) and _picked_look == look:
-				_big.texture = t)
+	_fill_look_options()
+	_show_pending()
 
 
 ## Design or icon packages were installed or removed: the Appearance tab is built again.
@@ -329,7 +403,7 @@ func _load_previews() -> void:
 		DesignPreview.request(self, look, func(t: Texture2D) -> void:
 			if is_instance_valid(pic):
 				pic.texture = t)
-	_pick(_picked_look)
+	_show_pending()
 
 # ---------------------------------------------------------------- table (player display)
 
@@ -599,13 +673,15 @@ func _developer_card() -> Control:
 
 ## Round colour buttons: the offered accents and one of the user's own.
 func _accent_row() -> Control:
-	var now := AppLooks.accent_of(AppLooks.current)
+	var look := _picked_look
 	var row := UI.flow([], 8)
+	row.name = "Accent"
 	var listed := false
+	var dots: Array[Button] = []
 	for a: Array in AppLooks.ACCENTS:
 		var hex := str(a[1])
-		listed = listed or hex == now
-		var own := str((AppLooks._builtin_doc(AppLooks._builtin("standard"))["colors"] as Dictionary)["accent"]) if hex.is_empty() and AppLooks.current == "standard" else ""
+		listed = listed or hex == _pend_accent
+		var own := str(((LookChoice.doc_of(look).get("colors", {}) as Dictionary)).get("accent", "")) if hex.is_empty() else ""
 		var b := Button.new()
 		b.theme_type_variation = "Flat"
 		b.focus_mode = Control.FOCUS_NONE
@@ -613,26 +689,34 @@ func _accent_row() -> Control:
 		b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		b.tooltip_text = I18n.t(str(a[0]))
 		b.set_meta("accent", hex)
-		var col := Color.html(hex) if not hex.is_empty() else (Color.html(own) if not own.is_empty() else AppTheme.MUTED)
-		var on := hex == now
+		var col := Color.html(hex) if not hex.is_empty() else (Color.html(own) if Color.html_is_valid(own) else AppTheme.MUTED)
 		b.draw.connect(func() -> void:
 			var c := b.size * 0.5
-			if on:
+			if hex == _pend_accent:
 				b.draw_circle(c, UI.s(14), AppTheme.TEXT, false, UI.s(2), true)
 			b.draw_circle(c, UI.s(10), col, true, -1.0, true))
-		b.pressed.connect(func() -> void: AppLooks.choose_accent(hex))
+		dots.append(b)
 		row.add_child(b)
-	var pick := UI.color_button(now if not now.is_empty() else "#c6d3db")
+	var pick := UI.color_button(_pend_accent if not _pend_accent.is_empty() else "#c6d3db")
 	pick.tooltip_text = tr("Any other colour")
 	pick.custom_minimum_size = UI.sv(56, 30)
-	# only when the picker closes: the window is built anew for the new colour
+	var own_note := UI.muted(tr("own colour"))
+	own_note.visible = not listed
+	var chosen := func(hex: String) -> void:
+		_pend_accent = hex
+		own_note.visible = not AppLooks.ACCENTS.any(func(a: Array) -> bool: return str(a[1]) == hex)
+		for d: Button in dots:
+			d.queue_redraw()
+		_show_pending()
+	for d: Button in dots:
+		d.pressed.connect(chosen.bind(str(d.get_meta("accent"))))
+	# only when the picker closes: one preview for the colour that was settled on
 	pick.popup_closed.connect(func() -> void:
 		var hex := "#" + pick.color.to_html(false)
-		if hex != (now if not now.is_empty() else "#c6d3db"):
-			AppLooks.choose_accent(hex))
+		if hex != (_pend_accent if not _pend_accent.is_empty() else "#c6d3db"):
+			chosen.call(hex))
 	row.add_child(pick)
-	if not listed:
-		row.add_child(UI.muted(tr("own colour")))
+	row.add_child(own_note)
 	return row
 
 

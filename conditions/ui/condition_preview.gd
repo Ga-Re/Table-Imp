@@ -1,14 +1,18 @@
 class_name ConditionPreview
-extends VBoxContainer
-## Live preview of one condition on a sample token (token art B2): a light and a dark square, each with a token and the
-## condition's picture as it is placed on the map – "under" (an aura behind the token), "over" (on top of it) or "badge"
-## (a small symbol at the token's lower-right edge) – at its size and opacity. A condition without a picture shows the
-## short-label pill the GM sees today.
+extends BoxContainer
+## Live preview of one condition on a sample token: a map square with a token and everything the condition puts on it,
+## as the map draws it – the effect ("under": an aura behind the token, "over": on top of it) and the symbol at the
+## token's lower-right edge, each at its own size and opacity. A condition with neither shows the short-label pill the
+## GM sees. Two switches below the square: a light or a dark ground, and the GM's or the players' view (players see no
+## pill, and nothing at all of a condition that is for the GM only).
 ##
 ##   var p := ConditionPreview.new()
 ##   p.show_def(Conditions.def(key, world))        # or any def-shaped dictionary (the panel passes unsaved edits)
+##   p.dark = true / p.as_players = true           # the switches
+##   p.compact = true                              # a smaller square with the switches right of it (little height)
 
-const SQUARE_PX := 120.0
+const SQUARE_PX := 200.0
+const COMPACT_PX := 132.0
 ## Token diameter / square side.
 const TOKEN := 0.5
 ## Badge side / token diameter at size 100 % – the map's value (MapToken.BADGE_FRAC), so the preview matches the map.
@@ -16,9 +20,32 @@ const BADGE := MapToken.BADGE_FRAC
 const LIGHT := Color("#d9d2c0")
 const DARK := Color("#24262c")
 
+## The square (an array: callers and tests read squares[0]).
 var squares: Array[Square] = []
 var _hint: Label
 var def: Dictionary = {}
+var dark := false:
+	set(v):
+		dark = v
+		if not squares.is_empty():
+			squares[0].bg = DARK if v else LIGHT
+			squares[0].queue_redraw()
+		_sync_switches()
+var as_players := false:
+	set(v):
+		as_players = v
+		_sync_switches()
+		if not def.is_empty():
+			show_def(def)
+var compact := false:
+	set(v):
+		compact = v
+		vertical = not v
+		var px := COMPACT_PX if v else SQUARE_PX
+		if not squares.is_empty():
+			squares[0].custom_minimum_size = UI.sv(px, px)
+var _ground: Control
+var _view: Control
 
 
 ## One square: background, aura (under), token, effect (over), badge, pill.
@@ -29,8 +56,8 @@ class Square extends Control:
 	var badge: AnimThumb
 	var token: Control
 	var pill: Label
-	var _place := "over"
 	var _scale := 1.0
+	var _badge_scale := 1.0
 
 	func _init(p_bg: Color) -> void:
 		bg = p_bg
@@ -60,16 +87,22 @@ class Square extends Control:
 		add_child(pill)
 		resized.connect(_layout)
 
-	func set_art(asset_id: String, place: String, scale_v: float, opacity: float, short: String) -> void:
-		_place = place
-		_scale = scale_v
-		var tint := Color(1, 1, 1, clampf(opacity, 0.0, 1.0))
-		for t: AnimThumb in [under, over, badge]:
-			var mine := not asset_id.is_empty() and ((t == under and place == "under") or (t == over and place == "over") or (t == badge and place == "badge"))
+	## effect / symbol: {asset_id, placement ("over" | "under", effect only), scale, opacity}; asset_id "" = none.
+	func set_layers(effect: Dictionary, symbol: Dictionary, short: String, with_pill: bool) -> void:
+		var eid := str(effect.get("asset_id", ""))
+		var bid := str(symbol.get("asset_id", ""))
+		var place := str(effect.get("placement", "over"))
+		_scale = float(effect.get("scale", 1.0))
+		_badge_scale = float(symbol.get("scale", 1.0))
+		for t: AnimThumb in [under, over]:
+			var mine := not eid.is_empty() and (place == "under") == (t == under)
 			t.visible = mine
-			t.tint = tint
-			t.show_asset(asset_id if mine else "")
-		pill.visible = asset_id.is_empty()
+			t.tint = Color(1, 1, 1, clampf(float(effect.get("opacity", 1.0)), 0.0, 1.0))
+			t.show_asset(eid if mine else "")
+		badge.visible = not bid.is_empty()
+		badge.tint = Color(1, 1, 1, clampf(float(symbol.get("opacity", 1.0)), 0.0, 1.0))
+		badge.show_asset(bid)
+		pill.visible = with_pill and eid.is_empty() and bid.is_empty()
 		pill.text = short
 		_layout()
 
@@ -86,7 +119,7 @@ class Square extends Control:
 			t.position = c - Vector2(art, art) * 0.5
 			t.size = Vector2(art, art)
 		# the map's own badge rect (MapToken.badge_rect), so size and place cannot drift apart
-		var br := MapToken.badge_rect(tok, _scale)
+		var br := MapToken.badge_rect(tok, _badge_scale)
 		badge.position = c + br.position
 		badge.size = br.size
 		var ps := pill.get_combined_minimum_size()
@@ -124,51 +157,79 @@ class Square extends Control:
 
 
 func _init() -> void:
-	add_theme_constant_override("separation", UI.s(6))
-	var row := UI.hbox([], 10)
-	for bg: Color in [LIGHT, DARK]:
-		var sq := Square.new(bg)
-		sq.name = "Light" if bg == LIGHT else "Dark"
-		squares.append(sq)
-		row.add_child(sq)
-	add_child(row)
+	vertical = true
+	add_theme_constant_override("separation", UI.s(10))
+	var sq := Square.new(LIGHT)
+	sq.name = "Square"
+	sq.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	sq.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	squares.append(sq)
+	add_child(sq)
+	_ground = ConditionsPanel._segmented([["Light##ground", false], ["Dark##ground", true]], dark, func(v: Variant) -> void: dark = bool(v))
+	_ground.name = "Ground"
+	_ground.tooltip_text = I18n.t("The ground under the token: a light or a dark map")
+	_view = ConditionsPanel._segmented([["GM##view", false], ["Players##view", true]], as_players, func(v: Variant) -> void: as_players = bool(v))
+	_view.name = "View"
+	_view.tooltip_text = I18n.t("What the GM sees, or what the players see on the TV")
 	_hint = UI.muted("", true)
 	_hint.name = "Hint"
-	_hint.custom_minimum_size.x = UI.s(SQUARE_PX * 2.0)
-	add_child(_hint)
+	var side := UI.vbox([_ground, _view, _hint], 6)
+	side.custom_minimum_size.x = UI.s(SQUARE_PX)
+	side.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	add_child(side)
+
+
+func _sync_switches() -> void:
+	for pair: Array in [[_ground, dark], [_view, as_players]]:
+		if pair[0] == null:
+			continue
+		var buttons: Dictionary = (pair[0] as Control).get_meta("buttons", {})
+		for v: Variant in buttons:
+			(buttons[v] as Button).set_pressed_no_signal(bool(v) == bool(pair[1]))
+
+
+static func _layer(set_: Variant, asset_id: String) -> Dictionary:
+	var l: Dictionary = set_ if set_ is Dictionary else {}
+	return {"asset_id": asset_id if not asset_id.is_empty() and Library.has_item(asset_id) else "",
+		"placement": "under" if str(l.get("placement", "over")) == "under" else "over",
+		"scale": clampf(float(l.get("scale", 1.0)), Conditions.SCALE_MIN, Conditions.SCALE_MAX),
+		"opacity": clampf(float(l.get("opacity", 1.0)), 0.0, 1.0)}
 
 
 ## Show the condition `d` (a Conditions.def()-shaped dictionary).
 func show_def(d: Dictionary) -> void:
 	def = d.duplicate(true)
-	var art: Dictionary = d.get("art", {}) if d.get("art") is Dictionary else {}
-	var aid := str(art.get("asset_id", ""))
-	if not aid.is_empty() and not Library.has_item(aid):
-		aid = ""
-	var place := str(art.get("placement", "over"))
-	if not Conditions.PLACEMENTS.has(place):
-		place = "over"
-	var sc := clampf(float(art.get("scale", 1.0)), Conditions.SCALE_MIN, Conditions.SCALE_MAX)
-	var op := clampf(float(art.get("opacity", 1.0)), 0.0, 1.0)
+	var effect := _layer(d.get("art"), Conditions.effect_asset(d))
+	var symbol := _layer(d.get("badge"), Conditions.badge_asset(d))
 	var key := str(d.get("key", ""))
 	var short := Conditions.short(key) if not key.is_empty() else "?"
 	if not bool(d.get("builtin", true)):
 		var n := str(d.get("name", "")).strip_edges()
 		short = n.left(3).to_upper() if not n.is_empty() else short
-	for sq: Square in squares:
-		sq.set_art(aid, place, sc, op, short)
-	if aid.is_empty():
-		_hint.text = I18n.t("Without a picture the token shows this short label, for the GM only.")
-	elif bool(d.get("players", true)):
+	var players := bool(d.get("players", true))
+	var none := str(effect["asset_id"]).is_empty() and str(symbol["asset_id"]).is_empty()
+	if as_players and not players:
+		effect["asset_id"] = ""
+		symbol["asset_id"] = ""
+	squares[0].set_layers(effect, symbol, short, not as_players)
+	if none:
+		_hint.text = I18n.t("Players see nothing of this condition on the token.") if as_players else I18n.t("Without a picture the token shows this short label, for the GM only.")
+	elif players:
 		_hint.text = I18n.t("Players see the picture on the TV.")
 	else:
 		_hint.text = I18n.t("Only the GM sees the picture.")
 
 
-## The picture shown (asset id; "" = the pill).
+## The first picture shown (asset id; "" = none: the pill, or nothing).
 func shown_asset() -> String:
-	for sq: Square in squares:
-		for t: AnimThumb in [sq.under, sq.over, sq.badge]:
-			if t.visible and not t.asset.is_empty():
-				return t.asset
-	return ""
+	var all := shown_assets()
+	return str(all[0]) if not all.is_empty() else ""
+
+
+## Every picture shown: the effect, then the symbol.
+func shown_assets() -> Array:
+	var out: Array = []
+	for t: AnimThumb in [squares[0].under, squares[0].over, squares[0].badge]:
+		if t.visible and not t.asset.is_empty():
+			out.append(t.asset)
+	return out

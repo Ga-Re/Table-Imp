@@ -471,7 +471,7 @@ func _test_view() -> void:
 	var runs: int = pv.get("compact_runs")
 	await frames(20)
 	check(int(pv.get("compact_runs")) == runs, "top bar compaction settles")
-	check(pv.get("_tv_more") != null, "everything about the player display sits behind its own menu")
+	check(pv.get("_tv_open") != null, "everything about the player display sits behind its own menu")
 	# weather offer bar
 	Play.sky.current_offer = {"label": "Rain", "items": [{"id": "x", "name": "Rain loop"}], "stale": []}
 	Play.sky.offer.emit(Play.sky.current_offer)

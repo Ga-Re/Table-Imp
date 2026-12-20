@@ -153,4 +153,9 @@ const DATA := {
 	# ---- token art B2: condition sets
 	"Own conditions and condition pictures go to every world, or only to one world.": "Eigene Zustände und Zustandsbilder gelten für alle Welten oder nur für eine Welt.",
 	"Global": "Global",
+	# pictures of compendium entries (area "comp_art")
+	"Compendium pictures": "Kompendium-Bilder",
+	"every entry of the name": "alle Einträge des Namens",
+	"one entry": "ein Eintrag",
+	"Pictures of compendium entries go to every world, or only to one world.": "Bilder von Kompendium-Einträgen gelten für alle Welten oder nur für eine Welt.",
 }

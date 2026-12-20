@@ -81,7 +81,10 @@ var tv := {
 	"rotation": 0, "smooth": true, "ping_pan": false,
 	"show_initiative": false, "show_banner": false,
 	"blackout": false, "blackout_text": "", "freeze": false, "ready": false,
+	"ready_image": "",      # Library picture behind the pause screen's titles ("" = the design's backdrop); saved globally
 }
+## The players' pairing codes are shown on the player display (set_qr_screen; never saved, off when the display closes).
+var tv_qr := false
 var fx: Dictionary = PlayFx.default_state()
 ## Line of sight on: walls block the party's vision. Off: the party sees through walls.
 var los := true
@@ -194,9 +197,10 @@ func _ready() -> void:
 	_reload_timer = _timer(RELOAD_DEBOUNCE, _try_live_reload)   # playgap: editor saves come in bursts (autosave)
 	var saved: Variant = App.get_setting("play_tv", {})
 	if saved is Dictionary:
-		for key in ["rotation", "smooth", "ping_pan", "show_initiative", "show_banner"]:
+		for key in ["rotation", "smooth", "ping_pan", "show_initiative", "show_banner", "ready_image"]:
 			if (saved as Dictionary).has(key):
 				tv[key] = saved[key]
+		tv["ready_image"] = str(tv["ready_image"])
 		tv["rotation"] = posmod(Store.i(tv["rotation"]), 360) / 90 * 90
 	check_walls = bool(App.get_setting("play_check_walls", false))
 	initiative.changed.connect(_on_initiative_changed)
@@ -2578,6 +2582,7 @@ func _open_window(preview_size: Vector2i) -> void:
 	sky.push_window()   # playint: calendar weather of an outdoor level
 	w.set_frozen(false)
 	tv["freeze"] = false
+	tv_qr = false
 	if not _tv_holds.is_empty():
 		# fitplay (wave 11, M7): a tool holds the TV (an alignment runs): freeze it once its first picture is drawn
 		if App.is_headless():
@@ -2603,6 +2608,7 @@ func close_player_window() -> void:
 		calibration_screen_changed.emit.call_deferred(false)   # remotegap-fix
 	_calibrating = false
 	tv["freeze"] = false
+	tv_qr = false
 	w.detach()
 	w.hide()
 	w.queue_free()
@@ -2815,7 +2821,8 @@ func set_tv_option(key: String, on: bool) -> void:
 
 
 func _save_tv_settings() -> void:
-	App.set_setting("play_tv", {"rotation": tv["rotation"], "smooth": tv["smooth"], "ping_pan": tv["ping_pan"], "show_initiative": tv["show_initiative"], "show_banner": tv["show_banner"]})
+	App.set_setting("play_tv", {"rotation": tv["rotation"], "smooth": tv["smooth"], "ping_pan": tv["ping_pan"], "show_initiative": tv["show_initiative"], "show_banner": tv["show_banner"],
+		"ready_image": tv["ready_image"]})
 
 
 func set_blackout(on: bool, text: String = "") -> void:
@@ -2872,6 +2879,37 @@ func set_ready_screen(on: bool) -> void:
 	tv_changed.emit()
 
 
+## The picture behind the pause screen's titles (a Library picture; "" = the design's backdrop). Saved for every session.
+func set_ready_image(asset_id: String) -> void:
+	if str(tv["ready_image"]) == asset_id:
+		return
+	tv["ready_image"] = asset_id
+	_save_tv_settings()
+	_push_overlays()
+	tv_changed.emit()
+
+
+## Show the players' pairing codes on the player display (the party code and one per character of the running
+## campaign – never the GM's). Only while the remote runs; off again when the display closes.
+func set_qr_screen(on: bool) -> void:
+	tv_qr = on and window != null and not player_codes().is_empty()
+	_push_overlays()
+	tv_changed.emit()
+
+
+## The codes the players may scan: [{label, link}] – the party code first, then the characters of the running campaign.
+## [] while the remote is off.
+func player_codes() -> Array:
+	var out: Array = []
+	var remote := get_node_or_null("/root/Remote")
+	if remote == null or not bool(remote.call("is_running")):
+		return out
+	out.append({"label": tr("Party"), "link": str(remote.call("party_link")), "party": true})
+	for ch: Dictionary in RemoteApi.active_characters(RemoteApi.running_campaign_id()):
+		out.append({"label": str(ch.get("name", "")), "link": str(remote.call("character_link", str(ch["id"]))), "party": false})
+	return out
+
+
 func set_calibration_screen(on: bool) -> void:
 	var was := _calibrating   # remotegap-fix
 	_calibrating = on and window != null
@@ -2919,7 +2957,8 @@ func _push_overlays() -> void:
 	window.set_backdrop_title(title)
 	window.set_banner(title if bool(tv["show_banner"]) and _running else "")
 	window.set_initiative(initiative.public_order(), initiative.round_no, bool(tv["show_initiative"]) and _running)
-	window.set_ready_screen(bool(tv["ready"]), title, camp)
+	window.set_ready_screen(bool(tv["ready"]), title, camp, str(tv["ready_image"]))
+	window.set_qr_screen(tv_qr, player_codes() if tv_qr else [])
 	window.set_blackout(bool(tv["blackout"]), str(tv["blackout_text"]) if bool(tv["blackout"]) else "")
 
 # ================================================================ pings

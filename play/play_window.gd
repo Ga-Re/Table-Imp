@@ -40,6 +40,7 @@ var _handout_caption: Label
 var _handout_frame: Control              # the design's frame around a picture
 var _handout_atlas: AtlasCanvas          # world map with the revealed places (handout {atlas: {campaign_id, map_id, section}})
 var _ready_layer: Painter
+var _qr_layer: Painter                   # the players' pairing codes (set_qr_screen)
 var _blackout: Painter
 var _calib: Painter
 
@@ -50,6 +51,9 @@ var _init_round := 0
 var _init_visible := false
 var _ready_title := ""
 var _ready_sub := ""
+var _ready_image := ""                   # Library picture behind the pause screen's titles
+var _ready_tex: Texture2D
+var _qr_items: Array = []                # [{label, party, tex}]
 var _blackout_text := ""
 var _backdrop_title := ""
 var _calib_ppmm := 3.0
@@ -141,6 +145,9 @@ func _init() -> void:
 
 	_ready_layer = _layer(Painter.new(_draw_ready))
 	_ready_layer.visible = false
+	# the pairing codes lie over the map and the pause screen, below blackout and calibration
+	_qr_layer = _layer(Painter.new(_draw_qr))
+	_qr_layer.visible = false
 	_blackout = _layer(Painter.new(_draw_blackout))
 	_blackout.visible = false
 	_calib = _layer(Painter.new(_draw_calibration))
@@ -166,7 +173,7 @@ func _exit_tree() -> void:
 ## The UI language changed: all overlay texts are translated at draw time, so re-title + redraw.
 func refresh_texts() -> void:
 	title = tr("Table Imp – Player display")
-	for p in [_backdrop, _hud, _ready_layer, _blackout, _calib]:
+	for p in [_backdrop, _hud, _ready_layer, _qr_layer, _blackout, _calib]:
 		(p as Control).queue_redraw()
 
 
@@ -340,7 +347,7 @@ func is_frozen() -> bool:
 
 ## An opaque screen covers the players' picture (blackout, "Ready" screen or calibration screen).
 func is_covered() -> bool:
-	return _blackout.visible or _ready_layer.visible or _calib.visible
+	return _blackout.visible or _ready_layer.visible or _qr_layer.visible or _calib.visible
 
 
 ## Stage layers from bottom to top (tests: everything the players can see lies below the blackout).
@@ -416,12 +423,37 @@ func set_blackout(on: bool, text: String = "") -> void:
 	_update_cover()   # playgap: nothing below the blackout animates (dice, weather, fx) or renders
 
 
-func set_ready_screen(on: bool, title_text: String = "", subtitle: String = "") -> void:
+## image_id: a Library picture that fills the screen behind the titles ("" = the design's backdrop).
+func set_ready_screen(on: bool, title_text: String = "", subtitle: String = "", image_id: String = "") -> void:
 	_ready_title = title_text
 	_ready_sub = subtitle
+	if image_id != _ready_image:
+		_ready_image = image_id
+		_ready_tex = null
+		if not image_id.is_empty() and Library.has_item(image_id):
+			var me: WeakRef = weakref(self)
+			Library.request_texture(image_id, func(t: Texture2D) -> void:
+				var w := me.get_ref() as PlayWindow
+				if w != null and w._ready_image == image_id:
+					w._ready_tex = t
+					w._ready_layer.queue_redraw())
 	_ready_layer.visible = on
 	_ready_layer.queue_redraw()
 	_update_cover()   # playgap
+
+
+## The players' pairing codes over the whole screen. codes: [{label, link, party}] (Play.player_codes()).
+func set_qr_screen(on: bool, codes: Array = []) -> void:
+	_qr_items.clear()
+	if on:
+		for c: Variant in codes:
+			if c is Dictionary and not str((c as Dictionary).get("link", "")).is_empty():
+				var qr := RemoteQr.encode(str(c["link"]))
+				if not qr.is_empty():
+					_qr_items.append({"label": str(c.get("label", "")), "party": bool(c.get("party", false)), "tex": RemoteQr.texture(qr, 8, 3)})
+	_qr_layer.visible = on and not _qr_items.is_empty()
+	_qr_layer.queue_redraw()
+	_update_cover()
 
 
 ## Title shown on the backdrop when the scene has no map.
@@ -651,14 +683,85 @@ func _draw_ready(ci: Control) -> void:
 	ci.draw_rect(Rect2(Vector2.ZERO, ci.size), AppLooks.tv_color("backdrop"))
 	var kk := k()
 	var c := ci.size * 0.5
-	for i in 6:
-		ci.draw_circle(c, ci.size.y * (0.8 - i * 0.11), Color(AppTheme.ACCENT, 0.014 + i * 0.005))
+	if _ready_tex != null and _ready_tex.get_width() > 0 and _ready_tex.get_height() > 0:
+		# the GM's own pause picture fills the screen (cut where it stands over), darkened so the titles stay readable
+		var ts := _ready_tex.get_size()
+		var f := maxf(ci.size.x / ts.x, ci.size.y / ts.y)
+		var part := ci.size / f
+		ci.draw_texture_rect_region(_ready_tex, Rect2(Vector2.ZERO, ci.size), Rect2((ts - part) * 0.5, part))
+		ci.draw_rect(Rect2(Vector2.ZERO, ci.size), Color(0, 0, 0, 0.45))
+	else:
+		for i in 6:
+			ci.draw_circle(c, ci.size.y * (0.8 - i * 0.11), Color(AppTheme.ACCENT, 0.014 + i * 0.005))
 	AppDesign.draw_window(ci, Rect2(Vector2.ZERO, ci.size), _design_k(1.8))
 	if not _ready_sub.is_empty():
 		_text_center(ci, _ready_sub.to_upper(), c.y - 110 * kk, 34 * kk, AppTheme.ACCENT)
 	_text_center(ci, _ready_title if not _ready_title.is_empty() else tr("Ready"), c.y, 96 * kk, Color("#f1efe9"), -1.0, _title_font())
 	_draw_rule(ci, Vector2(c.x, c.y + 87 * kk), 220 * kk, kk)
 	_text_center(ci, tr("We'll begin shortly …"), c.y + 150 * kk, 30 * kk, Color(0.6, 0.63, 0.69))
+
+
+## The pairing codes: the party code large on the left (alone: in the middle), the characters' codes in a grid right of
+## it, each on a white card with its name below.
+func _draw_qr(ci: Control) -> void:
+	var bg := AppLooks.tv_color("backdrop")
+	ci.draw_rect(Rect2(Vector2.ZERO, ci.size), Color(bg, 0.96))
+	if _qr_items.is_empty():
+		return
+	var kk := k()
+	_text_center(ci, tr("Scan with your phone"), ci.size.y * 0.09, 54 * kk, Color("#f1efe9"), -1.0, _title_font())
+	var party: Array = _qr_items.filter(func(e: Dictionary) -> bool: return bool(e["party"]))
+	var chars: Array = _qr_items.filter(func(e: Dictionary) -> bool: return not bool(e["party"]))
+	var top := ci.size.y * 0.2
+	var area := Rect2(ci.size.x * 0.05, top, ci.size.x * 0.9, ci.size.y * 0.74)
+	var label_h := 46.0 * kk
+	if not party.is_empty():
+		var big := minf(area.size.y - label_h, area.size.x * (0.9 if chars.is_empty() else 0.36))
+		var px := area.position.x + (area.size.x - big) * 0.5 if chars.is_empty() else area.position.x
+		_draw_code(ci, party[0], Rect2(px, area.position.y + (area.size.y - big - label_h) * 0.5, big, big), 34 * kk, kk)
+		if not chars.is_empty():
+			var used := big + ci.size.x * 0.05
+			area = Rect2(area.position.x + used, area.position.y, area.size.x - used, area.size.y)
+	if chars.is_empty():
+		return
+	# the grid with the largest cells that holds every character
+	var n := chars.size()
+	var best := 0.0
+	var cols := 1
+	for c in range(1, n + 1):
+		var rows := ceili(float(n) / c)
+		var cell := minf(area.size.x / c, area.size.y / rows - label_h)
+		if cell > best:
+			best = cell
+			cols = c
+	var gap := best * 0.12
+	var side := best - gap
+	var rows_n := ceili(float(n) / cols)
+	var grid := Vector2(cols * best, rows_n * (best + label_h))
+	var origin := area.position + (area.size - grid) * 0.5
+	for i in n:
+		var cell_pos := origin + Vector2((i % cols) * best, (i / cols) * (best + label_h))
+		_draw_code(ci, chars[i], Rect2(cell_pos + Vector2(gap * 0.5, 0), Vector2(side, side)), 26 * kk, kk)
+
+
+func _draw_code(ci: Control, e: Dictionary, r: Rect2, font_px: float, kk: float) -> void:
+	var card := StyleBoxFlat.new()
+	card.bg_color = Color.WHITE
+	card.set_corner_radius_all(int(10 * kk))
+	ci.draw_style_box(card, r)
+	var tex: Texture2D = e["tex"]
+	if tex != null:
+		var pad := r.size.x * 0.03
+		ci.draw_texture_rect(tex, Rect2(r.position + Vector2(pad, pad), r.size - Vector2(pad, pad) * 2.0), false)
+	var f := _font()
+	var fs := maxi(10, int(font_px))
+	var text := str(e["label"])
+	var w := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	while w > r.size.x and fs > 10:
+		fs = int(fs * 0.9)
+		w = f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	ci.draw_string(f, Vector2(r.position.x + (r.size.x - w) * 0.5, r.end.y + f.get_ascent(fs) + 8.0 * kk), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs,
+		AppTheme.ACCENT if bool(e["party"]) else Color("#f1efe9"))
 
 
 ## Short line under a title, with the design's gem in its middle.

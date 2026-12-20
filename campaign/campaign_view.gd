@@ -50,6 +50,8 @@ func _ready() -> void:
 	if Library.has_signal("changed"):
 		Library.connect("changed", _on_library_bulk)
 	visibility_changed.connect(_on_visibility_changed)
+	WorldContext.bus().changed.connect(_on_context_changed)
+	_tree.only_campaign = WorldContext.campaign_id()
 	_tree.rebuild()
 	_restore_selection()
 	_update_tree_hint()
@@ -73,7 +75,7 @@ func _build() -> void:
 	_retry_timer = _timer(RETRY_DELAY, func() -> void: _queue_refresh(false, true))
 	_search_timer = _timer(0.15, _apply_filter)
 
-	_search = UI.search_box(tr("Campaigns, sessions, scenes …"), func(_t: String) -> void: _search_timer.start())
+	_search = UI.search_box(tr("Sessions, scenes …"), func(_t: String) -> void: _search_timer.start())
 	_hide_done = UI.icon_button("eye-off", tr("Hide completed sessions and played scenes"), Callable(), 16)
 	_hide_done.toggle_mode = true
 	_hide_done.theme_type_variation = "Tool"
@@ -83,6 +85,7 @@ func _build() -> void:
 		_apply_filter())
 
 	_tree = CampaignTree.new()
+	_tree.single = true
 	_tree.hide_done = _hide_done.button_pressed
 	_tree.item_selected.connect(_on_tree_selected)
 	_tree.item_mouse_selected.connect(func(_pos: Vector2, button: int) -> void:
@@ -97,9 +100,12 @@ func _build() -> void:
 	_tree_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_tree_hint.visible = false
 
-	var add := UI.primary(tr("Campaign"), "plus", new_campaign)
-	add.tooltip_text = tr("Create a new campaign")
-	var head := UI.hbox([UI.h2(tr("Campaigns")), UI.spacer(), add], 8)
+	var add := UI.button(tr("Session"), "plus", func() -> void:
+		var cid := WorldContext.campaign_id()
+		if not cid.is_empty():
+			new_session(cid), "", tr("Plan the next session of this campaign"))
+	add.name = "NewSession"
+	var head := UI.hbox([UI.h3(tr("Sessions & scenes")), UI.spacer(), add], 8)
 	var left := UI.vbox([head, UI.hbox([_search, _hide_done], 6), _tree, _tree_hint], 10)
 	var left_panel := UI.panel(UI.margin(left, 0, 12, 14), "Sidebar")
 	left_panel.custom_minimum_size.x = UI.s(240)
@@ -145,9 +151,8 @@ func open(args: Dictionary) -> void:
 		return
 	var world_id := str(args.get("world_id", ""))
 	if not world_id.is_empty() and select_world(world_id):
-		_open_tab(args)
 		return
-	if _sel.is_empty() or _doc_for(_sel).is_empty():
+	if _sel.is_empty() or _doc_for(_sel).is_empty() or str(_sel.get("campaign_id", "")) != WorldContext.campaign_id():
 		_restore_selection()
 
 
@@ -206,8 +211,12 @@ static func meta_for(kind: String, doc: Dictionary) -> Dictionary:
 	return {}
 
 
+## Worlds have their own view (December 2026): a world asked for here opens there.
 func select_world(world_id: String) -> bool:
-	return _select(meta_for("world", Wiki.get_world(world_id)))
+	if Wiki.get_world(world_id).is_empty():
+		return false
+	App.navigate.call_deferred("world", {"world_id": world_id})
+	return true
 
 
 func select_campaign(campaign_id: String) -> bool:
@@ -246,9 +255,12 @@ func _doc_for(meta: Dictionary) -> Dictionary:
 
 
 func _select(meta: Dictionary, reveal: bool = true) -> bool:
+	if str(meta.get("kind", "")) == "world":
+		return select_world(str(meta.get("world_id", "")))
 	var doc := _doc_for(meta)
 	if doc.is_empty():
 		return false
+	_show_campaign(str(meta.get("campaign_id", "")))
 	_sel = meta
 	App.set_setting(SETTING_SELECTION, meta)
 	_show_panel(str(meta["kind"]), doc)
@@ -260,7 +272,8 @@ func _select(meta: Dictionary, reveal: bool = true) -> bool:
 func _restore_selection() -> void:
 	_restored = true
 	var saved: Variant = App.get_setting(SETTING_SELECTION, {})
-	if saved is Dictionary and not (saved as Dictionary).is_empty():
+	# the remembered item only while it belongs to the current campaign
+	if saved is Dictionary and not (saved as Dictionary).is_empty() and str((saved as Dictionary).get("campaign_id", "")) == WorldContext.campaign_id():
 		var meta: Dictionary = saved
 		for k in ["kind", "world_id", "campaign_id", "session_id", "scene_id"]:
 			meta[k] = str(meta.get(k, ""))
@@ -272,18 +285,46 @@ func _restore_selection() -> void:
 	_select_fallback()
 
 
-## Select the best campaign (active first) or show the welcome state.
+## Select the current campaign of the current world (WorldContext), else show the welcome state (no campaign at
+## all) or the empty state of the world.
 func _select_fallback() -> void:
-	var list := Campaigns.list_campaigns()
-	for c in list:
-		if str(c["status"]) == "active":
-			select_campaign(str(c["id"]))
-			return
-	if not list.is_empty():
-		select_campaign(str(list[0]["id"]))
+	var cid := WorldContext.campaign_id()
+	if not cid.is_empty() and select_campaign(cid):
 		return
 	_sel = {}
-	_show_welcome()
+	_show_campaign("")
+	if Campaigns.list_campaigns().is_empty():
+		_show_welcome()
+	else:
+		_show_world_empty()
+
+
+## The tree lists the current campaign only: another one selected becomes current.
+func _show_campaign(cid: String) -> void:
+	if not cid.is_empty():
+		WorldContext.set_campaign(cid)
+	if _tree.only_campaign != cid:
+		_tree.only_campaign = cid
+		_tree.rebuild()
+		_update_tree_hint()
+
+
+func _on_context_changed() -> void:
+	var cid := WorldContext.campaign_id()
+	if cid != _tree.only_campaign or str(_sel.get("campaign_id", "")) != cid:
+		if cid.is_empty() or not select_campaign(cid):
+			_select_fallback()
+
+
+## The current world has no campaign yet (others have).
+func _show_world_empty() -> void:
+	_clear_host()
+	var wid := WorldContext.world_id()
+	var name := str(Wiki.get_world(wid).get("name", ""))
+	var e := UI.empty_state("scroll", tr("No campaign plays in %s yet") % name,
+		tr("A campaign is the story you play with your group in this world."), tr("New campaign"), func() -> void: new_campaign(wid))
+	e.name = "WorldEmpty"
+	_host.add_child(UI.full_rect(e))
 
 
 # ================================================================ detail host
@@ -303,8 +344,6 @@ func _show_panel(kind: String, doc: Dictionary) -> void:
 	_clear_host()
 	var p: CampaignDetailBase
 	match kind:
-		"world":
-			p = WorldDetailPanel.new()
 		"campaign":
 			p = CampaignDetailPanel.new()
 		"session":
@@ -460,8 +499,6 @@ func _validate_selection() -> void:
 		_dirty.erase("%s:%s" % [_panel.kind, _panel.doc.get("id", "")])
 		_panel = null
 		UI.clear(_host)
-		if str(meta.get("kind", "")) == "world" and select_world(str(meta.get("world_id", ""))):
-			return
 		if select_session(str(meta["campaign_id"]), str(meta["session_id"])) or select_campaign(str(meta["campaign_id"])):
 			return
 		_select_fallback()
@@ -473,8 +510,8 @@ func _validate_selection() -> void:
 func _update_tree_hint() -> void:
 	var text := ""
 	if _tree.item_count() == 0:
-		if Campaigns.list_campaigns().is_empty():
-			text = tr("No campaigns yet.\nCreate your first one with “+ Campaign”.")
+		if WorldContext.campaign_id().is_empty():
+			text = tr("No campaign in this world yet.")
 		elif not _tree.filter_text.strip_edges().is_empty():
 			text = tr("No matches for “%s”.") % _tree.filter_text.strip_edges()
 		else:

@@ -6,8 +6,12 @@ extends CampaignDetailBase
 const MAX_NOTES := 30
 
 var _world_box: VBoxContainer
+var _start_box: VBoxContainer
 var _title: Label
 var _subtitle: Label
+var _crumb: Button                       # "Campaign in <world>" → the world view
+var _switch: Button                      # the name: opens the campaign switcher
+var _sync_chip: Button
 var _cover_box: VBoxContainer
 var _sessions_box: VBoxContainer
 var _party_box: VBoxContainer
@@ -25,16 +29,32 @@ func build() -> void:
 	kind = "campaign"
 	var cid := str(doc["id"])
 	_title = UI.h1("")
-	CampaignUi.ellipsis(_title)
-	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_title.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	_subtitle = UI.muted("")
-	var titles := UI.vbox([_title, _subtitle], 2)
+	# world area (December 2026): the world above, the name switches the campaign, whether it is synced
+	_crumb = UI.button("", "globe", func() -> void: App.navigate("world", {"world_id": str(doc.get("world_id", ""))}), "Flat", tr("Open the world"))
+	_crumb.name = "WorldCrumb"
+	_crumb.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	_crumb.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_crumb.add_theme_font_size_override("font_size", UI.s(12))
+	var chevron := UI.icon_rect("chevron-down", 18, AppTheme.MUTED)
+	chevron.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_switch = WorldView.content_button(UI.hbox([_title, chevron], 6), _open_switcher, tr("Switch campaign"))
+	_switch.name = "CampaignSwitcher"
+	_switch.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_sync_chip = UI.button("", "refresh-cw", func() -> void: App.navigate("notes", {"panel": "sync"}), "Chip")
+	_sync_chip.name = "SyncChip"
+	_sync_chip.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	var titles := UI.vbox([_crumb, _switch, UI.hbox([_subtitle, _sync_chip], 10)], 2)
 	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var new_session := UI.primary(tr("New session"), "plus", func() -> void: view.new_session(str(doc["id"])))
+	var new_session := UI.button(tr("New session"), "plus", func() -> void: view.new_session(str(doc["id"])))
 	new_session.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var play := UI.primary(tr("Play"), "circle-play", func() -> void: WorldOps.play(str(doc["id"])))
+	play.name = "Play"
+	play.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var more := UI.icon_button("ellipsis", tr("More actions"), func() -> void: view.show_menu(view.meta_for("campaign", doc)))
 	more.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	tab_page(UI.header_with(titles, [new_session, more]))
+	tab_page(UI.header_with(titles, [new_session, play, more]))
 
 	# ---- overview
 	var body := add_tab("overview", tr("Overview"), "layout-dashboard")
@@ -98,6 +118,9 @@ func _build_settings(body: VBoxContainer) -> void:
 	], 8)
 	form.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_child(CampaignUi.card(tr("Campaign"), UI.hbox([_cover_box, form], 18), [], "scroll"))
+	_start_box = UI.vbox([], 8)
+	body.add_child(CampaignUi.card(tr("Start screen"), _start_box, [], "image"))
+	_fill_start()
 	_world_box = UI.vbox([], 8)
 	body.add_child(CampaignUi.card(tr("World"), _world_box, [], "globe"))
 	_fill_world()
@@ -242,9 +265,32 @@ func _refresh_all() -> void:
 func _refresh_titles() -> void:
 	var name := str(doc["name"]).strip_edges()
 	_title.text = name if not name.is_empty() else tr("Untitled campaign")
-	_title.tooltip_text = _title.text      # the header title is cut off in narrow windows
-	_title.mouse_filter = Control.MOUSE_FILTER_PASS
+	_crumb.text = tr("Campaign in %s") % str(Wiki.world_of(str(doc["id"])).get("name", ""))
+	var sync := WorldOps.campaign_sync_line(str(doc["id"]))
+	_sync_chip.visible = not sync.is_empty()
+	_sync_chip.text = sync
 	_subtitle.text = tr("Campaign · %s · %s") % [CampaignOps.label_of(CampaignOps.CAMPAIGN_STATUS, str(doc["status"])), CampaignOps.label_of(_system_options(), str(doc["system"]))]
+
+
+## The campaigns of this world: picking one makes it current and opens it.
+func switcher_items() -> Array:
+	var items: Array = []
+	var cid := str(doc["id"])
+	for c: Dictionary in Wiki.campaigns_of(str(doc.get("world_id", ""))):
+		var id := str(c["id"])
+		items.append({"label": str(c["name"]), "sub": str(WorldOps.campaign_info(c)["last_text"]), "current": id == cid,
+			"on_pick": func() -> void:
+				WorldContext.set_campaign(id)
+				App.navigate("campaigns", {"campaign_id": id})})
+	return items
+
+
+func _open_switcher() -> void:
+	var wid := str(doc.get("world_id", ""))
+	ListPopup.open(_switch, switcher_items(), [
+		[tr("New campaign …"), "plus", func() -> void: WorldOps.new_campaign(view, wid)],
+		[tr("Open the world"), "globe", func() -> void: App.navigate("world", {"world_id": wid})],
+	])
 
 
 func _system_options() -> Array:
@@ -330,6 +376,62 @@ func _fill_calendar_label() -> void:
 			label = str(c[0])
 	_calendar_label.text = "%s · %s" % [label, CampaignCalendar.now_text(cid)]
 	_calendar_label.tooltip_text = _calendar_label.text
+
+# ---------------------------------------------------------------- start screen
+
+## What the start screen shows behind this campaign: [English label, start_bg].
+const START_BG := [["Automatic (world map, else the app's setting)", "auto"], ["World map (the view wanders)", "map"],
+	["Cover image", "cover"], ["Own picture", "image"], ["Background of the design only", "design"]]
+const START_BG_HINTS := {
+	"auto": "The world map of the campaign's world; without one, what Settings → Appearance says for the start screen.",
+	"map": "The view wanders over the world map. Without a world map the design's background shows.",
+	"cover": "The cover image fills the start screen. Without a cover image the design's background shows.",
+	"image": "A picture of your choice from the Library fills the start screen.",
+	"design": "No picture: only the background of the design.",
+}
+
+
+func _fill_start() -> void:
+	UI.clear(_start_box)
+	var mode := str(doc.get("start_bg", "auto"))
+	var pick := UI.option(CampaignOps.localized(START_BG), mode, func(v: Variant) -> void:
+		doc["start_bg"] = str(v)
+		changed(true)
+		_fill_start.call_deferred())
+	pick.name = "StartBg"
+	pick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_start_box.add_child(UI.form_row(tr("Background"), pick, 96))
+	var col := UI.vbox([UI.muted(tr(str(START_BG_HINTS.get(mode, ""))), true)], 8)
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var row := UI.hbox([], 14)
+	if mode == "image":
+		# the picture is its own button: click it to choose or change it
+		var id := str(doc.get("start_bg_asset", ""))
+		var well := AnimThumb.well_button(84, tr("Choose the picture for the start screen"), func() -> void:
+			AssetPicker.pick(self, {"kind": "image"}, func(item: Dictionary) -> void:
+				doc["start_bg_asset"] = str(item.get("id", ""))
+				changed(true)
+				_fill_start.call_deferred(), tr("Picture for the start screen")))
+		well.name = "StartBgPicture"
+		var thumb: AnimThumb = well.get_meta("thumb")
+		thumb.cover = true
+		thumb.show_asset(id if Library.has_item(id) else "")
+		row.add_child(well)
+		if id.is_empty():
+			col.add_child(UI.muted(tr("Click the field to choose a picture."), true))
+	if mode in ["cover", "image"]:
+		var blur := UI.check(tr("Blur the picture (a mood only; off: the sharp picture)"), bool(doc.get("start_bg_blur", true)), func(on: bool) -> void:
+			doc["start_bg_blur"] = on
+			changed(true))
+		blur.name = "StartBgBlur"
+		col.add_child(blur)
+	row.add_child(col)
+	_start_box.add_child(UI.form_row("", row, 96))
+	var cid := str(doc["id"])
+	_start_box.add_child(UI.form_row(tr("Colour"), StartLook.color_row(cid, str(doc.get("accent", "")), func(hex: String) -> void:
+		doc["accent"] = hex
+		changed(true)), 96))
+	_start_box.add_child(UI.form_row("", UI.muted(tr("The colour of this campaign's tile on the start screen: its frame and glow under the pointer, its chips and its button."), true), 96))
 
 # ---------------------------------------------------------------- cover
 

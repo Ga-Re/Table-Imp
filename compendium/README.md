@@ -157,3 +157,39 @@ static func convert_entry(entry: Dictionary, cid: String = "") -> Dictionary
 Every entry carries `license`; `attributions()` lists the notices of the sources in use; OGL sources need
 `acknowledge_license(id)` before sync. Keep the attribution with anything you export
 (`add_to_library` does this through `item.source`).
+
+
+## Pictures, conditions and own entries (assignments live here, not in the Library)
+
+The Library holds picture files, sounds, assets and textures. Which entry shows which picture is an assignment and
+belongs to the Compendium.
+
+| File | What |
+|---|---|
+| `comp_art.gd` | `CompArt` (static): pictures of entries. Global `<workspace>/compendium/art.json`, per world `world.settings.comp_art`; records by entry id and by name key (`<type>|<english name>`); lookup world ids → world names → global ids → global names; monsters hold `portrait_asset` / `token_asset` / `token_crop` (the bestiary and placed tokens read them through `EnemyDB`), every other type `asset_id` |
+| `comp_art_bar.gd` | `CompArtBar`: the pictures of an entry, left of it (narrow pane: above its text). A picture takes the shape of its file, round corners, no frame; click enlarges; change, remove, origin and "Reset to global" under the pointer; fields without a picture are "Add …" buttons (`add_row`); "only this entry / every entry of the name" |
+| `comp_art_bulk.gd` | `CompArtBulk`: pictures from a folder matched by file name, with a check list |
+| `comp_conditions.gd` | `CompConditions`: joins condition entries of the sources with the condition catalogue; pseudo rows `cond:<key>` for own conditions and rule conditions no source describes |
+| `comp_own_editor.gd` | `CompOwnEditor`: the form of an own entry |
+
+* **World switch** (toolbar, "Global / World: …"): the target of picture assignments and condition settings. A world
+  overrides the global set; "Reset to global" drops its override. Lookups without a world argument use
+  `Conditions.active_world` (Play and the editors set it).
+* **Conditions**: the type "Conditions" lists the sources' entries, own conditions (marked "Own") and rule conditions
+  without a source entry. Its Compendium picture sits in the picture row at the top like every entry's (kept in the
+  condition catalogue, `Conditions.picture_of`). Below the rules text, "Effect on tokens" embeds the `ConditionsPanel`:
+  the picture on the token in one place (over / aura below / symbol at the edge, size, opacity), who sees it and
+  "counts as". "+ Own entry" there makes an own condition. The folder button matches conditions too and sets
+  their Compendium picture.
+* **Own entries** (`Compendium.own_save / own_delete / own_entry / is_own`, source id `Compendium.OWN`): stored in
+  `<workspace>/compendium/own/entries.json`, types `Compendium.OWN_TYPES`, same `data` keys as the sources' entries, so
+  search, quick filters, renderers, links and the character sheet treat them like any entry. The source filter "Own
+  entries" lists them (and own conditions). Own monsters are the bestiary's enemies.
+* **Where pictures show**: the entry and its list row, hover cards and info windows (`TermLinker.entry_picture`), the
+  character sheet's equipment and spell rows (`SheetGearUI.entry_thumb`), and "Show on TV" on the entry while a scene
+  runs (a handout; never by itself).
+* **Assigning**: a click on a picture well (Library picker; `AnimThumb.well_button`, no separate choose button), a
+  picture file dropped on the window (`handle_files_dropped`, for a condition its Compendium picture),
+  the folder button in the toolbar (`CompArtBulk`), the filter "With picture / Without picture".
+* **Packages**: area `comp_art` (`packages/pkg_comp_art.gd`); the import target (global or a world) is the one of
+  the condition sets. An assignment by id whose entry the recipient lacks is stored for the name.

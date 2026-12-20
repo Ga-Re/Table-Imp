@@ -22,6 +22,8 @@ const AREAS := [
 	["calendars", "Calendars", "calendar"],
 	# token art (B2): condition sets – own conditions and condition pictures, global or of a world (PkgConditions)
 	["conditions", "Conditions", "heart-pulse"],
+	# pictures assigned to compendium entries (monsters, items, spells …), global or of a world (PkgCompArt)
+	["comp_art", "Compendium pictures", "image"],
 	# character sheets (design 4.7): templates of the workspace; ids are kept, a clash is skipped, never copied
 	["sheets", "Character sheet templates", "file-text"],
 ]
@@ -168,6 +170,8 @@ class Import extends RefCounted:
 static func items(area: String) -> Array:
 	if area == PkgConditions.AREA:
 		return PkgConditions.items()
+	if area == PkgCompArt.AREA:
+		return PkgCompArt.items()
 	if WORLD_AREAS.has(area):
 		var w := PkgWorld.items(area)
 		w.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a["title"]).naturalnocasecmp_to(str(b["title"])) < 0)
@@ -209,6 +213,8 @@ static func items(area: String) -> Array:
 static func export_entry(area: String, id: String, ex: Export) -> Dictionary:
 	if area == PkgConditions.AREA:
 		return PkgConditions.export_entry(id, ex)
+	if area == PkgCompArt.AREA:
+		return PkgCompArt.export_entry(id, ex)
 	if WORLD_AREAS.has(area):
 		return PkgWorld.export_entry(area, id, ex)
 	var title := ""
@@ -317,6 +323,8 @@ static func export_entry(area: String, id: String, ex: Export) -> Dictionary:
 static func existing(area: String, pkg_id: String, entry_id: String) -> String:
 	if area == PkgConditions.AREA:
 		return PkgConditions.existing(entry_id)
+	if area == PkgCompArt.AREA:
+		return ""                              # decided per import target (Packages: PkgCompArt.existing_in)
 	if WORLD_AREAS.has(area):
 		return PkgWorld.existing(area, pkg_id, entry_id) if not area in ["designs", "calendars"] else ""
 	var same := func(p: Variant) -> bool: return p is Dictionary and str((p as Dictionary).get("id", "")) == pkg_id and str((p as Dictionary).get("entry", "")) == entry_id
@@ -384,6 +392,8 @@ static func import_entry(entry: Dictionary, im: Import) -> String:
 	var d: Dictionary = entry.get("data", {}) if entry.get("data") is Dictionary else {}
 	if area == PkgConditions.AREA:
 		return PkgConditions.import_entry(d, im)
+	if area == PkgCompArt.AREA:
+		return PkgCompArt.import_entry(d, im)
 	if WORLD_AREAS.has(area):
 		return PkgWorld.import_entry(area, eid, d, im)
 	match area:
@@ -504,6 +514,8 @@ static func update_entry(entry: Dictionary, im: Import, local_id: String) -> boo
 	var d: Dictionary = entry.get("data", {}) if entry.get("data") is Dictionary else {}
 	if area == PkgConditions.AREA:
 		return PkgConditions.update_entry(d, im, local_id)
+	if area == PkgCompArt.AREA:
+		return PkgCompArt.update_entry(d, im, local_id)
 	if WORLD_AREAS.has(area):
 		return PkgWorld.update_entry(area, eid, d, im, local_id)
 	match area:
@@ -612,6 +624,8 @@ static func import_copy(entry: Dictionary, im: Import, suffix: String) -> String
 		return ""                              # a copied template id would orphan the characters that use it
 	if PkgConditions.is_rule_entry(entry):
 		return ""                              # review fix B: a rule condition exists once – a "copy" would overwrite it
+	if PkgCompArt.is_entry(entry):
+		return ""                              # an entry has one picture assignment per target
 	var e := entry.duplicate(true)
 	var d: Dictionary = e.get("data", {})
 	for k: String in ["name", "title"]:

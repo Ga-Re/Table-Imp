@@ -21,8 +21,14 @@ func _build() -> void:
 	add_child(_list)
 	_status = SheetGearUI.status_line()
 	add_child(_status)
+	CompArt.hub().changed.connect(_on_art_changed)      # pictures assigned in the Compendium
 	if editable() and place == "edit":
 		add_child(UI.flow([UI.button(I18n.t("Add…"), "plus", _open_panel, "Flat", I18n.t("Spells from the rules package and the compendium"))], 6))
+
+
+func _on_art_changed(_id: String) -> void:
+	if is_inside_tree():
+		refresh_soon()
 
 
 func wants(keys: Array) -> bool:
@@ -128,6 +134,9 @@ func _row(r: Dictionary, cols: Array[String], issues: Dictionary, by_class: bool
 	if nm.is_empty():
 		nm = session.name_of("spell", ref)
 	var eid := str(card.get("id", "")) if not card.is_empty() else ""
+	var pic := SheetGearUI.entry_thumb(session, eid)
+	if pic != null:
+		line.add_child(pic)
 	var rt := SheetGearUI.rich(SheetGearUI.link_bb(nm, eid))
 	rt.name = "Name"
 	line.add_child(rt)

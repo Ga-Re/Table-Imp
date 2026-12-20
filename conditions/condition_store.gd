@@ -5,7 +5,8 @@ extends Node
 ##   global:  <workspace>/conditions/conditions.json   {version: 1, defs: {key: patch}, custom: [{key, name, …}]}
 ##   world:   world.settings.conditions (same shape; Wiki world json). Read without ever making a world; written through
 ##            Wiki.section + Wiki.save_world only when the world exists.
-##   patch:   {art: {asset_id, placement, scale, opacity}, players, hidden; own conditions also name, implies}
+##   patch:   {art: {asset_id, placement, scale, opacity}, badge: {asset_id, scale, opacity, use_picture}, picture: {asset_id},
+##            players, hidden; own conditions also name, implies}
 ##   custom:  own conditions {key: "custom:<id>", name, …patch fields}; a deleted one stays as {key, name, removed: true}
 ##            so tokens that still carry it show its name.
 ##
@@ -67,7 +68,7 @@ func world_data(world_id: String) -> Dictionary:
 
 # ================================================================ writing
 
-## Changes the definition of `key` for the target ("" = global, else a world id). Patch fields: art (merged per field),
+## Changes the definition of `key` for the target ("" = global, else a world id). Patch fields: art, picture (merged per field),
 ## players, implies, hidden, name (the last two only for own conditions). An own condition of the target itself is
 ## changed in place; everything else gets an override in `defs`.
 func set_def(target: String, key: String, patch: Dictionary) -> void:
@@ -75,6 +76,7 @@ func set_def(target: String, key: String, patch: Dictionary) -> void:
 	var clean := Conditions.clean_patch(key, patch)
 	if not Conditions.is_known(key) or clean.is_empty():
 		return
+	clean = _settled(target, key, clean)
 	var data := _edit(target)
 	if data.is_empty():
 		return
@@ -200,12 +202,33 @@ static func _custom_entry(data: Dictionary, key: String) -> Dictionary:
 	return {}
 
 
+## A symbol still stored the old way (the effect placed "badge", Conditions.split_badge): a change of the effect or the
+## symbol writes both slots out whole, as they read now, with the change on top – else a new effect picture would read
+## as the symbol again. A patch that itself places the effect "badge" is the old way of writing and stays as it is.
+func _settled(target: String, key: String, clean: Dictionary) -> Dictionary:
+	if not (clean.has("art") or clean.has("badge")):
+		return clean
+	if clean.has("art") and str((clean["art"] as Dictionary).get("placement", "")) == "badge":
+		return clean
+	var d := Conditions.def(key, "-" if target.is_empty() else target)
+	if not bool(d.get("art_as_badge", false)):
+		return clean
+	var out := clean.duplicate(true)
+	var art: Dictionary = Conditions.ART_DEFAULT.duplicate()
+	art.merge(clean.get("art", {}), true)
+	out["art"] = art
+	var badge: Dictionary = (d["badge"] as Dictionary).duplicate()
+	badge.merge(clean.get("badge", {}), true)
+	out["badge"] = badge
+	return out
+
+
 static func _merge(entry: Dictionary, clean: Dictionary) -> void:
 	for f: String in clean:
-		if f == "art":
-			if not (entry.get("art") is Dictionary):
-				entry["art"] = {}
-			(entry["art"] as Dictionary).merge(clean["art"], true)
+		if f in Conditions.STORED_FIELDS:
+			if not (entry.get(f) is Dictionary):
+				entry[f] = {}
+			(entry[f] as Dictionary).merge(clean[f], true)
 		else:
 			entry[f] = clean[f]
 

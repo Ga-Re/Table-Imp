@@ -67,7 +67,8 @@ static func session_label(s: Dictionary) -> String:
 # ================================================================ create
 
 ## opts (all optional, from the wizard): system, pitch, cover_asset, world_map (library id), modules {key: bool},
-## units / currency / rules (sections of campaign.settings), calendar {def, start (minute), climate}.
+## units / currency / rules (sections of campaign.settings), calendar {def, start (minute), climate},
+## copy_from (a campaign of the same world) + copy {party, rules, date} (what is taken over from it).
 static func create_campaign(name: String = "", opts: Dictionary = {}) -> Dictionary:
 	var n := name.strip_edges()
 	var c := Campaigns.create_campaign(n if not n.is_empty() else I18n.t("New campaign"), str(opts.get("world_id", "")))
@@ -111,7 +112,23 @@ static func create_campaign(name: String = "", opts: Dictionary = {}) -> Diction
 	Campaigns.save_campaign(c)
 	if not str(opts.get("world_map", "")).is_empty():
 		Atlas.add_map(cid, str(opts["world_map"]))
+	_copy_from(c, str(opts.get("copy_from", "")), opts.get("copy", {}) if opts.get("copy") is Dictionary else {})
 	return c
+
+
+## "Take over from" another campaign of the same world: copy {party, rules, date} -> bool.
+static func _copy_from(c: Dictionary, src_id: String, copy: Dictionary) -> void:
+	var src := Campaigns.get_campaign(src_id)
+	if src.is_empty() or src_id == str(c["id"]):
+		return
+	if bool(copy.get("party", false)):
+		for key: String in ["player_ids", "character_ids"]:
+			c[key] = (src.get(key, []) as Array).duplicate()
+	if bool(copy.get("rules", false)) and (src.get("settings", {}) as Dictionary).get("rules") is Dictionary:
+		c["settings"]["rules"] = (src["settings"]["rules"] as Dictionary).duplicate(true)
+	Campaigns.save_campaign(c)
+	if bool(copy.get("date", false)) and CampaignCalendar.has_calendar(src_id) and CampaignCalendar.has_calendar(str(c["id"])):
+		CampaignCalendar.set_now(str(c["id"]), CampaignCalendar.now(src_id), "set", true)
 
 
 ## {} if the campaign does not exist. date: ISO or dotted (24.12.2026) date text (ignored when invalid).
@@ -560,6 +577,7 @@ static func start_scene(scene: Dictionary) -> void:
 static func start_session(session: Dictionary) -> Dictionary:
 	if session.is_empty():
 		return {}
+	WorldContext.set_campaign(str(session["campaign_id"]))     # the campaign played is the current one
 	var sc := first_unplayed_scene(session)
 	session["status"] = "running"
 	if str(session["date"]).is_empty():

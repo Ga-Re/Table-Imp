@@ -707,7 +707,8 @@ func _test_view_with_data() -> void:
 	check((view.get("_browse") as Control).visible, "browse visible with data")
 	var tree: Tree = view.get("_tree")
 	var pills: Dictionary = view.get("_type_buttons")
-	eq(tree.get_root().get_child_count(), 20, "list shows all rows")
+	# conditions no source describes (rule conditions, own ones) are listed next to the 20 source rows
+	eq(tree.get_root().get_child_count(), 20 + CompConditions.count("-"), "list shows all rows")
 	check(tree.hide_root, "wave 5: result list hides its root")
 	var flat_row := tree.get_root().get_first_child()
 	while flat_row != null:
@@ -724,7 +725,8 @@ func _test_view_with_data() -> void:
 		while it != null:
 			view.call("_show_entry", str(it.get_metadata(0)))
 			# monsters: the stat block (layout D), other entries: the text
-			check(not (view.get("_text") as RichTextLabel).text.is_empty() or (view.get("_stat_head") as Node).get_node_or_null("StatBlock") != null,
+			check(not (view.get("_text") as RichTextLabel).text.is_empty() or (view.get("_stat_head") as Node).get_node_or_null("StatBlock") != null \
+				or (view.get("_cond_box") as Control).visible,
 				"detail renders " + str(it.get_metadata(0)))
 			it = it.get_next()
 	# spell filters

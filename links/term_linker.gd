@@ -341,7 +341,7 @@ static func attach(rt: RichTextLabel, _owner: Node = null) -> void:
 static func describe(meta: String) -> Dictionary:
 	var l := AppLinks.parse(meta)
 	var out := {"exists": false, "id": str(l.get("id", "")), "meta": meta, "kind": "rule", "title": "", "title_en": "", "text_md": "",
-		"licence": "", "source": ""}
+		"licence": "", "source": "", "picture": ""}
 	if str(l.get("kind", "")) != "cmp":
 		return out
 	var id := str(l["id"])
@@ -368,8 +368,18 @@ static func describe(meta: String) -> Dictionary:
 			if not own.is_empty():
 				text = own
 	out.merge({"exists": true, "id": id, "kind": kind if not kind.is_empty() else "rule", "title": title,
-		"title_en": en if en != title else "", "text_md": text, "licence": licence_label(row, src), "source": str(row.get("source", ""))}, true)
+		"title_en": en if en != title else "", "text_md": text, "licence": licence_label(row, src), "source": str(row.get("source", "")),
+		"picture": entry_picture(row)}, true)
 	return out
+
+
+## The picture assigned to a compendium entry in the Compendium (library item id, "" = none): a condition's picture on
+## tokens, else the entry's picture (CompArt; monsters their portrait). The active world's assignment wins.
+static func entry_picture(row: Dictionary) -> String:
+	if str(row.get("type", "")) == "condition":
+		var key := CompConditions.key_for_row(row)
+		return Conditions.picture_of(key) if not key.is_empty() else ""     # its Compendium picture, not the token effect
+	return CompArt.picture_of(CompArt.art_of_row(row))
 
 
 ## Short text of a card (Markdown): conditions their effects, monsters type + values, spells and items their line + the

@@ -170,12 +170,46 @@ static func _load_overlay() -> void:
 	_overlay = d if d is Dictionary else {}
 
 
-## Local additions of a compendium monster: {environments: [], token_asset, portrait_asset, token_crop: {}}.
+## Pictures the overlay file still holds for a compendium monster (written before CompArt existed): {portrait_asset,
+## token_asset, token_crop} with only the set fields. CompArt reads them last and takes them over with the first change.
+static func legacy_art(entry_id: String) -> Dictionary:
+	_load_overlay()
+	var o: Variant = _overlay.get(entry_id, {})
+	var out := {}
+	if o is Dictionary:
+		for k: String in ["token_asset", "portrait_asset"]:
+			if not str(o.get(k, "")).is_empty():
+				out[k] = str(o[k])
+		if o.get("token_crop") is Dictionary and not (o["token_crop"] as Dictionary).is_empty():
+			out["token_crop"] = (o["token_crop"] as Dictionary).duplicate()
+	return out
+
+
+## The overlay file forgets a monster's pictures (CompArt stores them now).
+static func drop_legacy_art(entry_id: String) -> void:
+	_load_overlay()
+	var o: Variant = _overlay.get(entry_id)
+	if not (o is Dictionary) or not (o.has("token_asset") or o.has("portrait_asset") or o.has("token_crop")):
+		return
+	for k: String in ["token_asset", "portrait_asset", "token_crop"]:
+		(o as Dictionary).erase(k)
+	if (o as Dictionary).is_empty() or ((o as Dictionary).get("environments", []) as Array).is_empty() and (o as Dictionary).size() == 1:
+		_overlay.erase(entry_id)
+	Store.write_json(_overlay_file(), _overlay)
+
+
+## Local additions of a compendium monster: {environments: [], token_asset, portrait_asset, token_crop: {}}. The pictures
+## come from CompArt (the active world's, else the global ones); the overlay file itself only keeps the environments.
 static func overlay(entry_id: String) -> Dictionary:
 	_load_overlay()
 	var o: Variant = _overlay.get(entry_id, {})
 	var out: Dictionary = (o as Dictionary).duplicate(true) if o is Dictionary else {}
 	Model.fill(out, {"environments": [], "token_asset": "", "portrait_asset": "", "token_crop": {}})
+	if not Compendium.get_row(entry_id).is_empty():      # an entry no source has (any more) keeps what the file says
+		var art := CompArt.art(entry_id)
+		out["token_asset"] = art["token_asset"]
+		out["portrait_asset"] = art["portrait_asset"]
+		out["token_crop"] = (art["token_crop"] as Dictionary).duplicate()
 	if not (out["token_crop"] is Dictionary):
 		out["token_crop"] = {}
 	return out
@@ -381,14 +415,15 @@ static func _cmp_record(row: Dictionary, sources: Dictionary) -> Dictionary:
 			cr = ts.substr(3)
 	var o: Variant = _overlay.get(id, {})
 	var od: Dictionary = o if o is Dictionary else {}
+	var art := CompArt.art_of_row(row, "", true)
 	var r := {
 		"ref": "cmp:" + id, "src": "compendium", "id": id, "name": str(row["name"]),
 		"name_en": str(row.get("name_en", row["name"])),   # English name of a packaged (e.g. German) entry
 		"cr": cr, "cr_num": cr_value(cr) if not cr.is_empty() else -1.0, "xp": cr_xp(cr),
 		"type": type_key(type), "type_text": type.capitalize(), "size": size,
 		"envs": (od.get("environments", []) as Array).duplicate() if od.get("environments") is Array else [],
-		"token_asset": str(od.get("token_asset", "")), "portrait_asset": str(od.get("portrait_asset", "")),
-		"token_crop": (od["token_crop"] as Dictionary).duplicate() if od.get("token_crop") is Dictionary else {},
+		"token_asset": str(art["token_asset"]), "portrait_asset": str(art["portrait_asset"]),
+		"token_crop": (art["token_crop"] as Dictionary).duplicate(),
 		"source_name": str(sources.get(str(row["source"]), row["source"])),
 		"hp": -1, "ac": -1, "row_summary": str(row.get("summary", "")),
 	}
@@ -665,7 +700,23 @@ static func set_field(ref: String, key: String, value: Variant) -> void:
 		save_custom(id, doc)
 		TokenArt.notify("enemy", ref)
 	elif ref_src(ref) == "compendium":
-		var o := overlay(id)
+		if key in ["token_asset", "portrait_asset", "token_crop"]:
+			# pictures of a compendium monster live in CompArt (global here; a world's own ones are set in the Compendium)
+			if CompArt.set_art(id, {key: value}):
+				return
+			# an entry no active source has: the overlay file keeps its pictures
+			var keep := legacy_art(id)
+			keep["environments"] = overlay(id)["environments"]
+			if key == "token_crop" and value is Dictionary and not (value as Dictionary).is_empty():
+				keep[key] = value
+			elif (key == "token_crop") or str(value).is_empty():
+				keep.erase(key)
+			else:
+				keep[key] = value
+			set_overlay(id, keep)
+			return
+		var o := {"environments": overlay(id)["environments"]}
+		o.merge(legacy_art(id))               # pictures still in the file stay there until CompArt takes them over
 		o[key] = value
 		set_overlay(id, o)
 

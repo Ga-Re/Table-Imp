@@ -31,6 +31,7 @@ func run() -> void:
 	_test_labels_de(keys)
 	_test_menus(keys, wid)
 	_test_gate()
+	_test_three_pictures(wid)
 	await _test_sheet_widget(keys, wid)
 	await _test_play(keys, wid)
 	_test_remove(keys)
@@ -38,6 +39,45 @@ func run() -> void:
 	await _test_review_b(keys, wid)
 	await _test_final_gate(keys, wid)
 	print("conditions_test: %s" % ("ok" if failures == 0 else "%d failure(s)" % failures))
+
+
+## The effect, the symbol at the edge and the Compendium picture are separate. A symbol stored the old way (the effect
+## placed "badge") reads as the symbol; the next change of the effect or the symbol keeps both.
+func _test_three_pictures(wid: String) -> void:
+	var k := ConditionStore.add_custom("", "Two pictures")
+	ConditionStore.set_def("", k, {"art": {"asset_id": "fx", "placement": "badge"}, "picture": {"asset_id": "card"}})
+	var d := Conditions.def(k, "-")
+	check(str(d["badge"]["asset_id"]) == "fx" and str(d["art"]["asset_id"]) == "" and str(d["art"]["placement"]) == "over" and str(d["picture"]["asset_id"]) == "card",
+		"an effect stored at the edge reads as the symbol; the Compendium picture is its own: %s" % str(d))
+	check(Conditions.badge_asset(d) == "fx" and Conditions.effect_asset(d) == "", "badge_asset / effect_asset")
+	# a new effect next to the old-style symbol: both stay
+	ConditionStore.set_def("", k, {"art": {"asset_id": "aura", "placement": "under"}})
+	d = Conditions.def(k, "-")
+	check(str(d["badge"]["asset_id"]) == "fx" and str(d["art"]["asset_id"]) == "aura" and str(d["art"]["placement"]) == "under" and not d.has("art_as_badge"),
+		"an effect added to an old-style symbol: both stay, stored the new way: %s" % str(d))
+	ConditionStore.set_def("", k, {"badge": {"asset_id": ""}})
+	check(Conditions.badge_asset(Conditions.def(k, "-")) == "" and Conditions.effect_asset(Conditions.def(k, "-")) == "aura", "the symbol removed: the effect stays")
+	# the Compendium picture as the symbol
+	ConditionStore.set_def("", k, {"badge": {"use_picture": true}})
+	eq(Conditions.badge_asset(Conditions.def(k, "-")), "card", "use_picture: the Compendium picture is the symbol")
+	ConditionStore.set_def("", k, {"badge": {"asset_id": "own"}})
+	eq(Conditions.badge_asset(Conditions.def(k, "-")), "own", "… a symbol picture of its own goes first")
+	eq(Conditions.picture_of(k, "-"), "card", "picture_of: the Compendium picture")
+	ConditionStore.set_def(wid, k, {"picture": {"asset_id": "card2"}})
+	check(Conditions.picture_of(k, wid) == "card2" and Conditions.picture_of(k, "-") == "card", "a world has its own Compendium picture")
+	ConditionStore.reset_def(wid, k)
+	var old := ConditionStore.add_custom("", "Stored symbol")
+	ConditionStore.set_def("", old, {"badge": {"asset_id": "sym", "opacity": 0.5}})
+	var od := Conditions.def(old, "-")
+	check(str(od["badge"]["asset_id"]) == "sym" and is_equal_approx(float(od["badge"]["opacity"]), 0.5) and str(od["art"]["asset_id"]) == "",
+		"a stored symbol is the symbol: %s" % str(od))
+	ConditionStore.set_def("", old, {"art": {"asset_id": "fx2", "placement": "under"}})
+	od = Conditions.def(old, "-")
+	check(str(od["art"]["asset_id"]) == "fx2" and str(od["art"]["placement"]) == "under" and str(od["badge"]["asset_id"]) == "sym", "an effect next to it: both")
+	ConditionStore.set_def("", old, {"art": {"asset_id": ""}})
+	check(str(Conditions.def(old, "-")["art"]["asset_id"]).is_empty(), "… and the old symbol does not come back when it is removed")
+	ConditionStore.remove_custom("", k)
+	ConditionStore.remove_custom("", old)
 
 
 func _test_builtins() -> void:
@@ -89,10 +129,10 @@ func _test_custom_global() -> Dictionary:
 	ConditionStore.set_def("", stone, {"implies": ["Petrified"]})
 	var unnamed := ConditionStore.add_custom("", "   ")
 	eq(Conditions.label(unnamed), "New condition", "empty name → default name")
-	ConditionStore.set_def("", burn, {"art": {"asset_id": "img1", "placement": "badge", "scale": 9.0, "opacity": 0.5}})
+	ConditionStore.set_def("", burn, {"art": {"asset_id": "img1", "placement": "under", "scale": 9.0, "opacity": 0.5}})
 	ConditionStore.set_def("", burn, {"art": {"placement": "nowhere"}})
 	var art: Dictionary = Conditions.def(burn, "-")["art"]
-	check(art["asset_id"] == "img1" and art["placement"] == "badge" and is_equal_approx(float(art["scale"]), Conditions.SCALE_MAX) and is_equal_approx(float(art["opacity"]), 0.5),
+	check(art["asset_id"] == "img1" and art["placement"] == "under" and is_equal_approx(float(art["scale"]), Conditions.SCALE_MAX) and is_equal_approx(float(art["opacity"]), 0.5),
 		"art merged per field, clamped, bad placement ignored (%s)" % str(art))
 	ConditionStore.changed.disconnect(cb)
 	return {"burn": burn, "frozen": frozen, "stone": stone, "unnamed": unnamed}
@@ -128,7 +168,7 @@ func _test_world(keys: Dictionary) -> String:
 	check(Conditions.chip_keys(["Prone", "Exhaustion 3"], wid).has("Prone"), "chip_keys: a carried hidden condition stays")
 	ConditionStore.set_def(wid, str(keys["burn"]), {"art": {"asset_id": "img2"}, "players": false})
 	var a: Dictionary = Conditions.def(str(keys["burn"]), wid)["art"]
-	check(a["asset_id"] == "img2" and a["placement"] == "badge" and is_equal_approx(float(a["opacity"]), 0.5), "world override merges per field over global (%s)" % str(a))
+	check(a["asset_id"] == "img2" and a["placement"] == "under" and is_equal_approx(float(a["opacity"]), 0.5), "world override merges per field over global (%s)" % str(a))
 	check(not bool(Conditions.def(str(keys["burn"]), wid)["players"]) and bool(Conditions.def(str(keys["burn"]), "-")["players"]), "world players override")
 	ConditionStore.set_def(wid, str(keys["burn"]), {"name": "Feuer"})   # i18n-ok
 	eq(Conditions.label(str(keys["burn"]), wid), "Feuer", "world renames a global custom")   # i18n-ok

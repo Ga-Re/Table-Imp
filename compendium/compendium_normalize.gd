@@ -1156,3 +1156,35 @@ static func _finish_pf2e(type: String, e: Dictionary) -> void:
 			if not _s(d.get("group", "")).is_empty():
 				out["group"] = _s(d["group"])
 	e["data"] = out
+
+
+# ================================================================ own entries (Compendium.own_save)
+
+## Facet tags of an own entry, the same ones the sources' entries get (quick filters of the view).
+static func own_tags(type: String, d: Dictionary) -> Array:
+	var tags: Array = []
+	match type:
+		"spell":
+			tags.append("level:%d" % int(d.get("level", 0)))
+			if not str(d.get("school", "")).strip_edges().is_empty():
+				tags.append("school:" + str(d["school"]).strip_edges().to_lower())
+			for c in str(d.get("classes", "")).split(",", false):
+				if not c.strip_edges().is_empty():
+					tags.append("class:" + c.strip_edges().to_lower())
+			for flag: String in ["concentration", "ritual"]:
+				if bool(d.get(flag, false)):
+					tags.append(flag)
+		"magic_item":
+			if not str(d.get("rarity", "")).strip_edges().is_empty():
+				tags.append("rarity:" + str(d["rarity"]).strip_edges().to_lower())
+			if bool(d.get("attunement", false)):
+				tags.append("attunement")
+		"item":
+			if not str(d.get("category", "")).strip_edges().is_empty():
+				tags.append("category:" + str(d["category"]).strip_edges().to_lower())
+	return tags
+
+
+## Sort number of an own entry (spell level; 0 otherwise).
+static func own_num(type: String, d: Dictionary) -> float:
+	return float(int(d.get("level", 0))) if type == "spell" else 0.0

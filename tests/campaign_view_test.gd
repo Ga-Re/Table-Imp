@@ -86,7 +86,7 @@ func _test_empty() -> void:
 	await frames()
 	check(view.detail_panel() is SceneDetailPanel, "scene panel after creating a scene")
 	eq(view.selection().get("scene_id", ""), sc["id"], "new scene selected")
-	eq(view.tree().item_count(), 4, "tree shows world, campaign, session, scene")
+	eq(view.tree().item_count(), 3, "tree shows the current campaign, its session and scene (world area: no world rows)")
 	check(view.apply_delete(CampaignView.meta_for("campaign", c)), "delete campaign")
 	await frames()
 	check(view.detail_panel() == null and view.selection().is_empty(), "back to the welcome state after deleting everything")
@@ -127,7 +127,7 @@ func _test_seeded() -> void:
 	var view := make_view()
 	await frames()
 	check(view.detail_panel() is CampaignDetailPanel, "seeded: first campaign opens")
-	eq(view.tree().item_count(), 7, "seeded: tree has 1 world + 1 campaign + 2 sessions + 3 scenes")
+	eq(view.tree().item_count(), 6, "seeded: tree has 1 campaign + 2 sessions + 3 scenes")
 	check(has_text(view, "Goblinpfad"), "campaign panel lists its sessions")
 	check(has_text(view, "Weltwissen"), "campaign panel lists campaign notes")
 	check(has_text(view, "Lia"), "campaign panel shows the party")
@@ -231,7 +231,7 @@ func _test_seeded() -> void:
 	# search / filter
 	view.tree().filter_text = "phandalin"
 	view.tree().rebuild()
-	eq(view.tree().item_count(), 4, "search shows the match with its parents (world too)")
+	eq(view.tree().item_count(), 3, "search shows the match with its parents")
 	view.tree().filter_text = ""
 	view.tree().hide_done = true
 	view.tree().rebuild()
@@ -305,12 +305,12 @@ func _test_restore_and_open() -> void:
 	check(panel is SessionDetailPanel and is_same(panel.doc, Campaigns.get_session(str(c["id"]), str(s["id"]))), "panel follows a reload of the data layer")
 	# hidden view applies queued changes when it becomes visible again
 	view.visible = false
-	var other := CampaignOps.create_campaign("Später")
+	var other := CampaignOps.create_session(str(c["id"]), "Später")
 	await frames()
-	check(not view.tree().has_key(CampaignTree.key_of("campaign", str(other["id"]))), "hidden view does not refresh")
+	check(not view.tree().has_key(CampaignTree.key_of("session", str(other["id"]))), "hidden view does not refresh")
 	view.visible = true
 	await get_tree().create_timer(0.3).timeout
-	check(view.tree().has_key(CampaignTree.key_of("campaign", str(other["id"]))), "refresh happens when the view is shown again")
+	check(view.tree().has_key(CampaignTree.key_of("session", str(other["id"]))), "refresh happens when the view is shown again")
 	view.queue_free()
 	await frames()
 

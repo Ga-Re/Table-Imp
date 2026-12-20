@@ -122,6 +122,7 @@ static func export_entry(area: String, id: String, ex: PkgAreas.Export) -> Dicti
 				"calendar": (w.get("calendar", {}) as Dictionary).duplicate(true), "kinds": (w.get("kinds", []) as Array).duplicate(true),
 				"templates": (w.get("templates", {}) as Dictionary).duplicate(true)}
 			PkgConditions.export_world((data["settings"] as Dictionary).get("conditions"), ex)   # token art (B2): condition pictures go along
+			PkgConditions.export_world((data["settings"] as Dictionary).get("comp_art"), ex)     # the world's own pictures of compendium entries too
 			return {"area": area, "id": id, "title": str(w["name"]), "data": data}
 		"pages":
 			var n := Notes.get_note(id)
@@ -352,6 +353,7 @@ static func import_entry(area: String, eid: String, d: Dictionary, im: PkgAreas.
 					if d.get(k) is Dictionary:
 						w[k] = (d[k] as Dictionary).duplicate(true)
 				PkgConditions.import_world((w["settings"] as Dictionary).get("conditions"), im)   # token art (B2): picture ids of this workspace
+				PkgConditions.import_world((w["settings"] as Dictionary).get("comp_art"), im)     # … and of its compendium pictures
 				w["kinds"] = (d.get("kinds", []) as Array).duplicate(true) if d.get("kinds") is Array else []
 				w["package"] = im.prov(eid)
 				Wiki.save_world(w)
@@ -892,6 +894,7 @@ static func update_entry(area: String, eid: String, d: Dictionary, im: PkgAreas.
 				if d.get(k) is Dictionary:
 					w[k] = (d[k] as Dictionary).duplicate(true)
 			PkgConditions.import_world((w["settings"] as Dictionary).get("conditions"), im)   # token art (B2)
+			PkgConditions.import_world((w["settings"] as Dictionary).get("comp_art"), im)
 			if d.get("kinds") is Array:
 				w["kinds"] = (d["kinds"] as Array).duplicate(true)
 			Wiki.save_world(w)

@@ -80,6 +80,11 @@ const PACKAGED := "packaged"
 ## "kind" of a compendium package file and index type of the official ones (OfficialPacks.entries).
 const PACKAGE_KIND := "compendium_source"
 const PACKAGE_FORMAT := 1
+## Source id of the user's own entries (<workspace>/compendium/own/entries.json, see "own entries" below). It is no
+## installed source: sources() does not list it, it is always on, and its rows carry own = true.
+const OWN := "own"
+## Types an own entry can have here (own monsters are the bestiary's enemies, own conditions the condition catalogue's).
+const OWN_TYPES := ["spell", "item", "magic_item", "species", "class", "subclass", "feat", "background", "rule"]
 ## Every error text validate_package() / install_package() can return (English catalog keys, shown with I18n.t()).
 const PACKAGE_ERRORS := [
 	"Not a compendium package.",
@@ -119,6 +124,7 @@ var _fetcher: Callable = Callable()
 var _presets_cache: Array[Dictionary] = []
 var _results: Dictionary = {}          # id -> {ok, cancelled, partial, message} of the last sync
 var _pkg_re: RegEx                     # valid package ids
+var _own: Dictionary = {}              # own entries: id -> entry
 
 
 func _ready() -> void:
@@ -171,6 +177,7 @@ func reload() -> void:
 		var meta: Variant = Store.read_json(_cache_dir(id).path_join("meta.json"), {})
 		_meta[id] = meta if meta is Dictionary else {}
 		_load_index(id)
+	_load_own()
 	_rebuild()
 	changed.emit()
 	_rebuild_outdated.call_deferred()
@@ -223,6 +230,8 @@ func _rebuild() -> void:
 			continue
 		for r: Dictionary in _src_rows.get(id, []):
 			all.append(r)
+	for r: Dictionary in _src_rows.get(OWN, []):
+		all.append(r)
 	var keyed: Array = []
 	for r in all:
 		keyed.append([str(r["name"]).to_lower(), r])
@@ -374,6 +383,8 @@ func get_entry(id: String, opts: Dictionary = {}) -> Dictionary:
 	var row := get_row(id)
 	if row.is_empty():
 		return {}
+	if str(row["source"]) == OWN:
+		return own_entry(id)
 	var path := _cache_dir(str(row["source"])).path_join("entries/%s.%d.json" % [row["type"], int(row["_b"])])
 	if not _buckets.has(path):
 		var b: Variant = Store.read_json(path, {})
@@ -671,6 +682,9 @@ func sources() -> Array[Dictionary]:
 
 ## One installed source with status ({} if unknown).
 func get_source(id: String) -> Dictionary:
+	if id == OWN:
+		return {"id": OWN, "name": I18n.t("Own entries"), "system": "", "license": "", "enabled": true, "installed": true, "own": true,
+			"count": (_src_rows.get(OWN, []) as Array).size()}
 	return _source_info(id) if _manifests.has(id) else {}
 
 
@@ -910,6 +924,9 @@ func systems() -> Array[Dictionary]:
 		if bool(_manifests[id].get("enabled", true)):
 			var sys := str(_manifests[id].get("system", ""))
 			counts[sys] = int(counts.get(sys, 0)) + (_src_rows.get(id, []) as Array).size()
+	for r: Dictionary in _src_rows.get(OWN, []):
+		if not str(r["system"]).is_empty() and counts.has(str(r["system"])):
+			counts[str(r["system"])] = int(counts[str(r["system"])]) + 1
 	var out: Array[Dictionary] = []
 	for k: String in counts:
 		out.append({"key": k, "label": system_label(k), "count": counts[k]})
@@ -1508,6 +1525,99 @@ static func _write_cache(source_id: String, dir: String, by_type: Dictionary) ->
 		if not written.has(fn):
 			DirAccess.remove_absolute(entries_dir.path_join(fn))
 	return {"ok": true, "error": "", "count": rows.size(), "counts": counts}
+
+# ================================================================ own entries
+
+func _own_path() -> String:
+	return _root().path_join("own/entries.json")
+
+
+func _load_own() -> void:
+	_own.clear()
+	var d: Variant = Store.read_json(_own_path(), {})
+	if d is Dictionary and d.get("entries") is Dictionary:
+		for k: Variant in d["entries"]:
+			var e: Variant = d["entries"][k]
+			if e is Dictionary and str(k).begins_with(OWN + ":") and OWN_TYPES.has(str(e.get("type", ""))):
+				(e as Dictionary)["id"] = str(k)
+				_own[str(k)] = e
+	_index_own()
+
+
+func _index_own() -> void:
+	var rows: Array = []
+	var ids := {}
+	for id: String in _own:
+		var e: Dictionary = _own[id]
+		var name := str(e.get("name", ""))
+		var row := {
+			"id": id, "source": OWN, "system": str(e.get("system", "")), "srd": false, "type": str(e["type"]), "name": name, "name_en": name,
+			"summary": str(e.get("summary", "")), "tags": e["tags"] if e.get("tags") is Array else [], "num": float(e.get("num", 0.0)),
+			"license": "", "_b": 0, "own": true,
+		}
+		rows.append(row)
+		ids[id] = row
+	_src_rows[OWN] = rows
+	_src_ids[OWN] = ids
+
+
+func is_own(id: String) -> bool:
+	return id.begins_with(OWN + ":")
+
+
+## An own entry as stored (a copy; {} if unknown): {id, source: "own", system, type, name, summary, tags, num, data,
+## body_md, own: true}. `data` uses the same keys as the entries of the sources (spell: level, school, classes,
+## casting_time, range, components, duration, concentration, ritual; item / magic_item: category, rarity, attunement,
+## cost, weight; …), so renderers, links and the character sheet treat it like any other entry.
+func own_entry(id: String) -> Dictionary:
+	if not _own.has(id):
+		return {}
+	var e: Dictionary = (_own[id] as Dictionary).duplicate(true)
+	e["source"] = OWN
+	e["own"] = true
+	return e
+
+
+## Creates (id "" / missing) or changes an own entry. Needs a type of OWN_TYPES and a name. Returns its id, "" when refused.
+func own_save(entry: Dictionary) -> String:
+	var type := str(entry.get("type", ""))
+	var name := str(entry.get("name", "")).strip_edges()
+	if not OWN_TYPES.has(type) or name.is_empty():
+		return ""
+	var id := str(entry.get("id", ""))
+	if id.is_empty() or not _own.has(id):
+		id = "%s:%s:%s" % [OWN, type, Store.new_id()]
+	var data: Dictionary = (entry["data"] as Dictionary).duplicate(true) if entry.get("data") is Dictionary else {}
+	var e := {
+		"id": id, "type": type, "name": name, "system": str(entry.get("system", "")), "summary": str(entry.get("summary", "")).strip_edges(),
+		"data": data, "body_md": str(entry.get("body_md", "")), "tags": Norm.own_tags(type, data), "num": Norm.own_num(type, data),
+	}
+	_own[id] = e
+	_save_own()
+	return id
+
+
+func own_delete(id: String) -> void:
+	if not _own.has(id):
+		return
+	_own.erase(id)
+	if _fav.has(id):
+		_fav.erase(id)
+		_save_state()
+	_save_own()
+
+
+func _save_own() -> void:
+	var out := {}
+	for id: String in _own:
+		var e: Dictionary = (_own[id] as Dictionary).duplicate(true)
+		e.erase("id")
+		out[id] = e
+	Store.ensure_dir(_own_path().get_base_dir())
+	Store.write_json(_own_path(), {"version": 1, "entries": out})
+	_index_own()
+	_rebuild()
+	changed.emit()
 
 # ================================================================ compendium packages
 

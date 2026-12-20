@@ -36,15 +36,28 @@ func run() -> void:
 	var menu := PlayTvMenu.content(self)
 	add_child(menu)
 	var texts: Array = menu.find_children("*", "Button", true, false).map(func(b: Button) -> String: return b.text)
-	for t: String in ["Open player display", "Pause screen", "Black screen (B)", "Freeze picture (F)", "Calibrate …", "0°", "90°"]:
+	for t: String in ["Open player display", "Pause", "Black (B)", "Freeze (F)", "Calibrate …", "Preview window"]:
 		check(texts.has(t), "menu has “%s” (%s)" % [t, texts])
-	for b: Button in menu.find_children("*", "CheckButton", true, false):
-		if b.text == "Black screen (B)":
-			b.button_pressed = true
+	for nm: String in ["Status", "Rot_0", "Rot_90", "Rot_180", "Rot_270", "Codes", "PausePicture", "Screen", "View"]:
+		check(menu.find_child(nm, true, false) != null, "menu has %s" % nm)
+	check((menu.find_child("State", true, false) as Label).text == "Off", "closed display: the status card says Off")
+	check((menu.find_child("Freeze", true, false) as Button).disabled, "nothing to freeze without a display")
+	check((menu.find_child("Codes", true, false) as Button).disabled, "no codes without display / remote")
+	(menu.find_child("Black", true, false) as Button).button_pressed = true
 	check(bool(Play.tv["blackout"]), "blackout from the menu")
+	(menu.find_child("Rot_90", true, false) as Button).pressed.emit()
+	check(Store.i(Play.tv["rotation"]) == 90, "rotation from its small screen")
+	Play.set_tv_rotation(0)
+	# the pause picture is kept and can be taken away again
+	Play.set_ready_image("no-such-picture")
+	check(str(Play.tv["ready_image"]) == "no-such-picture" and str((App.get_setting("play_tv", {}) as Dictionary).get("ready_image", "")) == "no-such-picture", "the pause picture is saved")
+	Play.set_ready_image("")
+	check(str(Play.tv["ready_image"]) == "", "pause picture removed")
+	Play.set_qr_screen(true)
+	check(not Play.tv_qr, "no codes on a display that is not open")
 	Play.set_blackout(false, "")
 	menu.queue_free()
-	# the top bar has the split button and no more TV buttons
+	# the top bar has ONE button for the player display and no more TV buttons
 	var view: Control = (load("res://play/play_view.gd") as GDScript).new()
 	view.size = Vector2(1300, 800)
 	add_child(view)
@@ -54,9 +67,12 @@ func run() -> void:
 	var row: Control = view.get("_top_row")
 	var top: Array = row.find_children("*", "Button", true, false).map(func(b: Button) -> String: return b.text)
 	check(not top.has("Blackout") and not top.has("Freeze") and not top.has("Ready") and row.find_children("*", "OptionButton", true, false).size() == 1, "only the scene picker is left in the top bar (%s)" % [top])
+	var tv_btn: Button = view.get("_tv_open")
+	check(view.get("_tv_more") == null and tv_btn.text.ends_with("Off"), "one button that tells the state (%s)" % tv_btn.text)
 	Play.set_freeze(true)
 	Play.set_blackout(true, "")
 	await frames()
+	check((PlayTvMenu.state()["key"]) == "off", "state stays Off while the display is closed")
 	var states: HBoxContainer = view.get("_tv_states")
 	check(states.get_child_count() == 1, "only blackout shows (no window: no freeze)")
 	(states.get_child(0) as Button).pressed.emit()

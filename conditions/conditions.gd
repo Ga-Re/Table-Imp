@@ -13,20 +13,37 @@ extends RefCounted
 ##
 ## Definition (def(), all()):
 ##   {key, name, builtin, scope: "builtin" | "global" | "world", art: {asset_id, placement, scale, opacity},
-##    players, implies, hidden, removed}
-##   art.asset_id "" = no picture (the token keeps the short-label pill); players = the condition's PICTURE shows on the
-##   TV (default: every condition except Invisible and Charmed); removed = a deleted own condition (kept as a tombstone
-##   so its name still reads on tokens that carry it; never listed in menus).
+##    badge: {asset_id, scale, opacity, use_picture}, picture: {asset_id}, players, implies, hidden, removed}
+##   Three pictures, each optional:
+##     art      the EFFECT on the token: "over" (on top of it) or "under" (an aura behind it);
+##     badge    the SYMBOL at the token's edge, with a picture, size and opacity of its own. Without a picture of its
+##              own it shows the Compendium picture when `use_picture` is set (badge_asset());
+##     picture  the picture of the Compendium entry (entry, list, hover cards) – drawn on a token only as that symbol.
+##   Without an effect and without a symbol the token keeps the short-label pill.
+##   Until the symbol got its own slot it was the effect placed "badge": a stored art with that placement reads as the
+##   symbol (split_badge; the def carries `art_as_badge`, and ConditionStore.set_def writes both slots out whole on the
+##   next change of one of them).
+##   players = the condition's token picture shows on the TV (default: every condition except Invisible and Charmed);
+##   removed = a deleted own condition (kept as a tombstone so its name still reads on tokens that carry it; never
+##   listed in menus).
 ##
 ## Worlds: world_id "" = active_world (set while Play / the scene editor / the map editor has a campaign or scene of
 ## that world open; "" there = global only); "-" = global only; else the world id. A world overrides global
 ## definitions field by field and can add own conditions (ConditionStore.world_data()).
 
+## What a stored art may say ("badge": the old way to store the symbol, see split_badge) …
 const PLACEMENTS := ["over", "under", "badge"]
+## … and where the effect of a definition is.
+const EFFECT_PLACEMENTS := ["over", "under"]
 const CUSTOM_PREFIX := "custom:"
 ## Built-in conditions whose PICTURE players do not see by default.
 const GM_ONLY := ["Invisible", "Charmed"]
 const ART_DEFAULT := {"asset_id": "", "placement": "over", "scale": 1.0, "opacity": 1.0}
+const BADGE_DEFAULT := {"asset_id": "", "scale": 1.0, "opacity": 1.0, "use_picture": false}
+const PICTURE_DEFAULT := {"asset_id": ""}
+## The picture fields of a definition (merged field by field) – the same in storage.
+const PICTURE_FIELDS := ["art", "badge", "picture"]
+const STORED_FIELDS := ["art", "badge", "picture"]
 const SCALE_MIN := 0.25
 const SCALE_MAX := 3.0
 const NAME_MAX := 60
@@ -87,7 +104,30 @@ static func def(key: String, world_id := "") -> Dictionary:
 	var tab := _table(world_id)
 	if tab["defs"].has(k):
 		return _out(tab["defs"][k])
-	return {"key": key, "name": key, "builtin": false, "scope": "", "art": {}, "players": true, "implies": [], "hidden": false, "removed": false}
+	return {"key": key, "name": key, "builtin": false, "scope": "", "art": {}, "badge": {}, "picture": {}, "players": true, "implies": [], "hidden": false, "removed": false}
+
+
+## The picture of the symbol at the token's edge ("" = none): its own, else the Compendium picture when the
+## definition says so (`badge.use_picture`). `d` is a def()-shaped dictionary.
+static func badge_asset(d: Dictionary) -> String:
+	var b: Dictionary = d["badge"] if d.get("badge") is Dictionary else {}
+	var own := str(b.get("asset_id", ""))
+	if not own.is_empty() or not bool(b.get("use_picture", false)):
+		return own
+	var p: Variant = d.get("picture")
+	return str((p as Dictionary).get("asset_id", "")) if p is Dictionary else ""
+
+
+## The picture of the effect on the token ("" = none).
+static func effect_asset(d: Dictionary) -> String:
+	var a: Variant = d.get("art")
+	return str((a as Dictionary).get("asset_id", "")) if a is Dictionary else ""
+
+
+## The Compendium picture of a condition ("" = none): shown on its entry, in the list and on hover cards.
+static func picture_of(key: String, world_id := "") -> String:
+	var p: Variant = def(key, world_id).get("picture")
+	return str((p as Dictionary).get("asset_id", "")) if p is Dictionary else ""
 
 
 ## Display label: built-ins translated ("Exhaustion 3" reads as its level), own conditions = the user's name (never
@@ -183,6 +223,7 @@ static func world_of_campaign(cid: String) -> String:
 ## Default definition of a built-in key.
 static func builtin_def(key: String) -> Dictionary:
 	return {"key": key, "name": key, "builtin": true, "scope": "builtin", "art": ART_DEFAULT.duplicate(),
+		"badge": BADGE_DEFAULT.duplicate(), "picture": PICTURE_DEFAULT.duplicate(),
 		"players": not GM_ONLY.has(key), "implies": [], "hidden": false, "removed": false}
 
 
@@ -238,6 +279,7 @@ static func _build(wid: String, store: Node) -> Dictionary:
 				continue
 			var k := str(e["key"])
 			var d := {"key": k, "name": "", "builtin": false, "scope": str(layer[0]), "art": ART_DEFAULT.duplicate(),
+				"badge": BADGE_DEFAULT.duplicate(), "picture": PICTURE_DEFAULT.duplicate(),
 				"players": true, "implies": [], "hidden": false, "removed": false}
 			_patch(d, e)
 			d["removed"] = bool(e.get("removed", false))
@@ -249,20 +291,45 @@ static func _build(wid: String, store: Node) -> Dictionary:
 			for k: Variant in patches:
 				if defs.has(str(k)) and patches[k] is Dictionary:
 					_patch(defs[str(k)], patches[k])
+	for k: String in defs:
+		split_badge(defs[k])
 	return {"defs": defs, "order": order}
+
+
+## An effect stored with the placement "badge" (the symbol before it had a slot of its own) becomes the symbol, unless
+## the symbol has a picture already; the effect is empty then. In place; marks the def `art_as_badge`.
+static func split_badge(d: Dictionary) -> void:
+	var art: Dictionary = d["art"] if d.get("art") is Dictionary else ART_DEFAULT.duplicate()
+	var badge: Dictionary = d["badge"] if d.get("badge") is Dictionary else {}
+	for f: String in BADGE_DEFAULT:
+		if not badge.has(f):
+			badge[f] = BADGE_DEFAULT[f]
+	d["badge"] = badge
+	d["art"] = art
+	if str(art.get("placement", "over")) != "badge":
+		return
+	if not str(art.get("asset_id", "")).is_empty() and str(badge.get("asset_id", "")).is_empty():
+		badge["asset_id"] = str(art["asset_id"])
+		badge["scale"] = float(art.get("scale", 1.0))
+		badge["opacity"] = float(art.get("opacity", 1.0))
+	d["art"] = ART_DEFAULT.duplicate()
+	d["art_as_badge"] = true
 
 
 ## Field-wise patch of a definition (art merges per field). Only valid values are taken over.
 static func _patch(d: Dictionary, p: Dictionary) -> void:
 	var c := clean_patch(str(d["key"]), p)
 	for f: String in c:
-		if f == "art":
-			(d["art"] as Dictionary).merge(c["art"], true)
+		if f in STORED_FIELDS:
+			if not (d.get(f) is Dictionary):
+				d[f] = {}
+			(d[f] as Dictionary).merge(c[f], true)
 		else:
 			d[f] = c[f]
 
 
-## The valid part of a patch for `key`: art {asset_id, placement, scale, opacity}, players, hidden; own conditions also
+## The valid part of a patch for `key`: art {asset_id, placement, scale, opacity}, badge {asset_id, scale, opacity,
+## use_picture}, picture {asset_id}, players, hidden; own conditions also
 ## name and implies (built-in keys only). Unknown fields are dropped.
 static func clean_patch(key: String, p: Dictionary) -> Dictionary:
 	var out: Dictionary = {}
@@ -280,6 +347,21 @@ static func clean_patch(key: String, p: Dictionary) -> Dictionary:
 			art["opacity"] = clampf(float(a["opacity"]), 0.0, 1.0)
 		if not art.is_empty():   # gate: an art patch with nothing valid writes nothing
 			out["art"] = art
+	if p.get("badge") is Dictionary:
+		var b: Dictionary = p["badge"]
+		var badge: Dictionary = {}
+		if b.has("asset_id"):
+			badge["asset_id"] = str(b["asset_id"])
+		if b.has("scale") and (b["scale"] is float or b["scale"] is int):
+			badge["scale"] = clampf(float(b["scale"]), SCALE_MIN, SCALE_MAX)
+		if b.has("opacity") and (b["opacity"] is float or b["opacity"] is int):
+			badge["opacity"] = clampf(float(b["opacity"]), 0.0, 1.0)
+		if b.get("use_picture") is bool:
+			badge["use_picture"] = b["use_picture"]
+		if not badge.is_empty():
+			out["badge"] = badge
+	if p.get("picture") is Dictionary and (p["picture"] as Dictionary).has("asset_id"):
+		out["picture"] = {"asset_id": str(p["picture"]["asset_id"])}
 	for f: String in ["players", "hidden"]:
 		if p.get(f) is bool:
 			out[f] = p[f]

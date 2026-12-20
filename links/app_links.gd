@@ -175,6 +175,7 @@ static func resolve(meta: String) -> Dictionary:
 			var e := Compendium.get_entry(id)
 			if not e.is_empty():
 				out.merge({"exists": true, "title": str(e.get("name", "")), "sub": Compendium.type_label(str(e.get("type", ""))), "go": App.navigate.bind("compendium", {"entry_id": id})}, true)
+				out["picture"] = TermLinker.entry_picture(Compendium.get_row(id))    # assigned in the Compendium
 				var render := load("res://compendium/compendium_render.gd") as GDScript
 				out["md"] = render.call("markdown", e, Compendium.get_source(str(e.get("source", ""))), false)
 				out["short"] = Markdown.summary(out["md"], 220)
@@ -258,13 +259,22 @@ static func show(owner: Node, meta: String) -> AcceptDialog:
 	head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var top := UI.hbox([head], 12)
 	if not str(r["picture"]).is_empty() and Library.has_item(str(r["picture"])):
-		var pic := TextureRect.new()
-		pic.custom_minimum_size = UI.sv(96, 96)
-		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		Library.request_thumbnail(str(r["picture"]), func(tex: Variant) -> void:
-			if is_instance_valid(pic) and tex is Texture2D:
-				pic.texture = tex, 256)
+		var pic: Control
+		if Library.is_animated(str(r["picture"])):
+			var at := AnimThumb.make(96)            # an animated picture plays
+			at.side = 256
+			at.show_asset(str(r["picture"]))
+			pic = at
+		else:
+			var tr := TextureRect.new()
+			tr.custom_minimum_size = UI.sv(96, 96)
+			tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+			Library.request_thumbnail(str(r["picture"]), func(tex: Variant) -> void:
+				if is_instance_valid(tr) and tex is Texture2D:
+					tr.texture = tex, 256)
+			pic = tr
+		pic.name = "Picture"
 		top.add_child(pic)
 		top.move_child(pic, 0)
 	var box := UI.vbox([top], 10)

@@ -180,6 +180,8 @@ func open(args: Dictionary) -> void:
 	var wid := str(args.get("world_id", ""))
 	if wid.is_empty() and not str(args.get("campaign_id", "")).is_empty():
 		wid = str(Wiki.world_of(str(args["campaign_id"])).get("id", ""))
+	if wid.is_empty() and not args.has("view"):
+		wid = WorldContext.world_id()            # the sidebar entry: the wiki of the current world
 	if not wid.is_empty() and wid != _wid:
 		_choose_world(wid)
 		_hist = [""]
@@ -195,6 +197,8 @@ func _choose_world(wid: String) -> void:
 	var worlds := Wiki.worlds()
 	var ids := worlds.map(func(w: Dictionary) -> String: return str(w["id"]))
 	if wid.is_empty() or not ids.has(wid):
+		wid = WorldContext.world_id()
+	if not ids.has(wid):
 		wid = str(_prefs.get("world", ""))
 	if not ids.has(wid):
 		var cid := AppLinks.context_campaign()
@@ -213,6 +217,7 @@ func _choose_world(wid: String) -> void:
 func _set_world(wid: String) -> void:
 	if wid == _wid:
 		return
+	WorldContext.set_world(wid)                  # the world chosen here is the current one everywhere
 	_choose_world(wid)
 	_hist = [""]
 	_hist_i = 0
@@ -574,7 +579,7 @@ func _delete(page: Dictionary) -> void:
 func _header_menu() -> void:
 	UI.context_menu(self, [
 		[tr("Templates of new pages …"), "file-text", _edit_templates],
-		[tr("World page"), "globe", func() -> void: App.navigate("campaigns", {"world_id": _wid})],
+		[tr("World page"), "globe", func() -> void: App.navigate("world", {"world_id": _wid})],
 	])
 
 

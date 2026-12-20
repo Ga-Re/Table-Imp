@@ -12,6 +12,8 @@ const H := 340
 static var _queue: Array = []            # [[owner, look, cb]]
 static var _busy := false
 static var _textures: Dictionary = {}    # key -> Texture2D
+static var _trials: Array = []           # keys of pictures with choices that are not in use (memory only)
+const TRIALS_MAX := 24
 
 
 static func _dir() -> String:
@@ -23,11 +25,15 @@ static func _dir() -> String:
 
 ## What the picture depends on: design, accent, its files (own folder stamp / design.json of a package), ornament level,
 ## language (the sample has texts) and the icons in use.
-static func key_of(look: String) -> String:
+## opts: choices that are not in use yet (see request()).
+static func key_of(look: String, opts: Dictionary = {}) -> String:
 	var acc := str((App.settings.get("accents", {}) as Dictionary).get(look, "")) if App.settings.get("accents") is Dictionary else ""
+	if opts.has("accent"):
+		acc = str(opts["accent"])
 	var b := AppLooks._builtin(look)
 	var stamp := DesignFolder.stamp(look) if look.contains(":") else (FileAccess.get_modified_time(str(b[1]).path_join("design.json")) if b.size() == 2 else 0)
-	return "%s-%s-%d-%s-%s-%x" % [_name_of(look), acc.trim_prefix("#"), stamp, AppDesign.level, I18n.language, IconPacks.chosen().hash()]
+	return "%s-%s-%d-%s-%s-%x" % [_name_of(look), acc.trim_prefix("#"), stamp, str(opts.get("ornament", AppDesign.level)), I18n.language,
+		str(opts.get("icons", IconPacks.chosen())).hash()]
 
 
 static func _name_of(look: String) -> String:
@@ -35,20 +41,27 @@ static func _name_of(look: String) -> String:
 
 
 ## cb(texture: Texture2D or null). owner: the node that asks (nothing is drawn for it once it is gone).
-static func request(owner: Node, look: String, cb: Callable) -> void:
-	var k := key_of(look)
+## opts: the design with choices that are NOT in use yet – {accent: "#rrggbb" | "", ornament: "full" | "light" | "off",
+## icons: icon set id}. Left out = as saved. Such a picture is kept in memory only.
+static func request(owner: Node, look: String, cb: Callable, opts: Dictionary = {}) -> void:
+	var k := key_of(look, opts)
 	if _textures.has(k):
 		cb.call(_textures[k])
 		return
+	var trial := k != key_of(look)
+	if trial:
+		opts = opts.duplicate()
+	else:
+		opts = {}
 	var file := _dir().path_join(k + ".png")
-	if FileAccess.file_exists(file):
+	if not trial and FileAccess.file_exists(file):
 		var img := Image.load_from_file(file)
 		if img != null and not img.is_empty():
 			img.convert(Image.FORMAT_RGBA8)
 			_keep(look, k, ImageTexture.create_from_image(img))
 			cb.call(_textures[k])
 			return
-	_queue.append([owner, look, cb])
+	_queue.append([owner, look, cb, opts])
 	if not _busy:
 		_next()
 
@@ -70,20 +83,40 @@ static func _next() -> void:
 		var job: Array = _queue.pop_front()
 		if is_instance_valid(job[0]) and (job[0] as Node).is_inside_tree() and DisplayServer.get_name() != "headless":
 			_busy = true
-			_draw.call_deferred(str(job[1]), job[2])
+			# the picture needs frames: the app saves power while nothing moves and would draw it only with the next
+			# mouse movement
+			App.set_continuous("design_preview", true)
+			_draw.call_deferred(str(job[1]), job[2], job[3])
 			return
 		if (job[2] as Callable).is_valid():
 			(job[2] as Callable).call(null)
 	_busy = false
+	App.set_continuous("design_preview", false)
 
 
 ## The design is applied only while the sample is BUILT (the theme and every picture of the sample are taken from it then),
 ## and the design in use is back before the next frame: nothing else in the app ever sees the previewed design.
 ## The SubViewport hangs under the tree root, so a scene reload while it renders does not break the queue.
-static func _draw(look: String, cb: Callable) -> void:
+static func _draw(look: String, cb: Callable, opts: Dictionary = {}) -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	var before := AppLooks.current
-	var k := key_of(look)
+	var k := key_of(look, opts)
+	# choices that are not in use yet stand in the settings only while the sample is built (never written to the file)
+	var saved := {}
+	if not opts.is_empty():
+		for key: String in ["accents", "ornament", IconPacks.SETTING]:
+			saved[key] = [App.settings.has(key), App.settings.get(key)]
+		if opts.has("accent"):
+			var all: Dictionary = (App.settings.get("accents", {}) as Dictionary).duplicate() if App.settings.get("accents") is Dictionary else {}
+			if str(opts["accent"]).is_empty():
+				all.erase(look)
+			else:
+				all[look] = str(opts["accent"])
+			App.settings["accents"] = all
+		if opts.has("ornament"):
+			App.settings["ornament"] = str(opts["ornament"])
+		if opts.has("icons"):
+			App.settings[IconPacks.SETTING] = str(opts["icons"])
 	# the pictures of the design in use stay alive: what is drawn with them (window frame, marks) is not drawn again
 	# after the switch back, and a freed picture would show as a white area
 	var held := [AppDesign._cache.duplicate(), UI._svg_cache.duplicate()]
@@ -97,6 +130,11 @@ static func _draw(look: String, cb: Callable) -> void:
 	root.size = Vector2(vp.size)
 	vp.add_child(root)
 	_sample(root)
+	for key: String in saved:
+		if bool(saved[key][0]):
+			App.settings[key] = saved[key][1]
+		else:
+			App.settings.erase(key)
 	AppLooks.apply(before)                   # back to the design in use before anything else runs
 	AppDesign._cache.merge(held[0], true)    # the very same pictures again (same design, same keys)
 	UI._svg_cache.merge(held[1], true)
@@ -109,9 +147,16 @@ static func _draw(look: String, cb: Callable) -> void:
 	var tex: Texture2D = null
 	if img != null and not img.is_empty():
 		img.convert(Image.FORMAT_RGBA8)     # the renderer wants RGBA (an RGB picture is converted with a warning)
-		img.save_png(_dir().path_join(k + ".png"))
 		tex = ImageTexture.create_from_image(img)
-		_keep(look, k, tex)
+		if opts.is_empty():
+			img.save_png(_dir().path_join(k + ".png"))
+			_keep(look, k, tex)
+		else:
+			# a trial picture: in memory only, a handful at most
+			if _trials.size() >= TRIALS_MAX:
+				_textures.erase(_trials.pop_front())
+			_trials.append(k)
+			_textures[k] = tex
 	if cb.is_valid():
 		cb.call(tex)
 	_next()

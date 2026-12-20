@@ -130,7 +130,7 @@ func show_package(p: Dictionary) -> void:
 			camp_entry = e
 	var wants_world := areas.has("world") or areas.has("pages") or areas.has("campaign")
 	# review fix B: a pure condition set needs no world – just looking at it must not make "General"
-	_cond_only = areas.size() == 1 and areas.has(PkgConditions.AREA)
+	_cond_only = not areas.is_empty() and areas.keys().all(func(a: Variant) -> bool: return str(a) in [PkgConditions.AREA, PkgCompArt.AREA])
 	var first := _first_world() if not _cond_only else ""   # may make the world "General": before the list is built
 	_world = UI.option(Wiki.worlds().map(func(w: Dictionary) -> Array: return [str(w["name"]), str(w["id"])]), first, func(_v: Variant) -> void: _fill_campaigns())
 	_world.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
@@ -155,8 +155,8 @@ func show_package(p: Dictionary) -> void:
 		_camp_row.visible = false
 		_note.text += "\n" + tr("The adventure becomes a new campaign “%s” in this world. It starts fresh: the players know nothing yet.") % str(camp_entry["title"])
 	add_child(_target)
-	if areas.has(PkgConditions.AREA):
-		add_child(_conditions_row())
+	if areas.has(PkgConditions.AREA) or areas.has(PkgCompArt.AREA):
+		add_child(_conditions_row(not areas.has(PkgConditions.AREA)))
 
 
 func _plain(l: Label) -> Label:
@@ -167,7 +167,7 @@ func _plain(l: Label) -> Label:
 
 
 ## Token art (B2): the target of the package's conditions – global (every world) or one world.
-func _conditions_row() -> Control:
+func _conditions_row(pictures_only := false) -> Control:
 	var items: Array = [[tr("Global (every world)"), ""]]
 	for w: Dictionary in Wiki.worlds():
 		items.append([tr("World: %s") % str(w["name"]), str(w["id"])])
@@ -176,9 +176,10 @@ func _conditions_row() -> Control:
 	_cond.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	_cond.clip_text = true                                   # gate: a long world name never widens the dialog
 	_cond.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var hint := UI.muted(tr("Own conditions and condition pictures go to every world, or only to one world."), true)
+	var hint := UI.muted(tr("Pictures of compendium entries go to every world, or only to one world.") if pictures_only \
+		else tr("Own conditions and condition pictures go to every world, or only to one world."), true)
 	hint.custom_minimum_size.x = UI.s(380)                   # gate: a wrapping label needs a width (else one word per line)
-	var row := UI.vbox([UI.form_row(tr("Conditions"), _cond), hint], 6)
+	var row := UI.vbox([UI.form_row(tr("Pictures") if pictures_only else tr("Conditions"), _cond), hint], 6)
 	row.name = "ConditionsRow"
 	return row
 

@@ -46,6 +46,11 @@ var _world_id := ""                      # the world the campaign plays in ("" =
 var _world_opt: OptionButton
 var _world_only: Array[Control] = []     # controls for a NEW world (calendar, units, currency come from an existing one)
 var _world_info: Array[Label] = []
+## "Take over from" (world area, December 2026): another campaign of the chosen world gives its group, house rules
+## and current date. copy: {party, rules, date} -> bool.
+var _copy_row: Control
+var _copy_opt: OptionButton
+var _copy := {"party": true, "rules": true, "date": false}
 
 
 ## world_id: the world proposed in the first step ("" = a new world named after the campaign).
@@ -163,6 +168,19 @@ func _page_basics() -> Control:
 		UI.form_row(tr("Rule system"), _system, 96),
 		UI.form_row(tr("Pitch"), _pitch, 96),
 	], 10)
+	_copy_opt = UI.option([], null)
+	_copy_opt.name = "CopyFrom"
+	_copy_opt.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	var checks := UI.hbox([], 12)
+	for k: Array in [["party", tr("Group")], ["rules", tr("House rules")], ["date", tr("Start date")]]:
+		var key := str(k[0])
+		var cb := UI.check(str(k[1]), bool(_copy[key]), func(on: bool) -> void: _copy[key] = on)
+		cb.name = "Copy_" + key
+		checks.add_child(cb)
+	_copy_row = UI.form_row(tr("Take over from"), UI.vbox([_copy_opt, checks], 6), 96)
+	_copy_row.name = "CopyRow"
+	form.add_child(_copy_row)
+	_fill_copy()
 	_world_row = UI.hbox([], 8)
 	_fill_world()
 	form.add_child(UI.form_row(tr("World map"), _world_row, 96))
@@ -318,7 +336,20 @@ func _page_units() -> Control:
 
 
 ## An existing world brings its calendar, units of length and currency: those steps only show what it uses.
+## The campaigns of the chosen world to take over from (the row is hidden without any).
+func _fill_copy() -> void:
+	var camps := Wiki.campaigns_of(_world_id)
+	var items: Array = [[tr("Nothing"), ""]]
+	for c: Dictionary in camps:
+		items.append([str(c["name"]), str(c["id"])])
+	var cur := WorldContext.campaign_id(_world_id) if not _world_id.is_empty() else ""
+	UI.option_set_items(_copy_opt, items, cur)
+	_copy_row.visible = not camps.is_empty()
+
+
 func _apply_world() -> void:
+	if _copy_row != null:
+		_fill_copy()
 	var w := Wiki.get_world(_world_id)
 	for c: Control in _world_only:
 		c.visible = w.is_empty()
@@ -345,7 +376,8 @@ func options() -> Dictionary:
 	return {"name": _name.text.strip_edges(), "system": str(UI.option_value(_system)), "pitch": _pitch.text.strip_edges(),
 		"cover_asset": _cover, "world_map": _world, "modules": _modules.duplicate(), "world_id": _world_id,
 		"units": _units.duplicate(true), "currency": _currency.duplicate(true), "rules": _rules.duplicate(true),
-		"calendar": {"def": _def, "start": int(_start_value.call()) if _start_value.is_valid() else 0, "climate": str(UI.option_value(_climate))}}
+		"calendar": {"def": _def, "start": int(_start_value.call()) if _start_value.is_valid() else 0, "climate": str(UI.option_value(_climate))},
+		"copy_from": str(UI.option_value(_copy_opt)) if _copy_row.visible else "", "copy": _copy.duplicate()}
 
 
 func create() -> void:

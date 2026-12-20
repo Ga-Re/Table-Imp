@@ -8,7 +8,7 @@ site reads the catalog through the static `Conditions`; the data lives in the au
 |---|---|
 | `conditions.gd` | `Conditions` (static): `all`, `menu_keys`, `chip_keys`, `def`, `label`, `short`, `is_known`, `rules_keys`, `world_of_campaign`; merged tables cached per world |
 | `condition_store.gd` | Autoload `ConditionStore`: storage, `set_def` / `add_custom` / `remove_custom` / `reset_def`, `set_active_world` / `restore_play_world`, signal `changed(world_id)` |
-| `ui/conditions_panel.gd` | `ConditionsPanel`: the manager (target global or a world, list, detail, live preview) |
+| `ui/conditions_panel.gd` | `ConditionsPanel`: the manager (target global or a world, list, detail, live preview). It lives in the Compendium (type "Conditions", `embedded` below an entry's rules text, see `compendium/comp_conditions.gd`); the world page and Play's condition menus open it as a dialog. The Library no longer shows it |
 | `ui/condition_preview.gd` | `ConditionPreview`: sample token on a light and a dark square with the condition applied |
 | `ui/anim_thumb.gd` | `AnimThumb`: a picture thumbnail that plays animated pictures |
 | `ui/blend_dialog.gd` | `BlendDialog`: "Remove background …" for any library picture (saved with `Library.set_blend`) |
@@ -19,11 +19,22 @@ site reads the catalog through the static `Conditions`; the data lives in the au
   "Exhaustion:N" is level N, and every level shares the definition of "Exhaustion" (`Conditions.base_key`).
 - **Own conditions** use the key `custom:<id>` (fits the phones' 40-character limit). A custom key never equals a
   built-in key, so the rules automation ignores it unless it counts as built-ins (see `implies`).
-- A definition is `{key, name, builtin, scope, art: {asset_id, placement, scale, opacity}, players, implies, hidden,
-  removed}`:
-  - `placement`: `over` (effect over the token), `under` (aura behind it) or `badge` (small symbol at the edge).
+- A definition is `{key, name, builtin, scope, art: {asset_id, placement, scale, opacity}, badge: {asset_id, scale,
+  opacity, use_picture}, picture: {asset_id}, players, implies, hidden, removed}`. A condition has three pictures,
+  each optional:
+  - `art`: the EFFECT on the token: `over` (over the token) or `under` (aura behind it).
+  - `badge`: the SYMBOL at the token's edge, with a picture, size and opacity of its own, next to the effect.
+    Without a picture of its own it shows the Compendium picture when `use_picture` is set
+    (`Conditions.badge_asset(def)`). Both are set in the Compendium entry ("Effect on tokens", `ConditionsPanel`:
+    preview left, cards "Effect" / "Symbol at the edge" / "Visibility" right).
+  - `picture`: the Compendium picture (entry, list thumbnail, hover cards, "Show on TV"). On a token only as the
+    symbol, and only with `badge.use_picture`. `Conditions.picture_of(key, world)` reads it; the entry's pictures at
+    the top set it (`CompArtBar`), as for every Compendium entry.
+  - Before the symbol had its own slot it was the effect placed `badge`. A stored `art` with that placement reads as
+    the symbol (`Conditions.split_badge`, `art_as_badge` on the def); the next change of the effect or the symbol
+    writes both slots out whole (`ConditionStore._settled`).
   - `players`: whether the condition's PICTURE shows on the TV. By default every condition except Invisible and
-    Charmed. A condition without a picture keeps the short-label pill, which only the GM sees.
+    Charmed. A condition without an effect and without a symbol keeps the short-label pill, which only the GM sees.
   - `hidden`: not offered in menus; tokens that carry it keep it and can switch it off.
   - `removed`: a deleted own condition. It is kept as a tombstone so tokens that still carry it show its name.
 - Labels: rule conditions are translated; own conditions show the user's name and are never translated. A key the
@@ -52,10 +63,11 @@ site reads the catalog through the static `Conditions`; the data lives in the au
   and an own name stays exactly as typed.
 
 ## On tokens (map/, see `map/README.md` §7a)
-- A condition whose definition has a picture shows it under, over or as a badge on the token (badge size and place:
-  `MapToken.badge_rect`, which the manager's preview uses too). `players: false` keeps the picture off the TV.
-- A condition without a picture, an own condition the active world hides or deleted, and a condition whose picture
-  file does not load show the GM-only short-label pill instead, one per key.
+- A condition shows its picture over the token, as an aura under it or as a badge at the edge (badge size and place:
+  `MapToken.badge_rect`, which the manager's preview uses too). `players: false` keeps it off the TV. The Compendium
+  picture never shows on a token.
+- A condition without a token picture, an own condition the active world hides or deleted, and a condition whose
+  pictures do not load show the GM-only short-label pill instead, one per key.
 - Pictures may be animated (GIF / APNG / WebP, or made from a video) and may have a blend ("Remove background …"),
   baked into the pixels by the Library. The Play quick bar's animation switch shows frame 0.
 - "Concentration" is a flag of the initiative combatant, not a list entry there; a character sheet's "Concentration"
@@ -65,6 +77,11 @@ site reads the catalog through the static `Conditions`; the data lives in the au
 An own condition may list built-in keys it counts as for the rules automation ("Frozen" counts as Restrained).
 `Conditions.rules_keys(conds, world)` expands them at the rules call sites (saving throws, flanking, Incapacitated
 checks), and an own condition without `implies` is inert. Only built-in keys are allowed in `implies`.
+
+## Compendium pictures from a folder
+The Compendium's "Assign pictures from a folder" (`CompArtBulk`) matches condition names too (rule conditions by their
+English or translated name, own conditions by theirs) and sets the Compendium picture (`picture`), never a picture on
+tokens.
 
 ## Packages (area `conditions`, `packages/pkg_conditions.gd`)
 - **Entries:** one entry per condition that has something set. Ids are `<scope>/<key>`, where scope `-` is global and

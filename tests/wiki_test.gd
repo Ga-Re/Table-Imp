@@ -183,14 +183,15 @@ func test_world_level() -> void:
 	var ewid := str(e["world_id"])
 	CampaignOps.delete_campaign(e)
 	check(Wiki.get_world(ewid).is_empty(), "an empty world goes with its last campaign")
-	# the campaign view: worlds on top, a world page
+	# the campaign view (world area, December 2026): only the current campaign; worlds open in their own view
 	var view: CampaignView = (load("res://campaign/campaign_view.gd") as GDScript).new()
 	view.size = Vector2(1400, 900)
 	get_tree().root.add_child(view)
 	await frames(4)
-	check(view.tree().child_keys("").has("world:" + wid), "worlds at the top of the tree")
-	check(view.tree().child_keys("world:" + wid).has("campaign:" + str(a["id"])), "campaigns inside their world")
-	check(view.select_world(wid) and view.detail_panel() is WorldDetailPanel, "the world page opens")
+	check(view.select_campaign(str(a["id"])), "a campaign opens")
+	eq(view.tree().child_keys(""), ["campaign:" + str(a["id"])], "the tree shows the current campaign only")
+	eq(WorldContext.campaign_id(), str(a["id"]), "the campaign opened is the current one")
+	check(view.select_world(wid), "a world asked for in the campaign view is forwarded to the world view")
 	view.queue_free()
 	await frames()
 

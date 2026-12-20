@@ -4,18 +4,51 @@ extends RefCounted
 ## icon package the user chose cannot both draw the icons — then the app asks which one wins.
 
 
-## Does design `id` bring its own icon style?
-static func has_icons(id: String) -> bool:
+## The design file of `id` ({} if it has none or cannot be read).
+static func doc_of(id: String) -> Dictionary:
 	var b := AppLooks._builtin(id)
 	if b.size() == 2:
-		return AppLooks._builtin_doc(b).get("icons") is Dictionary
+		return AppLooks._builtin_doc(b)
 	if id.begins_with("folder:"):
 		var r := AppLooks.read(AppLooks.dir().path_join(id.trim_prefix("folder:")).path_join("design.json"))
-		return not r.has("error") and (r["doc"] as Dictionary).get("icons") is Dictionary
+		return r["doc"] if not r.has("error") else {}
 	if id.begins_with("file:"):
 		var r2 := AppLooks.read(AppLooks.dir().path_join(id.trim_prefix("file:") + ".json"))
-		return not r2.has("error") and (r2["doc"] as Dictionary).get("icons") is Dictionary
-	return false
+		return r2["doc"] if not r2.has("error") else {}
+	return {}
+
+
+## Does design `id` bring its own icon style?
+static func has_icons(id: String) -> bool:
+	return doc_of(id).get("icons") is Dictionary
+
+
+## Does design `id` follow an accent colour the user picks?
+static func tintable(id: String) -> bool:
+	return bool(doc_of(id).get("tint", false))
+
+
+## Use design `id` together with accent colour, ornament level and icon set in one step (the window is built anew once).
+## accent: null = leave as saved. Asks first when the design brings icons and another icon set would draw them.
+static func choose_all(owner: Node, id: String, accent: Variant, ornament: String, icons: String) -> void:
+	var finish := func(pack: String) -> void:
+		if accent != null and tintable(id):
+			AppLooks.set_accent(id, str(accent))
+		if ornament in ["full", "light", "off"] and ornament != str(App.get_setting("ornament", "full")):
+			App.set_setting("ornament", ornament)
+		if pack != str(App.get_setting(IconPacks.SETTING, "")):
+			App.set_setting(IconPacks.SETTING, pack)
+		IconPacks.refresh()
+		AppLooks.choose(id)
+	var new_look := id != AppLooks.current
+	var new_icons := icons != IconPacks.chosen()
+	if icons.is_empty() or not has_icons(id) or not (new_icons or (new_look and icons != IconPacks.PLAIN)):
+		finish.call(icons)
+		return
+	var name := I18n.t("Built-in icons") if icons == IconPacks.PLAIN else _pack_name(icons)
+	two_ways(owner, I18n.t("Which icons?"),
+		I18n.t("The design “%s” brings its own icons, and you chose the icon set “%s”. Which one should draw the icons?") % [_look_name(id), name],
+		I18n.t("The design's icons"), finish.bind(""), I18n.t("Use “%s”") % name, finish.bind(icons))
 
 
 static func _pack_name(id: String) -> String:

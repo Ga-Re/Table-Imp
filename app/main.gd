@@ -11,6 +11,8 @@ const MIN_W := 1100
 const MIN_H := 680
 ## Global overlay controls (full-rect, above the views, below the toasts). Modules append their script.
 const OVERLAYS := ["res://dice/dice_tray.gd"]
+## The start screen (app/views/dashboard_view.gd): shown over the whole window, without the sidebar.
+const START_VIEW := "dashboard"
 ## App.set_continuous key while the sidebar animates.
 const SIDEBAR_ANIM_KEY := "sidebar_anim"
 ## While animating, the title next to the logo and the texts of the entries show only from this sidebar width on
@@ -19,11 +21,13 @@ const SIDEBAR_TEXT_MIN_W := 80.0
 
 var _views: Dictionary = {}              # id -> Control
 var _nav_buttons: Dictionary = {}        # id -> Button
+var _nav_subs: Dictionary = {}           # id -> Label: the small second line under "World", "Campaign" and "Wiki"
 var _current := ""
 var _content: Control
 var _toasts: VBoxContainer
 var _notices: VBoxContainer
 var _sidebar: PanelContainer
+var _sidebar_line: ColorRect             # the line between sidebar and views (hidden with the sidebar on the start screen)
 var _title_label: Label
 var _collapse_btn: Button
 var _brand: BoxContainer
@@ -80,8 +84,15 @@ func _ready() -> void:
 	Downloads.job_finished.connect(func(_j: Dictionary) -> void: _update_download_badge())
 	get_viewport().size_changed.connect(_on_window_resized)
 	_on_window_resized(false)
-	_on_navigate(str(App.get_setting("last_view", "dashboard")), {})
+	_on_navigate(first_view(), {})
 	StartChecks.run.call_deferred()          # once per app start: missing language/design, updates
+
+
+## The view the app opens with: the start screen (Settings → Appearance → Start screen), else the view used last.
+static func first_view() -> String:
+	if bool(App.get_setting("start_screen", true)):
+		return START_VIEW
+	return str(App.get_setting("last_view", START_VIEW))
 
 
 ## Whether this build of the shell maximizes the window: only the first one in the app process (cold start, the splash
@@ -170,10 +181,10 @@ func _build() -> void:
 
 	_sidebar = UI.panel(side, "Sidebar")
 	root.add_child(_sidebar)
-	var line := ColorRect.new()
-	line.color = AppTheme.BORDER
-	line.custom_minimum_size.x = maxf(1.0, UI.scale * 0.5)
-	root.add_child(line)
+	_sidebar_line = ColorRect.new()
+	_sidebar_line.color = AppTheme.BORDER
+	_sidebar_line.custom_minimum_size.x = maxf(1.0, UI.scale * 0.5)
+	root.add_child(_sidebar_line)
 
 	# ---- content
 	_content = Control.new()
@@ -215,6 +226,7 @@ func _build() -> void:
 	App.notice_requested.connect(_on_notice)
 	App.notice_cleared.connect(_on_notice_cleared)
 	_sidebar.clip_contents = true
+	_build_nav_subtitles()
 	_apply_sidebar(false)
 
 
@@ -286,6 +298,7 @@ func _set_sidebar_width(w: float) -> void:
 		var text := str(b.get_meta("title")) if show else ""
 		if b.text != text:
 			b.text = text
+	_show_nav_subtitles(show)
 
 
 func _exit_tree() -> void:
@@ -302,6 +315,7 @@ func _sidebar_labels(show: bool) -> void:
 		b.text = str(b.get_meta("title")) if show else ""
 		b.clip_text = true
 		b.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT if show else HORIZONTAL_ALIGNMENT_CENTER
+	_show_nav_subtitles(show)
 	_collapse_btn.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT if show else HORIZONTAL_ALIGNMENT_CENTER
 	_brand.alignment = BoxContainer.ALIGNMENT_BEGIN if show else BoxContainer.ALIGNMENT_CENTER
 	_brand_margin.add_theme_constant_override("margin_left", UI.s(8) if show else 0)
@@ -309,6 +323,74 @@ func _sidebar_labels(show: bool) -> void:
 	_update_download_badge()
 	for id in _badge_texts:
 		_apply_nav_badge(str(id))
+
+# ---------------------------------------------------------------- sidebar subtitles
+
+## Views whose sidebar entry names what they show (world area, December 2026): the current world, the current
+## campaign, the wiki of the current world.
+const NAV_SUBTITLE_VIEWS := ["world", "campaigns", "wiki"]
+const NAV_SUBTITLE_H := 13.0
+const NAV_STATES := ["normal", "hover", "pressed", "hover_pressed", "focus", "disabled"]
+
+
+func _build_nav_subtitles() -> void:
+	for id: String in NAV_SUBTITLE_VIEWS:
+		var b: Button = _nav_buttons.get(id)
+		if b == null:
+			continue
+		var l := Label.new()
+		l.name = "Subtitle"
+		l.theme_type_variation = "Small"
+		l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		l.clip_text = true
+		l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		l.add_theme_color_override("font_color", AppTheme.MUTED)
+		l.add_theme_font_size_override("font_size", UI.s(11))
+		b.add_child(l)
+		_nav_subs[id] = l
+	WorldContext.bus().changed.connect(_refresh_nav_subtitles)
+	Wiki.bus().changed.connect(func(_w: String) -> void: _refresh_nav_subtitles())
+	Campaigns.changed.connect(func(_k: String, _id: String) -> void: _refresh_nav_subtitles())
+	_refresh_nav_subtitles()
+
+
+func _refresh_nav_subtitles() -> void:
+	if _nav_subs.is_empty():
+		return
+	var world := str(WorldContext.world().get("name", ""))
+	var texts := {"world": world, "campaigns": str(WorldContext.campaign().get("name", "")), "wiki": world}
+	for id: String in _nav_subs:
+		var l: Label = _nav_subs[id]
+		l.text = str(texts.get(id, ""))
+		var b: Button = _nav_buttons[id]
+		b.tooltip_text = str(b.get_meta("title")) + ("\n" + l.text if not l.text.is_empty() else "")
+	_show_nav_subtitles(not is_sidebar_collapsed() or _sidebar.custom_minimum_size.x >= UI.s(SIDEBAR_TEXT_MIN_W))
+
+
+## Expanded: the entry is taller, its title moves up and the subtitle sits under it, in line with the title text.
+## Collapsed (or no subtitle): the entry is as tall as the others again.
+func _show_nav_subtitles(show: bool) -> void:
+	for id: String in _nav_subs:
+		var l: Label = _nav_subs[id]
+		var b: Button = _nav_buttons[id]
+		var on := show and not l.text.is_empty()
+		l.visible = on
+		for st: String in NAV_STATES:
+			b.remove_theme_stylebox_override(st)
+		if not on:
+			continue
+		var base := b.get_theme_stylebox("normal")
+		for st: String in NAV_STATES:
+			var sb := b.get_theme_stylebox(st).duplicate() as StyleBox
+			sb.content_margin_bottom = sb.content_margin_bottom + UI.s(NAV_SUBTITLE_H)
+			b.add_theme_stylebox_override(st, sb)
+		var left: float = base.content_margin_left + (b.icon.get_width() if b.icon != null else 0.0) + b.get_theme_constant("h_separation")
+		l.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+		l.offset_left = left
+		l.offset_right = -base.content_margin_right
+		l.offset_bottom = -base.content_margin_bottom + UI.s(2)
+		l.offset_top = l.offset_bottom - UI.s(NAV_SUBTITLE_H + 2)
 
 # ---------------------------------------------------------------- first start
 
@@ -487,6 +569,9 @@ func _on_navigate(view_id: String, args: Dictionary) -> void:
 		_views[view_id] = _create_view(def)
 	for id in _views:
 		(_views[id] as Control).visible = id == view_id
+	var full := view_id == START_VIEW               # the start screen fills the window: no sidebar (the design's frame stays)
+	_sidebar.visible = not full
+	_sidebar_line.visible = not full
 	for c: Control in [_frame, _pattern]:
 		if c != null:
 			c.visible = not AppDesign.CALM_VIEWS.has(view_id)      # the map needs the room
@@ -497,6 +582,8 @@ func _on_navigate(view_id: String, args: Dictionary) -> void:
 	for id in _nav_buttons:
 		(_nav_buttons[id] as Button).set_pressed_no_signal(id == nav)
 	App.set_setting("last_view", view_id)
+	if not full and not Views.is_route(view_id):
+		App.set_setting("last_app_view", view_id)          # "To the app" on the start screen goes back there
 	var view: Control = _views[view_id]
 	if view.has_method("open"):
 		view.call("open", args)
@@ -536,7 +623,8 @@ func _create_view(def: Dictionary) -> Control:
 		view.theme = AppDesign.calm_theme()      # null = the app's theme
 	_content.add_child(view)
 	# the frame has its own margin around the view: nothing scrolls over or under it
-	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 0 if _frame == null or AppDesign.CALM_VIEWS.has(str(def["id"])) else AppDesign.gutter())
+	var bare := _frame == null or AppDesign.CALM_VIEWS.has(str(def["id"]))
+	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 0 if bare else AppDesign.gutter())
 	return view
 
 

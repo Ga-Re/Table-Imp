@@ -17,6 +17,15 @@ var tint := Color.WHITE:
 		tint = v
 		queue_redraw()
 
+## Fill the control and cut what stands over (centred) instead of fitting the whole picture in.
+var cover := false:
+	set(v):
+		cover = v
+		queue_redraw()
+
+## A picture (its still or its frames) arrived: current_texture() has a size now.
+signal texture_ready
+
 var asset := ""
 var _still: Texture2D
 var _frames: AnimFrames
@@ -29,6 +38,31 @@ static func make(px: float, icon := "") -> AnimThumb:
 	t.custom_minimum_size = UI.sv(px, px)
 	t.fallback_icon = icon
 	return t
+
+
+## A picture well that is itself the button: click it to choose or change the picture. The thumbnail is
+## `get_meta("thumb")` (an AnimThumb of px × px in an "Inset" frame); it lights up a little under the pointer.
+static func well_button(px: float, tip: String, on_click: Callable, icon := "image-plus") -> Button:
+	var b := Button.new()
+	b.theme_type_variation = "Flat"
+	b.flat = true
+	b.focus_mode = Control.FOCUS_ALL
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	b.tooltip_text = tip
+	var t := AnimThumb.make(px, icon)
+	var frame := UI.panel(UI.margin(t, 4), "Inset")
+	for c: Node in [frame] + frame.find_children("*", "Control", true, false):
+		(c as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE      # the click belongs to the button
+	b.add_child(UI.full_rect(frame))
+	# the button is as big as its framed picture (the frame's margins are known once it has its theme)
+	var fit := func() -> void: b.custom_minimum_size = frame.get_combined_minimum_size()
+	frame.minimum_size_changed.connect(fit)
+	fit.call()
+	b.set_meta("thumb", t)
+	b.mouse_entered.connect(func() -> void: b.modulate = Color(1.15, 1.15, 1.15))
+	b.mouse_exited.connect(func() -> void: b.modulate = Color.WHITE)
+	b.pressed.connect(on_click)
+	return b
 
 
 func _init() -> void:
@@ -70,7 +104,8 @@ func show_asset(id: String, force := false) -> void:
 		var s := me.get_ref() as AnimThumb
 		if s != null and s.asset == want:
 			s._still = t
-			s.queue_redraw(), maxi(128, side))
+			s.queue_redraw()
+			s.texture_ready.emit(), maxi(128, side))
 	if Library.is_animated(id):
 		var f := Library.request_anim(id, side, func(fr: AnimFrames) -> void:
 			var s := me.get_ref() as AnimThumb
@@ -107,6 +142,8 @@ func _set_frames(f: AnimFrames) -> void:
 	_frame = -1
 	_sync_process()
 	queue_redraw()
+	if _frames != null:
+		texture_ready.emit()
 
 
 func _sync_process() -> void:
@@ -134,6 +171,12 @@ func _draw() -> void:
 		return
 	var ts := tex.get_size()
 	if ts.x <= 0.0 or ts.y <= 0.0:
+		return
+	if cover:
+		var c := maxf(size.x / ts.x, size.y / ts.y)
+		if c > 0.0:
+			var part := size / c
+			draw_texture_rect_region(tex, Rect2(Vector2.ZERO, size), Rect2((ts - part) * 0.5, part), tint)
 		return
 	var k := minf(size.x / ts.x, size.y / ts.y)
 	var d := ts * k

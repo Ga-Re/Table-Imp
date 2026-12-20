@@ -16,7 +16,7 @@ const MAX_FILE_BYTES := 64 * 1024 * 1024
 const MAX_TOTAL_BYTES := 768 * 1024 * 1024
 const MAX_JSON_BYTES := 8 * 1024 * 1024
 const FOLDERS := ["monsters", "npcs", "characters", "roll_tables", "encounter_tables", "travel", "media",
-	"world", "pages", "world_maps", "maps", "campaign", "notes", "designs", "calendars", "language", "look", "icons", "sheets", "conditions"]  # wiki stage 7; language, look, icons: app shell; sheets: templates; conditions: token art
+	"world", "pages", "world_maps", "maps", "campaign", "notes", "designs", "calendars", "language", "look", "icons", "sheets", "conditions", "comp_art"]  # wiki stage 7; language, look, icons: app shell; sheets: templates; conditions: token art
 
 
 ## Write a package. files: {relative path: PackedByteArray | String}. -> "" or an English error.
