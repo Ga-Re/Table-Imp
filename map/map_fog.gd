@@ -78,6 +78,8 @@ var _player_quad: Sprite2D
 var _frame: MapDrawNode
 var _vis_polys: Array[PackedVector2Array] = []
 var _vis_tris: Array = []                # parallel to _vis_polys: cached {points, indices} (or {})
+## How often visible areas were burnt into the explored mask (set_visible_polygons with explore; for checks).
+var explore_stamps := 0
 var _stamp_all := true                   # next vision update stamps ALL polygons (after clear / load / reset)
 var _queue: Array[Dictionary] = []
 var _flushing := false
@@ -311,6 +313,7 @@ func set_visible_polygons(polys: Array[PackedVector2Array], explore: bool = true
 	_stamp_all = false
 	if sp.is_empty():
 		return
+	explore_stamps += 1
 	_queue.append({"blend": "add", "color": Color(1, 0, 0, 1), "polys": sp, "tris": st})
 	_request_flush()
 

@@ -108,13 +108,14 @@ var _flow_overlay: PlayFlowOverlay
 ## the fight once it starts).
 var _combat_dlg: ConfirmationDialog
 var _combat_extra := PackedStringArray()
+var _tv_sync_queued := false
 
 
 func _ready() -> void:
 	_build()
 	Play.state_changed.connect(_sync)
 	Play.scene_changed.connect(_on_scene_changed)
-	Play.tv_changed.connect(_sync_tv)
+	Play.tv_changed.connect(_queue_sync_tv)
 	Play.selection_changed.connect(func(_id: String) -> void: _update_hint())
 	Play.selection_set_changed.connect(_update_hint)   # multiselect
 	Play.tokens_changed.connect(_update_hint)
@@ -873,6 +874,16 @@ func _apply_compact() -> void:
 	if need > host_w:
 		for b: Button in texts:
 			b.text = ""
+
+
+## Several changes of the player display in one frame (opening it tells more than once): the bar follows once.
+func _queue_sync_tv() -> void:
+	if _tv_sync_queued:
+		return
+	_tv_sync_queued = true
+	(func() -> void:
+		_tv_sync_queued = false
+		_sync_tv()).call_deferred()
 
 
 func _sync_tv() -> void:

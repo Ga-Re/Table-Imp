@@ -85,6 +85,8 @@ var tv := {
 }
 ## The players' pairing codes are shown on the player display (set_qr_screen; never saved, off when the display closes).
 var tv_qr := false
+var _tv_quiet := 0             # > 0: apply_tv() pushes the camera without telling (the caller tells once at its end)
+var _resize_queued := false
 var fx: Dictionary = PlayFx.default_state()
 ## Line of sight on: walls block the party's vision. Off: the party sees through walls.
 var los := true
@@ -2563,17 +2565,19 @@ func _open_window(preview_size: Vector2i) -> void:
 		w.position = spos
 		w.size = ssize
 	w.initial_position = Window.WINDOW_INITIAL_POSITION_ABSOLUTE
+	w.rotation_deg = posmod(Store.i(tv["rotation"]), 360) / 90 * 90   # known before the first layout: the picture is sized once
+	_tv_quiet += 1        # everything below tells the listeners once, at the end
 	add_child(w)
 	window = w
 	w.current_screen = _win_screen
-	w.show()
+	# fullscreen from the start: shown as a window first and switched afterwards, the system resizes it a second time
 	if _win_mode == "exclusive":
 		w.mode = Window.MODE_EXCLUSIVE_FULLSCREEN
 	elif _win_mode == "fullscreen":
 		w.mode = Window.MODE_FULLSCREEN
+	w.show()
 	w.close_requested.connect(_on_window_close_requested)
 	w.size_changed.connect(_on_window_resized)
-	w.set_rotation_deg(Store.i(tv["rotation"]))
 	w.attach(PlayLevels.tv_view(), has_map())   # playgap: during a GM peek the party's level (live)
 	w.fx.set_state(fx)
 	apply_tv()
@@ -2594,6 +2598,8 @@ func _open_window(preview_size: Vector2i) -> void:
 	_refresh_video()
 	# keep the keyboard on the GM window
 	get_tree().root.grab_focus.call_deferred()
+	PlayMonitor.follow_display()
+	_tv_quiet -= 1
 	state_changed.emit()
 	tv_changed.emit()
 
@@ -2644,10 +2650,18 @@ func _on_window_close_requested() -> void:
 	App.toast(tr("The player window was closed."), "info")
 
 
+## The system resizes a window in many small steps (going fullscreen above all): the camera follows once per frame.
 func _on_window_resized() -> void:
-	apply_tv()
-	if _calibrating:
-		set_calibration_screen(true)
+	if _resize_queued:
+		return
+	_resize_queued = true
+	(func() -> void:
+		_resize_queued = false
+		if window == null:
+			return
+		apply_tv()
+		if _calibrating:
+			set_calibration_screen(true)).call_deferred()
 
 
 func _watch_window() -> void:
@@ -2765,7 +2779,8 @@ func tv_view_rect() -> Rect2:
 func apply_tv(smooth: bool = false) -> void:
 	if window != null and has_map() and not _calibrating:
 		window.set_view(tv_center(), tv_zoom(), smooth and bool(tv["smooth"]))
-	tv_changed.emit()
+	if _tv_quiet == 0:
+		tv_changed.emit()
 
 
 func set_tv_mode(mode: String) -> void:

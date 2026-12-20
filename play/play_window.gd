@@ -54,6 +54,7 @@ var _ready_sub := ""
 var _ready_image := ""                   # Library picture behind the pause screen's titles
 var _ready_tex: Texture2D
 var _qr_items: Array = []                # [{label, party, tex}]
+var _qr_cache := {}                      # link -> texture
 var _blackout_text := ""
 var _backdrop_title := ""
 var _calib_ppmm := 3.0
@@ -217,7 +218,10 @@ func _relayout() -> void:
 	var vs := Vector2i(maxi(2, int(l.x)), maxi(2, int(l.y)))
 	if _vp.size != vs:
 		_vp.size = vs
-	_layout_handout()
+	if _handout.visible:
+		_layout_handout()        # show_handout lays it out for the size of that moment
+	if dice != null and _qr_layer != null and _qr_layer.visible:
+		dice.bottom_inset = qr_band(l).size.y
 	for p in [_backdrop, _hud, _ready_layer, _blackout, _calib]:
 		(p as Control).queue_redraw()
 
@@ -347,7 +351,7 @@ func is_frozen() -> bool:
 
 ## An opaque screen covers the players' picture (blackout, "Ready" screen or calibration screen).
 func is_covered() -> bool:
-	return _blackout.visible or _ready_layer.visible or _qr_layer.visible or _calib.visible
+	return _blackout.visible or _ready_layer.visible or _calib.visible
 
 
 ## Stage layers from bottom to top (tests: everything the players can see lies below the blackout).
@@ -445,13 +449,26 @@ func set_ready_screen(on: bool, title_text: String = "", subtitle: String = "", 
 ## The players' pairing codes over the whole screen. codes: [{label, link, party}] (Play.player_codes()).
 func set_qr_screen(on: bool, codes: Array = []) -> void:
 	_qr_items.clear()
+	var keep := {}
 	if on:
 		for c: Variant in codes:
-			if c is Dictionary and not str((c as Dictionary).get("link", "")).is_empty():
-				var qr := RemoteQr.encode(str(c["link"]))
-				if not qr.is_empty():
-					_qr_items.append({"label": str(c.get("label", "")), "party": bool(c.get("party", false)), "tex": RemoteQr.texture(qr, 8, 3)})
+			var link := str((c as Dictionary).get("link", "")) if c is Dictionary else ""
+			if link.is_empty():
+				continue
+			# a code is worked out once per link: this is called with every change of the overlays
+			var tex: Texture2D = _qr_cache.get(link)
+			if tex == null:
+				var qr := RemoteQr.encode(link)
+				if qr.is_empty():
+					continue
+				tex = RemoteQr.texture(qr, 8, 3)
+			keep[link] = tex
+			_qr_items.append({"label": str(c.get("label", "")), "party": bool(c.get("party", false)), "tex": tex})
+		_qr_cache = keep
 	_qr_layer.visible = on and not _qr_items.is_empty()
+	# the dice card moves up, out of the band's way
+	dice.bottom_inset = qr_band(logical_size()).size.y if _qr_layer.visible else 0.0
+	dice.queue_redraw()
 	_qr_layer.queue_redraw()
 	_update_cover()
 
@@ -703,45 +720,40 @@ func _draw_ready(ci: Control) -> void:
 
 ## The pairing codes: the party code large on the left (alone: in the middle), the characters' codes in a grid right of
 ## it, each on a white card with its name below.
+## Where the codes' band lies on the stage: along the lower edge, the picture above it stays in sight.
+func qr_band(stage: Vector2) -> Rect2:
+	var h := stage.y * 0.3
+	return Rect2(0, stage.y - h, stage.x, h)
+
+
+## The players' codes as a band over the running picture: the party's code first, then one per character.
 func _draw_qr(ci: Control) -> void:
-	var bg := AppLooks.tv_color("backdrop")
-	ci.draw_rect(Rect2(Vector2.ZERO, ci.size), Color(bg, 0.96))
 	if _qr_items.is_empty():
 		return
 	var kk := k()
-	_text_center(ci, tr("Scan with your phone"), ci.size.y * 0.09, 54 * kk, Color("#f1efe9"), -1.0, _title_font())
-	var party: Array = _qr_items.filter(func(e: Dictionary) -> bool: return bool(e["party"]))
-	var chars: Array = _qr_items.filter(func(e: Dictionary) -> bool: return not bool(e["party"]))
-	var top := ci.size.y * 0.2
-	var area := Rect2(ci.size.x * 0.05, top, ci.size.x * 0.9, ci.size.y * 0.74)
-	var label_h := 46.0 * kk
-	if not party.is_empty():
-		var big := minf(area.size.y - label_h, area.size.x * (0.9 if chars.is_empty() else 0.36))
-		var px := area.position.x + (area.size.x - big) * 0.5 if chars.is_empty() else area.position.x
-		_draw_code(ci, party[0], Rect2(px, area.position.y + (area.size.y - big - label_h) * 0.5, big, big), 34 * kk, kk)
-		if not chars.is_empty():
-			var used := big + ci.size.x * 0.05
-			area = Rect2(area.position.x + used, area.position.y, area.size.x - used, area.size.y)
-	if chars.is_empty():
+	var band := qr_band(ci.size)
+	var bg := AppLooks.tv_color("backdrop")
+	ci.draw_rect(band, Color(bg, 0.9))
+	ci.draw_rect(Rect2(band.position, Vector2(band.size.x, maxf(1.0, 2 * kk))), Color(AppTheme.ACCENT, 0.7))
+	var pad := 22.0 * kk
+	var title_fs := maxi(10, int(26 * kk))
+	var tf := _title_font()
+	var title_h := tf.get_height(title_fs)
+	ci.draw_string(tf, Vector2(band.position.x + pad, band.position.y + pad * 0.6 + tf.get_ascent(title_fs)), tr("Scan with your phone"),
+		HORIZONTAL_ALIGNMENT_LEFT, -1, title_fs, Color("#f1efe9"))
+	var label_h := 34.0 * kk
+	var area := Rect2(band.position.x + pad, band.position.y + pad * 0.6 + title_h + 8.0 * kk, band.size.x - pad * 2.0, 0)
+	area.size.y = band.end.y - area.position.y - pad * 0.4
+	var items: Array = _qr_items.filter(func(e: Dictionary) -> bool: return bool(e["party"]))
+	items.append_array(_qr_items.filter(func(e: Dictionary) -> bool: return not bool(e["party"])))
+	var n := items.size()
+	var gap := 18.0 * kk
+	var side := minf(area.size.y - label_h, (area.size.x - gap * (n - 1)) / n)
+	if side <= 4.0:
 		return
-	# the grid with the largest cells that holds every character
-	var n := chars.size()
-	var best := 0.0
-	var cols := 1
-	for c in range(1, n + 1):
-		var rows := ceili(float(n) / c)
-		var cell := minf(area.size.x / c, area.size.y / rows - label_h)
-		if cell > best:
-			best = cell
-			cols = c
-	var gap := best * 0.12
-	var side := best - gap
-	var rows_n := ceili(float(n) / cols)
-	var grid := Vector2(cols * best, rows_n * (best + label_h))
-	var origin := area.position + (area.size - grid) * 0.5
+	var x := area.position.x + (area.size.x - (side * n + gap * (n - 1))) * 0.5
 	for i in n:
-		var cell_pos := origin + Vector2((i % cols) * best, (i / cols) * (best + label_h))
-		_draw_code(ci, chars[i], Rect2(cell_pos + Vector2(gap * 0.5, 0), Vector2(side, side)), 26 * kk, kk)
+		_draw_code(ci, items[i], Rect2(x + i * (side + gap), area.position.y, side, side), 22 * kk, kk)
 
 
 func _draw_code(ci: Control, e: Dictionary, r: Rect2, font_px: float, kk: float) -> void:

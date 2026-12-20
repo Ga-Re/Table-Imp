@@ -31,6 +31,8 @@ const _LEVELS := "res://play/play_levels.gd"
 var auto_connect := true
 ## Set by the host while an opaque layer covers the stage (see the header). set_blocked() also clears a roll.
 var blocked := false
+## Room kept free at the lower edge (the players' codes lie there while they are shown).
+var bottom_inset := 0.0
 
 var _res: Dictionary = {}
 var _dice: Array[Dictionary] = []       # {sides, value, kept, crit, fumble, from, to, rot0, flick}
@@ -268,7 +270,7 @@ func _draw() -> void:
 	if saves:
 		has_sub = false
 		card_h = 340.0 * kk
-	var card := Rect2(Vector2((size.x - card_w) * 0.5, size.y - card_h - 70.0 * kk), Vector2(card_w, card_h))
+	var card := Rect2(Vector2((size.x - card_w) * 0.5, maxf(20.0 * kk, size.y - bottom_inset - card_h - 70.0 * kk)), Vector2(card_w, card_h))
 	var crit := bool(_res.get("crit", false))
 	var fumble := bool(_res.get("fumble", false))
 	var edge := Color("#46a758") if crit else (Color("#e5484d") if fumble else AppTheme.ACCENT)

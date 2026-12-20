@@ -77,7 +77,54 @@ func run() -> void:
 	check(states.get_child_count() == 1, "only blackout shows (no window: no freeze)")
 	(states.get_child(0) as Button).pressed.emit()
 	check(not bool(Play.tv["blackout"]), "a click on the state switches it off")
+	await _control_picture()
 	Play.stop()
 	view.queue_free()
 	await frames()
 	print("play_tv_menu_test: %d failure(s)" % failures)
+
+
+## The GM's control picture: its switch and its settings in the menu, the window's bar and how the picture is fitted.
+func _control_picture() -> void:
+	var before: Variant = App.get_setting(PlayMonitor.SETTING, {})
+	App.set_setting(PlayMonitor.SETTING, {})
+	check(str(PlayMonitor.where()) == "window" and PlayMonitor.upright(), "starts as an upright window")
+	var places: Array = PlayMonitor.places()
+	check(places.size() == 1 + Play.screen_count() and str(places[0][1]) == "window", "a window or one of the screens (%s)" % [places])
+	PlayMonitor.set_where(0)
+	check(PlayMonitor.where() is int and int(PlayMonitor.where()) == 0, "a screen is remembered")
+	PlayMonitor.set_where(7)
+	check(str(PlayMonitor.where()) == "window", "a screen that is gone falls back to the window")
+	PlayMonitor.set_upright(false)
+	var menu := PlayTvMenu.content(self)
+	add_child(menu)
+	await frames()
+	var sw := menu.find_child("Monitor", true, false) as BaseButton
+	var place := menu.find_child("MonitorPlace", true, false) as OptionButton
+	var as_tv := menu.find_child("MonitorAsDisplay", true, false) as CheckBox
+	check(sw != null and not sw.button_pressed, "the menu has the control picture's own switch, off")
+	check(place != null and place.item_count == places.size(), "… and where it is shown")
+	check(as_tv != null and as_tv.button_pressed, "… and whether it is turned as on the display")
+	menu.queue_free()
+	# the window (headless: built without being opened)
+	var m := PlayMonitor.new()
+	add_child(m)
+	m.size = Vector2i(800, 600)
+	await frames()
+	var names: Array = m.find_children("*", "Button", true, false).map(func(b: Button) -> String: return str(b.name))
+	for n: String in ["Ready", "Blackout", "Freeze", "Close"]:
+		check(names.has(n), "the bar has “%s” (%s)" % [n, names])
+	var pause := m.find_child("Ready", true, false) as Button
+	var freeze := m.find_child("Freeze", true, false) as Button
+	check(freeze.disabled, "nothing to freeze without a display")
+	pause.button_pressed = true
+	check(bool(Play.tv["ready"]), "the bar's Pause pauses the display")
+	await frames()
+	check((m.find_child("State", true, false) as Label).text == str(PlayTvMenu.state()["text"]), "the bar tells the state")
+	Play.set_ready_screen(false)
+	await frames()
+	check(not pause.button_pressed, "… and follows a change from elsewhere")
+	check((m.find_child("Picture", true, false) as PlayMonitor.Picture).picture_rect() == Rect2(), "no display: no picture")
+	m.queue_free()
+	App.set_setting(PlayMonitor.SETTING, before)
+	await frames()

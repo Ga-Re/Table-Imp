@@ -217,6 +217,14 @@ var _fit_pending := true
 var _listener_override := false
 var _listener_pos := Vector2.ZERO
 var _drag: Dictionary = {}           # token id -> start pos
+## Sight, light and the map's sounds follow a token while it is dragged. Sight is a look ahead: nothing is burnt
+## into the explored fog and nobody is told, so the phones keep the picture from before the drag until the drop. An open
+## player display shares the map's world and shows the token moving and its sight with it. The sounds are heard at once (louder near their source, quieter away from it).
+var live_drag_vision := true
+var _vision_previewed := false       # the last vision update was such a look ahead
+var drag_look_interval := 0.04
+var _drag_look_timer: Timer
+var _drag_look_due := 0
 var _decor := {"path": {}, "shape": {}, "water": {}, "roof": {}, "label": {}, "trace": {}}
 var _trace_below: Node2D
 var _trace_above: Node2D
@@ -2244,7 +2252,8 @@ func _vision_sources() -> Array:
 		if not t.is_vision_source():
 			continue
 		var v: Dictionary = t.data.get("vision", {})
-		var pos := Store.v2(t.data.get("pos", [0, 0]))
+		# during a drag: where the tokens stand on the screen (the dragged one and what moves with it)
+		var pos := t.position if _vision_preview() else Store.v2(t.data.get("pos", [0, 0]))
 		out.append({"id": str(t.data.get("id", "")), "pos": pos, "range": maxf(0.0, Store.f(v.get("range", 0.0))) * _cell, "darkvision": maxf(0.0, Store.f(v.get("darkvision", 0.0))) * _cell})
 	return out
 
@@ -2266,8 +2275,14 @@ func _vision_lights() -> Array:
 	return out
 
 
+## A token is being dragged and sight / light follow it (see live_drag_vision).
+func _vision_preview() -> bool:
+	return live_drag_vision and not _drag.is_empty()
+
+
 func _update_vision() -> void:
 	vision_updates += 1
+	var preview := _vision_preview()
 	vision.set_ground(MapGeo.ground_basis(get_grid()))   # iso-fix
 	var polys: Array[PackedVector2Array] = []
 	if fog.enabled and fog.uses_vision():
@@ -2281,7 +2296,14 @@ func _update_vision() -> void:
 	else:
 		vision.compute([], [], get_map_rect(), false, _cell)
 	_defer_vision = false
-	fog.set_visible_polygons(polys, true, vision.triangles(), vision.new_indices())
+	if preview:
+		# a look ahead: shown, but not explored and not passed on
+		fog.set_visible_polygons(polys, false, vision.triangles())
+		_vision_previewed = true
+		return
+	# after a look ahead the vision no longer knows what is new for the explored fog: everything is stamped once
+	fog.set_visible_polygons(polys, true, vision.triangles(), null if _vision_previewed else vision.new_indices())
+	_vision_previewed = false
 	vision_changed.emit()
 
 
@@ -2709,9 +2731,40 @@ func drag_token(id: String, map_pos: Vector2, snap_to_grid: bool = true) -> Vect
 	if t == null or not _drag.has(id):
 		return map_pos
 	var p := MapGeo.snap_center(map_pos, get_grid(), Store.f(t.data.get("size", 1.0), 1.0)) if snap_to_grid else map_pos
+	var moved := not t.position.is_equal_approx(p)
 	t.position = p
 	_drag_children(id, p)
+	if moved:
+		# sight / light look ahead, and the map's sounds get louder and quieter as the listeners move
+		var flags := D_VISION if live_drag_vision and fog.enabled and fog.uses_vision() else 0
+		if live_drag_vision and not _all_sounds.is_empty():
+			flags |= D_SOUND
+		if flags != 0:
+			_drag_look(flags)
 	return p
+
+
+## Sight and sound during a drag, at most every drag_look_interval: on a large map working them out with every
+## mouse step would make the drag itself jerky. The last position is always caught up.
+func _drag_look(flags: int) -> void:
+	if drag_look_interval <= 0.0 or not is_inside_tree():
+		_invalidate(flags)
+		return
+	if _drag_look_timer == null:
+		_drag_look_timer = Timer.new()
+		_drag_look_timer.one_shot = true
+		_drag_look_timer.timeout.connect(func() -> void:
+			var due := _drag_look_due
+			_drag_look_due = 0
+			if due != 0 and not _drag.is_empty():
+				_invalidate(due)
+				_drag_look_timer.start(drag_look_interval))
+		add_child(_drag_look_timer)
+	if _drag_look_timer.is_stopped():
+		_invalidate(flags)
+		_drag_look_timer.start(drag_look_interval)
+	else:
+		_drag_look_due |= flags
 
 
 ## Finish a drag. With check_walls the move is refused (token snaps back, returns false) if a
@@ -2727,6 +2780,8 @@ func end_token_drag(id: String, commit: bool = true, check_walls: bool = false) 
 	if not commit or (check_walls and is_move_blocked(start, target)):
 		t.position = start
 		_drag_children(id, start)
+		# back to what is seen and heard from where the token really stands
+		_invalidate((D_VISION if _vision_previewed else 0) | D_SOUND)
 		return false
 	move_token(id, target)
 	return true

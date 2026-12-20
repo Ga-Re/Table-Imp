@@ -4,7 +4,8 @@ extends RefCounted
 ## (tests use it without a popup):
 ##   status card   what the players see right now, screen + size, the big Open / Close button
 ##   during play   three large switches (pause, black, freeze), the players' pairing codes, the pause picture
-##   setup         screen, view, rotation (small screens that show which way is up), calibration, preview window
+##   setup         screen, view, rotation (small screens that show which way is up), the GM's control picture
+##                 (PlayMonitor: where, turned or upright), calibration, preview window
 ## state() is the one-word state the Play view's button shows too.
 
 const WIDTH_PX := 380
@@ -20,7 +21,7 @@ const HINTS := {
 	"off": "The player display is closed – the players see nothing yet.",
 	"black": "The players see a black screen.",
 	"paused": "The players see the pause screen until you start.",
-	"codes": "The players see the codes for their phones.",
+	"codes": "The players see the codes for their phones over the picture.",
 	"frozen": "The players keep the last picture while you set things up.",
 	"live": "The players see the map live.",
 }
@@ -32,15 +33,20 @@ static func open(anchor: Control) -> PopupPanel:
 	pop.add_theme_stylebox_override("panel", AppTheme.frame(AppTheme.SURFACE2, 12.0, AppTheme.BORDER, 1.0, 14.0, 14.0))
 	var box := VBoxContainer.new()
 	pop.add_child(box)
+	var queued := [false]       # one rebuild per frame, however many changes are told
 	var fill := func() -> void:
-		if not is_instance_valid(box):
+		queued[0] = false
+		if not is_instance_valid(box) or not is_instance_valid(pop):
 			return
 		UI.clear(box)
 		# dialogs (picture picker, calibration) belong to the Play view's window: this popup closes when they open
 		box.add_child(content(anchor))
 		pop.reset_size()
 	fill.call()
-	var refill := func() -> void: fill.call_deferred()
+	var refill := func() -> void:
+		if not queued[0]:
+			queued[0] = true
+			fill.call_deferred()
 	Play.tv_changed.connect(refill)
 	Play.state_changed.connect(refill)
 	pop.popup_hide.connect(func() -> void:
@@ -59,7 +65,13 @@ static func open(anchor: Control) -> PopupPanel:
 			pop.reset_size()
 			# a button near the right edge: the window ends at the screen's edge instead of running out of it
 			pop.position = Vector2i(clampi(at.x, screen.position.x + UI.s(8), maxi(screen.position.x + UI.s(8), screen.end.x - pop.size.x - UI.s(8))), at.y)
-	box.minimum_size_changed.connect(func() -> void: fit.call_deferred())
+	var fit_queued := [false]
+	box.minimum_size_changed.connect(func() -> void:
+		if not fit_queued[0]:
+			fit_queued[0] = true
+			(func() -> void:
+				fit_queued[0] = false
+				fit.call()).call_deferred())
 	pop.popup(Rect2i(at, Vector2i.ZERO))
 	fit.call_deferred()
 	return pop
@@ -178,7 +190,7 @@ static func _extras(owner: Node) -> Control:
 	var qr := UI.toggle("", Play.tv_qr, func(on: bool) -> void: Play.set_qr_screen(on))
 	qr.name = "Codes"
 	qr.disabled = not open or codes.is_empty()
-	var qr_hint := I18n.t("The party code and one code per character, large on the display.")
+	var qr_hint := I18n.t("The party code and one code per character, in a band over the picture.")
 	if codes.is_empty():
 		qr_hint = I18n.t("Switch on “Tablet remote & player phones” in the TV tab first.")
 	elif not open:
@@ -207,7 +219,11 @@ static func _extras(owner: Node) -> Control:
 	pic_text.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var pic_row := UI.hbox([well, pic_text, remove], 10)
 	pic_row.name = "PausePictureRow"
-	return UI.vbox([qr_row, pic_row], 10)
+	var mon := UI.toggle("", PlayMonitor.is_open(), func(_on: bool) -> void: PlayMonitor.toggle())
+	mon.name = "Monitor"
+	var mon_row := _row("monitor", I18n.t("Control picture for you"), I18n.t("What the players see, on one of your own screens."), mon)
+	mon_row.name = "MonitorRow"
+	return UI.vbox([qr_row, pic_row, mon_row], 10)
 
 
 static func _row(icon_name: String, text: String, hint: String, control: Control) -> HBoxContainer:
@@ -253,11 +269,20 @@ static func _setup(owner: Node) -> Control:
 		Play.open_player_preview(Vector2i(UI.s(800), UI.s(450))))
 	preview.name = "Preview"
 	preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var place := UI.option(PlayMonitor.places(), PlayMonitor.where(), func(v: Variant) -> void: PlayMonitor.set_where(v))
+	place.name = "MonitorPlace"
+	place.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	place.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	place.clip_text = true
+	var as_tv := UI.check(I18n.t("Turned as on the display"), not PlayMonitor.upright(), func(on: bool) -> void: PlayMonitor.set_upright(not on))
+	as_tv.name = "MonitorAsDisplay"
+	as_tv.tooltip_text = I18n.t("Off: a turned display is shown the right way up for you.")
 	var w := 84
 	return UI.vbox([
 		UI.form_row(I18n.t("Screen##display"), screen, w),
 		UI.form_row(I18n.t("View##tv"), mode, w),
 		UI.form_row(I18n.t("Rotation##display"), rot, w),
+		UI.form_row(I18n.t("Control picture"), UI.vbox([place, as_tv], 4), w),
 		UI.hbox([calib, preview], 8),
 		UI.muted(I18n.t("Calibrate: one map cell gets its real size. Preview window: the display on this screen, for testing or a single monitor."), true),
 	], 8)
@@ -298,7 +323,7 @@ class Dot extends Control:
 		draw_circle(size * 0.5, r * 0.62, color)
 
 
-## One rotation as a small screen: the screen stands as the TV would, the arrow shows which way is up for the players.
+## One rotation as a small screen, the same shape on every tile; the arrow shows which way is up for the players.
 class RotTile extends Button:
 	var deg := 0
 
@@ -322,9 +347,8 @@ class RotTile extends Button:
 		var c := room.get_center()
 		var long := minf(room.size.x - UI.s(14), room.size.y * 16.0 / 9.0)
 		var short := long * 9.0 / 16.0
-		# the picture's frame as the players see it: turned by a quarter, a landscape TV shows an upright picture
-		var s := Vector2(short, long) if deg % 180 != 0 else Vector2(long, short)
-		s *= minf(1.0, room.size.y / s.y)
+		# always the same screen: the TV does not turn, only the picture on it does
+		var s := Vector2(long, short)
 		var r := Rect2(c - s * 0.5, s)
 		draw_rect(r, Color(col, 0.14))
 		draw_rect(r, col, false, maxf(1.0, UI.s(1.5)))
