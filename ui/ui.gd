@@ -856,6 +856,25 @@ static func _run_dialog(owner: Node, d: AcceptDialog) -> void:
 	d.confirmed.connect(d.queue_free)
 	d.canceled.connect(d.queue_free)
 	d.popup_centered()
+	fit_after_layout(d)
+
+
+## A label that wraps has no width before its first layout and then reports a very tall minimum, so a dialog holding
+## one opens far taller than its content needs (the rule dialog of smart folders: 1318 instead of 600 px). One frame
+## later the real minimum is known: the window shrinks back to it, never below its min_size, and is centred again.
+## A window resized in between (by code or by the user) keeps its size.
+static func fit_after_layout(w: Window) -> void:
+	var opened := w.size
+	var ref: WeakRef = weakref(w)
+	(Engine.get_main_loop() as SceneTree).process_frame.connect(func() -> void:
+		var win := ref.get_ref() as Window
+		if win == null or not win.visible or win.size != opened:
+			return
+		var need := win.get_contents_minimum_size()
+		var want := Vector2i(mini(opened.x, maxi(win.min_size.x, ceili(need.x))), mini(opened.y, maxi(win.min_size.y, ceili(need.y))))
+		if want != opened:
+			win.size = want
+			win.move_to_center(), CONNECT_ONE_SHOT)
 
 
 ## Native file dialog. mode: "open" | "open_many" | "dir" | "save".

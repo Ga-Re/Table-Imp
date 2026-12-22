@@ -161,8 +161,8 @@ func test_play(cid: String, wid: String, town: Dictionary, town_pid: String, reg
 	card.show_on_tv()
 	eq(str(Play.current_handout().get("id", "")), "wiki:" + town_pid, "Show on the TV: a handout of the page")
 	eq(Wiki.known(cid, town_pid), "known", "and the players know it")
-	var reader := card.find_children("*", "WikiReader", true, false)[0] as WikiReader
-	check(reader.compact and reader.known_cid == cid, "a compact page with the running campaign's knowledge")
+	var reader := card.find_children("*", "WikiPage", true, false)[0] as WikiPage
+	check(reader.compact and reader.cid == cid, "a compact page with the running campaign's knowledge")
 	WikiCard.show_link(panel, AppLinks.href("cmp", "nothing:here"))
 	await frames(2)
 	eq(host.cards().size(), 3, "a compendium entry as a card")

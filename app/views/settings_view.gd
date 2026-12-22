@@ -1,12 +1,14 @@
 extends Control
-## Global settings in tabs: General (language, interface size, workspace + backup) · Appearance (designs with preview,
-## accent, ornament, own designs) · Table (player display, calibration, players' view, calendar weather) · Devices (phones and
+## Global settings: the sections stand below each other at the left, the chosen one is shown at the right. General (language, interface size, workspace + backup) · Appearance (designs with preview,
+## accent, ornament, own designs) · Start screen (shown at start, where its tiles sit, view per tab, background) · Table (player display, calibration, players' view, calendar weather) · Devices (phones and
 ## tablet) · Notes & sync · Content (compendium and marketplace sources, packages, linked terms, character sheets, video maps) ·
 ## About (version, licences incl. the installed rules packages).
-## open(args): {tab = "general" | "appearance" | "table" | "devices" | "notes" | "content" | "accounts" | "about"}.
+## open(args): {tab = "general" | "appearance" | "start" | "table" | "devices" | "notes" | "content" | "accounts" | "about"}.
 
-const TABS := [["general", "General##settings", "settings"], ["appearance", "Appearance##settings", "palette"], ["table", "Table##settings", "tv"],
+const TABS := [["general", "General##settings", "settings"], ["appearance", "Appearance##settings", "palette"], ["start", "Start screen", "house"], ["table", "Table##settings", "tv"],
 	["devices", "Devices", "cast"], ["notes", "Notes & sync", "refresh-cw"], ["content", "Content##settings", "library"], ["accounts", "Accounts", "key"], ["about", "About", "info"]]
+## Width of the list of sections (logical px).
+const NAV_W := 200.0
 const SETTING_TAB := "settings_tab"
 ## App setting: tools for making own designs and publishing packages on GitHub (Accounts tab, "Own designs",
 ## "My packages" in the marketplace, "Publish on GitHub"). Off: hidden only – nothing is deleted or disconnected.
@@ -14,7 +16,7 @@ const DEVELOPER_MODE := "developer_mode"
 ## Tabs shown only in developer mode.
 const DEV_TABS := ["accounts"]
 ## Appearance: height of the design list, width of the preview, smallest width of the two cards below (logical px).
-const LIST_H := 168.0
+const LIST_H := 150.0
 const PREVIEW_W := 330.0
 
 var _ws_label: Label
@@ -24,7 +26,9 @@ var _ff_reset: Button
 var _backup_btn: Button
 var _backup_state: Label
 var _design_stamp := 0
-var _tabs: AppTabPages
+var _tabs: AppTabPages                   # the pages; its own tab strip is hidden, _nav takes its place
+var _nav: Dictionary = {}                # tab key -> Button in the list at the left
+var _nav_group := ButtonGroup.new()
 var _picked_look := ""
 var _big: TextureRect
 var _big_name: Label
@@ -48,9 +52,21 @@ func _ready() -> void:
 	_tabs = AppTabPages.new()
 	_tabs.plain = true                  # the cards stand on the window ground, as in the other views
 	_tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_tabs.tabs.visible = false
+	var list := UI.vbox([], 4)
 	for t: Array in TABS:
 		_build_tab(str(t[0]), I18n.t(str(t[1])), str(t[2]))
-	add_child(UI.full_rect(UI.margin(UI.vbox([head, _tabs], 14), AppDesign.view_margin(28))))
+		list.add_child(_nav_button(str(t[0]), I18n.t(str(t[1])), str(t[2])))
+	var side := UI.scroll(list)               # a low window: the list scrolls by itself
+	side.name = "SettingsNav"
+	side.follow_focus = true
+	side.size_flags_horizontal = Control.SIZE_FILL
+	side.custom_minimum_size.x = UI.s(NAV_W)
+	_tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var row := UI.hbox([side, UI.sep(true), _tabs], 16)
+	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	add_child(UI.full_rect(UI.margin(UI.vbox([head, row], 14), AppDesign.view_margin(28))))
+	_tabs.page_changed.connect(_mark_nav)
 	_apply_developer_mode()
 	App.setting_changed.connect(_on_setting_changed)
 	_show_tab(str(App.get_setting(SETTING_TAB, "general")))
@@ -68,11 +84,39 @@ func open(args: Dictionary) -> void:
 		_show_tab(str(args["tab"]))
 
 
+## An entry of the list at the left: opens its page.
+func _nav_button(key: String, title: String, icon_name: String) -> Button:
+	var b := Button.new()
+	b.name = "Nav_" + key
+	b.theme_type_variation = "Nav"
+	b.text = title
+	b.icon = UI.icon(icon_name, 18)
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	b.tooltip_text = title
+	b.toggle_mode = true
+	b.button_group = _nav_group
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	b.pressed.connect(func() -> void: _tabs.select(key))
+	_nav[key] = b
+	return b
+
+
+func _mark_nav(key: String) -> void:
+	if _nav.has(key):
+		(_nav[key] as Button).set_pressed_no_signal(true)
+		for k: String in _nav:
+			if k != key:
+				(_nav[k] as Button).set_pressed_no_signal(false)
+
+
 ## A tab that is hidden (developer mode off) or unknown opens the first tab instead.
 func _show_tab(key: String) -> void:
 	if not _tabs.keys().has(key) or _tabs.is_page_hidden(key):
 		key = str(TABS[0][0])
 	_tabs.select(key)
+	_mark_nav(_tabs.current_key())
 
 
 ## true while the developer settings are on (Settings → About).
@@ -90,6 +134,7 @@ func _apply_developer_mode() -> void:
 	var on := developer_mode()
 	for k: String in DEV_TABS:
 		_tabs.set_page_hidden(k, not on)
+		(_nav[k] as Button).visible = on
 	if is_instance_valid(_own_btn):
 		_own_btn.visible = on
 	if is_instance_valid(_packages_link):
@@ -104,6 +149,8 @@ func _build_tab(key: String, title: String, icon_name: String) -> void:
 			_general(body)
 		"appearance":
 			_appearance(body)
+		"start":
+			_start(body)
 		"table":
 			_table(body)
 		"devices":
@@ -111,8 +158,9 @@ func _build_tab(key: String, title: String, icon_name: String) -> void:
 			body.add_child(UI.panel(UI.margin(RemotePanel.new(), 12), "Card"))
 		"notes":
 			_intro(body, "refresh-cw", tr("Your notes and wiki pages are Markdown files. A sync target keeps a copy elsewhere – a cloud folder you can edit on your phone, a WebDAV server, a GitHub repository, Notion or Joplin – and brings changes back."))
-			body.add_child(UI.panel(UI.margin(SyncPanel.new(), 12), "Card"))
-			_notes_tree(body)
+			var sync := SyncPanel.new()
+			sync.min_w = 480.0                     # a small window has less room beside the list
+			body.add_child(UI.panel(UI.margin(sync, 12), "Card"))
 		"content":
 			_content(body)
 		"accounts":
@@ -120,20 +168,6 @@ func _build_tab(key: String, title: String, icon_name: String) -> void:
 		"about":
 			_about(body)
 	_tabs.add_page(key, title, icon_name, UI.scroll(UI.margin(body, 0, 6, 16)))
-
-
-## Notes view: how long folder names show in the folder tree and how wide the slid-in folders are.
-func _notes_tree(body: VBoxContainer) -> void:
-	var names := UI.option([[tr("Shorten in the middle (“A2.S2…Taverne”)"), "middle"], [tr("Shorten at the end (“A2.S2.Tav…”)"), "end"],
-		[tr("Wrap onto more lines"), "wrap"]], str(App.get_setting("notes_folder_names", "middle")),
-		func(v: Variant) -> void: App.set_setting("notes_folder_names", str(v)))
-	var width := UI.option([[tr("As wide as the longest name (up to 420 px)"), "fit"], [tr("As wide as when pinned"), "docked"]],
-		str(App.get_setting("notes_flyout_width", "fit")), func(v: Variant) -> void: App.set_setting("notes_flyout_width", str(v)))
-	body.add_child(UI.card(tr("Folders in the notes"), UI.vbox([
-		UI.form_row(tr("Long folder names"), names, 200),
-		UI.form_row(tr("Slid-in folders"), width, 200),
-		UI.muted(tr("A shortened name shows in full when you point at it. Drag the right edge of the pinned folders to change their width; a double-click makes them as wide as the longest name. Unpinned (pin button at the bottom of the folders), they slide in over the list when you rest the pointer on the narrow bar."), true),
-	], 10), [], "folder"))
 
 
 ## A short explanation at the top of a tab.
@@ -220,10 +254,29 @@ func _appearance(body: VBoxContainer) -> void:
 	var right := UI.vbox([UI.panel(_big, "Inset"), UI.hbox([_big_name, _undo_btn, _apply_btn], 8), _pending_note], 8)
 	right.size_flags_horizontal = Control.SIZE_SHRINK_END
 	right.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	body.add_child(UI.card(tr("Appearance##settings"), UI.hbox([left, right], 16), [], "palette"))
-	body.add_child(_start_card())
+	body.add_child(UI.card(tr("Appearance##settings"), _beside_or_above(left, right), [], "palette"))
 	_design_stamp = DesignFolder.stamp(AppLooks.current)
 	_pick(AppLooks.current)
+
+
+## The design list with the preview at its right, or below the preview where the page is too narrow for both.
+func _beside_or_above(left: Control, right: Control) -> Control:
+	var box := BoxContainer.new()
+	box.add_theme_constant_override("separation", UI.s(16))
+	box.add_child(left)
+	box.add_child(right)
+	var fit := func() -> void:
+		# 70: the frame of the card and the scroll bar
+		var need := left.get_combined_minimum_size().x + right.get_combined_minimum_size().x + UI.s(16 + 70)
+		var narrow := _tabs.size.x > 0.0 and _tabs.size.x < need
+		if box.vertical != narrow:
+			box.vertical = narrow
+			box.move_child(right, 0 if narrow else 1)
+			right.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if narrow else Control.SIZE_SHRINK_END
+	_tabs.resized.connect(fit)
+	left.minimum_size_changed.connect(fit)
+	fit.call()
+	return box
 
 
 ## Colour, ornament and icons of the picked design (below the design list). Nothing here changes the app: the choices
@@ -305,33 +358,117 @@ func _apply_look() -> void:
 	LookChoice.choose_all(self, _picked_look, _pend_accent if LookChoice.tintable(_picked_look) else null, _pend_orn, _pend_icons)
 
 
-## The start screen (app/views/dashboard_view.gd): shown at every start, moving background, and what it shows behind a
-## campaign without a world map.
+## The start screen (app/views/dashboard_view.gd): when it is shown, how it shows its tiles (StartViews), and what it shows
+## behind a campaign without a world map.
+func _start(body: VBoxContainer) -> void:
+	body.add_child(UI.card(tr("Start screen"), UI.vbox([
+		UI.check(tr("Show the start screen at every start of the app"), bool(App.get_setting("start_screen", true)),
+			func(on: bool) -> void: App.set_setting("start_screen", on)),
+	], 10), [], "house"))
+	body.add_child(_start_tiles_card())
+	body.add_child(_start_card())
+
+
+## Where the tiles sit (three small pictures to choose from), the view of each tab, groups and the tilt.
+func _start_tiles_card() -> Control:
+	var places := UI.flow([], 12)
+	places.name = "StartPlaces"
+	var group := ButtonGroup.new()
+	for p: Array in [["half", tr("Lower half"), tr("Small tiles and lists take the lower half, the title area gets smaller.")],
+			["strip", tr("One strip"), tr("The title area stays large; small tiles and lists scroll in a strip as high as one row of large tiles.")],
+			["side", tr("Column at the right"), tr("The title area stays at the left, all views stand in a high column at the right. A narrow window uses the lower half.")]]:
+		places.add_child(_start_place_button(str(p[0]), str(p[1]), str(p[2]), group))
+	var rows := UI.vbox([], 8)
+	var opts := {}
+	for t: Array in [["c", tr("Campaigns")], ["w", tr("Worlds")], ["p", tr("Players")]]:
+		var tab := str(t[0])
+		var o := UI.option(StartViews.VIEWS.map(func(v: Array) -> Array: return [I18n.t(str(v[1])), v[0]]), StartViews.view_of(tab),
+			func(v: Variant) -> void: StartViews.set_view(tab, str(v)))
+		opts[tab] = o
+		rows.add_child(UI.form_row(str(t[1]), o, 200))
+	var grouped := UI.check(tr("Group campaigns by world"), StartViews.grouped(), func(on: bool) -> void: App.set_setting("start_group", on))
+	# the start screen changes these too (its icons right of the tabs)
+	places.visibility_changed.connect(func() -> void:
+		for tab: String in opts:
+			UI.option_select(opts[tab], StartViews.view_of(tab))
+		grouped.set_pressed_no_signal(StartViews.grouped()))
+	return UI.card(tr("Tiles and lists"), UI.vbox([
+		UI.label(tr("Position on the start screen"), "Bold"), places,
+		UI.label(tr("View of each tab"), "Bold"), rows,
+		grouped,
+		UI.check(tr("Tiles tilt towards the pointer"), bool(App.get_setting("start_tilt", true)),
+			func(on: bool) -> void: App.set_setting("start_tilt", on)),
+	], 10), [], "layout-grid")
+
+
+## A small drawing of the start screen with the tiles in this place, its name and what it means.
+func _start_place_button(place: String, title: String, text: String, group: ButtonGroup) -> Button:
+	var b := Button.new()
+	b.name = "Place_" + place
+	b.toggle_mode = true
+	b.button_group = group
+	b.button_pressed = StartViews.place() == place
+	b.custom_minimum_size = UI.sv(250, 252)
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var pic := Control.new()
+	pic.custom_minimum_size = UI.sv(222, 126)
+	pic.draw.connect(func() -> void:
+		var u := pic.size / Vector2(100, 57)
+		var box := func(x: float, y: float, w: float, h: float, c: Color) -> void: pic.draw_rect(Rect2(Vector2(x, y) * u, Vector2(w, h) * u), c)
+		var soft := Color(AppTheme.TEXT, 0.22)
+		var tile := AppTheme.ACCENT if b.button_pressed else Color(AppTheme.TEXT, 0.5)
+		box.call(0, 0, 100, 57, AppTheme.BG.darkened(0.3))
+		var big := place != "half"
+		box.call(5, 8, 34 if big else 26, 6 if big else 4, Color(AppTheme.TEXT, 0.7))
+		box.call(5, 17 if big else 14, 40, 2, soft)
+		if big:
+			box.call(5, 21, 36, 2, soft)
+		box.call(5, 26 if big else 18, 14, 5, Color(AppTheme.ACCENT, 0.7))
+		# the tiles: [x, y, width, number of rows]
+		var t: Array = {"half": [5, 28, 90, 5], "strip": [5, 38, 90, 3], "side": [56, 8, 39, 8]}[place]
+		for i in int(t[3]):
+			box.call(t[0], t[1] + i * 5.4, t[2], 4, tile))
+	b.toggled.connect(func(on: bool) -> void:
+		pic.queue_redraw()
+		if on and StartViews.place() != place:
+			App.set_setting("start_place", place))
+	var t := UI.label(title, "Bold")
+	var sub := UI.muted(text, true)
+	sub.add_theme_font_size_override("font_size", UI.s(12))
+	var v := UI.vbox([pic, t, sub], 6)
+	var pad := UI.margin(v, 12)
+	for c: Control in [pic, t, sub, v, pad]:
+		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(UI.full_rect(pad))
+	return b
+
+
 func _start_card() -> Control:
 	var pic_name := UI.muted("", true)
 	var show_pic := func() -> void:
 		var it := Library.get_item(str(App.get_setting("start_image", "")))
 		pic_name.text = str(it.get("name", "")) if not it.is_empty() else tr("No picture chosen yet")
 	show_pic.call()
+	var chosen := func(item: Dictionary) -> void:
+		App.set_setting("start_image", str(item["id"]))
+		if is_instance_valid(pic_name):
+			show_pic.call()
 	var pick := UI.button(tr("Choose picture …"), "image", func() -> void:
-		AssetPicker.pick(self, {"kind": "image"}, func(item: Dictionary) -> void:
-			App.set_setting("start_image", str(item["id"]))
-			show_pic.call(), tr("Picture for the start screen")))
+		AssetPicker.pick(self, {"kind": "image"}, chosen, tr("Picture for the start screen")))
+	AssetPicker.drop_on(pick, {"kind": "image"}, chosen)
 	var pic_row := UI.hbox([pick, pic_name], 10)
 	pic_row.visible = str(App.get_setting("start_fallback", "cover")) == "image"
 	var fallback := UI.option([[tr("Cover picture of the campaign, blurred"), "cover"], [tr("Background of the design"), "design"],
 		[tr("Own picture, blurred"), "image"]], str(App.get_setting("start_fallback", "cover")), func(v: Variant) -> void:
 			App.set_setting("start_fallback", str(v))
 			pic_row.visible = str(v) == "image")
-	return UI.card(tr("Start screen"), UI.vbox([
-		UI.check(tr("Show the start screen at every start of the app"), bool(App.get_setting("start_screen", true)),
-			func(on: bool) -> void: App.set_setting("start_screen", on)),
+	return UI.card(I18n.t("Background##start"), UI.vbox([
 		UI.check(tr("Moving background (the view wanders over the world map)"), bool(App.get_setting("start_motion", true)),
 			func(on: bool) -> void: App.set_setting("start_motion", on)),
 		UI.form_row(tr("Without a world map"), fallback, 200),
 		pic_row,
 		UI.muted(tr("Behind a campaign the start screen shows its world map and wanders from place to place over it. A campaign whose world has no world map with a picture shows what you choose here."), true),
-	], 10), [], "house")
+	], 10), [], "image")
 
 
 ## Icons: as the design draws them, the built-in ones, or an icon set; a row of samples in the current style.
@@ -507,7 +644,7 @@ func _terms_card() -> Control:
 		notes.disabled = not on)
 	all.name = "TermLinks"
 	return UI.card(tr("Linked terms"), UI.vbox([
-		UI.muted(tr("Rules, conditions, spells, monsters, items, damage types and weapon masteries of your compendium sources are marked in texts (compendium, bestiary, Play, character sheets). Point at one for a short explanation; “Pin” keeps it open, “Open” shows the entry."), true),
+		UI.muted(tr("Rules, conditions, spells, monsters, items, damage types and weapon masteries of your compendium sources are marked in texts (compendium, Play, character sheets). Point at one for a short explanation; “Pin” keeps it open, “Open” shows the entry."), true),
 		all,
 		notes,
 		UI.muted(tr("Texts already open show the change when they are shown again."), true),
@@ -665,8 +802,16 @@ func _updates_card() -> Control:
 ## Developer settings: one switch that shows the tools for own designs and for publishing packages on GitHub.
 func _developer_card() -> Control:
 	return UI.card(tr("Developer settings"), UI.vbox([
-		UI.toggle(tr("Show developer settings"), developer_mode(), func(on: bool) -> void: App.set_setting(DEVELOPER_MODE, on)),
+		UI.toggle(tr("Show developer settings"), developer_mode(), func(on: bool) -> void:
+			App.set_setting(DEVELOPER_MODE, on)
+			SlowLog.sync(get_tree().current_scene if get_tree().current_scene != null else get_tree().root)),
 		UI.muted(tr("Shows the tools for making your own designs and for publishing packages on GitHub: the Accounts tab, “Own designs”, “My packages” in the marketplace."), true),
+		UI.muted(tr("It also notes reactions that take longer than 0.15 seconds in a file on this computer (no texts, no titles)."), true),
+		UI.button(tr("Show the log of slow reactions"), "folder-open", func() -> void:
+			if FileAccess.file_exists(SlowLog.path()):
+				OS.shell_show_in_file_manager(SlowLog.path())
+			else:
+				App.toast(tr("No slow reactions noted yet."))),
 	], 8), [], "wrench")
 
 # ---------------------------------------------------------------- designs

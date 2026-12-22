@@ -17,5 +17,5 @@ func run() -> void:
 	for bad: String in ["file:///etc/passwd", "smb://srv/x", "javascript:alert(1)", "www.example.org", "ftp://x", "", "vscode://x", " https://x.org"]:
 		check(not UI.is_safe_link(bad), "refuses %s" % bad)
 	# the three places that opened anything before
-	for path: String in ["res://notes/notes_view.gd", "res://compendium/compendium_view.gd"]:
+	for path: String in ["res://compendium/compendium_view.gd"]:
 		check(not FileAccess.get_file_as_string(path).contains("OS.shell_open(meta)") and not FileAccess.get_file_as_string(path).contains("OS.shell_open(str(s[\"homepage\"]))") and not FileAccess.get_file_as_string(path).contains("OS.shell_open(str(p[\"homepage\"]))"), "%s opens links only through UI.open_link" % path)

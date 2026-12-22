@@ -276,9 +276,8 @@ func _refresh_statblock() -> void:
 		_sb_box.add_child(UI.muted(tr("(no longer available)")))
 	else:
 		_sb_box.add_child(UI.button(tr("Open"), "external-link", func() -> void:
-			# enemiestab (wave 9): the bestiary is the people view's Enemies tab
-			var args := {"tab": "enemies", "ref": ref}
-			App.navigate("people", args), "Flat", tr("Show it in Enemies")))
+			# bestiary merge (December 2026): monsters and own enemies live in the compendium
+			App.navigate("compendium", {"type": "monster", "ref": ref}), "Flat", tr("Show it in the compendium")))
 	_sb_box.add_child(UI.button(tr("Change …"), "link", _pick_statblock, "Flat"))
 	_sb_box.add_child(UI.icon_button("x", tr("Remove the link"), func() -> void:
 		_put("statblock", {"ref": "", "name": ""})
@@ -472,10 +471,11 @@ func _portrait_slot() -> Control:
 		if _thumb_refresh.is_valid():
 			_thumb_refresh.call()   # the token well shows the portrait's crop too
 	var owner_id := _id
-	btn.pressed.connect(func() -> void:
-		AssetPicker.pick(self, {"kind": "image", "category": "portrait"}, func(item: Dictionary) -> void:
-			if _id == owner_id and item.has("id"):
-				assign.call(str(item["id"])), tr("Choose portrait")))
+	var chosen := func(item: Dictionary) -> void:
+		if _id == owner_id and item.has("id") and is_instance_valid(btn):
+			assign.call(str(item["id"]))
+	btn.pressed.connect(func() -> void: AssetPicker.pick(self, {"kind": "image", "category": "portrait"}, chosen, tr("Choose portrait")))
+	AssetPicker.drop_on(btn, {"kind": "image", "category": "portrait"}, chosen)
 	btn.gui_input.connect(func(e: InputEvent) -> void:
 		var mb := e as InputEventMouseButton
 		if mb != null and mb.pressed and mb.button_index == MOUSE_BUTTON_RIGHT and not str(_doc.get("portrait_asset", "")).is_empty():
@@ -521,10 +521,11 @@ func _token_slot() -> Control:
 		flush()
 		paint.call()
 	var owner_id := _id
-	btn.pressed.connect(func() -> void:
-		AssetPicker.pick(self, {"kind": "image", "category": ["token", "portrait"]}, func(item: Dictionary) -> void:
-			if _id == owner_id and item.has("id"):
-				assign.call("token_asset", str(item["id"])), tr("Choose token")))
+	var chosen := func(item: Dictionary) -> void:
+		if _id == owner_id and item.has("id") and is_instance_valid(btn):
+			assign.call("token_asset", str(item["id"]))
+	btn.pressed.connect(func() -> void: AssetPicker.pick(self, {"kind": "image", "category": ["token", "portrait"]}, chosen, tr("Choose token")))
+	AssetPicker.drop_on(btn, {"kind": "image", "category": ["token", "portrait"]}, chosen)
 	btn.gui_input.connect(func(e: InputEvent) -> void:
 		var mb := e as InputEventMouseButton
 		if mb != null and mb.pressed and mb.button_index == MOUSE_BUTTON_RIGHT and not str(_doc.get("token_asset", "")).is_empty():

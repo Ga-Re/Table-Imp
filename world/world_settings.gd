@@ -189,12 +189,15 @@ func _cover_control(w: Dictionary) -> Control:
 			pick.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 			box.add_child(pick)
 	else:
-		var choose := func() -> void:
-			AssetPicker.pick(self, {"kind": "image"}, func(item: Dictionary) -> void:
-				WorldOps.set_cover(Wiki.get_world(_wid), {"asset_id": str(item.get("id", ""))})
-				_rebuild.call_deferred(), tr("Choose title picture"))
+		var wid := _wid
+		var chosen := func(item: Dictionary) -> void:
+			WorldOps.set_cover(Wiki.get_world(wid), {"asset_id": str(item.get("id", ""))})
+			if is_instance_valid(self):
+				_rebuild.call_deferred()
+		var choose := func() -> void: AssetPicker.pick(self, {"kind": "image"}, chosen, tr("Choose title picture"))
 		var well := AnimThumb.well_button(120, tr("Click to choose the picture"), choose)
 		well.name = "CoverWell"
+		AssetPicker.drop_on(well, {"kind": "image"}, chosen)
 		var thumb: AnimThumb = well.get_meta("thumb")
 		thumb.cover = true
 		thumb.asset = str(c["asset_id"])

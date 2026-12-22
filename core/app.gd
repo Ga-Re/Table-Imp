@@ -11,7 +11,7 @@ signal setting_changed(key: String)
 ## Emitted before the main scene is rebuilt in the new language (close secondary windows here).
 signal language_changed
 
-const VERSION := "0.1.3"
+const VERSION := "0.1.4"
 const SETTINGS_PATH := "user://settings.json"
 
 var settings: Dictionary = {}
@@ -48,6 +48,7 @@ func _init() -> void:
 
 
 func _ready() -> void:
+	StartWindow.setup(get_window(), get_tree().get_script() != null)
 	AppLooks.apply(str(settings.get("look", "standard")))      # before the main scene builds its theme
 
 
@@ -127,6 +128,11 @@ func cache_dir(sub: String = "") -> String:
 
 func get_setting(key: String, default: Variant = null) -> Variant:
 	return settings.get(key, default)
+
+
+## The folder of the settings file (isolated runs: their workspace).
+func settings_dir() -> String:
+	return _settings_path.get_base_dir()
 
 
 func set_setting(key: String, value: Variant) -> void:

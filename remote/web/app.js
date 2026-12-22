@@ -1099,7 +1099,11 @@ function wikiPage(light) {
     h("div", { class: "row" }, icon(c.icon || "file-text"), h("div", { class: "grow" }, h("b", { class: "wiki-title" }, c.title), h("div", { class: "small muted" }, c.kind_label)),
       c.state === "rumour" ? h("span", { class: "badge" }, t("Rumour")) : null));
   out.push(card);
-  if (c.state === "rumour") { card.appendChild(h("p", { class: "muted" }, t("You have only heard of it."))); return out; }
+  if (c.state === "rumour") {
+    card.appendChild(h("p", { class: "muted" }, t("You have only heard of it.")));
+    if (c.rumour) card.appendChild(h("blockquote", { class: "rumour" }, "„" + c.rumour + "“"));
+    return out;
+  }
   if (c.pic) {
     const img = h("img", { alt: c.title });
     mediaImg("wikipic_" + id, "/api/media/wiki_pic/" + id + "?r=" + c.rev, img, false);

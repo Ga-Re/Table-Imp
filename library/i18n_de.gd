@@ -754,4 +754,10 @@ const DATA := {
 	"As animated picture (token / effect)": "Als animiertes Bild (Token / Effekt)",
 	"Animated picture": "Animiertes Bild",
 	"%s: the video's transparency is lost – this ffmpeg cannot decode it (it needs libvpx). The picture starts with “black vanishes”.": "%s: Die Transparenz des Videos geht verloren – dieses ffmpeg kann sie nicht lesen (es braucht libvpx). Das Bild beginnt mit „Schwarz verschwindet“.",
+	"You can also drag a file from the Finder here.": "Du kannst auch eine Datei aus dem Finder hierher ziehen.",
+	"This field does not take such a file.": "Dieses Feld nimmt so eine Datei nicht an.",
+	"Only one fits here: “%s” is used.": "Hier passt nur eine Datei: „%s“ wird verwendet.",
+	"“%s” could not be imported.": "„%s“ konnte nicht importiert werden.",
+	"Nothing new to import in what you dropped.": "Darin ist nichts Neues zum Importieren.",
+	"Only the first %d files are listed.": "Nur die ersten %d Dateien sind aufgeführt.",
 }

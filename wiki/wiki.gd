@@ -14,8 +14,9 @@ extends RefCounted
 ##   players:  <workspace>/campaigns/<campaign id>/wiki.json   {known: {page id: "rumour" | "known"}} (missing = unknown)
 ##   GM only:  "> [!gm]" callouts in the text (Obsidian-compatible); players never get them (strip_gm()).
 
-## [key, English label, icon, note type, English folder name, fields]. A field: [key, English label, type, options]
-## with type line | number | choice (options: [[value, English label], …]).
+## The kinds before the templates (wiki merge E1/E2): kept for the migration and old packages. Today a kind is a template
+## (WikiTpl); kinds() gives the templates in this old form. [key, English label, icon, note type, English folder name, fields]
+## A field: [key, English label, type, options] with type line | number | choice (options: [[value, English label], …]).
 const KINDS := [
 	["place", "Place##wiki", "map-pin", "location", "Places", [["category", "Kind##place", "choice", [["city", "City"], ["town", "Town"], ["village", "Village"],
 		["region", "Region"], ["dungeon", "Dungeon"], ["building", "Building"], ["landmark", "Landmark"], ["wilderness", "Wilderness"], ["other", "Other##kind"]]],
@@ -36,17 +37,17 @@ const KINDS := [
 
 ## [key, English label, English label of the other side, from kinds, to kinds, symmetric]. "*" = every kind (own kinds too).
 const RELATIONS := [
-	["lives_in", "Lives in", "Inhabitants", ["npc"], ["place"], false],
-	["located_in", "Lies in", "Places here", ["place", "item", "event"], ["place"], false],
-	["member_of", "Member of", "Members", ["npc"], ["faction"], false],
-	["seat", "Seat", "Seat of", ["faction"], ["place"], false],
-	["rules", "Rules##relation", "Ruled by", ["npc", "faction"], ["place", "faction"], false],
+	["lives_in", "Lives in", "Inhabitants", ["npc", "pc", "enemy"], ["location", "region"], false],
+	["located_in", "Lies in", "Places here", ["location", "region", "item", "event", "shop", "vehicle", "clue", "hazard", "encounter"], ["location", "region"], false],
+	["member_of", "Member of", "Members", ["npc", "pc", "enemy"], ["faction", "house", "party"], false],
+	["seat", "Seat", "Seat of", ["faction", "house"], ["location", "region"], false],
+	["rules", "Rules##relation", "Ruled by", ["npc", "pc", "enemy", "faction", "house"], ["location", "region", "faction"], false],
 	["part_of", "Part of", "Parts", ["quest", "questline"], ["questline"], false],
-	["giver", "Quest giver", "Gives quests", ["quest", "questline"], ["npc", "faction"], false],
-	["quest_place", "Takes place in", "Quests here", ["quest", "questline", "event"], ["place"], false],
+	["giver", "Quest giver", "Gives quests", ["quest", "questline"], ["npc", "pc", "enemy", "faction", "house"], false],
+	["quest_place", "Takes place in", "Quests here", ["quest", "questline", "event", "encounter"], ["location", "region"], false],
 	["reward", "Reward", "Reward of", ["quest"], ["item"], false],
-	["owner", "Owner##item", "Owns", ["item"], ["npc", "faction", "place"], false],
-	["worships", "Worships", "Followers", ["npc", "faction"], ["deity"], false],
+	["owner", "Owner##item", "Owns", ["item"], ["npc", "pc", "enemy", "faction", "house", "location"], false],
+	["worships", "Worships", "Followers", ["npc", "pc", "enemy", "faction", "culture"], ["deity"], false],
 	["involved", "Involved", "Took part in", ["event"], ["*"], false],
 	["ally", "Allied with", "Allied with", ["npc", "faction"], ["npc", "faction"], true],
 	["enemy", "Enemy of", "Enemy of", ["npc", "faction"], ["npc", "faction"], true],
@@ -63,6 +64,12 @@ static var _worlds: Dictionary = {}       # world id -> [file time, world] (shar
 static var _root := ""
 static var _titles: Dictionary = {}       # page id -> title (to see renames)
 static var _renaming := false
+static var _to_adopt: Dictionary = {}     # note ids to join the wiki (deferred, see _adopt_later)
+static var _rev := 0                      # counts changes of the notes (see revision())
+static var _world_rev := 0                # counts changes of the world files (see world_revision())
+static var _pages_cache: Dictionary = {}  # world id -> [frame, revision, pages] (see _world_pages)
+static var _title_cache: Dictionary = {}  # world id -> [frame, revision, {lower title: page id}]
+static var _known_cache: Dictionary = {}  # campaign id -> [frame, file time, data of wiki.json, workspace]
 
 
 class Bus extends RefCounted:
@@ -72,11 +79,34 @@ class Bus extends RefCounted:
 static func bus() -> Bus:
 	if _bus == null:
 		_bus = Bus.new()
+		Notes.changed.connect(_forget)            # first: the handlers after it read fresh lists
 		Notes.changed.connect(_on_note_changed)
 		for n: Dictionary in Notes.list_notes("*"):
 			if is_page(n):
 				_titles[str(n["id"])] = str(n["title"])
 	return _bus
+
+
+## Counts the changes of the notes: caches built from all pages of a world (lists, titles, the graph) keep it and are
+## built again once it changed.
+static func revision() -> int:
+	bus()
+	return _rev
+
+
+## Counts the changes of the world files (templates, categories): caches of templates keep it.
+static func world_revision() -> int:
+	return _world_rev
+
+
+## A note changed (id "" = many: a rescan, a folder renamed or deleted): the caches go.
+static func _forget(id: String = "") -> void:
+	_rev += 1
+	_pages_cache.clear()
+	_title_cache.clear()
+	WikiText.forget_body(id)
+	if id.is_empty():
+		_known_cache.clear()
 
 # ================================================================ worlds
 
@@ -126,6 +156,7 @@ static func get_world(wid: String) -> Dictionary:
 		return {}
 	_fill_world(w)
 	_worlds[wid] = [mt, w]
+	_world_rev += 1
 	return w
 
 
@@ -134,6 +165,7 @@ static func save_world(w: Dictionary, quiet: bool = false) -> void:
 	var p := worlds_dir().path_join(Store.safe_filename(str(w["id"])) + ".json")
 	Store.write_json(p, w)
 	_worlds[str(w["id"])] = [FileAccess.get_modified_time(p), w]
+	_world_rev += 1
 	if not quiet:
 		bus().changed.emit(str(w["id"]))
 
@@ -232,17 +264,53 @@ static func rename_world(wid: String, name: String) -> void:
 
 # ================================================================ kinds and relations
 
-## [key, label, icon, note type, folder, fields] of every kind of a world (own kinds after the built-in ones).
+## [key, label, icon, note type, folder, fields, own?] of the templates switched on in a world (wiki merge: a kind is a
+## template, WikiTpl). Templates not yet moved over (own kinds of an old world) come after them. Labels of standard
+## templates are English (I18n.t); own ones as the GM named them (an 7th element true).
 static func kinds(wid: String = "") -> Array:
-	var out: Array = KINDS.duplicate(true)
+	var out: Array = []
+	var keys: Array = WikiTpl.enabled(wid) if not get_world(wid).is_empty() else WikiTplStd.CORE
+	for key: String in keys:
+		out.append(_kind_row(wid, key))
 	for k: Variant in get_world(wid).get("kinds", []):
-		if k is Dictionary and not str((k as Dictionary).get("key", "")).is_empty():
+		if k is Dictionary and not str((k as Dictionary).get("key", "")).is_empty() and not keys.has(str(k["key"])):
 			var fields: Array = []
 			for f: Variant in k.get("fields", []):
 				if f is Dictionary:
 					fields.append([str(f.get("key", "")), str(f.get("label", "")), str(f.get("type", "line")), f.get("options", [])])
 			out.append([str(k["key"]), str(k.get("label", k["key"])), str(k.get("icon", "bookmark")), "note", str(k.get("folder", k.get("label", k["key"]))), fields, true])
 	return out
+
+
+## The old row form of a template.
+static func _kind_row(wid: String, key: String) -> Array:
+	var t := WikiTpl.get_tpl(wid, key)
+	var fields: Array = []
+	for f: Dictionary in t.get("fields", []):
+		match str(f["type"]):
+			"text":
+				fields.append([str(f["key"]), str(f["label"]), "line", []])
+			"number":
+				fields.append([str(f["key"]), str(f["label"]), "number", []])
+			"scale":
+				var opts: Array = []
+				for i in WikiTplStd.SCALE.size():
+					opts.append([WikiTplStd.SCALE[i], WikiTplStd.SCALE_LABELS[i]])
+				fields.append([str(f["key"]), str(f["label"]), "choice", opts])
+			"select":
+				var srcs: Array = f["sources"]
+				if not str(f.get("rel", "")).is_empty():
+					continue
+				if srcs.size() == 1 and str(srcs[0]["kind"]) == "options":
+					fields.append([str(f["key"]), str(f["label"]), "choice", (srcs[0]["options"] as Array).duplicate(true)])
+				else:
+					fields.append([str(f["key"]), str(f["label"]), "line", []])
+	var own := WikiTpl.is_own(wid, key)
+	var row: Array = [key, str(t.get("label", key)), str(t.get("icon", "")) if not str(t.get("icon", "")).is_empty() else "bookmark",
+		str(WikiTplStd.NOTE_TYPES.get(key, "note")), WikiScope.template_folder(wid, key), fields]
+	if own:
+		row.append(true)
+	return row
 
 
 ## The notes folder of a kind inside its world's folder: the English name (own kinds: as the GM named them).
@@ -253,9 +321,12 @@ static func kind_folder(k: Array) -> String:
 
 
 static func kind(wid: String, key: String) -> Array:
-	for k: Array in kinds(wid):
-		if str(k[0]) == key:
-			return k
+	var k := norm_kind(key)
+	if WikiTpl.exists(wid, k):
+		return _kind_row(wid, k)
+	for row: Array in kinds(wid):
+		if str(row[0]) == k:
+			return row
 	return ["page", "Page##wiki", "file-text", "note", "Pages", []]
 
 
@@ -264,13 +335,31 @@ static func kind_label(wid: String, key: String) -> String:
 	return str(k[1]) if k.size() > 6 else I18n.t(str(k[1]))
 
 
-## An own kind of a world. fields: [{key, label, type, options}].
+## A new own template of a world (the old "own kind"). fields: [{key, label, type (line | number | choice), options}].
 static func add_kind(wid: String, label: String, icon: String = "bookmark", fields: Array = []) -> Dictionary:
-	var w := get_world(wid)
-	var k := {"key": "own_" + Store.slugify(label).replace("-", "_"), "label": label.strip_edges(), "icon": icon, "folder": label.strip_edges(), "fields": fields}
-	(w["kinds"] as Array).append(k)
-	save_world(w)
-	return k
+	var t := WikiTpl.create(wid, label)
+	if t.is_empty():
+		return {}
+	t["icon"] = icon
+	for f: Variant in fields:
+		if f is Dictionary:
+			var nf := WikiTpl.add_field(t, str(f.get("label", f.get("key", ""))), {"line": "text", "number": "number", "choice": "select"}.get(str(f.get("type", "line")), "text"))
+			if not str(f.get("key", "")).is_empty() and not WikiTpl.field_keys(t).has(str(f["key"])):
+				nf["key"] = WikiTpl.safe_key(str(f["key"]))
+			if str(nf["type"]) == "select":
+				nf["sources"] = [{"kind": "options", "options": (f.get("options", []) as Array).duplicate(true)}]
+	t = WikiTpl.save_tpl(wid, t)
+	return {"key": str(t["key"]), "label": str(t["label"]), "icon": icon, "folder": WikiScope.template_folder(wid, str(t["key"])), "fields": fields}
+
+
+## Template keys before the templates: "place" is a location (or a region, by its category).
+static func norm_kind(key: String) -> String:
+	return "location" if key == "place" else key
+
+
+## The page is a place (location or region): map markers, "lies in" chains.
+static func is_place(n: Dictionary) -> bool:
+	return WikiTplStd.PLACES.has(kind_of(n))
 
 
 # ================================================================ templates of new pages
@@ -278,7 +367,7 @@ static func add_kind(wid: String, label: String, icon: String = "bookmark", fiel
 ## Headings a new page of a kind starts with (English, translated when used). Own kinds: "description".
 ## NPC pages have their own sections (WikiNpc), so they have no template here.
 const TEMPLATES := {
-	"place": ["Description", "Sights", "History", "Rumours"],
+	"location": ["Description", "Sights", "History", "Rumours"],
 	"quest": ["Task", "Background", "Progress", "Outcome"],
 	"questline": ["Overview", "Ending"],
 	"faction": ["Overview", "Goals and methods", "Resources", "History"],
@@ -288,44 +377,121 @@ const TEMPLATES := {
 }
 
 
-## Text a new page of the kind starts with: the world's own template, else the built-in headings.
+## Text a new page of the kind starts with: the template's start text, else the world's old template of the kind, else the
+## built-in headings.
 static func template(wid: String, kind_key: String) -> String:
-	if kind_key == "npc":
+	var key := norm_kind(kind_key)
+	if WikiTplStd.PEOPLE.has(key):
 		return ""
-	var own: Variant = (get_world(wid).get("templates", {}) as Dictionary).get(kind_key)
+	var start := str(WikiTpl.get_tpl(wid, key).get("start", "")) if not get_world(wid).is_empty() else ""
+	if not start.is_empty():
+		return start
+	var own: Variant = (get_world(wid).get("templates", {}) as Dictionary).get(key, (get_world(wid).get("templates", {}) as Dictionary).get(kind_key))
 	if own is String:
 		return own
-	return default_template(kind_key)
+	return default_template(key)
 
 
 static func default_template(kind_key: String) -> String:
-	if kind_key == "npc":
+	var key := norm_kind(kind_key)
+	if WikiTplStd.PEOPLE.has(key):
 		return ""
-	var heads: Array = TEMPLATES.get(kind_key, ["Description"])
+	var heads: Array = TEMPLATES.get(key, ["Description"])
 	return "\n".join(heads.map(func(h: String) -> String: return "## %s\n" % I18n.t(h + "##wiki template")))
 
 
-## Set the world's template of a kind (null = back to the built-in one).
+## Set the start text of a template (null = back to the built-in one).
 static func set_template(wid: String, kind_key: String, md: Variant) -> void:
 	var w := get_world(wid)
-	if w.is_empty():
+	var key := norm_kind(kind_key)
+	if w.is_empty() or not WikiTpl.exists(wid, key):
 		return
-	if md == null:
-		(w["templates"] as Dictionary).erase(kind_key)
-	else:
-		w["templates"][kind_key] = str(md)
-	save_world(w)
+	(w["templates"] as Dictionary).erase(key)
+	(w["templates"] as Dictionary).erase(kind_key)
+	var t := WikiTpl.get_tpl(wid, key)
+	t["start"] = "" if md == null else str(md)
+	WikiTpl.save_tpl(wid, t)
 
 
 ## A new page made by the GM (wiki, world page, notes): it starts with the template of its kind. An NPC is made as an
 ## NPC (portrait, stat block, actions), its page comes with it.
 static func new_page(wid: String, kind_key: String, title: String) -> Dictionary:
-	if kind_key == "npc":
+	if kind_key == "npc" or kind_key == "enemy":
 		var camps := campaigns_of(wid)
 		var npc := NpcStore.create(title.strip_edges() if not title.strip_edges().is_empty() else I18n.t("New NPC"),
 			{"world_id": wid, "campaign_ids": [str(camps[0]["id"])] if not camps.is_empty() else []})
-		return Notes.get_note(str(npc.get("page_id", "")))
+		var page := Notes.get_note(str(npc.get("page_id", "")))
+		if kind_key == "enemy" and not page.is_empty():
+			page["extra"]["dmc_kind"] = "enemy"
+			Notes.save_note(page)
+		return page
 	return create_page(wid, kind_key, title, template(wid, kind_key))
+
+## A new entry of a template, in the world (cid "") or in a campaign of the world ("applies to" moves the file).
+## A player character comes with its character (the sheet lives in the page), in the campaign's party.
+static func new_entry(wid: String, kind_key: String, title: String, cid: String = "") -> Dictionary:
+	if norm_kind(kind_key) == "pc":
+		var ch := Model.character(title.strip_edges() if not title.strip_edges().is_empty() else I18n.t("New character"))
+		Campaigns.save_character(ch)
+		if not cid.is_empty():
+			var c: Dictionary = Campaigns.get_campaign(cid)
+			if not c.is_empty() and PeopleUtil.set_membership(c, str(ch["id"]), true):
+				Campaigns.save_campaign(c)
+		return WikiMerge.pc_page(wid, cid, Campaigns.get_character(str(ch["id"])))
+	var n := new_page(wid, kind_key, title)
+	if n.is_empty() or cid.is_empty():
+		return n
+	if WikiScope.move(str(n["id"]), cid):
+		n = Notes.get_note(str(n["id"]))
+	return n
+
+
+## A copy of an entry: same template, fields, text and place ("%s (copy)"). An NPC is copied with its NPC data, a player
+## character with its character sheet.
+static func duplicate_entry(id: String) -> Dictionary:
+	var src := Notes.get_note(id)
+	if src.is_empty() or not is_page(src):
+		return {}
+	var wid := world_id_of(src)
+	var title := unique_title(wid, I18n.t("%s (copy)") % str(src["title"]))
+	var extra: Dictionary = (src.get("extra", {}) as Dictionary).duplicate(true)
+	var n: Dictionary = {}
+	var npc_id := str(extra.get("dmc_npc", ""))
+	if not npc_id.is_empty() and not NpcStore.get_npc(npc_id).is_empty():
+		var npc := NpcStore.duplicate_npc(npc_id)
+		n = Notes.get_note(str(npc.get("page_id", "")))
+		if n.is_empty():
+			return {}
+		extra["dmc_npc"] = str(npc["id"])
+		title = str(n["title"])
+	else:
+		n = Notes.create_note(str(src.get("campaign", "")), title, {"folder": str(src.get("folder", "")), "type": str(src.get("type", "note"))})
+		var ch_id := str(extra.get(TypeLinks.CHARACTER_KEY, ""))
+		if not ch_id.is_empty():
+			var ch := Campaigns.get_character(ch_id).duplicate(true)
+			if not ch.is_empty():
+				ch["id"] = Store.new_id()
+				ch["name"] = title
+				ch["page_id"] = str(n["id"])
+				ch["player_id"] = ""                    # plan §2: the copy of a sheet has no player, the campaigns stay
+				Campaigns.save_character(ch)
+				for c: Dictionary in Campaigns.list_campaigns():
+					if (c.get("character_ids", []) as Array).has(ch_id):
+						var full := Campaigns.get_campaign(str(c["id"]))
+						if PeopleUtil.set_membership(full, str(ch["id"]), true):
+							Campaigns.save_campaign(full)
+				extra.erase("player")
+				extra.erase("dmc_ref_player")
+				extra[TypeLinks.CHARACTER_KEY] = str(ch["id"])
+			else:
+				extra.erase(TypeLinks.CHARACTER_KEY)
+	extra.erase("marker")
+	n["extra"] = extra
+	n["tags"] = (src.get("tags", []) as Array).duplicate()
+	n["body"] = str(src.get("body", ""))
+	Notes.save_note(n)
+	return Notes.get_note(str(n["id"]))
+
 
 # ================================================================ picture of a page
 
@@ -369,26 +535,47 @@ static func world_id_of(n: Dictionary) -> String:
 	return str((n.get("extra", {}) as Dictionary).get("dmc_world", ""))
 
 
+## The template key of a page. Old "place" pages: "region" when their kind says so, else "location".
 static func kind_of(n: Dictionary) -> String:
-	return str((n.get("extra", {}) as Dictionary).get("dmc_kind", "page"))
+	var extra: Dictionary = n.get("extra", {}) if n.get("extra") is Dictionary else {}
+	var k := str(extra.get("dmc_kind", "page"))
+	if k == "place":
+		return "region" if str(extra.get("category", "")) == "region" else "location"
+	return k
 
 
-## Light entries of the pages of a world (kind_key "" = all).
+## Light entries of the pages of a world (kind_key "" = all; "place" = locations and regions), sorted by title.
 static func pages(wid: String, kind_key: String = "") -> Array:
+	var all := _world_pages(wid)
+	if kind_key.is_empty():
+		return all.duplicate()
+	var want: Array = WikiTplStd.PLACES if kind_key == "place" else [kind_key]
+	return all.filter(func(n: Dictionary) -> bool: return want.has(kind_of(n)))
+
+
+## The pages of a world, kept while the notes do not change and for one frame at most (a note file changed outside
+## the app shows the next frame). Never change the array: pages() gives copies.
+static func _world_pages(wid: String) -> Array:
 	bus()
-	return Notes.list_notes("*").filter(func(n: Dictionary) -> bool:
-		return world_id_of(n) == wid and (kind_key.is_empty() or kind_of(n) == kind_key))
+	var frame := Engine.get_process_frames()
+	var hit: Array = _pages_cache.get(wid, [])
+	if not hit.is_empty() and int(hit[0]) == frame and int(hit[1]) == _rev:
+		return hit[2]
+	var list := Notes.list_notes("*").filter(func(n: Dictionary) -> bool: return world_id_of(n) == wid)
+	_pages_cache[wid] = [frame, _rev, list]
+	return list
 
 
 static func create_page(wid: String, kind_key: String, title: String, body: String = "") -> Dictionary:
 	var w := get_world(wid)
 	if w.is_empty():
 		return {}
-	var k := kind(wid, kind_key)
+	var key := norm_kind(kind_key)
+	var k := kind(wid, key)
 	var t := title.strip_edges() if not title.strip_edges().is_empty() else I18n.t("New page")
 	var folder := "%s/%s" % [w["folder"], kind_folder(k)]
 	var n := Notes.create_note("", unique_title(wid, t), {"folder": folder, "type": str(k[3]), "body": body})
-	n["extra"] = {"dmc_world": wid, "dmc_kind": kind_key}
+	n["extra"] = {"dmc_world": wid, "dmc_kind": key}
 	Notes.save_note(n)
 	_titles[str(n["id"])] = str(n["title"])
 	return n
@@ -411,10 +598,18 @@ static func unique_title(wid: String, title: String, except_id: String = "") -> 
 ## page id of a title in a world ("" = none).
 static func find(wid: String, title: String) -> String:
 	var want := NotesOps.link_title(title).strip_edges().to_lower()
-	for p: Dictionary in pages(wid):
-		if str(p["title"]).strip_edges().to_lower() == want:
-			return str(p["id"])
-	return ""
+	bus()
+	var frame := Engine.get_process_frames()
+	var hit: Array = _title_cache.get(wid, [])
+	if hit.is_empty() or int(hit[0]) != frame or int(hit[1]) != _rev:
+		var map := {}
+		for p: Dictionary in _world_pages(wid):
+			var t := str(p["title"]).strip_edges().to_lower()
+			if not map.has(t):
+				map[t] = str(p["id"])
+		hit = [frame, _rev, map]
+		_title_cache[wid] = hit
+	return str((hit[2] as Dictionary).get(want, ""))
 
 
 static func field(n: Dictionary, key: String) -> Variant:
@@ -501,12 +696,36 @@ static func _title_of_link(s: String) -> String:
 	return NotesOps.link_title(t)
 
 
+## Notes made outside the wiki after the merge join it a moment later (the maker may still be saving them).
+static func _adopt_later(id: String) -> void:
+	if not WikiMerge.merged():
+		return
+	if _to_adopt.is_empty():
+		_adopt_now.call_deferred()
+	_to_adopt[id] = true
+
+
+static func _adopt_now() -> void:
+	var ids := _to_adopt.keys()
+	_to_adopt.clear()
+	if ids.has("*"):
+		ids = Notes.list_notes("*").filter(func(e: Dictionary) -> bool: return not is_page(e)).map(func(e: Dictionary) -> String: return str(e["id"]))
+	for id: Variant in ids:
+		WikiMerge.adopt(str(id))
+
+
 ## A page was renamed: the links of the other pages of its world (relations and wiki links in the text) follow it.
 static func _on_note_changed(id: String) -> void:
-	if _renaming or id.is_empty():
+	if _renaming:
+		return
+	if id.is_empty():
+		_adopt_later("*")
 		return
 	var n := Notes.get_note(id)
-	if n.is_empty() or not is_page(n):
+	if n.is_empty():
+		return
+	if not is_page(n):
+		_adopt_later(id)
 		return
 	var old := str(_titles.get(id, ""))
 	_titles[id] = str(n["title"])
@@ -520,20 +739,43 @@ static func _on_note_changed(id: String) -> void:
 			continue
 		var full := Notes.get_note(str(p["id"]))
 		var touched := false
-		for r: Array in RELATIONS:
-			var v: Variant = (full["extra"] as Dictionary).get(str(r[0]))
+		# every field that names the page: relations and select fields ("[[Title]]", alone or in a list)
+		for key: Variant in (full["extra"] as Dictionary).keys():
+			if str(key).begins_with("dmc_"):
+				continue
+			var v: Variant = full["extra"][key]
 			if v is Array:
-				var list: Array = (v as Array).map(func(x: Variant) -> String: return "[[%s]]" % new_title if _title_of_link(str(x)).to_lower() == old.to_lower() else str(x))
+				var list: Array = (v as Array).map(func(x: Variant) -> Variant: return "[[%s]]" % new_title if x is String and str(x).begins_with("[[") and _title_of_link(str(x)).to_lower() == old.to_lower() else x)
 				if list != v:
-					full["extra"][r[0]] = list
+					full["extra"][key] = list
 					touched = true
+			elif v is String and str(v).begins_with("[[") and _title_of_link(str(v)).to_lower() == old.to_lower():
+				full["extra"][key] = "[[%s]]" % new_title
+				touched = true
 		if NotesOps.links_to(str(full["body"]), old):
 			full["body"] = str(full["body"]).replace("[[" + old + "]]", "[[" + new_title + "]]").replace("[[" + old + "|", "[[" + new_title + "|").replace("[[" + old + "#", "[[" + new_title + "#")
 			touched = true
+		# typed links show the current title (Obsidian reads the same name)
+		if str(full["body"]).contains("/" + id + ")"):
+			var renamed := _retitle_links(str(full["body"]), id, new_title)
+			if renamed != str(full["body"]):
+				full["body"] = renamed
+				touched = true
 		if touched:
 			Notes.save_note(full)
 	_renaming = false
 	bus().changed.emit(world_id_of(n))
+
+
+## The text with every typed link to page `id` showing `title`.
+static func _retitle_links(md: String, id: String, title: String) -> String:
+	var out := md
+	var found := TypeLinks.find_all(md)
+	for i in range(found.size() - 1, -1, -1):
+		var l: Dictionary = found[i]
+		if str(l["id"]) == id and str(l["name"]) != title:
+			out = out.substr(0, int(l["start"])) + TypeLinks.make(title, str(l["type"]), id) + out.substr(int(l["end"]))
+	return out
 
 
 ## Remember the titles of a world's pages (renames are noticed against these).
@@ -621,20 +863,43 @@ static func _known_path(cid: String) -> String:
 	return App.ws("campaigns", cid, "wiki.json")
 
 
+## The data of the campaign's wiki.json, read once and kept (the file time is checked once a frame; every write here
+## drops it). Never change it: the public functions give copies.
+static func _known_data(cid: String) -> Dictionary:
+	if cid.is_empty():
+		return {}
+	var frame := Engine.get_process_frames()
+	var hit: Array = _known_cache.get(cid, [])
+	if not hit.is_empty() and str(hit[3]) == App.workspace and int(hit[0]) == frame:
+		return hit[2]
+	var p := _known_path(cid)
+	var mt := FileAccess.get_modified_time(p) if FileAccess.file_exists(p) else -1
+	if not hit.is_empty() and str(hit[3]) == App.workspace and int(hit[1]) == mt:
+		hit[0] = frame
+		return hit[2]
+	var d: Variant = Store.read_json(p, {}) if mt >= 0 else {}
+	var data: Dictionary = d if d is Dictionary else {}
+	_known_cache[cid] = [frame, mt, data, App.workspace]
+	return data
+
+
+static func _write_known(cid: String, file: Dictionary) -> void:
+	Store.write_json(_known_path(cid), file)
+	_known_cache.erase(cid)
+
+
 static func known_map(cid: String) -> Dictionary:
-	var d: Variant = Store.read_json(_known_path(cid), {})
-	var k: Variant = (d as Dictionary).get("known", {}) if d is Dictionary else {}
-	return k if k is Dictionary else {}
+	var k: Variant = _known_data(cid).get("known", {})
+	return (k as Dictionary).duplicate() if k is Dictionary else {}
 
 
 static func _known_file(cid: String) -> Dictionary:
-	var d: Variant = Store.read_json(_known_path(cid), {})
-	return (d as Dictionary).duplicate(true) if d is Dictionary else {}
+	return _known_data(cid).duplicate(true)
 
 
 ## Wiki stage 5: the players' phones show "What we know" of this campaign (switch per campaign, off by default).
 static func phones_on(cid: String) -> bool:
-	return not cid.is_empty() and bool(_known_file(cid).get("phones", false))
+	return not cid.is_empty() and bool(_known_data(cid).get("phones", false))
 
 
 static func set_phones(cid: String, on: bool) -> void:
@@ -643,20 +908,20 @@ static func set_phones(cid: String, on: bool) -> void:
 	var file := _known_file(cid)
 	file["version"] = 1
 	file["phones"] = on
-	Store.write_json(_known_path(cid), file)
+	_write_known(cid, file)
 	var w := world_of(cid)
 	bus().changed.emit(str(w.get("id", "")))
 
 
 ## page id -> unix time the players of the campaign learned of it (set_known; older entries have none).
 static func known_when(cid: String) -> Dictionary:
-	var d: Variant = Store.read_json(_known_path(cid), {})
-	var w: Variant = (d as Dictionary).get("when", {}) if d is Dictionary else {}
-	return w if w is Dictionary else {}
+	var w: Variant = _known_data(cid).get("when", {})
+	return (w as Dictionary).duplicate() if w is Dictionary else {}
 
 
 static func known(cid: String, page_id: String) -> String:
-	var s := str(known_map(cid).get(page_id, "unknown"))
+	var k: Variant = _known_data(cid).get("known", {})
+	var s := str((k as Dictionary).get(page_id, "unknown")) if k is Dictionary else "unknown"
 	return s if STATES.has(s) else "unknown"
 
 
@@ -674,7 +939,7 @@ static func set_known(cid: String, page_id: String, state: String, why: String =
 		when[page_id] = int(Time.get_unix_time_from_system())
 	var file := _known_file(cid)
 	file.merge({"version": 1, "known": map, "when": when}, true)
-	Store.write_json(_known_path(cid), file)
+	_write_known(cid, file)
 	var n := Notes.get_note(page_id)
 	var slog := (Engine.get_main_loop() as SceneTree).root.get_node_or_null("/root/SessionLog")
 	if slog != null and not n.is_empty() and state != "unknown" and bool(slog.call("is_live")):
@@ -683,9 +948,94 @@ static func set_known(cid: String, page_id: String, state: String, why: String =
 	bus().changed.emit(world_id_of(n))
 	return true
 
+## Wiki merge E1, knowledge v2: what the players hear while a page is a rumour (may be wrong; "" = none).
+static func rumour(cid: String, page_id: String) -> String:
+	var r: Variant = _known_data(cid).get("rumour", {})
+	return str((r as Dictionary).get(page_id, "")) if r is Dictionary else ""
+
+
+static func set_rumour(cid: String, page_id: String, text: String) -> void:
+	if cid.is_empty() or rumour(cid, page_id) == text.strip_edges():
+		return
+	var file := _known_file(cid)
+	var r: Dictionary = file.get("rumour", {}) if file.get("rumour") is Dictionary else {}
+	if text.strip_edges().is_empty():
+		r.erase(page_id)
+	else:
+		r[page_id] = text.strip_edges()
+	file["version"] = 1
+	file["rumour"] = r
+	_write_known(cid, file)
+	bus().changed.emit(world_id_of(Notes.get_note(page_id)))
+
+
+## Sections and tabs of a known page the players do not see yet: section keys, template tab keys as "tab:<key>", own tabs
+## as "tab:<name>".
+static func held(cid: String, page_id: String) -> Array:
+	var h: Variant = _known_data(cid).get("held", {})
+	var v: Variant = (h as Dictionary).get(page_id, []) if h is Dictionary else []
+	return (v as Array).map(func(x: Variant) -> String: return str(x)) if v is Array else []
+
+
+static func is_held(cid: String, page_id: String, key: String) -> bool:
+	return held(cid, page_id).has(key)
+
+
+## Hold a section / tab back (hold = true) or give it to the players. Returns true if it changed.
+static func set_held(cid: String, page_id: String, key: String, hold: bool) -> bool:
+	var list := held(cid, page_id)
+	if cid.is_empty() or key.is_empty() or list.has(key) == hold:
+		return false
+	if hold:
+		list.append(key)
+	else:
+		list.erase(key)
+	var file := _known_file(cid)
+	var h: Dictionary = file.get("held", {}) if file.get("held") is Dictionary else {}
+	if list.is_empty():
+		h.erase(page_id)
+	else:
+		h[page_id] = list
+	file["version"] = 1
+	file["held"] = h
+	_write_known(cid, file)
+	bus().changed.emit(world_id_of(Notes.get_note(page_id)))
+	return true
+
 # ================================================================ text only for the GM
 
 ## The text without "> [!gm]" callouts (what players may get).
+## What the players of a campaign may read of a page (phones, handouts): the text sections of its visible tabs and its
+## own tabs, without the GM parts, the held back sections and tabs, and the tabs hidden on the page.
+static func players_md(cid: String, n: Dictionary) -> String:
+	var id := str(n.get("id", ""))
+	var t := WikiTpl.get_tpl(world_id_of(n), kind_of(n))
+	var body := str(n.get("body", ""))
+	if t.is_empty():
+		return strip_gm(body)
+	var hidden := WikiSections.hidden_tabs(n)
+	var parts := PackedStringArray()
+	for tab: Array in WikiTpl.visible_tabs(t, hidden):
+		if is_held(cid, id, "tab:" + str(tab[0])):
+			continue
+		for skey: String in WikiTpl.sections_in(t, str(tab[0])):
+			if skey == "secret" or is_held(cid, id, skey):
+				continue
+			if skey == "body":
+				parts.append(WikiSections.get_text(body, "body", t))
+			elif skey.begins_with("f:"):
+				var txt := strip_gm(WikiSections.get_text(body, skey, t)).strip_edges()
+				if not txt.is_empty():
+					parts.append("## %s\n\n%s" % [WikiSections.heading_for(skey, t), txt])
+	for name: String in WikiSections.tab_names(n):
+		if hidden.has("own:" + name) or is_held(cid, id, "tab:" + name):
+			continue
+		var txt := strip_gm(WikiSections.tab_text(n, name)).strip_edges()
+		if not txt.is_empty():
+			parts.append("## %s\n\n%s" % [name, txt])
+	return "\n\n".join(Array(parts).filter(func(x: String) -> bool: return not x.strip_edges().is_empty())).strip_edges()
+
+
 static func strip_gm(md: String) -> String:
 	var out := PackedStringArray()
 	var inside := false

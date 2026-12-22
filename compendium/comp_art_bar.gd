@@ -10,6 +10,10 @@ extends HFlowContainer
 ## Conditions (source entries and the pseudo rows "cond:<key>") show their Compendium picture here too; it is kept in
 ## the condition catalogue (Conditions.picture_of / ConditionStore, global or the world), the same for every source and
 ## language of the condition, so there is no "this entry / every entry of the name" question.
+## Own enemies (rows "lib:<item id>", CompEnemies) show portrait and token picture of their stat block (EnemyDB.set_field:
+## one set for every world, no name question). Monsters (both kinds) also offer "Remove background …" on each picture and,
+## without a token picture, the token as a round crop of the portrait ("Area_crop"; a click or the scissors on the portrait
+## choose the part: crop_token()).
 ##
 ##   bar.show_entry(entry_id, target)     target "" = global, else a world id; entry "" = nothing
 ##   bar.has_pictures() -> bool           is there anything to show (else the bar is empty: only add_row)
@@ -48,6 +52,7 @@ var add_row: HFlowContainer
 static var last_scope := "id"
 
 var _row: Dictionary = {}
+var _enemy := ""                       # the shown own enemy's ref ("" = a compendium entry or a condition)
 var _built_monster := false            # the wells were built for a monster (portrait + token picture)
 var _cond_key := ""                    # the shown entry is this condition ("" = a CompArt entry)
 var _hot: Array[Callable] = []         # per picture: show its controls while the pointer is over it
@@ -72,9 +77,13 @@ func _enter_tree() -> void:
 		CompArt.hub().changed.connect(_on_art_changed)
 	if not ConditionStore.changed.is_connected(_on_conditions_changed):
 		ConditionStore.changed.connect(_on_conditions_changed)
+	if not Library.item_changed.is_connected(_on_item_changed):
+		Library.item_changed.connect(_on_item_changed)
 
 
 func _exit_tree() -> void:
+	if Library.item_changed.is_connected(_on_item_changed):
+		Library.item_changed.disconnect(_on_item_changed)
 	if CompArt.hub().changed.is_connected(_on_art_changed):
 		CompArt.hub().changed.disconnect(_on_art_changed)
 	if ConditionStore.changed.is_connected(_on_conditions_changed):
@@ -87,7 +96,12 @@ func _on_conditions_changed(_wid: String) -> void:
 
 
 func _on_art_changed(id: String) -> void:
-	if not entry_id.is_empty() and (id.is_empty() or id == entry_id):
+	if not entry_id.is_empty() and _enemy.is_empty() and (id.is_empty() or id == entry_id):
+		_sync()
+
+
+func _on_item_changed(id: String) -> void:
+	if not _enemy.is_empty() and _enemy == CompEnemies.PREFIX + id:
 		_sync()
 
 
@@ -116,6 +130,10 @@ static func _category_for(type: String) -> String:
 
 func show_entry(id: String, p_target := "") -> void:
 	var row := Compendium.get_row(id) if not id.is_empty() and not CompConditions.is_pseudo(id) else {}
+	_enemy = id if CompEnemies.is_ref(id) else ""
+	if not _enemy.is_empty():
+		row = CompEnemies.row(id)
+		p_target = ""                     # an own enemy's pictures are the same in every world
 	target = p_target if p_target.is_empty() or not Wiki.get_world(p_target).is_empty() else ""
 	_cond_key = CompConditions.key_of(id) if not id.is_empty() and (CompConditions.is_pseudo(id) or str(row.get("type", "")) == "condition") else ""
 	if not _cond_key.is_empty() and row.is_empty():
@@ -124,6 +142,7 @@ func show_entry(id: String, p_target := "") -> void:
 		entry_id = ""
 		_row = {}
 		_cond_key = ""
+		_enemy = ""
 		visible = false
 		add_row.visible = false
 		layout_changed.emit()
@@ -191,6 +210,8 @@ func _build() -> void:
 		choose.set_meta("thumb", well)
 		choose.add_child(UI.full_rect(clip))
 		choose.pressed.connect(func() -> void: enlarge(field))
+		var take := func(files: PackedStringArray) -> bool: return Array(files).any(func(p: String) -> bool: return drop_file(p, field))
+		FileDrop.on(choose, take)
 		ctl["Choose_" + field] = choose
 		# under the pointer: change / remove (/ reset) top right, where the picture comes from along the bottom
 		var change := UI.icon_button("pencil", I18n.t("Change picture"), func() -> void: _choose(field), 15)
@@ -201,6 +222,17 @@ func _build() -> void:
 		ctl["Remove_" + field] = remove
 		var tools := UI.hbox([change, remove], 0)
 		ctl["Tools_" + field] = tools
+		if _built_monster:
+			# bestiary merge: "Remove background …" of the picture, the portrait's crop for the token
+			var blend := BlendDialog.follow_button(self, func() -> String: return (ctl["Well_" + field] as AnimThumb).asset, remove, 15)
+			ctl["Blend_" + field] = blend
+			tools.add_child(blend)
+			if field == "portrait_asset":
+				var crop := UI.icon_button("scissors", I18n.t("Crop token from portrait …"), func() -> void: crop_token(), 15)
+				crop.name = "Crop"
+				crop.visible = false
+				ctl["Crop"] = crop
+				tools.add_child(crop)
 		if reset_btn.get_parent() == null:
 			tools.add_child(reset_btn)
 		var tools_bg := PanelContainer.new()
@@ -253,6 +285,9 @@ func _build() -> void:
 		choose.mouse_exited.connect(hot)
 		change.mouse_exited.connect(hot)
 		remove.mouse_exited.connect(hot)
+		for k: String in ["Blend_" + field, "Crop"]:
+			if ctl.has(k) and (ctl[k] as Node).get_parent() == tools:
+				(ctl[k] as Button).mouse_exited.connect(hot)
 		var area := UI.vbox([], 4)
 		area.name = "Area_" + field
 		area.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
@@ -266,8 +301,39 @@ func _build() -> void:
 		add_child(area)
 		var add := UI.button(I18n.t(str(ADD_LABELS.get(field, "Add picture"))), "image-plus", func() -> void: _choose(field), "Flat", drop_tip)
 		add.name = "Add_" + field
+		FileDrop.on(add, take)
 		ctl["Add_" + field] = add
 		add_row.add_child(add)
+	if _built_monster:
+		_build_crop_area()
+
+
+## A monster without a token picture: its tokens show a round crop of the portrait. Shown in the token's place; a click
+## chooses the part (crop_token()).
+func _build_crop_area() -> void:
+	var round := CropDialog.round_view(TOKEN_PX * 0.75)
+	round.name = "CropPreview"
+	var btn := Button.new()
+	btn.name = "Choose_crop"
+	btn.flat = true
+	for st: String in ["normal", "hover", "pressed", "disabled", "focus"]:
+		btn.add_theme_stylebox_override(st, StyleBoxEmpty.new())
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn.tooltip_text = I18n.t("Token: a crop of the portrait. Click to choose the part.")
+	btn.custom_minimum_size = round.custom_minimum_size
+	btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	btn.add_child(UI.full_rect(round))
+	btn.pressed.connect(func() -> void: crop_token())
+	var cap := UI.label(I18n.t("Token"), "Small")
+	cap.add_theme_color_override("font_color", AppTheme.MUTED)
+	var area := UI.vbox([cap, btn], 4)
+	area.name = "Area_crop"
+	area.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	area.visible = false
+	ctl["Area_crop"] = area
+	ctl["CropPreview"] = round
+	ctl["Choose_crop"] = btn
+	add_child(area)
 
 
 func _width_of(field: String) -> float:
@@ -341,6 +407,9 @@ func _sync() -> void:
 	if not _cond_key.is_empty():
 		_sync_condition()
 		return
+	if not _enemy.is_empty():
+		_sync_enemy()
+		return
 	var art := CompArt.art(entry_id, world())
 	var mine := CompArt.own(entry_id, target)
 	var origin := origin_text(art)
@@ -349,7 +418,35 @@ func _sync() -> void:
 		# only what the target itself stores can be removed here (a world cannot hide a global picture)
 		_show_field(field, str(art.get(field, "")), not str((mine["art"] as Dictionary).get(field, "")).is_empty(), origin)
 	(ctl["Reset"] as Button).visible = not target.is_empty() and not str(mine["by"]).is_empty()
+	_sync_crop(str(art["portrait_asset"]), str(art["token_asset"]), art["token_crop"])
 	_synced()
+
+
+## An own enemy: the pictures of its stat block (one set for every world: always removable here, never reset).
+func _sync_enemy() -> void:
+	var rec := EnemyDB.record(_enemy)
+	if rec.is_empty():
+		return
+	var pic := str(rec["portrait_asset"]) if not str(rec["portrait_asset"]).is_empty() else str(rec["token_asset"])
+	var origin := I18n.t("No picture yet. Choose one or drop a picture file here.") if pic.is_empty() \
+		else "%s · %s" % [I18n.t("Global (every world)"), I18n.t("this entry")]
+	for f: Array in fields():
+		_show_field(str(f[0]), str(rec.get(str(f[0]), "")), true, origin)
+	(ctl["Reset"] as Button).visible = false
+	_sync_crop(str(rec["portrait_asset"]), str(rec["token_asset"]), rec.get("token_crop", {}))
+	_synced()
+
+
+## The token as a crop of the portrait: shown (and the portrait's scissors) when there is a portrait but no token picture.
+func _sync_crop(portrait: String, token: String, crop: Variant) -> void:
+	var area := ctl.get("Area_crop") as Control
+	if area == null:
+		return
+	var on := not portrait.is_empty() and token.is_empty()
+	area.visible = on
+	(ctl["Crop"] as Control).visible = on
+	if on:
+		(ctl["CropPreview"] as CropDialog.Round).show_art(portrait, TokenArt.normalize_crop(crop if crop is Dictionary else {}), MapToken.DISPOSITION_COLORS["hostile"])
 
 
 ## A condition's Compendium picture: what the target shows, and whether the target itself stores it.
@@ -436,6 +533,10 @@ func assign(field: String, asset_id: String, scope := "") -> void:
 	if not _cond_key.is_empty():
 		ConditionStore.set_def(target, _cond_key, {"picture": {"asset_id": asset_id}})
 		return
+	if not _enemy.is_empty():
+		EnemyDB.set_field(_enemy, field, asset_id)
+		_sync()
+		return
 	if scope.is_empty():
 		var n := CompArt.twins(entry_id)
 		if n > 0:
@@ -478,6 +579,10 @@ func remove_picture(field: String) -> void:
 			var back := "" if target.is_empty() else Conditions.picture_of(_cond_key, "-")
 			ConditionStore.set_def(target, _cond_key, {"picture": {"asset_id": back}})
 		return
+	if not _enemy.is_empty():
+		EnemyDB.set_field(_enemy, field, "")
+		_sync()
+		return
 	var mine := CompArt.own(entry_id, target)
 	if str((mine["art"] as Dictionary).get(field, "")).is_empty():
 		return
@@ -486,15 +591,63 @@ func remove_picture(field: String) -> void:
 
 ## A world target forgets its own pictures of the entry (id and name record).
 func reset() -> void:
-	if not entry_id.is_empty() and not target.is_empty():
+	if not entry_id.is_empty() and not target.is_empty() and _enemy.is_empty():
 		CompArt.clear(entry_id, target, true)
+
+# ================================================================ token crop (monsters)
+
+## The pictures a monster's token comes from: {portrait_asset, token_asset, token_crop} as they apply here.
+func token_art() -> Dictionary:
+	if not _enemy.is_empty():
+		var rec := EnemyDB.record(_enemy)
+		return {"portrait_asset": str(rec.get("portrait_asset", "")), "token_asset": str(rec.get("token_asset", "")),
+			"token_crop": rec.get("token_crop", {}) if rec.get("token_crop") is Dictionary else {}}
+	var a := CompArt.art(entry_id, world())
+	return {"portrait_asset": str(a["portrait_asset"]), "token_asset": str(a["token_asset"]), "token_crop": a["token_crop"]}
+
+
+## "Crop token from portrait …": the crop dialog for the portrait; placed tokens of the monster follow.
+func crop_token() -> void:
+	if entry_id.is_empty() or str(_row.get("type", "")) != "monster":
+		return
+	var a := token_art()
+	if str(a["portrait_asset"]).is_empty():
+		return
+	var id := entry_id
+	CropDialog.open(self, str(a["portrait_asset"]), a["token_crop"], func(c: Dictionary) -> void:
+		if is_instance_valid(self) and entry_id == id:
+			save_crop(c), MapToken.DISPOSITION_COLORS["hostile"])
+
+
+## Store the token crop {x, y, zoom} with the portrait it belongs to: the own enemy's stat block, else the CompArt record
+## that gives the portrait (this world's or the global one, by id or for every entry of the name), else the old overlay.
+func save_crop(c: Dictionary) -> void:
+	if entry_id.is_empty():
+		return
+	if not _enemy.is_empty():
+		EnemyDB.set_field(_enemy, "token_crop", c)
+		_sync()
+		return
+	var layers: Array = [target] if not target.is_empty() else []
+	layers.append("")
+	for layer: String in layers:
+		var data := CompArt.global_data() if layer.is_empty() else CompArt.world_data(layer)
+		for by: String in ["id", "name"]:
+			var rec: Variant = (data["ids"] as Dictionary).get(entry_id) if by == "id" else (data["names"] as Dictionary).get(CompArt.name_key(_row))
+			if rec is Dictionary and not str((rec as Dictionary).get("portrait_asset", "")).is_empty():
+				CompArt.set_art(entry_id, {"token_crop": c}, layer, by == "name")
+				return
+	EnemyDB.set_field("cmp:" + entry_id, "token_crop", c)     # a portrait of the bestiary's old overlay file
 
 
 ## Import a dropped picture file into the Library and assign it to the main field. False = not a picture.
-func drop_file(path: String) -> bool:
+func drop_file(path: String, field := "") -> bool:
 	if entry_id.is_empty() or not LibImport.IMAGE_EXTS.has(path.get_extension().to_lower()):
 		return false
 	var f: Array = fields()[0]
+	for x: Array in fields():
+		if str(x[0]) == field:
+			f = x
 	var it := Library.import_file(path, {"category": str(f[3])})
 	if it.is_empty() or str(it.get("kind", "")) != "image":
 		return false

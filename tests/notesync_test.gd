@@ -112,17 +112,17 @@ func _test_cloud_folders() -> void:
 
 func _test_badge_api() -> void:
 	var main: Control = load("res://app/main.gd").new()
-	main.call("set_nav_badge", "notes", "3")
-	eq(main.call("get_nav_badge", "notes"), "3", "badge text stored")
+	main.call("set_nav_badge", "wiki", "3")
+	eq(main.call("get_nav_badge", "wiki"), "3", "badge text stored")
 	var b := Button.new()
-	(main.get("_nav_buttons") as Dictionary)["notes"] = b
-	main.call("set_nav_badge", "notes", "4")
+	(main.get("_nav_buttons") as Dictionary)["wiki"] = b
+	main.call("set_nav_badge", "wiki", "4")
 	var labels := b.get_children().filter(func(c: Node) -> bool: return c is Label)
 	eq(labels.size(), 1, "badge label on the nav button")
 	if labels.size() == 1:
 		eq((labels[0] as Label).text, "4", "badge text shown")
-	main.call("set_nav_badge", "notes", "")
-	eq(main.call("get_nav_badge", "notes"), "", "badge removed")
+	main.call("set_nav_badge", "wiki", "")
+	eq(main.call("get_nav_badge", "wiki"), "", "badge removed")
 	await_free(b)
 	main.free()
 

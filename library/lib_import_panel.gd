@@ -42,11 +42,12 @@ var _label: OptionButton
 var _label_text: LineEdit
 var _char: OptionButton
 var _count: Label
+var _head: Label
 var _place_check: CheckBox
 var _extra_check: CheckBox
 var _videos: OptionButton             # "map" | "anim" for every listed video (null when there is none)
 var _job := {"cancel": false}
-var _task := -1
+var _tasks: Array = []                # worker tasks: one per batch of files (more can be dropped onto the preview)
 ## wave 11 (fitlibrary): alignment records made in the preview, per file (ORIGINAL picture px) → opts.per_path[path].align
 var aligns: Dictionary = {}
 const ALIGN_BUTTON := 7
@@ -63,7 +64,7 @@ func setup(p_paths: PackedStringArray, opts: Dictionary = {}) -> void:
 	others = col.get("others", PackedStringArray())
 	extra = col.get("extra", PackedStringArray())
 	_build(not extra.is_empty())
-	_start_scan()
+	_start_scan(files)
 
 
 ## Are non-picture files ticked by default? In the library yes; a canvas drop is about pictures to place.
@@ -73,10 +74,10 @@ func _others_default() -> bool:
 
 func _build(more: bool) -> void:
 	add_theme_constant_override("separation", UI.s(10))
-	var head := UI.label(tr("%d pictures") % files.size() if files.size() != 1 else tr("1 picture"), "H3")
+	_head = UI.label(tr("%d pictures") % files.size() if files.size() != 1 else tr("1 picture"), "H3")
 	var sub := UI.muted(tr("Choose a layer per picture or one for all. The defaults below become the library defaults of the new pictures."), true)
 	sub.theme_type_variation = "Small"
-	add_child(UI.vbox([head, sub], 2))
+	add_child(UI.vbox([_head, sub], 2))
 	if not others.is_empty():
 		var oth := UI.muted(tr("Also listed: %d other files (sounds, archives …) – they go into the library only, without a layer.") % others.size(), true)
 		oth.theme_type_variation = "Small"
@@ -156,12 +157,31 @@ func _build(more: bool) -> void:
 	tree.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	tree.item_edited.connect(_on_edited)
 	tree.button_clicked.connect(_on_button)
-	var root := tree.create_item()
+	tree.create_item()
+	_list_files(files, others)
+	add_child(tree)
+	# ---- bottom row
+	_count = UI.label("", "Small")
+	_count.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var all := UI.button(tr("All"), "check-check" if UI.has_icon("check-check") else "check", func() -> void: _check_all(true), "Flat")
+	var none := UI.button(I18n.t("None##select"), "x", func() -> void: _check_all(false), "Flat")
+	var bottom := UI.hbox([_count, all, none], 6)
+	if place:
+		_place_check = UI.check(tr("Place on the map"), true)
+		bottom.add_child(_place_check)
+	add_child(bottom)
+	_sync_mode()
+	_update_count()
+
+
+## Rows for pictures / videos and the other importable files.
+func _list_files(pics: PackedStringArray, rest: PackedStringArray) -> void:
+	var root := tree.get_root()
 	var layer_names := PackedStringArray()
 	for f: String in LibDefaults.FRAMES:
 		layer_names.append(MapLayers.label(f))
 	var placeholder := UI.icon("image", THUMB * 0.6, AppTheme.FAINT)
-	for p in files:
+	for p in pics:
 		var it := tree.create_item(root)
 		it.set_cell_mode(COL_FILE, TreeItem.CELL_MODE_CHECK)
 		it.set_checked(COL_FILE, true)
@@ -180,7 +200,7 @@ func _build(more: bool) -> void:
 		_rows.append({"path": p, "item": it, "frame": fr, "detected": fr, "kind": "video" if VideoTools.is_video(p) else "image"})
 	# assets-fix: the other importable files, listed so nothing unseen is imported (no thumbnail, no layer)
 	var on := _others_default()
-	for p in others:
+	for p in rest:
 		var it2 := tree.create_item(root)
 		it2.set_cell_mode(COL_FILE, TreeItem.CELL_MODE_CHECK)
 		it2.set_checked(COL_FILE, on)
@@ -195,19 +215,27 @@ func _build(more: bool) -> void:
 		it2.set_custom_color(COL_LAYER, AppTheme.MUTED)
 		it2.set_editable(COL_LAYER, false)
 		_rows.append({"path": p, "item": it2, "frame": "", "detected": "", "kind": "other"})
-	add_child(tree)
-	# ---- bottom row
-	_count = UI.label("", "Small")
-	_count.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var all := UI.button(tr("All"), "check-check" if UI.has_icon("check-check") else "check", func() -> void: _check_all(true), "Flat")
-	var none := UI.button(I18n.t("None##select"), "x", func() -> void: _check_all(false), "Flat")
-	var bottom := UI.hbox([_count, all, none], 6)
-	if place:
-		_place_check = UI.check(tr("Place on the map"), true)
-		bottom.add_child(_place_check)
-	add_child(bottom)
-	_sync_mode()
-	_update_count()
+
+
+## More files or folders (dropped onto the open preview): listed below the others, ticked like them.
+func add_paths(more: PackedStringArray) -> void:
+	LibDrop.collect_async(more, func(col: Dictionary) -> void:
+		var fresh := func(f: String) -> bool: return not _rows.any(func(r: Dictionary) -> bool: return str(r["path"]) == f)
+		var room := maxi(0, LibDrop.FOLDER_MAX - _rows.size())
+		var pics := PackedStringArray(Array(col["files"]).filter(fresh).slice(0, room))
+		var rest := PackedStringArray(Array(col["others"]).filter(fresh).slice(0, maxi(0, room - pics.size())))
+		if pics.is_empty() and rest.is_empty():
+			App.toast(tr("Nothing new to import in what you dropped."), "info")
+			return
+		if bool(col["more"]):
+			App.toast(tr("Only the first %d files are listed.") % LibDrop.FOLDER_MAX, "warning")
+		paths.append_array(more)
+		files.append_array(pics)
+		others.append_array(rest)
+		_list_files(pics, rest)
+		_head.text = tr("%d pictures") % files.size() if files.size() != 1 else tr("1 picture")
+		_start_scan(pics)
+		_update_count())
 
 
 func _sync_mode() -> void:
@@ -451,13 +479,13 @@ func result() -> Dictionary:
 
 # ---------------------------------------------------------------- detection + thumbnails (worker)
 
-func _start_scan() -> void:
-	if files.is_empty():
+func _start_scan(which: PackedStringArray) -> void:
+	if which.is_empty():
 		return
 	var job := _job
-	var list := files.duplicate()
+	var list := which.duplicate()
 	var oid := get_instance_id()
-	_task = WorkerThreadPool.add_task(func() -> void: _scan(list, job, oid), false, "Import preview")
+	_tasks.append(WorkerThreadPool.add_task(func() -> void: _scan(list, job, oid), false, "Import preview"))
 
 
 static func _scan(list: PackedStringArray, job: Dictionary, oid: int) -> void:
@@ -562,7 +590,7 @@ func _refresh_sizes() -> void:
 
 
 func scan_done() -> bool:
-	return _task < 0 or WorkerThreadPool.is_task_completed(_task)
+	return _tasks.all(func(t: int) -> bool: return WorkerThreadPool.is_task_completed(t))
 
 
 func _exit_tree() -> void:
@@ -577,9 +605,9 @@ func _notification(what: int) -> void:
 
 func _stop_scan() -> void:
 	_job["cancel"] = true
-	if _task >= 0:
-		WorkerThreadPool.wait_for_task_completion(_task)
-		_task = -1
+	for t: int in _tasks:
+		WorkerThreadPool.wait_for_task_completion(t)
+	_tasks.clear()
 
 # ---------------------------------------------------------------- dialog
 
@@ -602,4 +630,7 @@ static func open_dialog(owner: Node, p_paths: PackedStringArray, opts: Dictionar
 	var ok_text := I18n.t("Import and place") if bool(opts.get("place", false)) else I18n.t("Import")
 	var d := UI.dialog(owner, I18n.t("Import pictures"), panel, go, ok_text, 760, 520)
 	d.get_ok_button().disabled = false
+	FileDrop.on(panel, func(more: PackedStringArray) -> bool:
+		panel.add_paths(more)
+		return true, {"whole": true})
 	return panel

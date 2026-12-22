@@ -7,7 +7,7 @@ extends RefCounted
 ## Import order: monsters and maps first (others point at them), the world before its pages, pages before NPCs (an NPC takes
 ## its page) and world maps (places point at pages), the campaign before its notes and travel encounters, sheet templates
 ## (and the rule sets they bring) before the characters that use them.
-const ORDER := ["designs", "calendars", "conditions", "comp_art", "monsters", "maps", "world", "pages", "npcs", "world_maps", "sheets", "characters", "roll_tables", "encounter_tables",
+const ORDER := ["designs", "calendars", "conditions", "comp_art", "monsters", "maps", "world", "templates", "pages", "npcs", "world_maps", "sheets", "characters", "roll_tables", "encounter_tables",
 	"campaign", "notes", "travel"]
 
 static var _bus: Bus
@@ -239,7 +239,7 @@ static func new_import(pre: Dictionary, opts: Dictionary) -> PkgAreas.Import:
 	im.campaign_id = str(opts.get("campaign_id", ""))
 	im.cond_target = str(opts.get("conditions_target", ""))   # token art (B2): "" = global, else a world id
 	im.tmp_dir = App.cache_dir("package_import").path_join(Store.safe_filename(str(m.get("id", "pkg"))).left(40))
-	if im.world_id.is_empty() and not (pre.get("entries", []) as Array).any(func(e: Dictionary) -> bool: return str(e["area"]) in ["world", "pages", "campaign"]) \
+	if im.world_id.is_empty() and not (pre.get("entries", []) as Array).any(func(e: Dictionary) -> bool: return str(e["area"]) in ["world", "templates", "pages", "campaign"]) \
 			and not (pre.get("entries", []) as Array).all(func(e: Dictionary) -> bool: return str(e["area"]) in [PkgConditions.AREA, PkgCompArt.AREA]):   # B2: no world for a condition / picture set
 		im.world_id = str(Wiki.general_world().get("id", ""))
 	return im
@@ -298,6 +298,8 @@ static func _reuse(im: PkgAreas.Import, area: String, eid: String, have: String)
 			im.remap["doc:" + eid] = have
 		"pages":
 			im.remap["page:" + eid] = have
+		"templates":
+			im.remap["tpl:" + str(PkgTemplates.split(eid)[1])] = str(PkgTemplates.split(have)[1])
 		"notes":
 			im.remap["note:" + eid] = have
 		"npcs":

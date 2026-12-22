@@ -29,7 +29,10 @@ func _init() -> void:
 	min_size = Vector2i(UI.sv(620, 420))
 	close_requested.connect(hide)
 	window_input.connect(_on_window_input)
+	set_meta(FileDrop.HOOK, true)
 	files_dropped.connect(func(files: PackedStringArray) -> void:
+		if FileDrop.take(self, files):
+			return
 		if panel != null:
 			panel.handle_files_dropped(files))
 

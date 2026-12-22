@@ -26,12 +26,27 @@ const CAMP_NAMES := ["The Ashes of Grauenfels", "Salt and Silver", "The Silent C
 	"The Oath of Kaldrun", "The Last Beacon", "The Drowned Abbey"]
 const FORM_W := 600.0
 const PREVIEW_W := 380.0
+const RAIL_W := 220.0
+## In a window narrower than the steps need side by side (logical px; the smallest window is 1100 × 680): the list of
+## steps shows only its numbered dots (the name in the tooltip), the preview is narrower, the form takes what is left.
+const NARROW_RAIL_W := 54.0
+const NARROW_PREVIEW_W := 300.0
+const MIN_FORM_W := 420.0
+## Below this height (logical px) the setup is laid out tighter (smaller margins, the first screen lower).
+const COMPACT_H := 760.0
+## Below this height (logical px) the preview beside the steps scrolls (its scroll bar needs room beside it).
+const PREVIEW_SCROLL_H := 820.0
+## Side margins (logical px).
+const SIDE := 56.0
+## Room kept for a scroll bar that appears (logical px).
+const SCROLL_ROOM := 20.0
 
 ## The start screen's map layer: the setup shows the chosen world map (or cover) blurred on it. May be null.
 var backdrop: StartMap
 
 var _st := {}                         # see _fresh()
 var _root: VBoxContainer
+var _frame_m: MarginContainer          # margins around _root
 var _page: Control
 var _preview: VBoxContainer
 var _rail: VBoxContainer
@@ -44,6 +59,11 @@ var _thumbs: Dictionary = {}          # library id -> Texture2D
 var _shown_bg := ""
 var _bar_tween: Tween
 var _bar_from := 0                    # steps the bar showed before the step changed
+var _narrow := false                  # window narrower than the steps need side by side (see NARROW_RAIL_W)
+var _compact := false                 # low window (COMPACT_H)
+var _fit_queued := false
+var _form: Control                    # the steps' form column (its width follows a narrow window, _resize_columns)
+var _done_cols: Array = []            # the last screen: [text column, its paragraph, "Next steps"] (the same)
 
 
 static func _fresh() -> Dictionary:
@@ -72,8 +92,85 @@ func _ready() -> void:
 				_st[k] = d[k]
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_root = UI.vbox([], 0)
-	add_child(UI.full_rect(UI.margin(_root, 0, 56, 26)))
+	_frame_m = UI.margin(_root, 0, SIDE, 26)
+	add_child(UI.full_rect(_frame_m))
+	_fit_flags()
 	_render()
+	resized.connect(func() -> void:
+		if not _fit_queued:
+			_fit_queued = true
+			_refit.call_deferred())
+
+
+## The layout for the size now; true when it changed.
+func _fit_flags() -> bool:
+	var logical := size / maxf(UI.scale, 0.01)
+	if logical.x <= 0.0 or logical.y <= 0.0:
+		return false
+	var narrow := logical.x < _full_w(logical.y < PREVIEW_SCROLL_H)
+	var compact := logical.y < COMPACT_H
+	if narrow == _narrow and compact == _compact:
+		return false
+	_narrow = narrow
+	_compact = compact
+	return true
+
+
+## Logical width the steps need side by side (list of steps, form, preview; with room for its scroll bar).
+static func _full_w(scrolls: bool) -> float:
+	return RAIL_W + FORM_W + PREVIEW_W + 2.0 * 48.0 + 2.0 * SIDE + (SCROLL_ROOM if scrolls else 0.0)
+
+
+func _refit() -> void:
+	_fit_queued = false
+	if _fit_flags():
+		_bar_from = maxi(_step_index() + 1, 0)       # the bar stays where it is
+		_render()
+	else:
+		_resize_columns()
+
+
+## A narrow window that changed its width: the form (or the last screen's text column) takes the width it leaves now,
+## in place (the page is not built again, so neither the bar nor the focus moves).
+func _resize_columns() -> void:
+	if _form != null and is_instance_valid(_form):
+		_form.custom_minimum_size.x = UI.s(_form_w())
+	if _done_cols.size() == 3 and _done_cols.all(func(c: Variant) -> bool: return is_instance_valid(c)):
+		var left_w := _done_left_w(_done_cols[2] as Control)
+		(_done_cols[1] as Control).custom_minimum_size.x = UI.s(minf(520.0, left_w))
+		(_done_cols[0] as Control).custom_minimum_size.x = UI.s(left_w)
+
+
+## Logical width of the steps' form: FORM_W, in a narrow window what the list of steps and the preview leave.
+func _form_w() -> float:
+	if not _narrow:
+		return FORM_W
+	var room := size.x / maxf(UI.scale, 0.01) - 2.0 * SIDE
+	return clampf(room - NARROW_RAIL_W - _preview_w() - 2.0 * _wizard_sep() - SCROLL_ROOM, MIN_FORM_W, FORM_W)
+
+
+func _wizard_sep() -> float:
+	return 32.0 if _narrow else 48.0
+
+
+## Logical width of the last screen's text column: 560, in a narrow window what "Next steps" (list) leaves.
+func _done_left_w(list: Control) -> float:
+	if not _narrow:
+		return 560.0
+	var room := size.x / maxf(UI.scale, 0.01) - 2.0 * SIDE - SCROLL_ROOM
+	return clampf(room - list.get_combined_minimum_size().x / UI.scale - _done_sep(), 320.0, 560.0)
+
+
+func _done_sep() -> float:
+	return 32.0 if _narrow else 56.0
+
+
+## A screen that scrolls when the window is too small for it; in a big one it fills the room as before.
+func _scrolling(c: Control) -> ScrollContainer:
+	var sc := UI.scroll(c)
+	c.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sc.follow_focus = true
+	return sc
 
 
 func state() -> Dictionary:
@@ -89,10 +186,14 @@ func accent() -> Color:
 # ================================================================ screens
 
 func _render() -> void:
+	for m: String in ["margin_top", "margin_bottom"]:
+		_frame_m.add_theme_constant_override(m, UI.s(16 if _compact else 26))
 	UI.clear(_root)
 	_err = null
 	_page = null
 	_preview = null
+	_form = null
+	_done_cols = []
 	_root.add_child(_top_bar())
 	var body: Control
 	match str(_st["screen"]):
@@ -162,12 +263,12 @@ func _step_index() -> int:
 
 
 func _screen_path() -> Control:
-	var col := UI.vbox([], 18)
+	var col := UI.vbox([], 12 if _compact else 18)
 	col.alignment = BoxContainer.ALIGNMENT_CENTER
 	var eyebrow := UI.label(tr("Welcome to Table Imp"), "Bold")
 	eyebrow.uppercase = true
 	eyebrow.add_theme_color_override("font_color", StartLook.eyebrow())
-	var title := _title(tr("How do you want to begin?"), 50)
+	var title := _title(tr("How do you want to begin?"), 40 if _compact else 50)
 	var text := _para(tr("In four short steps your world and campaign are ready. Everything can be changed later – nothing here is final."))
 	for l: Label in [eyebrow, title, text]:
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -181,13 +282,13 @@ func _screen_path() -> Control:
 			tr("Choose package"), false, _import),
 	], 20)
 	cards.alignment = BoxContainer.ALIGNMENT_CENTER
-	col.add_child(UI.margin(cards, 0, 0, 18))
+	col.add_child(UI.margin(cards, 0, 0, 8 if _compact else 18))
 	_note = UI.label("", "Muted")
 	_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(_note)
 	var center := CenterContainer.new()
 	center.add_child(col)
-	return center
+	return _scrolling(center)
 
 
 func _path_card(icon_name: String, tint: Color, title: String, text: String, cta: String, recommended: bool, cb: Callable) -> Button:
@@ -220,13 +321,17 @@ func _path_card(icon_name: String, tint: Color, title: String, text: String, cta
 
 func _screen_wizard() -> Control:
 	_rail = UI.vbox([], 6)
-	_rail.custom_minimum_size.x = UI.s(220)
+	var rail_w := NARROW_RAIL_W if _narrow else RAIL_W
+	var sep := _wizard_sep()
+	_rail.custom_minimum_size.x = UI.s(rail_w)
 	_fill_rail()
 	var form := UI.vbox([], 26)
-	form.custom_minimum_size.x = UI.s(FORM_W)
+	form.custom_minimum_size.x = UI.s(_form_w())
+	_form = form
 	_page = _step_page()
 	var scroll := UI.scroll(UI.margin(_page, 0, 4, 4))
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.follow_focus = true
 	form.add_child(scroll)
 	_err = UI.label("", "")
 	_err.add_theme_color_override("font_color", AppTheme.DANGER)
@@ -234,12 +339,48 @@ func _screen_wizard() -> Control:
 	form.add_child(_err)
 	form.add_child(_footer())
 	_preview = UI.vbox([], 14)
-	_preview.custom_minimum_size.x = UI.s(PREVIEW_W)
+	_preview.custom_minimum_size.x = UI.s(_preview_w())
 	_fill_preview()
-	var row := UI.hbox([_rail, form, _preview], 40)
-	row.add_theme_constant_override("separation", UI.s(48))
+	# the preview scrolls by itself in a low window (it is taller than the form needs)
+	var side := ScrollContainer.new()
+	side.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	side.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	side.add_child(_preview)
+	var row := UI.hbox([_rail, form, side], 40)
+	row.add_theme_constant_override("separation", UI.s(sep))
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	return UI.margin(row, 0, 0, 30)
+	return UI.margin(row, 0, 0, 16 if _compact else 30)
+
+
+## Global rects of what the setup shows: the top bar and, by screen, the first screen's column, the step list, form and
+## preview, or the last screen's text column and "Next steps". The map behind draws no pin or label there (StartMap.avoid,
+## set by the start screen), at every window size.
+func content_rects() -> Array[Rect2]:
+	var parts: Array = []
+	if _root != null and _root.get_child_count() > 0:
+		parts.append(_root.get_child(0))
+	match str(_st.get("screen", "")):
+		"done":
+			if _done_cols.size() >= 3:
+				parts.append_array([_done_cols[0], _done_cols[2]])
+		"path":
+			if _note != null and is_instance_valid(_note):
+				parts.append(_note.get_parent())
+		_:
+			parts.append_array([_rail, _form])
+			if _preview != null and is_instance_valid(_preview):
+				parts.append(_preview.get_parent())
+	var out: Array[Rect2] = []
+	for c: Variant in parts:
+		if c != null and is_instance_valid(c) and c is Control and (c as Control).is_visible_in_tree():
+			var r := (c as Control).get_global_rect()
+			if r.has_area():
+				out.append(r)
+	return out
+
+
+func _preview_w() -> float:
+	return NARROW_PREVIEW_W if _narrow else PREVIEW_W
 
 
 func _fill_rail() -> void:
@@ -276,21 +417,27 @@ func _fill_rail() -> void:
 		inner.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		inner.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		dot.add_child(inner)
-		var t := UI.label(tr(STEPS[k]), "Bold")
-		t.add_theme_color_override("font_color", AppTheme.FAINT if locked else AppTheme.TEXT)
-		var sub := UI.label(str(subs[k]), "Small")
-		sub.add_theme_color_override("font_color", AppTheme.MUTED)
-		sub.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-		sub.clip_text = true
-		sub.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		sub.custom_minimum_size.x = UI.s(150)
-		var v := UI.vbox([t, sub], 2)
-		v.alignment = BoxContainer.ALIGNMENT_CENTER
-		var h := UI.hbox([dot, v], 14)
+		var h := UI.hbox([dot], 14)
 		h.alignment = BoxContainer.ALIGNMENT_BEGIN
+		if _narrow:
+			# a narrow window: only the numbered dot, the step's name and what was chosen in the tooltip
+			b.tooltip_text = "%s · %s" % [tr(STEPS[k]), str(subs[k])]
+			h.alignment = BoxContainer.ALIGNMENT_CENTER
+		else:
+			var t := UI.label(tr(STEPS[k]), "Bold")
+			t.add_theme_color_override("font_color", AppTheme.FAINT if locked else AppTheme.TEXT)
+			var sub := UI.label(str(subs[k]), "Small")
+			sub.add_theme_color_override("font_color", AppTheme.MUTED)
+			sub.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+			sub.clip_text = true
+			sub.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			sub.custom_minimum_size.x = UI.s(150)
+			var v := UI.vbox([t, sub], 2)
+			v.alignment = BoxContainer.ALIGNMENT_CENTER
+			h.add_child(v)
 		for c in [h] + h.find_children("*", "Control", true, false):
 			(c as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
-		b.add_child(UI.full_rect(UI.margin(h, 0, 12, 0)))
+		b.add_child(UI.full_rect(UI.margin(h, 0, 0 if _narrow else 12, 0)))
 		var idx := k
 		b.pressed.connect(func() -> void: _go_step(idx))
 		_rail.add_child(b)
@@ -347,12 +494,14 @@ func _page_world() -> Control:
 		t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		moods.add_child(t)
 	var map_row := UI.hbox([], 10)
+	var set_map := func(item: Dictionary) -> void:
+		_st["map"] = str(item.get("id", ""))
+		_rerender_page.call_deferred()
+	AssetPicker.drop_on(map_row, {"kind": "map"}, set_map)
 	if not str(_st["map"]).is_empty():
 		map_row.add_child(CampaignUi.thumb(str(_st["map"]), 120, 72, "map"))
 	map_row.add_child(UI.button(tr("Choose map …") if str(_st["map"]).is_empty() else tr("Change"), "map", func() -> void:
-		AssetPicker.pick_map(self, func(item: Dictionary) -> void:
-			_st["map"] = str(item.get("id", ""))
-			_rerender_page.call_deferred(), tr("Choose world map"))))
+		AssetPicker.pick_map(self, set_map, tr("Choose world map"))))
 	if not str(_st["map"]).is_empty():
 		map_row.add_child(UI.icon_button("x", tr("No world map"), func() -> void:
 			_st["map"] = ""
@@ -423,12 +572,14 @@ func _page_camp() -> Control:
 		_st["pitch"] = pitch.text
 		_refresh_side())
 	var cover_row := UI.hbox([], 10)
+	var set_cover := func(item: Dictionary) -> void:
+		_st["cover"] = str(item.get("id", ""))
+		_rerender_page.call_deferred()
+	AssetPicker.drop_on(cover_row, {"kind": "image"}, set_cover)
 	if not str(_st["cover"]).is_empty():
 		cover_row.add_child(CampaignUi.thumb(str(_st["cover"]), 120, 72, "image"))
 	cover_row.add_child(UI.button(tr("Choose cover image") if str(_st["cover"]).is_empty() else tr("Change"), "image-plus", func() -> void:
-		AssetPicker.pick(self, {"kind": "image"}, func(item: Dictionary) -> void:
-			_st["cover"] = str(item.get("id", ""))
-			_rerender_page.call_deferred(), tr("Choose cover image"))))
+		AssetPicker.pick(self, {"kind": "image"}, set_cover, tr("Choose cover image"))))
 	if not str(_st["cover"]).is_empty():
 		cover_row.add_child(UI.icon_button("x", tr("Remove cover image"), func() -> void:
 			_st["cover"] = ""
@@ -469,7 +620,7 @@ func _page_group() -> Control:
 	date_e.custom_minimum_size.x = UI.s(240)
 	date_e.text_submitted.connect(func(_t: String) -> void: _next())
 	return UI.vbox([
-		_page_head(tr("Who is playing?"), tr("Just the names of the players. Character sheets come later under “Players & characters” – you can also leave this step empty.")),
+		_page_head(tr("Who is playing?"), tr("Just the names of the players. Contact, notes and characters follow later under “Players” on the start screen – you can also leave this step empty.")),
 		_field(tr("Add a name"), "", UI.hbox([UI.expand(add_e, true, false), _big(UI.button(tr("Add"), "plus", add))], 8)),
 		chips,
 		_field(tr("First session"), tr("optional – shown as “Next session”"), UI.hbox([date_e, UI.spacer()])),
@@ -511,6 +662,7 @@ func _fill_preview() -> void:
 	UI.clear(_preview)
 	var head := UI.label(tr("Preview · how it appears on the start screen"), "Small")
 	head.uppercase = true
+	head.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART       # one line at the normal width, two in a narrow window
 	head.add_theme_color_override("font_color", AppTheme.MUTED)
 	_preview.add_child(head)
 	var ac := accent()
@@ -519,7 +671,7 @@ func _fill_preview() -> void:
 	# the title area
 	var hero := PanelContainer.new()
 	hero.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
-	hero.custom_minimum_size = UI.sv(PREVIEW_W, 220)
+	hero.custom_minimum_size = UI.sv(_preview_w(), 220)
 	hero.add_theme_stylebox_override("panel", _box(AppTheme.BG.darkened(0.35), Color(AppTheme.TEXT, 0.18), 14, 1))
 	var holder := Control.new()
 	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -593,28 +745,33 @@ func _screen_done() -> Control:
 	var eyebrow := UI.hbox([UI.icon_rect("circle-check", 18, ac), _caps(tr("All set up"), ac)], 8)
 	var title := _title(tr("%s is ready") % str(w.get("name", _world_name())), 54)
 	var text := _para(tr("Your world and the campaign “%s” are created. On the start screen it waits as the first tile – with everything you chose here.") % str(c.get("name", "")))
-	text.custom_minimum_size.x = UI.s(520)
 	var to_start := _big(UI.primary(tr("To the start screen"), "arrow-right", func() -> void: closed.emit(cid)))
 	var prep := _big(UI.button(tr("Prepare the first session"), "scroll", func() -> void:
 		closed.emit(cid)
 		run_step(cid, "scene")))
-	var left := UI.vbox([eyebrow, title, text, UI.flow([to_start, prep], 12)], 22)
-	left.custom_minimum_size.x = UI.s(560)
 	var list := checklist_panel(cid, func(id: String) -> void:
 		closed.emit(cid)
-		run_step(cid, id), Callable())
+		run_step(cid, id), Callable(), _compact)
 	list.custom_minimum_size.x = UI.s(400)
-	var row := UI.hbox([left, list], 56)
+	var sep := _done_sep()
+	var left_w := _done_left_w(list)     # in a narrow window the text column takes what the list leaves
+	text.custom_minimum_size.x = UI.s(minf(520.0, left_w))
+	var left := UI.vbox([eyebrow, title, text, UI.flow([to_start, prep], 12)], 22)
+	left.custom_minimum_size.x = UI.s(left_w)
+	_done_cols = [left, text, list]
+	list.size_flags_vertical = Control.SIZE_SHRINK_CENTER    # as high as its lines, not as the text column
+	var row := UI.hbox([left, list], sep)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	var center := CenterContainer.new()
 	center.add_child(row)
 	_grab.call_deferred(to_start)
-	return center
+	return _scrolling(center)
 
 
 ## The list "Next steps" of a campaign (StartData.checklist). on_step(id) runs an open step; on_close (optional) adds
-## the close button. Used by the setup's last screen and by the start screen until everything is done.
-static func checklist_panel(cid: String, on_step: Callable, on_close: Callable) -> PanelContainer:
+## the close button. Used by the setup's last screen and by the start screen until everything is done. tight: less room
+## between the lines (a low window); with a close button its hint is then in the tooltips instead of below the list.
+static func checklist_panel(cid: String, on_step: Callable, on_close: Callable, tight := false) -> PanelContainer:
 	var items := StartData.checklist(cid)
 	var c := Campaigns.get_campaign(cid)
 	var ac := StartData.accent_of(c, cid)
@@ -626,15 +783,20 @@ static func checklist_panel(cid: String, on_step: Callable, on_close: Callable) 
 	sb.border_color = AppTheme.BORDER
 	sb.set_border_width_all(maxi(1, UI.s(1)))
 	sb.set_corner_radius_all(UI.s(14))
-	sb.set_content_margin_all(UI.s(20))
+	sb.set_content_margin_all(UI.s(14 if tight else 20))
 	p.add_theme_stylebox_override("panel", StartLook.panel(sb))     # the design's card frame, where it has one
 	var title := UI.label(I18n.t("Next steps"), "H3")
 	title.uppercase = AppDesign.upper()
 	var count := UI.label(I18n.t("%d of %d done") % [done, items.size()], "Small")
 	count.add_theme_color_override("font_color", AppTheme.MUTED)
 	var head := UI.hbox([title, UI.spacer(), count], 10)
+	var hint := I18n.t("The list stays on the start screen until everything is done – or you hide it.")
+	var hint_below := not (tight and on_close.is_valid())      # tight with a close button: the hint is its tooltip
 	if on_close.is_valid():
-		head.add_child(UI.icon_button("x", I18n.t("Hide the list"), on_close, 14))
+		head.add_child(UI.icon_button("x", I18n.t("Hide the list") if hint_below else "%s\n%s" % [I18n.t("Hide the list"), hint], on_close, 14))
+	if not hint_below:
+		title.tooltip_text = hint
+		title.mouse_filter = Control.MOUSE_FILTER_PASS
 	var bar_back := ColorRect.new()
 	bar_back.color = Color(AppTheme.TEXT, 0.14)
 	bar_back.custom_minimum_size.y = UI.s(6)
@@ -643,7 +805,7 @@ static func checklist_panel(cid: String, on_step: Callable, on_close: Callable) 
 	bar.anchor_bottom = 1.0
 	bar.anchor_right = float(done) / maxf(1.0, items.size())
 	bar_back.add_child(bar)
-	var col := UI.vbox([head, bar_back], 12)
+	var col := UI.vbox([head, bar_back], 6 if tight else 12)
 	for t: Dictionary in items:
 		var ok := bool(t["done"])
 		var mark := PanelContainer.new()
@@ -665,18 +827,25 @@ static func checklist_panel(cid: String, on_step: Callable, on_close: Callable) 
 		var sub := UI.label(str(t["sub"]), "Small")
 		sub.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		sub.add_theme_color_override("font_color", AppTheme.MUTED)
+		if tight:                         # a narrow list: the lines end in "…", whole in the tooltip
+			for x: Label in [l, sub]:
+				x.clip_text = true
+				x.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+				x.tooltip_text = "%s\n%s" % [l.text, sub.text]
+				x.mouse_filter = Control.MOUSE_FILTER_PASS
 		var v := UI.vbox([l, sub], 2)
 		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var row := UI.hbox([mark, v], 12)
 		if not ok and on_step.is_valid():
 			var id := str(t["id"])
 			row.add_child(UI.button(str(t["cta"]), "", func() -> void: on_step.call(id)))
-		row.custom_minimum_size.y = UI.s(44)
+		row.custom_minimum_size.y = UI.s(32 if tight else 44)
 		col.add_child(row)
-	var foot := UI.label(I18n.t("The list stays on the start screen until everything is done – or you hide it."), "Small")
-	foot.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	foot.add_theme_color_override("font_color", AppTheme.MUTED)
-	col.add_child(foot)
+	if hint_below:
+		var foot := UI.label(hint, "Small")
+		foot.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		foot.add_theme_color_override("font_color", AppTheme.MUTED)
+		col.add_child(foot)
 	p.add_child(col)
 	return p
 
@@ -901,9 +1070,16 @@ func _picture(rect: TextureRect, id: String) -> void:
 			(r as TextureRect).texture = tex)
 
 
+## The focus for the first field of a screen, once the screen is laid out: a page that scrolls (a small window) then
+## moves only as far as it must – before the layout it would scroll the page's title out of view.
 func _grab(c: Control) -> void:
-	if is_instance_valid(c) and c.is_visible_in_tree() and c.focus_mode != Control.FOCUS_NONE:
-		c.grab_focus()
+	if not is_inside_tree():
+		return
+	var ref: WeakRef = weakref(c)         # the screen may be built again before then
+	get_tree().process_frame.connect(func() -> void:
+		var x: Control = ref.get_ref() as Control
+		if x != null and x.is_visible_in_tree() and x.focus_mode != Control.FOCUS_NONE:
+			x.grab_focus(), CONNECT_ONE_SHOT)
 
 
 func _page_head(title: String, text: String) -> Control:
@@ -1094,6 +1270,6 @@ func _fade_in(c: Control, dx: float) -> void:
 		shift.call_deferred()
 
 
-## Animations on (Settings → Appearance → Start screen → Motion).
+## Animations on (Settings → Start screen → Motion).
 static func motion() -> bool:
 	return bool(App.get_setting("start_motion", true))

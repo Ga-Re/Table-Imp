@@ -8,8 +8,8 @@ extends Node
 ##     (campaign root and global root); scene note editor + session summary editor know their note file
 ##  C  notes attachments through the REAL NotesSync with a cloud-folder target: up (vault attachments/, link resolves
 ##     from the remote note) and down (a phone note with a picture → imported into local attachments), stable
-##  D  App.navigate("enemies", {item_id | entry_id}) (main shell) → people view, Gegner tab, enemy selected;
-##     campaign / dashboard people links pass explicit tabs
+##  D  App.navigate("enemies", {item_id | entry_id}) (main shell) → the compendium's monsters, enemy selected (bestiary
+##     merge); an old people party link → the campaign's party page in the wiki, "Manage players" → start screen
 ##  E  generators: Encounters → random encounter → "Add to scene" (real dialog) → scene encounter entries
 ##  F  an OLD map with custom layers (pre-wave-9 format) opens in Play and in the editor with the right layer frame;
 ##     Play never writes the map file
@@ -429,24 +429,28 @@ func _test_shell_links() -> void:
 	await frames(4)
 	var views: Dictionary = main.get("_views")
 	App.navigate("enemies", {"item_id": str(ghoul["id"])})
-	await frames(2)
-	var ppl: Control = views.get("people")
-	ok(str(main.get("_current")) == "people" and ppl != null and str(ppl.get("_tab")) == "enemies", "D: navigate('enemies', {item_id}) → people view, Gegner tab")
-	var b: BestiaryPanel = ppl.call("bestiary") if ppl != null else null
-	ok(b != null and b.selected_ref() == "lib:" + str(ghoul["id"]), "D: the enemy is selected in the bestiary (%s)" % (b.selected_ref() if b != null else "-"))
+	await frames(3)
+	# bestiary merge (December 2026): the bestiary is the compendium's Monster area
+	var comp: Control = views.get("compendium")
+	ok(str(main.get("_current")) == "compendium" and comp != null and not views.has("people") and not views.has("enemies"), "D: navigate('enemies', {item_id}) → compendium (%s)" % main.get("_current"))
+	ok(comp != null and str(comp.call("selected_id")) == "lib:" + str(ghoul["id"]), "D: the enemy is selected in the compendium (%s)" % (comp.call("selected_id") if comp != null else "-"))
 	App.navigate("enemies", {"entry_id": "srd:goblin"})
-	await frames(2)
-	ok(str(main.get("_current")) == "people" and str(ppl.get("_tab")) == "enemies", "D: navigate('enemies', {entry_id}) → people view, Gegner tab")
+	await frames(3)
+	ok(str(main.get("_current")) == "compendium", "D: navigate('enemies', {entry_id}) → compendium")
 	var nav: Dictionary = main.get("_nav_buttons")
-	ok(not nav.has("enemies"), "D: no Enemies sidebar entry")
-	# campaign page / dashboard links name their tab
+	ok(not nav.has("enemies") and not nav.has("people"), "D: no Enemies / people sidebar entry")
+	ok(str(App.get_setting("last_view", "")) == "compendium", "D: a retired id is never saved as last_view")
+	# wiki merge: the people view is gone — the campaign's party links go to the party page / the start screen's players
 	App.navigate("campaigns", {"campaign_id": fx["cid"]})
 	await frames(2)
 	App.navigate("people", {"tab": "party", "campaign_id": fx["cid"]})
-	await frames(2)
-	ok(str(ppl.get("_tab")) == "party", "D: “Manage players & characters” → Party tab")
+	await frames(3)
+	var party := WikiMerge.party_page(str(fx["cid"]))
+	ok(str(main.get("_current")) == "wiki" and not party.is_empty() and not views.has("people"), "D: an old people party link opens the wiki (%s)" % main.get("_current"))
+	var wv: Control = views.get("wiki")
+	ok(wv != null and not party.is_empty() and str(wv.get("_page_id")) == str(party["id"]), "D: ... on the campaign's party page")
 	# (the dashboard's "Your group" link went with the start screen, December 2026)
-	ok(FileAccess.get_file_as_string("res://campaign/campaign_detail.gd").contains("App.navigate(\"people\", {\"tab\": \"party\", \"campaign_id\": str(doc[\"id\"])})"), "D: campaign links pass explicit people tabs")
+	ok(FileAccess.get_file_as_string("res://campaign/campaign_detail.gd").contains("App.navigate(\"dashboard\", {\"tab\": \"players\"})"), "D: the campaign's “Manage players” goes to the start screen's players")
 	# E: generators → Encounters → random encounter → Add to scene (real dialog)
 	App.navigate("generators", {"section": "encounter", "campaign_id": fx["cid"], "scene_id": str(fx["scene"]["id"])})
 	await frames(2)

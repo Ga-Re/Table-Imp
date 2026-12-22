@@ -448,6 +448,8 @@ func accepts(data: Variant) -> bool:
 			return str(meta.get("kind", "")) == "scene" and str(meta.get("campaign_id", "")) == cid
 		"dmc_notes": return CampaignSettings.module_on(cid, "notes")
 		"dmc_npc": return true
+		"dmc_wiki", "dmc_pc", "dmc_enemy":       # wiki merge: entries from the wiki list / ⌘K
+			return not ((data as Dictionary).get("wiki_ids", []) as Array).is_empty()
 	return false
 
 
@@ -468,6 +470,21 @@ func put(data: Variant, place_id: String, pos: Vector2) -> void:
 			key = "note_ids"
 			ids = data["ids"]
 			title = str(Notes.get_note(str(ids[0])).get("title", "")) if not ids.is_empty() else ""
+		"dmc_wiki", "dmc_pc", "dmc_enemy":
+			ids = (data["wiki_ids"] as Array).duplicate()
+			var first := Notes.get_note(str(ids[0]))
+			title = str(first.get("title", ""))
+			# a place entry that is on no map yet becomes the place; other entries are linked with the place as notes
+			if ids.size() == 1 and Wiki.is_place(first) and WikiText.marker(first).is_empty() and place_id.is_empty():
+				var np := Atlas.add_place(cid, canvas.map_id, pos, title)
+				np["page_id"] = str(first["id"])
+				Atlas.save(cid)
+				set_mode("select")
+				canvas.selected = str(np["id"])
+				_fill_side()
+				App.toast(tr("“%s” is on the map.") % title, "success")
+				return
+			key = "note_ids"
 		_:
 			scene = Campaigns.find_scene(str(data["meta"]["scene_id"]))
 			title = str(scene.get("title", ""))
@@ -649,7 +666,7 @@ func _fill_place(p: Dictionary) -> void:
 	for nid: Variant in (p["npc_ids"] as Array):
 		var npc := NpcStore.get_npc(str(nid))
 		if not npc.is_empty():
-			npcs.append([str(npc.get("name", "")), "user", func() -> void: App.navigate("people", {"npc_id": nid}), _unlink.bind(p, "npc_ids", nid)])
+			npcs.append([str(npc.get("name", "")), "user", func() -> void: App.navigate("wiki", {"npc_id": str(nid)}), _unlink.bind(p, "npc_ids", nid)])
 	_links(tr("NPCs"), "user", npcs, tr("Link NPC …"), _pick_npc.bind(p))
 	# ---- detailed map
 	var subs: Array = [[tr("No detailed map"), ""]]

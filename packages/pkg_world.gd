@@ -118,6 +118,9 @@ static func export_entry(area: String, id: String, ex: PkgAreas.Export) -> Dicti
 				if str(Wiki.world_id_of(Notes.get_note(str(n.get("page_id", ""))))) == id:
 					ex.need("npcs", str(n["id"]))
 			ex.need("world_maps", id)
+			for key: String in WikiTpl.keys(id):              # wiki merge: own and changed templates go along
+				if PkgTemplates.worth(id, key):
+					ex.need(PkgTemplates.AREA, "%s/%s" % [id, key])
 			var data := {"name": w["name"], "description": w.get("description", ""), "settings": (w.get("settings", {}) as Dictionary).duplicate(true),
 				"calendar": (w.get("calendar", {}) as Dictionary).duplicate(true), "kinds": (w.get("kinds", []) as Array).duplicate(true),
 				"templates": (w.get("templates", {}) as Dictionary).duplicate(true)}
@@ -133,8 +136,16 @@ static func export_entry(area: String, id: String, ex: PkgAreas.Export) -> Dicti
 				extra.erase(k)
 			if not str(Wiki.field(n, "dmc_npc")).is_empty():
 				ex.need("npcs", str(Wiki.field(n, "dmc_npc")))
+			if PkgTemplates.worth(Wiki.world_id_of(n), Wiki.kind_of(n)):     # wiki merge: its own / changed template goes along
+				ex.need(PkgTemplates.AREA, "%s/%s" % [Wiki.world_id_of(n), Wiki.kind_of(n)])
 			var pic := Wiki.image_path(n)
 			extra.erase("image")
+			var more_pics: Array = []                        # wiki merge: the further pictures go along as files
+			for it: Dictionary in WikiImages.list(n).slice(1 if not pic.is_empty() else 0):
+				more_pics.append(ex.file(str(it["file"])))
+			extra.erase(WikiImages.KEY)
+			if not more_pics.is_empty():
+				extra["dmc_pkg_images"] = more_pics
 			var w := Wiki.get_world(Wiki.world_id_of(n))
 			return {"area": area, "id": id, "title": str(n["title"]), "data": {"title": n["title"], "kind": Wiki.kind_of(n), "world": str(w.get("name", "")),
 				"tags": (n.get("tags", []) as Array).duplicate(), "extra": extra, "body": note_body(n, ex), "image": ex.file(pic) if not pic.is_empty() else ""}}
@@ -375,7 +386,7 @@ static func import_entry(area: String, eid: String, d: Dictionary, im: PkgAreas.
 		"pages":
 			var wid := _world(im)
 			var title := str(d.get("title", ""))
-			var kind := str(d.get("kind", "page"))
+			var kind := str(im.remap.get("tpl:" + str(d.get("kind", "page")), d.get("kind", "page")))
 			var same := Wiki.find(wid, title)
 			if not same.is_empty() and Wiki.kind_of(Notes.get_note(same)) == kind:
 				im.remap["page:" + eid] = same                            # merged: the page of the world stays as it is
@@ -386,6 +397,8 @@ static func import_entry(area: String, eid: String, d: Dictionary, im: PkgAreas.
 			var extra: Dictionary = d.get("extra", {}) if d.get("extra") is Dictionary else {}
 			for k: String in extra:
 				n["extra"][k] = extra[k]
+			if im.remap.has("tpl:" + str(d.get("kind", ""))):
+				n["extra"]["dmc_kind"] = kind
 			n["extra"]["dmc_pkg"] = "%s:%s" % [im.manifest.get("id", ""), eid]
 			n["tags"] = (d.get("tags", []) as Array).duplicate() if d.get("tags") is Array else []
 			n["body"] = str(d.get("body", ""))
@@ -395,6 +408,18 @@ static func import_entry(area: String, eid: String, d: Dictionary, im: PkgAreas.
 				var link := Notes.import_attachment(n, im.files[d["image"]], str(d["image"]).get_file())
 				if not link.is_empty():
 					Wiki.set_field(n, "image", link)
+			var more: Variant = (n["extra"] as Dictionary).get("dmc_pkg_images")
+			if more is Array:
+				var links: Array = []
+				for rel: Variant in more:
+					if im.files.has(str(rel)):
+						var l := Notes.import_attachment(n, im.files[str(rel)], str(rel).get_file())
+						if not l.is_empty():
+							links.append(l)
+				(n["extra"] as Dictionary).erase("dmc_pkg_images")
+				if not links.is_empty():
+					n["extra"][WikiImages.KEY] = links
+				Notes.save_note(n)
 			im.remap["page:" + eid] = str(n["id"])
 			return str(n["id"])
 		"maps":
@@ -464,6 +489,7 @@ static func import_entry(area: String, eid: String, d: Dictionary, im: PkgAreas.
 			c["package"] = im.prov(eid)
 			Campaigns.save_campaign(c)
 			im.campaign_id = cid
+			im.remap["campaign:" + eid] = cid      # smart folder rules that name the package's campaign (PkgTemplates.finish)
 			for s: Variant in d.get("sessions", []):
 				if not (s is Dictionary):
 					continue
@@ -538,9 +564,12 @@ static func import_entry(area: String, eid: String, d: Dictionary, im: PkgAreas.
 
 ## After all entries: scene handouts that are notes and the note pins of the imported scenes' overlays point at the
 ## imported notes; battle maps of the package that still hold scene content (tokens / free areas) hand it to the scenes
-## that use them (scene editor F1, SceneMigration).
+## that use them (scene editor F1, SceneMigration); smart folders the package's templates brought follow the pages and
+## campaigns it made (PkgTemplates.finish, which also tells the GM what has no match).
 static func finish(im: PkgAreas.Import) -> void:
 	_migrate_maps(im)
+	_people_pages(im)
+	PkgTemplates.finish(im)
 	if im.campaign_id.is_empty():
 		return
 	var imported := {}   # the scenes this import made (their overlays' note pins follow the imported notes)
@@ -562,6 +591,41 @@ static func finish(im: PkgAreas.Import) -> void:
 				Campaigns.save_scene(sc)
 			if imported.has(str(sc.get("id", ""))):
 				_remap_overlay_pins(sc, im)
+
+
+## Wiki merge: every character has its page – characters of a package (also of an old one) get theirs, in the world of
+## their campaign (else the import's world); pages of old packages get their current template key and a text population
+## becomes the number (WikiMigrate.upgrade_page).
+static func _people_pages(im: PkgAreas.Import) -> void:
+	if not WikiMerge.merged():
+		return
+	for k: String in im.remap:
+		if k.begins_with("page:"):
+			var n := Notes.get_note(str(im.remap[k]))
+			if n.is_empty():
+				continue
+			var changed := false
+			if str((n["extra"] as Dictionary).get("dmc_kind", "")) != Wiki.kind_of(n):
+				n["extra"]["dmc_kind"] = Wiki.kind_of(n)          # an old "place" page: location or region
+				changed = true
+			if WikiMigrate.upgrade_page(n):                      # population as text (a package made before it was a number)
+				changed = true
+			if changed:
+				Notes.save_note(n)
+		if not k.begins_with("character:"):
+			continue
+		var ch := Campaigns.get_character(str(im.remap[k]))
+		if ch.is_empty() or (not str(ch.get("page_id", "")).is_empty() and Notes.has_note(str(ch["page_id"]))):
+			continue
+		var cid := ""
+		for c: Dictionary in Campaigns.list_campaigns():
+			if (c.get("character_ids", []) as Array).has(str(ch["id"])):
+				cid = str(c["id"])
+				break
+		var wid := str(Wiki.world_of(cid).get("id", "")) if not cid.is_empty() else ""
+		if wid.is_empty():
+			wid = im.world_id if not im.world_id.is_empty() and im.world_id != "new" else str(Wiki.general_world().get("id", ""))
+		WikiMerge.pc_page(wid, cid, ch)
 
 
 ## The pictures of an imported note / page go next to it; "dmcpkg:media/…" links become real links.

@@ -41,7 +41,7 @@ const DATA := {
 	"One code per character": "Ein Code pro Charakter",
 	"Opens this character directly. Players see their character, handouts on the TV, the turn order the TV shows and can roll dice.": "Öffnet direkt diesen Charakter. Die Spieler sehen ihren Charakter, Handouts auf dem TV, die Zugreihenfolge des TV und können würfeln.",
 	"No characters": "Keine Charaktere",
-	"Add characters to the campaign under Players & characters.": "Füge der Kampagne unter „Spieler & Charaktere“ Charaktere hinzu.",
+	"Add characters on the campaign's Party tab.": "Lege Charaktere im Tab „Gruppe“ der Kampagne an.",
 	"Copy link": "Link kopieren",
 	"Link copied.": "Link kopiert.",
 	"For devices without a camera: send the link (it contains the code)": "Für Geräte ohne Kamera: den Link schicken (er enthält den Code)",

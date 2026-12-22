@@ -3,6 +3,7 @@ extends RefCounted
 ## Modal "choose a library item" dialog used by every module.
 ##
 ##   AssetPicker.pick(self, {"kind": "map"}, func(item: Dictionary): ..., tr("Choose map"))
+##   AssetPicker.drop_on(field, {"kind": "image"}, func(item: Dictionary): ...)   the same for a file from the Finder
 ##
 ## Shows the same thumbnail grid as the library (AssetBrowser): search, tag filter, sort, favorites,
 ## an "Import …" button, double-click (or "Select") to choose.
@@ -48,6 +49,10 @@ static func pick(owner: Node, filter: Dictionary, cb: Callable, title: String = 
 		var box := UI.vbox([row, browser], 8)
 		box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		content = box
+	# files dropped anywhere on the dialog are imported; the first one is selected then
+	FileDrop.on(browser, func(files: PackedStringArray) -> bool:
+		browser.import_files(files)
+		return true, {"whole": true})
 	var choose := func() -> void:
 		var it := browser.selected_item()
 		if not it.is_empty() and cb.is_valid():
@@ -89,6 +94,57 @@ static func pick_map(owner: Node, cb: Callable, title: String = "") -> void:
 	pick(owner, MAP_CHIPS[0][1], cb, title, {"chips": MAP_CHIPS, "chip": first})
 
 
+## A field that takes a library item also takes a file dragged onto it from the Finder: it is imported (the category like
+## in the picker) and cb.call(item) gets it, as if it had been chosen. filter: that of the field's picker; {"map_picture":
+## true} or kind "map" = a map (picture, video, map file).
+static func drop_on(field: Control, filter: Dictionary, cb: Callable) -> Control:
+	var hint := I18n.t("You can also drag a file from the Finder here.")
+	if field is BaseButton and not field.tooltip_text.contains(hint):
+		field.tooltip_text = (field.tooltip_text + "\n" + hint).strip_edges()
+	return FileDrop.on(field, func(files: PackedStringArray) -> bool:
+		var fit := Array(files).filter(func(f: String) -> bool: return accepts(filter, f))
+		if fit.is_empty():
+			App.toast(I18n.t("This field does not take such a file."), "warning")
+			return true
+		if fit.size() > 1:
+			App.toast(I18n.t("Only one fits here: “%s” is used.") % str(fit[0]).get_file(), "info")
+		import_one(str(fit[0]), _import_opts(filter), cb)
+		return true)
+
+
+## Can a file become an item the filter lets through?
+static func accepts(filter: Dictionary, path: String) -> bool:
+	if DirAccess.dir_exists_absolute(path):
+		return false
+	var kinds: Array = filter["kind"] if filter.get("kind") is Array else [str(filter.get("kind", ""))]
+	var map := bool(filter.get("map_picture", false)) or kinds.has("map")
+	var ext := path.get_extension().to_lower()
+	if LibImport.IMAGE_EXTS.has(ext):
+		return map or kinds.has("image") or kinds.has("handout")
+	if VideoTools.is_video(path):
+		return map or kinds.has("video")
+	if LibImport.UVTT_EXTS.has(ext):
+		return map
+	return LibImport.AUDIO_EXTS.has(ext) and kinds.has("sound")
+
+
+## Import one file in the background; cb.call(item) when it is there (a file the Library has already: that item).
+static func import_one(path: String, opts: Dictionary, cb: Callable) -> void:
+	var box := {}
+	box["fn"] = func(result: Dictionary) -> void:
+		var id := str((result.get("path_ids", {}) as Dictionary).get(path, ""))
+		if id.is_empty() and Library.is_busy():
+			return                               # another import that was running
+		Library.import_finished.disconnect(box["fn"])
+		var item := Library.get_item(id) if not id.is_empty() else {}
+		if item.is_empty():
+			App.toast(I18n.t("“%s” could not be imported.") % path.get_file(), "error")
+		elif cb.is_valid():
+			cb.call(item)
+	Library.import_finished.connect(box["fn"])
+	Library.import_paths(PackedStringArray([path]), opts)
+
+
 ## Imports started from the picker should land where the filter can see them.
 static func _import_opts(filter: Dictionary) -> Dictionary:
 	var opts := {}
@@ -104,6 +160,6 @@ static func _import_opts(filter: Dictionary) -> Dictionary:
 	var cat: Variant = filter.get("category")
 	if cat is String and not (cat as String).is_empty():
 		opts["category"] = cat
-	elif cat is Array and (cat as Array).size() == 1:
+	elif cat is Array and not (cat as Array).is_empty() and ((cat as Array).size() == 1 or str(cat[0]) in ["token", "portrait"]):
 		opts["category"] = str(cat[0])
 	return opts

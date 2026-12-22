@@ -313,36 +313,6 @@ func _test_npc_from_generators() -> void:
 	ok(nids.size() == 1, "G: the NPC has its scene note")
 	var note: Dictionary = Notes.get_note(str(nids[0])) if nids.size() == 1 else {}
 	ok(str(note.get("scene", "")) == str(fx["scene"]["id"]) and str((note.get("extra", {}) as Dictionary).get("dmc_npc", "")) == str(npc.get("id", "")), "G: the note is linked to the scene and to the NPC (dmc_npc)")
-	# notes view: the note names its NPC and opens it
-	var nv: Control = (load("res://notes/notes_view.gd") as GDScript).new()
-	nv.size = Vector2(1100, 680)
-	add_child(nv)
-	await frames(2)
-	nv.call("open", {"note_id": str(note.get("id", ""))})
-	await frames(2)
-	var banner: Collapsible = nv.get("_banner_npc")
-	var lbl: Label = nv.get("_banner_npc_label")
-	ok(banner != null and banner.expanded and lbl != null and lbl.text.contains(str(npc.get("name", ""))), "G: notes view shows the linked-NPC banner with the NPC's name")
-	var nav := {"view": "", "args": {}}
-	var cb := func(view: String, args: Dictionary) -> void:
-		nav["view"] = view
-		nav["args"] = args
-	var connected := App.has_signal("navigate_requested")
-	if connected:
-		App.navigate_requested.connect(cb)
-	for b in banner.find_children("*", "Button", true, false):
-		if (b as Button).text == tr("Open NPC"):
-			(b as Button).pressed.emit()
-	if connected:
-		App.navigate_requested.disconnect(cb)
-		ok(nav["view"] == "people" and str((nav["args"] as Dictionary).get("npc_id", "")) == str(npc.get("id", "")), "G: 'Open NPC' navigates to people/{npc_id}")
-	# a note without an NPC hides the banner
-	var plain := Notes.create_note(fx["cid"], "Plain note", {})
-	nv.call("open", {"note_id": str(plain["id"])})
-	await frames(2)
-	ok(not banner.expanded, "G: a note without a linked NPC shows no banner")
-	nv.queue_free()
-	await frames(1)
 
 # ---------------------------------------------------------------- H: remote without the TV respects blackout
 

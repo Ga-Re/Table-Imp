@@ -1,6 +1,7 @@
 extends Node
 ## Tests for people/: 5e maths, unit conversion, HP handling, campaign membership, filter/sort,
-## carried light, and a headless smoke run of the view with an empty and a seeded workspace.
+## carried light, the old people links (Views.resolve), the player window and the character sheet (wiki merge: the
+## people view is gone).
 
 var failures := 0
 
@@ -28,10 +29,11 @@ func run() -> void:
 	test_hp()
 	test_light()
 	test_i18n()
-	await test_view_empty()
+	await test_old_links_empty()
 	test_membership()
 	test_filter_sort()
-	await test_view_seeded()
+	await test_player_window()
+	await test_sheet()
 	test_delete_player()
 	print("people_test: %d failure(s)" % failures)
 
@@ -103,7 +105,7 @@ func test_i18n() -> void:
 	eq(PeopleUtil.light_summary({}), "No light", "en: no light")
 	I18n.setup("de")
 	eq(I18n.t("New character"), "Neuer Charakter", "de: button")
-	eq(I18n.t("%d of %d characters") % [2, 5], "2 von 5 Charakteren", "de: format after translating")
+	eq(I18n.t("Characters (%d)") % 5, "Charaktere (5)", "de: format after translating")
 	eq(PeopleUtil.status_label("retired"), "Im Ruhestand", "de: status label (const table)")
 	eq(PeopleUtil.ability_label("str"), "STÄ", "de: ability short label")
 	eq(PeopleUtil.ability_name("wis"), "Weisheit", "de: ability name")
@@ -147,24 +149,16 @@ func test_light() -> void:
 	check(PeopleUtil.light_summary(torch).contains("20 ft"), "light_summary in feet")
 
 
-func _make_view() -> Control:
-	get_tree().root.theme = AppTheme.build()
-	var view: Control = (load("res://people/people_view.gd") as GDScript).new()
-	get_tree().root.add_child(view)
-	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	return view
-
-
-func test_view_empty() -> void:
+## The people view is gone (wiki merge): its old links resolve to the new places, never to "people".
+func test_old_links_empty() -> void:
 	eq(Campaigns.list_players().size(), 0, "workspace starts without players")
 	eq(Campaigns.list_characters().size(), 0, "workspace starts without characters")
-	var view := _make_view()
-	await frames(3)
-	for args: Dictionary in [{}, {"tab": "characters"}, {"tab": "party"}, {"tab": "players"}, {"character_id": "nope"}, {"player_id": "nope"}, {"campaign_id": "nope"}]:
-		view.call("open", args)
-		await frames(3)
-	check((view.get("_player_empty") as Control).visible, "empty state for players is shown")
-	view.queue_free()
+	check(not ResourceLoader.exists("res://people/people_view.gd") and not ResourceLoader.exists("res://people/party_panel.gd"), "people view and party panel removed")
+	for args: Dictionary in [{}, {"tab": "characters"}, {"tab": "party"}, {"tab": "players"}, {"tab": "npcs"}, {"character_id": "nope"},
+			{"player_id": "nope"}, {"npc_id": "nope"}, {"campaign_id": "nope"}, {"tab": "party", "campaign_id": "nope"}]:
+		var r := Views.resolve("people", args)
+		check(str(r["view"]) in ["wiki", "dashboard"], "people %s -> %s" % [args, r])
+	check(PlayerWindow.open(self, "nope") == null, "no window for an unknown player")
 	await frames(2)
 
 
@@ -236,60 +230,60 @@ func test_filter_sort() -> void:
 	eq(all.size(), 3, "sort does not mutate the input size")
 
 
-func test_view_seeded() -> void:
-	var view := _make_view()
-	await frames(3)
-	var thorin: Dictionary = PeopleUtil.filter_characters(Campaigns.list_characters(), {"text": "thorin"})[0]
-	var tid := str(thorin["id"])
+## The player form lives in the player window now (start screen → Players, party tab): autosave and character cards.
+func test_player_window() -> void:
+	get_tree().root.theme = AppTheme.build()
 	var pid := str(Campaigns.list_players()[0]["id"])
-	var sheet: Object = view.get("_sheet")
-	var panel: Object = view.get("_player_panel")
-
-	view.call("open", {"player_id": pid})
+	var win := PlayerWindow.open(self, pid)
+	check(win != null, "player window opens")
+	if win == null:
+		return
 	await frames(3)
-	eq(view.get("_tab"), "players", "open({player_id}) switches to players")
+	var content: PlayerWindow = null
+	for c: Node in win.find_children("*", "", true, false):
+		if c is PlayerWindow:
+			content = c
+	check(content != null and content.player_id() == pid, "the window shows the player")
+	if content == null:
+		win.queue_free()
+		return
+	var panel: Object = content.panel()
 	eq(panel.call("current_id"), pid, "player panel shows the player")
-	eq((view.get("_player_tree") as Tree).get_root().get_child_count(), 1, "player list has one row")
-
-	# player form autosave + character cards
 	(panel.get("_doc") as Dictionary)["contact"] = "anna@example.org"
 	panel.call("_touch")
 	panel.call("flush")
 	var pdisk: Variant = Store.read_json(App.ws("people", "players.json"))
 	check(pdisk is Array and str((pdisk as Array)[0].get("contact", "")) == "anna@example.org", "player autosave persisted to players.json")
 	eq((panel.get("_cards") as Control).get_child_count(), Campaigns.characters_of_player(pid).size(), "one card per character of the player")
-
-	view.call("open", {"tab": "party"})
+	content.close()
 	await frames(3)
-	eq((view.get("_party") as Object).call("current_campaign"), str(Campaigns.list_campaigns()[0]["id"]), "party tab picks the campaign")
+	# old links of the people view land on the start screen's Players tab / the campaign's party page
+	var r := Views.resolve("people", {"player_id": pid})
+	check(str(r["view"]) == "dashboard" and r["args"] == {"tab": "players", "player_id": pid}, "people {player_id} -> start screen players: %s" % [r])
+	var cid := str(Campaigns.list_campaigns()[0]["id"])
+	r = Views.resolve("people", {"tab": "party", "campaign_id": cid})
+	var party := WikiMerge.party_page(cid)
+	check(str(r["view"]) == "wiki" and not party.is_empty() and str((r["args"] as Dictionary).get("page_id", "")) == str(party["id"]), "people party tab -> the party page: %s" % [r])
 
-	# a filter that hides the character must be relaxed by open({character_id})
-	(view.get("_char_search") as LineEdit).text = "zzz-no-match"
-	view.call("open", {"character_id": tid})
+
+## The character sheet (hosted by the pc page of the wiki): autosave, campaign membership, external changes, delete.
+func test_sheet() -> void:
+	get_tree().root.theme = AppTheme.build()
+	var thorin: Dictionary = PeopleUtil.filter_characters(Campaigns.list_characters(), {"text": "thorin"})[0]
+	var tid := str(thorin["id"])
+	# an old character link opens the character's wiki page (made when missing)
+	var r := Views.resolve("people", {"character_id": tid})
+	check(str(r["view"]) == "wiki" and str((r["args"] as Dictionary).get("page_id", "")) == TypeLinks.page_of_character(tid) and not TypeLinks.page_of_character(tid).is_empty(),
+		"people {character_id} -> its wiki page: %s" % [r])
+	var host := Control.new()
+	host.size = Vector2(1100, 760)
+	get_tree().root.add_child(host)
+	var sheet: Control = (load("res://people/character_sheet.gd") as GDScript).new()
+	host.add_child(sheet)
+	sheet.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	sheet.call("edit", tid)
 	await frames(3)
-	eq(view.get("_tab"), "characters", "open({character_id}) switches to characters")
 	eq(sheet.call("current_id"), tid, "sheet shows the character")
-	eq((view.get("_char_tree") as Tree).get_root().get_child_count(), 3, "character list shows all rows")
-	var sel := (view.get("_char_tree") as Tree).get_selected()
-	check(sel != null and str(sel.get_metadata(0)) == tid, "character row is selected")
-	# wave 5 (min window): the sheet never overflows its split pane, even when the pane is narrow
-	var split := view.get("_char_split") as HSplitContainer
-	split.split_offset = 100000                       # drag the divider as far right as possible
-	await frames(3)
-	var sheet_ctrl := sheet as Control
-	var pane := sheet_ctrl.get_parent() as Control
-	check(sheet_ctrl.size.x <= pane.size.x + 1.0 and pane.get_global_rect().end.x <= split.get_global_rect().end.x + 1.0,
-		"sheet fits its pane: sheet %s pane %s split %s" % [sheet_ctrl.size, pane.get_global_rect(), split.get_global_rect()])
-	check(pane.get_combined_minimum_size().x >= sheet_ctrl.get_combined_minimum_size().x, "pane minimum includes the sheet minimum")
-	split.split_offset = 0
-	# wave 5 (fold finding): both lists are flat — no row has children, so nothing can expand/collapse
-	for tree_name: String in ["_char_tree", "_player_tree"]:
-		var tree := view.get(tree_name) as Tree
-		check(tree.hide_root, tree_name + " hides its root")
-		var row := tree.get_root().get_first_child()
-		while row != null:
-			check(row.get_first_child() == null, tree_name + ": rows have no children (nothing to fold)")
-			row = row.get_next()
 
 	# autosave: edit through the sheet, flush, read back from disk
 	sheet.call("_put", "darkvision", PeopleUtil.ft_to_cells(60))
@@ -320,6 +314,7 @@ func test_view_seeded() -> void:
 	check(PeopleUtil.is_member(camp, tid), "sheet adds campaign membership")
 
 	# external change (e.g. from Play) is picked up
+	thorin = Campaigns.get_character(tid)
 	thorin["hp"] = 1
 	Campaigns.save_character(thorin)
 	await frames(3)
@@ -335,17 +330,12 @@ func test_view_seeded() -> void:
 	check(is_instance_valid(name_edit) and name_edit.is_inside_tree(), "form is not rebuilt while a field has focus")
 	name_edit.release_focus()
 
-	# deleting the open character clears the sheet and the list
+	# deleting the open character clears the sheet
 	Campaigns.delete_character(tid)
 	await frames(3)
 	eq(sheet.call("current_id"), "", "sheet cleared after delete")
-	eq((view.get("_char_tree") as Tree).get_root().get_child_count(), 2, "list updated after delete")
 	check(not FileAccess.file_exists(App.ws("people", "characters", tid + ".json")), "deleted character is not re-saved")
-	view.call("open", {"tab": "party"})
-	await frames(3)
-	view.call("open", {"tab": "players"})
-	await frames(3)
-	view.queue_free()
+	host.queue_free()
 	await frames(2)
 
 

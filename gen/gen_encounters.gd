@@ -50,11 +50,11 @@ func _ready() -> void:
 	var seg_panel := UI.panel(seg, "")
 	seg_panel.add_theme_stylebox_override("panel", AppTheme.sb(AppTheme.BG, 9, AppTheme.BORDER, 1, 3, 3))
 	seg_panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	var hint := UI.muted(I18n.t("Enemies come from the bestiary: Players & characters → Enemies."), true)  # wraps, never cut
+	var hint := UI.muted(I18n.t("Enemies come from the compendium: Monsters, with your own enemies."), true)  # wraps, never cut
 	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	var to_bestiary := UI.button(I18n.t("Open bestiary"), "skull", func() -> void: App.navigate("people", {"tab": "enemies"}), "Flat")
+	var to_bestiary := UI.button(I18n.t("Open monsters"), "skull", func() -> void: App.navigate("compendium", {"type": "monster"}), "Flat")
 	add_child(UI.hbox([seg_panel, hint, to_bestiary], 8))
 	_host = Control.new()
 	_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -152,7 +152,7 @@ func _ensure_gen() -> void:
 	_gen.visible = false
 	_gen.enemy_activated.connect(func(ref: String) -> void:
 		if not ref.is_empty():
-			App.navigate("people", {"tab": "enemies", "ref": ref}))
+			App.navigate("compendium", {"type": "monster", "ref": ref}))
 	_host.add_child(UI.full_rect(_gen))
 	# the party of the campaign whose notes receive the results (the running Play scene's campaign first)
 	var cid := _campaign()

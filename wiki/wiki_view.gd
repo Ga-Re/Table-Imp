@@ -1,128 +1,142 @@
 extends Control
-## Wiki view (view id "wiki"): the pages of one world as a tree by kind (places inside the place they lie in) | the page
-## to read (info box, "Mentioned in") or to edit, back / forward, a start page of the world, and a view switch
-## "GM / players of a campaign" that shows what those players know.
+## Wiki view (view id "wiki"; plan docs/PLAN-wiki-merge.md §4): one place for the world's entries, the campaign's entries
+## and the notes (the former views "Notes" and "Players & characters" lead here; players: the start screen).
+##   header: world · current campaign · whose view (GM / the players of the campaign) · on the phones · graph · ⋯ · + New
+##   left:   WikiList (categories, smart folders, folders, places nested, filters) in a side panel that folds to a narrow
+##           bar (AppSidePane)
+##   right:  back / forward / start page / where it lies · Edit | Done · the entry (WikiPage) or the start page (WikiHome)
+##           or the graph of the world
 ##
-## open(args): {world_id} | {page_id[, edit = true]} | {campaign_id} (its world, seen by the GM) | {view = cid}
+## open(args): {world_id} | {page_id[, edit = true]} | {note_id} (= page_id) | {campaign_id} (its world, current) |
+##             {view = campaign id ("" = the GM)} | {panel = "sync"} | {character_id} | {npc_id} | {graph = true}
+##             (a character's / NPC's page is made when it has none) |
+##             {smart_folder = id[, world_id]} | {folder = "<category id>|<rel>"[, world_id]}: that smart folder / normal
+##             folder: the list unfolds, marks and scrolls to it, the right side shows its entries as the gallery with
+##             the folder's name as the title (⌘K, the wiki panel in Play; the same as "Show as gallery" of the list)
 
 const SETTINGS_KEY := "wiki_view"
-const SEARCH_DELAY := 0.2
 
 var _wid := ""
-var _cid := ""                           # "" = the GM's view; else what the players of this campaign know
+var _cid := ""                           # the current campaign of the world ("" = none)
+var _players := ""                       # "" = the GM's view; else what the players of this campaign know
 var _page_id := ""                       # "" = start page
 var _editing := false
 var _hist: Array = [""]
 var _hist_i := 0
 var _prefs: Dictionary = {}
-var _folded: Dictionary = {}             # kind key -> true (folded in the tree)
 var _queued := false
-var _quiet := false                      # rows opened / folded by code: no "folded" bookkeeping, no page opening
+var _report_shown := false
 
 var _subtitle: Label
 var _world_opt: OptionButton
+var _camp_opt: OptionButton
 var _view_opt: OptionButton
-var _phones: CheckButton                 # wiki stage 5: "What we know" on the phones of the campaign in view
-var _search: LineEdit
-var _search_timer: Timer
-var _tree: Tree
+var _phones: CheckButton
+var _list: WikiList
+var _side: AppSidePane
+var _side_badge: Label
 var _back: Button
 var _fwd: Button
 var _crumb: HBoxContainer
 var _edit_btn: Button
-var _graph_btn: Button                   # wiki stage 5: page | graph of the world
+var _graph_btn: Button
 var _graph: WikiGraphPanel
 var _graph_on := false
-var _more_btn: Button
+var _gallery_btn: Button
+var _gallery: WikiGallery
+var _gallery_on := false
+var _gallery_src := ""                   # the gallery shows a folder of the list (WikiList meta), "" = the listed entries
 var _scroll: ScrollContainer
 var _home: WikiHome
-var _reader: WikiReader
-var _editor: WikiEditor
-var _edit_scroll: ScrollContainer        # the editor scrolls as a whole: fields and connections above, the text below
+var _page: WikiPage
 var _empty: Control
+var _banner: Control
 
 
 func _ready() -> void:
 	_load_prefs()
-	_search_timer = Timer.new()
-	_search_timer.one_shot = true
-	_search_timer.wait_time = SEARCH_DELAY
-	_search_timer.timeout.connect(_fill_tree)
-	add_child(_search_timer)
 	# ---- header
 	_subtitle = UI.muted("")
 	_subtitle.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	_world_opt = UI.option([], null, func(v: Variant) -> void: _set_world(str(v)))
-	_world_opt.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	_world_opt.tooltip_text = tr("World")
-	_world_opt.custom_minimum_size.x = UI.s(170)
+	_camp_opt = UI.option([], null, func(v: Variant) -> void: _set_campaign(str(v)))
+	_camp_opt.tooltip_text = tr("Current campaign: its entries show with the world's, and what its players know")
 	_view_opt = UI.option([], null, func(v: Variant) -> void: _set_view(str(v)))
-	_view_opt.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	_view_opt.tooltip_text = tr("Whose view: yours (everything) or what the players of a campaign know")
-	_view_opt.custom_minimum_size.x = UI.s(190)
-	# long world / campaign names do not widen the header beyond the smallest window: the text is cut, the tooltip helps
-	for o: OptionButton in [_world_opt, _view_opt]:
+	_view_opt.tooltip_text = tr("Whose view: yours (everything) or what the players of the campaign know")
+	for o: OptionButton in [_world_opt, _camp_opt, _view_opt]:
+		o.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		o.fit_to_longest_item = false
 		o.clip_text = true
+		o.custom_minimum_size.x = UI.s(150)
 	_phones = UI.toggle(tr("On the phones"), false, func(on: bool) -> void:
 		if not _cid.is_empty():
 			Wiki.set_phones(_cid, on))
 	_phones.tooltip_text = tr("The players' phones show “What we know”: the pages this campaign knows (rumours by title only), never the parts only for you")
+	_graph_btn = UI.button(tr("Graph"), "waypoints", func() -> void: set_graph(not _graph_on), "", tr("All entries of the world and how they are connected"))
+	_graph_btn.toggle_mode = true
+	_gallery_btn = UI.button(tr("Gallery"), "layout-grid", func() -> void: set_gallery(not _gallery_on), "",
+		tr("The entries of the list as picture cards"))
+	_gallery_btn.toggle_mode = true
+	_gallery_btn.name = "GalleryButton"
 	var more := UI.icon_button("ellipsis", tr("More actions"), _header_menu)
-	var new_btn := UI.primary(tr("New page"), "plus", func() -> void: _new_menu())
+	more.name = "WikiMenu"
+	var new_btn := UI.primary(tr("New"), "plus", _new_menu)
+	new_btn.name = "NewEntry"
 	var header := UI.header_with(UI.header_titles(tr("Wiki"), _subtitle), [UI.icon_rect("globe", 16, AppTheme.MUTED), _world_opt,
-		UI.icon_rect("eye", 16, AppTheme.MUTED), _view_opt, more, new_btn])
-	# ---- tree
-	_search = UI.search_box(tr("Search pages …"), func(_t: String) -> void: _search_timer.start())
-	_tree = Tree.new()
-	_tree.hide_root = true
-	_tree.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_tree.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	_tree.item_selected.connect(_on_tree_selected)
-	_tree.button_clicked.connect(func(item: TreeItem, _col: int, _id: int, _mb: int) -> void:
-		var meta := str(item.get_metadata(0))
-		if meta.begins_with("kind:"):
-			_new_page(meta.trim_prefix("kind:")))
-	_tree.item_collapsed.connect(func(item: TreeItem) -> void:
-		var meta := str(item.get_metadata(0))
-		if meta.begins_with("kind:") and not _quiet:
-			if item.collapsed:
-				_folded[meta.trim_prefix("kind:")] = true
+		UI.icon_rect("scroll", 16, AppTheme.MUTED), _camp_opt, UI.icon_rect("eye", 16, AppTheme.MUTED), _view_opt, _phones, _gallery_btn, _graph_btn, more, new_btn])
+	# ---- list
+	_list = WikiList.new()
+	_list.prefs = (_prefs.get("list", {}) as Dictionary).duplicate() if _prefs.get("list") is Dictionary else {}
+	for k: Variant in _prefs.get("folded", []):
+		_list.folded[str(k)] = true
+	_list.open_page.connect(_open_page)
+	_list.new_page.connect(_new_page)
+	_list.new_page_in.connect(func(key: String, rel: String) -> void: _new_page(key, rel))
+	_list.show_folder.connect(show_folder)
+	_list.files_on_page.connect(func(id: String, files: PackedStringArray) -> void:
+		if id == _page_id and _page.visible:
+			_page.drop_pictures(files)
+		else:
+			var n := WikiImages.take_files(id, files)
+			App.toast(tr("%d pictures added to “%s”.") % [n, str(Notes.get_note(id).get("title", ""))] if n != 1 else tr("Picture added to “%s”.") % str(Notes.get_note(id).get("title", "")), "success" if n > 0 else "warning"))
+	_list.folded_changed.connect(_write_prefs)
+	_list.shown_changed.connect(func() -> void:
+		if _gallery_on and _gallery.visible:
+			if not _gallery_src.is_empty() and not _list.has_folder(_gallery_src):
+				_show_current()                  # the folder is gone (deleted, renamed): its gallery ends
 			else:
-				_folded.erase(meta.trim_prefix("kind:"))
-			_write_prefs())
-	var left := UI.panel(UI.vbox([_search, _tree], 8), "Card")
-	left.custom_minimum_size.x = UI.s(240)
-	# ---- page
+				_fill_gallery())
+	# ---- right
 	_back = UI.icon_button("arrow-left", tr("Back"), func() -> void: _go(-1))
 	_fwd = UI.icon_button("arrow-right", tr("Forward"), func() -> void: _go(1))
 	var home := UI.icon_button("house", tr("Start page of the world"), func() -> void: _open_page(""))
 	_crumb = UI.hbox([], 4)
 	_crumb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_crumb.clip_contents = true
-	_edit_btn = UI.button(tr("Edit"), "pencil", _toggle_edit, "", tr("Edit the page here (fields, connections, text)"))
-	_more_btn = UI.icon_button("ellipsis", tr("More about this page"), _page_menu)
-	_graph_btn = UI.button(tr("Graph"), "waypoints", func() -> void: set_graph(not _graph_on), "", tr("All pages of the world and how they are connected"))
-	_graph_btn.toggle_mode = true
-	var bar := UI.hbox([_back, _fwd, home, UI.sep(true), _crumb, _phones, _graph_btn, _edit_btn, _more_btn], 6)
+	_edit_btn = UI.button(tr("Edit"), "pencil", _toggle_edit, "", tr("Edit the entry here (fields, texts, tabs)"))
+	_edit_btn.name = "EditButton"
+	var bar := UI.hbox([_back, _fwd, home, UI.sep(true), _crumb, _edit_btn], 6)
 	_home = WikiHome.new()
 	_home.open_page.connect(_open_page)
 	_home.new_page.connect(_new_page)
-	_reader = WikiReader.new()
-	_reader.open_page.connect(_open_page)
-	var holder := UI.vbox([_home, _reader], 0)
+	_page = WikiPage.new()
+	_page.open_page.connect(_open_page)
+	_page.saved.connect(func() -> void: _queue_refresh())
+	_page.menu_requested.connect(_page_menu)
+	_page.edit_template.connect(_edit_template)
+	_gallery = WikiGallery.new()
+	_gallery.visible = false
+	_gallery.open_page.connect(func(id: String) -> void:
+		set_gallery(false)
+		_open_page(id))
+	var holder := UI.vbox([_home, _page, _gallery], 0)
 	holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_scroll = UI.scroll(UI.margin(holder, 6, 10, 6))
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_editor = WikiEditor.new()
-	_editor.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_editor.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_edit_scroll = UI.scroll(_editor)
-	_edit_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_editor.open_page.connect(_open_page)
-	_editor.saved.connect(_queue_refresh)
+	FileDrop.on(_scroll, func(files: PackedStringArray) -> bool: return _page.is_visible_in_tree() and _page.drop_pictures(files))
 	_empty = UI.empty_state("book", tr("No world yet"), tr("A world holds the wiki of its campaigns. Make a campaign or a world first."),
-		tr("Go to campaigns"), func() -> void: App.navigate("campaigns", {}))
+		tr("Go to the world"), func() -> void: App.navigate("world", {}))
 	_graph = WikiGraphPanel.new()
 	_graph.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_graph.visible = false
@@ -131,43 +145,78 @@ func _ready() -> void:
 		_open_page(id))
 	_graph.selected.connect(func(id: String) -> void:
 		if id != _page_id:
-			_page_id = id                        # the chosen page is where the graph's radius starts; "Back" leads to it too
-			_hist = _hist.slice(0, _hist_i + 1)
-			_hist.append(id)
-			_hist_i = _hist.size() - 1
+			_page_id = id
+			_push_hist(id)
 			_fill_crumb()
-			_select_in_tree())
-	var right := UI.panel(UI.vbox([bar, UI.sep(), _scroll, _edit_scroll, _graph, _empty], 8), "Card")
+			_list.set_current(id))
+	_banner = UI.vbox([], 0)
+	var right := UI.panel(UI.vbox([_banner, bar, UI.sep(), _scroll, _graph, _empty], 8), "Card")
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var split := UI.hsplit(left, right, float(_prefs.get("split", 290.0)))
-	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	split.dragged.connect(func(off: int) -> void:
-		_prefs["split"] = off
+	# the list in a side panel that folds to a narrow bar: search and filter on it
+	_side = AppSidePane.new()
+	_side.width = float(_prefs.get("side_w", _side.default_w))
+	_side.pinned = bool(_prefs.get("side_pinned", true))
+	_side.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var bar_search := UI.icon_button("search", tr("Filter entries …"), func() -> void:
+		_side.slide_out()
+		_list.focus_filter())
+	var bar_filter := UI.icon_button("filter", tr("Filters"), func() -> void:
+		_side.slide_out()
+		_list.show_filters(true))
+	for b: Button in [bar_search, bar_filter]:
+		b.focus_mode = Control.FOCUS_NONE
+	_side_badge = WikiList.count_badge(bar_filter)
+	_side.setup(_list, right, [bar_search, bar_filter])
+	_side.changed.connect(func() -> void:
+		_prefs["side_w"] = _side.width
+		_prefs["side_pinned"] = _side.pinned
 		_write_prefs())
-	var root := UI.margin(UI.vbox([header, split], 12), 20, 24, 18)
-	add_child(UI.full_rect(root))
+	_list.shown_changed.connect(_fill_side)
+	add_child(UI.full_rect(UI.margin(UI.vbox([header, _side], 12), 20, 24, 18)))
 	Notes.changed.connect(func(_id: String) -> void: _queue_refresh())
 	Wiki.bus().changed.connect(func(_w: String) -> void: _queue_refresh())
-	Campaigns.changed.connect(func(kind: String, _id: String) -> void:
-		if kind == "campaign":
+	WorldContext.bus().changed.connect(func() -> void:
+		if WorldContext.world_id() != _wid or WorldContext.campaign_id(_wid) != _cid:
+			_choose_world(WorldContext.world_id())
+			_refresh_all())
+	Campaigns.changed.connect(func(kind: String, id: String) -> void:
+		var sheet := _page.shown_sheet()
+		if sheet != null and (kind == "character" or kind == "player"):
+			sheet.call("sync", kind, id)
+			# the sheet follows its own character in place: no rebuild while the GM types in it
+			if kind == "character" and id == str(sheet.call("current_id")) and not Campaigns.get_character(id).is_empty():
+				return
+		if kind == "campaign" or kind == "character":
 			_queue_refresh())
 	visibility_changed.connect(func() -> void:
 		if not is_visible_in_tree():
-			_editor.flush()
+			_page.flush()
 		else:
-			_queue_refresh())
+			_queue_refresh()
+			_maybe_report())
 	_choose_world("")
 	_graph_on = bool(_prefs.get("graph", false))
 	_refresh_all()
+	_maybe_report.call_deferred()
 
 
 func open(args: Dictionary) -> void:
 	if not is_node_ready():
 		await ready
-	var pid := str(args.get("page_id", ""))
+	if str(args.get("panel", "")) == "sync":
+		SyncPanel.open(self)
+	if args.has("smart_folder") or args.has("folder"):
+		_open_folder(args)
+		return
+	var pid := str(args.get("page_id", args.get("note_id", "")))
+	if pid.is_empty() and not str(args.get("character_id", "")).is_empty():     # its page, made when missing
+		pid = PlayerWindow.character_page(str(args["character_id"]), str(args.get("campaign_id", "")))
+	if pid.is_empty() and not str(args.get("npc_id", "")).is_empty():
+		pid = NpcStore.ensure_page(str(args["npc_id"]))
 	var page := Notes.get_note(pid) if not pid.is_empty() else {}
 	if not page.is_empty() and Wiki.is_page(page):
-		_graph_on = bool(args.get("graph", false))   # a page asked for by another view shows as a page
+		_graph_on = bool(args.get("graph", false))
 		if Wiki.world_id_of(page) != _wid:
 			_choose_world(Wiki.world_id_of(page))
 			_refresh_all()
@@ -178,20 +227,92 @@ func open(args: Dictionary) -> void:
 			_toggle_edit()
 		return
 	var wid := str(args.get("world_id", ""))
-	if wid.is_empty() and not str(args.get("campaign_id", "")).is_empty():
-		wid = str(Wiki.world_of(str(args["campaign_id"])).get("id", ""))
+	var camp := str(args.get("campaign_id", ""))
+	if wid.is_empty() and not camp.is_empty():
+		wid = str(Wiki.world_of(camp).get("id", ""))
 	if wid.is_empty() and not args.has("view"):
-		wid = WorldContext.world_id()            # the sidebar entry: the wiki of the current world
+		wid = WorldContext.world_id()
 	if not wid.is_empty() and wid != _wid:
 		_choose_world(wid)
 		_hist = [""]
 		_hist_i = 0
 		_page_id = ""
-		_refresh_all()
+	if not camp.is_empty() and camp != _cid and Wiki.campaigns_of(_wid).any(func(c: Dictionary) -> bool: return str(c["id"]) == camp):
+		_cid = camp
 	if args.has("view"):
 		_set_view(str(args["view"]))
+	if args.has("graph"):
+		_graph_on = bool(args["graph"])
+	_refresh_all()
+	if not str(args.get("new", "")).is_empty() and WikiTpl.exists(_wid, str(args["new"])):
+		_new_page(str(args["new"]))
+	elif bool(args.get("templates", false)):
+		_edit_template("")
 
-# ================================================================ world and view
+
+## open({smart_folder = id | folder = "<category id>|<rel>"}): the folder's world (world_id; else the world that has
+## the smart folder, else the current one), then its entries as the gallery.
+func _open_folder(args: Dictionary) -> void:
+	var wid := str(args.get("world_id", ""))
+	var smart := args.has("smart_folder")
+	var meta := WikiList.META_SMART + str(args["smart_folder"]) if smart else WikiList.META_FOLDER + str(args["folder"])
+	if wid.is_empty() and smart:
+		wid = _world_with_smart(str(args["smart_folder"]))
+	if wid.is_empty():
+		wid = _wid if not _wid.is_empty() else WorldContext.world_id()
+	if not wid.is_empty() and wid != _wid:
+		_choose_world(wid)
+		_hist = [""]
+		_hist_i = 0
+		_page_id = ""
+	var camp := str(args.get("campaign_id", ""))
+	if not camp.is_empty() and camp != _cid and Wiki.campaigns_of(_wid).any(func(c: Dictionary) -> bool: return str(c["id"]) == camp):
+		_cid = camp
+	if args.has("view"):
+		_set_view(str(args["view"]))
+	_refresh_all()
+	if not _list.has_folder(meta):
+		App.toast(tr("This smart folder does not exist any more.") if smart else tr("This folder does not exist any more."), "warning")
+		return
+	show_folder(meta)
+
+
+## The world that has the smart folder (the shown one first; "" = none).
+func _world_with_smart(id: String) -> String:
+	if not _wid.is_empty() and not WikiSmart.get_folder(_wid, id).is_empty():
+		return _wid
+	for w: Dictionary in Wiki.worlds():
+		if not WikiSmart.get_folder(str(w["id"]), id).is_empty():
+			return str(w["id"])
+	return ""
+
+
+## The entries of a folder of the list (WikiList.META_SMART + id | META_FOLDER + "<category id>|<rel>") as the gallery
+## with the folder's name as its title; the list unfolds and marks the folder. The gallery button or opening an entry
+## ends it.
+func show_folder(meta: String) -> void:
+	if _editing:
+		_page.flush()
+		_editing = false
+	_gallery_src = meta
+	_gallery_on = true
+	_graph_on = false
+	_list.mark_folder(meta)
+	_show_current()
+
+
+## The folder the gallery shows ("" = the listed entries).
+func gallery_folder() -> String:
+	return _gallery_src if _gallery_on else ""
+
+
+func _fill_gallery() -> void:
+	if _gallery_src.is_empty():
+		_gallery.show_pages(_wid, _list.shown_pages())
+	else:
+		_gallery.show_pages(_wid, _list.folder_pages(_gallery_src), _list.folder_title(_gallery_src), _gallery_src.begins_with(WikiList.META_SMART))
+
+# ================================================================ world, campaign, view
 
 func _choose_world(wid: String) -> void:
 	var worlds := Wiki.worlds()
@@ -201,15 +322,15 @@ func _choose_world(wid: String) -> void:
 	if not ids.has(wid):
 		wid = str(_prefs.get("world", ""))
 	if not ids.has(wid):
-		var cid := AppLinks.context_campaign()
-		wid = str(Wiki.world_of(cid).get("id", "")) if not cid.is_empty() and not Campaigns.get_campaign(cid).is_empty() else ""
-	if not ids.has(wid):
 		wid = str(ids[0]) if not ids.is_empty() else ""
 	if wid != _wid:
-		_editor.flush()
+		_page.flush()
 		_wid = wid
-		_cid = ""
+		_players = ""
+		_editing = false
+		_gallery_src = ""
 		Wiki.watch(wid)
+	_cid = WorldContext.campaign_id(wid) if not wid.is_empty() else ""
 	_prefs["world"] = wid
 	_write_prefs()
 
@@ -217,41 +338,64 @@ func _choose_world(wid: String) -> void:
 func _set_world(wid: String) -> void:
 	if wid == _wid:
 		return
-	WorldContext.set_world(wid)                  # the world chosen here is the current one everywhere
+	WorldContext.set_world(wid)
 	_choose_world(wid)
 	_hist = [""]
 	_hist_i = 0
 	_page_id = ""
-	_editing = false
+	_refresh_all()
+
+
+func _set_campaign(cid: String) -> void:
+	if cid == _cid:
+		return
+	_page.flush()
+	if not cid.is_empty():
+		WorldContext.set_campaign(cid)
+	_cid = cid
+	if not _players.is_empty():
+		_players = cid
 	_refresh_all()
 
 
 func _set_view(cid: String) -> void:
-	if cid == _cid:
+	if cid == _players:
 		return
 	if not cid.is_empty() and not Wiki.campaigns_of(_wid).any(func(c: Dictionary) -> bool: return str(c["id"]) == cid):
 		return
 	if _editing:
 		_toggle_edit()
-	_cid = cid
+	_players = cid
+	if not cid.is_empty():
+		_cid = cid
 	_refresh_all()
 
 
 func _fill_header() -> void:
-	var worlds := Wiki.worlds()
-	UI.option_set_items(_world_opt, worlds.map(func(w: Dictionary) -> Array: return [str(w["name"]), str(w["id"])]), _wid)
-	var views: Array = [[tr("GM view (everything)"), ""]]
+	UI.option_set_items(_world_opt, WorldContext.worlds().map(func(w: Dictionary) -> Array: return [str(w["name"]), str(w["id"])]), _wid)
+	var camps: Array = [[tr("No campaign"), ""]]
 	for c: Dictionary in Wiki.campaigns_of(_wid):
-		views.append([tr("Players of “%s”") % str(c["name"]), str(c["id"])])
-	UI.option_set_items(_view_opt, views, _cid)
+		camps.append([str(c["name"]), str(c["id"])])
+	UI.option_set_items(_camp_opt, camps, _cid)
+	_camp_opt.disabled = camps.size() <= 1
+	var views: Array = [[tr("GM view (everything)"), ""]]
+	if not _cid.is_empty():
+		views.append([tr("What the players know"), _cid])
+	UI.option_set_items(_view_opt, views, _players)
 	_view_opt.disabled = views.size() <= 1
 	_phones.visible = not _cid.is_empty()
 	_phones.set_pressed_no_signal(Wiki.phones_on(_cid))
 	var n := Wiki.pages(_wid).size() if not _wid.is_empty() else 0
 	var w := Wiki.get_world(_wid)
-	_subtitle.text = "%s · %s" % [str(w.get("name", "")), tr("%d pages") % n if n != 1 else tr("1 page")] if not w.is_empty() else ""
+	_subtitle.text = "%s · %s" % [str(w.get("name", "")), tr("%d entries") % n if n != 1 else tr("1 entry")] if not w.is_empty() else ""
 
 # ================================================================ refresh
+
+## The number of entries below the list, the number of filters on the narrow bar.
+func _fill_side() -> void:
+	_side.status.text = _list.count_text()
+	WikiList.set_badge(_side_badge, _list.filter_count())
+
 
 func _queue_refresh() -> void:
 	if _queued or not is_inside_tree():
@@ -264,26 +408,41 @@ func _queue_refresh() -> void:
 
 
 func _refresh_all(soft: bool = false) -> void:
+	SlowLog.mark("wiki: refresh")
 	var has_world := not _wid.is_empty() and not Wiki.get_world(_wid).is_empty()
 	if not has_world and not Wiki.worlds().is_empty():
 		_choose_world("")
 		has_world = not _wid.is_empty()
 	_empty.visible = not has_world
 	_fill_header()
-	_fill_tree()
+	_fill_banner()
+	_list.show_world(_wid, _cid, _players, _page_id)
 	if not _page_id.is_empty() and not Notes.has_note(_page_id):
 		_page_id = ""
 		_editing = false
 	if soft and _editing:
 		_fill_crumb()
-		return                                   # the editor keeps the page while the user writes
+		return                                   # the page keeps its editors while the GM writes
 	_show_current()
 
 
-## Page view or the graph of the world (wiki stage 5).
+func set_gallery(on: bool) -> void:
+	if on and _editing:
+		_page.flush()
+		_editing = false
+	_gallery_on = on
+	_gallery_src = ""
+	if on:
+		_graph_on = false
+	_show_current()
+
+
 func set_graph(on: bool) -> void:
 	if on and _editing:
-		_editor.flush()
+		_page.flush()
+		_editing = false
+	if on:
+		_gallery_on = false
 	_graph_on = on
 	_prefs["graph"] = on
 	_write_prefs()
@@ -292,36 +451,44 @@ func set_graph(on: bool) -> void:
 
 func _show_current() -> void:
 	var has_world := not _wid.is_empty()
+	if _gallery_on and not _gallery_src.is_empty() and not _list.has_folder(_gallery_src):
+		_gallery_on = false                      # the folder whose gallery was shown is gone
+		_gallery_src = ""
 	var page := Notes.get_note(_page_id) if not _page_id.is_empty() else {}
-	_editing = _editing and not page.is_empty()
+	_editing = _editing and not page.is_empty() and _players.is_empty()
 	if _graph_on:
 		_editing = false
-	_home.visible = has_world and page.is_empty()
-	_reader.visible = has_world and not page.is_empty() and not _editing
-	_scroll.visible = has_world and not _editing and not _graph_on
-	_edit_scroll.visible = has_world and _editing
+	if _gallery_on:
+		_editing = false
+	_home.visible = has_world and page.is_empty() and not _graph_on and not _gallery_on
+	_page.visible = has_world and not page.is_empty() and not _graph_on and not _gallery_on
+	_gallery.visible = has_world and _gallery_on and not _graph_on
+	_scroll.visible = has_world and not _graph_on
 	_graph.visible = has_world and _graph_on
 	_graph_btn.set_pressed_no_signal(_graph_on)
+	_gallery_btn.set_pressed_no_signal(_gallery_on)
+	if _gallery.visible:
+		_fill_gallery()
 	if _graph.visible:
-		_graph.show_world(_wid, _cid, _page_id)
-		_home.visible = false
-		_reader.visible = false
+		_graph.show_world(_wid, _players, _page_id)
 	if _home.visible:
-		_home.show_world(_wid, _cid)
-	elif _reader.visible:
+		_home.show_world(_wid, _players)
+	elif _page.visible:
 		var v := _scroll.scroll_vertical
-		var same := str(_reader.note.get("id", "")) == _page_id
-		_reader.show_page(page, _cid)
+		var same := str(_page.note.get("id", "")) == _page_id and _page.editing == _editing
+		_page.show_page(page, _players, _cid, _editing)
 		if same:
 			(func() -> void: _scroll.scroll_vertical = v).call_deferred()
-	_edit_btn.visible = not page.is_empty() and not _graph_on
-	_more_btn.visible = not page.is_empty() and not _graph_on
+	_edit_btn.visible = not page.is_empty() and not _graph_on and not _gallery_on and _players.is_empty()
 	_edit_btn.text = tr("Done") if _editing else tr("Edit")
 	_edit_btn.icon = UI.icon("check" if _editing else "pencil", 16)
 	_back.disabled = _hist_i <= 0
 	_fwd.disabled = _hist_i >= _hist.size() - 1
 	_fill_crumb()
-	_select_in_tree()
+	if _gallery.visible and not _gallery_src.is_empty():
+		_list.mark_folder(_gallery_src, false)
+	else:
+		_list.set_current(_page_id)
 
 
 func _fill_crumb() -> void:
@@ -330,9 +497,8 @@ func _fill_crumb() -> void:
 	if w.is_empty():
 		return
 	var chain: Array = []
-	var page := Notes.get_note(_page_id) if not _page_id.is_empty() else {}
+	var cur := Notes.get_note(_page_id) if not _page_id.is_empty() else {}
 	var guard := 0
-	var cur := page
 	while not cur.is_empty() and guard < 8:
 		chain.push_front(cur)
 		var pt := Wiki.parent_title(cur)
@@ -349,143 +515,37 @@ func _fill_crumb() -> void:
 		b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		_crumb.add_child(b)
 
-# ================================================================ tree
-
-func _fill_tree() -> void:
-	_quiet = true
-	_fill_tree_rows()
-	_quiet = false
-
-
-func _fill_tree_rows() -> void:
-	_tree.clear()
-	var root := _tree.create_item()
-	if _wid.is_empty():
-		return
-	var q := _search.text.strip_edges().to_lower()
-	var home := _tree.create_item(root)
-	home.set_text(0, tr("Start page"))
-	home.set_icon(0, UI.icon("house", 15, AppTheme.MUTED))
-	home.set_metadata(0, "")
-	var pages := Wiki.pages(_wid)
-	for k: Array in Wiki.kinds(_wid):
-		var key := str(k[0])
-		var mine := pages.filter(func(p: Dictionary) -> bool:
-			return Wiki.kind_of(p) == key and (q.is_empty() or str(p["title"]).to_lower().contains(q) or WikiText.body_of(p).to_lower().contains(q)))
-		if not q.is_empty() and mine.is_empty():
-			continue
-		var g := _tree.create_item(root)
-		g.set_text(0, "%s  (%d)" % [Wiki.kind_label(_wid, key), mine.size()])
-		g.set_icon(0, UI.icon(str(k[2]), 15, AppTheme.ACCENT))
-		g.set_metadata(0, "kind:" + key)
-		g.set_selectable(0, false)
-		g.set_custom_color(0, AppTheme.MUTED)
-		g.add_button(0, UI.icon("plus", 14, AppTheme.MUTED), 1, false, tr("New page of this kind"))
-		# places inside the place they lie in (only within the kind; while searching: flat)
-		var by_title := {}
-		for p: Dictionary in mine:
-			by_title[str(p["title"]).strip_edges().to_lower()] = p
-		var items := {}
-		var placed := {}
-		var add := func(self_ref: Callable, p: Dictionary, depth: int) -> TreeItem:
-			var id := str(p["id"])
-			if items.has(id):
-				return items[id]
-			var parent_item: TreeItem = g
-			var pt := Wiki.parent_title(p).strip_edges().to_lower() if q.is_empty() else ""
-			if not pt.is_empty() and by_title.has(pt) and str(by_title[pt]["id"]) != id and depth < 8 and not placed.has(id):
-				placed[id] = true
-				parent_item = self_ref.call(self_ref, by_title[pt], depth + 1)
-			var it := _tree.create_item(parent_item)
-			_page_item(it, p)
-			items[id] = it
-			return it
-		for p: Dictionary in mine:
-			add.call(add, p, 0)
-		g.collapsed = _folded.has(key) and q.is_empty()
-
-
-func _page_item(it: TreeItem, p: Dictionary) -> void:
-	var id := str(p["id"])
-	it.set_text(0, str(p["title"]))
-	it.set_metadata(0, id)
-	var bd := Wiki.badge(p)
-	it.set_tooltip_text(0, str(bd[0]))
-	if _cid.is_empty():
-		return
-	var state := Wiki.known(_cid, id)
-	if state == "unknown":
-		it.set_custom_color(0, AppTheme.FAINT)
-		it.set_icon(0, UI.icon("eye-off", 13, AppTheme.FAINT))
-		it.set_tooltip_text(0, "%s · %s" % [bd[0], I18n.t("Unknown##wiki")])
-	else:
-		it.set_icon(0, UI.icon(WikiPagePanel.STATE_ICONS[state], 13, WikiPagePanel.STATE_COLORS[state]))
-		it.set_tooltip_text(0, "%s · %s" % [bd[0], I18n.t(WikiPagePanel.STATE_LABELS[state])])
-		if state == "rumour":
-			it.set_custom_color(0, WikiPagePanel.STATE_COLORS["rumour"])
-
-
-func _select_in_tree() -> void:
-	var it := _find_item(_tree.get_root(), _page_id)
-	if it == null:
-		_tree.deselect_all()
-		return
-	_quiet = true
-	var up := it.get_parent()
-	while up != null:
-		up.collapsed = false
-		up = up.get_parent()
-	if not it.is_selected(0):
-		it.select(0)
-	_tree.scroll_to_item(it)
-	_quiet = false
-
-
-func _find_item(it: TreeItem, id: String) -> TreeItem:
-	if it == null:
-		return null
-	if it != _tree.get_root() and str(it.get_metadata(0)) == id:
-		return it
-	var c := it.get_first_child()
-	while c != null:
-		var f := _find_item(c, id)
-		if f != null:
-			return f
-		c = c.get_next()
-	return null
-
-
-func _on_tree_selected() -> void:
-	var it := _tree.get_selected()
-	if it == null or _quiet:
-		return
-	var meta := str(it.get_metadata(0))
-	if meta.begins_with("kind:"):
-		return
-	if meta != _page_id:
-		_open_page(meta)
-
 # ================================================================ pages
 
-## Open a page ("" = the start page of the world), remembered for back / forward.
-func _open_page(id: String) -> void:
-	if id == _page_id and not _hist.is_empty():
-		_show_current()
-		return
-	_editor.flush()
-	var page := Notes.get_note(id) if not id.is_empty() else {}
-	if not page.is_empty() and Wiki.world_id_of(page) != _wid:
-		_choose_world(Wiki.world_id_of(page))
-		_fill_header()
-		_fill_tree()
+func _push_hist(id: String) -> void:
 	_hist = _hist.slice(0, _hist_i + 1)
 	if _hist.is_empty() or str(_hist.back()) != id:
 		_hist.append(id)
 	_hist_i = _hist.size() - 1
+
+
+func _open_page(id: String) -> void:
+	SlowLog.mark("wiki: open an entry")
+	_gallery_on = false
+	_gallery_src = ""
+	if id == _page_id and not _hist.is_empty():
+		_show_current()
+		return
+	_page.flush()
+	var page := Notes.get_note(id) if not id.is_empty() else {}
+	if not page.is_empty() and not Wiki.is_page(page):
+		App.toast(tr("“%s” is not an entry of the wiki.") % str(page.get("title", "")), "warning")
+		return
+	if not page.is_empty() and Wiki.world_id_of(page) != _wid:
+		_choose_world(Wiki.world_id_of(page))
+		_fill_header()
+	_push_hist(id)
 	_page_id = id
-	if _editing and not page.is_empty():
-		_editor.edit(page)
+	if _graph_on:
+		_graph_on = false
 	_scroll.scroll_vertical = 0
+	if not _list.shows(_wid, _cid, _players):
+		_list.show_world(_wid, _cid, _players, _page_id)   # another world: its rows (the same: _show_current marks the row)
 	_show_current()
 
 
@@ -493,13 +553,11 @@ func _go(step: int) -> void:
 	var i := clampi(_hist_i + step, 0, _hist.size() - 1)
 	if i == _hist_i:
 		return
-	_editor.flush()
+	_page.flush()
 	_hist_i = i
 	_page_id = str(_hist[i])
 	if not _page_id.is_empty() and not Notes.has_note(_page_id):
 		_page_id = ""
-	if _editing and not _page_id.is_empty():
-		_editor.edit(Notes.get_note(_page_id))
 	_show_current()
 
 
@@ -507,17 +565,13 @@ func _toggle_edit() -> void:
 	if _page_id.is_empty():
 		return
 	if _editing:
-		_editor.flush()
+		_page.flush()
 		_editing = false
-		_fill_tree()
 	else:
-		if not _cid.is_empty():
-			_cid = ""                              # edit as the GM: everything shows
-			_fill_header()
-			_fill_tree()
+		_players = ""
 		_editing = true
 		_graph_on = false
-		_editor.edit(Notes.get_note(_page_id))
+		_fill_header()
 	_show_current()
 
 
@@ -525,21 +579,57 @@ func _new_menu() -> void:
 	if _wid.is_empty():
 		return
 	var items: Array = []
-	for k: Array in Wiki.kinds(_wid):
-		var key := str(k[0])
-		items.append([Wiki.kind_label(_wid, key), str(k[2]), func() -> void: _new_page(key)])
+	for cat: Dictionary in WikiTpl.categories(_wid):
+		var keys: Array = (cat["templates"] as Array).filter(func(k: String) -> bool: return WikiTpl.is_on(_wid, k))
+		if keys.is_empty():
+			continue
+		if not items.is_empty():
+			items.append(null)
+		for k: String in keys:
+			var t := WikiTpl.get_tpl(_wid, k)
+			items.append([tr(str(t["label"])), str(t.get("icon", "file-text")), func() -> void: _new_page(k)])
 	UI.context_menu(self, items)
 
 
-func _new_page(kind_key: String) -> void:
-	UI.prompt(self, tr("New %s") % Wiki.kind_label(_wid, kind_key), tr("Name"), "", func(title: String) -> void:
-		var n := Wiki.new_page(_wid, kind_key, title)
+## "New …": name and "applies to", then the entry opens to be edited. rel: made inside that folder of the template's
+## category ("New entry here …" of a folder in the list).
+func _new_page(key: String, rel: String = "") -> void:
+	var t := WikiTpl.get_tpl(_wid, key)
+	var scope_opt := UI.option([[tr("The whole world"), ""]], "")
+	scope_opt.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	if not _cid.is_empty():
+		UI.option_set_items(scope_opt, [[tr("The whole world"), ""], [tr("Only the campaign “%s”") % str(Campaigns.get_campaign(_cid).get("name", "")), _cid]],
+			_cid if WikiScope.default_scope(_wid, key, _cid) == "campaign" else "")
+	var name_edit := UI.line_edit(tr("Name"))
+	name_edit.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	var box := UI.vbox([UI.label(tr("Name")), name_edit, UI.label(tr("Applies to")), scope_opt], 6)
+	var make := func() -> void:
+		var n := make_entry(key, name_edit.text, str(UI.option_value(scope_opt)), rel)
 		if n.is_empty():
 			return
-		_editing = false
-		_fill_tree()
 		_open_page(str(n["id"]))
-		_toggle_edit())
+		if not _editing:
+			_toggle_edit()
+	name_edit.text_submitted.connect(func(_x: String) -> void:
+		var d := name_edit.get_parent().get_parent()
+		while d != null and not (d is AcceptDialog):
+			d = d.get_parent()
+		if d != null:
+			(d as AcceptDialog).hide()
+		make.call())
+	UI.dialog(self, tr("New %s") % tr(str(t.get("label", key))), box, make, tr("Create"), 380)
+	name_edit.grab_focus.call_deferred()
+
+
+## A new entry of template key in the world (scope_cid "") or a campaign, inside the folder rel of its category ("" =
+## the top). -> the entry ({} = not made).
+func make_entry(key: String, title: String, scope_cid: String = "", rel: String = "") -> Dictionary:
+	var n := Wiki.new_entry(_wid, key, title, scope_cid)
+	if n.is_empty() or rel.strip_edges().is_empty():
+		return n
+	if WikiFolders.move_pages(_wid, [str(n["id"])], rel, WikiTpl.category_of(_wid, key)) > 0:
+		n = Notes.get_note(str(n["id"]))
+	return n
 
 
 func _page_menu() -> void:
@@ -547,23 +637,45 @@ func _page_menu() -> void:
 	if page.is_empty():
 		return
 	var id := _page_id
-	UI.context_menu(self, [
-		[tr("Open in the notes"), "notebook-pen", func() -> void:
-			_editor.flush()
-			App.navigate("notes", {"note_id": id})],
-		[tr("Delete page …"), "trash-2", func() -> void: _delete(page)],
-	])
+	var items: Array = [
+		[tr("Duplicate"), "copy", func() -> void:
+			_page.flush()
+			var copy := Wiki.duplicate_entry(id)
+			if not copy.is_empty():
+				_open_page(str(copy["id"]))],
+		[tr("Export as Markdown …"), "upload", func() -> void:
+			_page.flush()
+			WikiTools.export_markdown(self, [id])],
+		[tr("Clean up formatting …"), "wand-sparkles", func() -> void:
+			_page.flush()
+			WikiTools.clean_formatting(self, [id])],
+		[tr("Print …"), "file-text", func() -> void:
+			_page.flush()
+			_print([id], str(page["title"]))],
+		[tr("Open in Obsidian"), "external-link", func() -> void: WikiTools.open_in_obsidian(id)],
+		[tr("Show in Finder"), "folder-open", func() -> void: OS.shell_show_in_file_manager(str(page.get("path", "")))],
+	]
+	if WikiTools.has_conflict(id):
+		items.append([tr("Resolve sync conflict …"), "triangle-alert", func() -> void: WikiTools.resolve_conflict(self, id)])
+	items.append(null)
+	items.append([tr("Delete …"), "trash-2", func() -> void: _delete(page)])
+	UI.context_menu(self, items)
+
+
+## Print view in the browser: the GM version, or what the players of the current campaign know.
+func _print(ids: Array, title: String) -> void:
+	WikiTools.print_entries(self, ids, title, _players, _cid)
 
 
 func _delete(page: Dictionary) -> void:
 	if not WikiText.marker(page).is_empty():
-		UI.alert(self, tr("Delete page"), tr("This place lies on a world map. Delete it on the map; its page goes with it."))
+		UI.alert(self, tr("Delete entry"), tr("This place lies on a world map. Delete it on the map; its page goes with it."))
 		return
 	var npc_id := str(Wiki.field(page, "dmc_npc"))
 	var npc := NpcStore.get_npc(npc_id) if not npc_id.is_empty() else {}
 	var text := tr("Delete the NPC “%s” with its page? Linked notes stay.") % page["title"] if not npc.is_empty() \
-		else tr("Delete the page “%s”? It goes to the trash; links to it stay as text.") % page["title"]
-	UI.confirm(self, tr("Delete page"), text, func() -> void:
+		else tr("Delete the entry “%s”? It goes to the trash; links to it stay as text.") % page["title"]
+	UI.confirm(self, tr("Delete entry"), text, func() -> void:
 		_editing = false
 		if not npc.is_empty():
 			NpcStore.delete(npc_id)
@@ -574,55 +686,168 @@ func _delete(page: Dictionary) -> void:
 		_hist_i = 0
 		_refresh_all(), tr("Delete"))
 
-# ================================================================ header menu: templates
+# ================================================================ header menu
 
 func _header_menu() -> void:
-	UI.context_menu(self, [
-		[tr("Templates of new pages …"), "file-text", _edit_templates],
+	var listed := func() -> Array:
+		return _list.visible_pages().map(func(p: Dictionary) -> String: return str(p["id"]))
+	var items: Array = [
+		[tr("Templates & categories …"), "settings", func() -> void: _edit_template("")],
+		[tr("Sync targets …"), "cloud", func() -> void:
+			_page.flush()
+			SyncPanel.open(self)],
+		null,
+		[tr("Print the listed entries …"), "file-text", func() -> void:
+			_page.flush()
+			var ids: Array = _list.shown_pages().map(func(p: Dictionary) -> String: return str(p["id"]))
+			_print(ids, str(Wiki.get_world(_wid).get("name", "")))],
+		[tr("Export the listed entries as Markdown …"), "upload", func() -> void:
+			_page.flush()
+			WikiTools.export_markdown(self, listed.call())],
+		[tr("Clean up formatting of the listed entries …"), "wand-sparkles", func() -> void:
+			_page.flush()
+			WikiTools.clean_formatting(self, listed.call())],
+		[tr("Clean up unused pictures …"), "image", func() -> void: WikiTools.clean_up_pictures(self, _cid)],
+		[tr("Show the world's folder in Finder"), "folder-open", func() -> void:
+			OS.shell_show_in_file_manager(Notes.folder_path("", str(Wiki.get_world(_wid).get("folder", ""))))],
+		[tr("Re-read from disk"), "refresh-cw", func() -> void:
+			_page.flush()
+			WikiTools.reread()],
+		null,
+		[tr("Players …"), "users", func() -> void: App.navigate("dashboard", {"tab": "players"})],
+		[tr("Monsters in the compendium …"), "skull", func() -> void: App.navigate("compendium", {"type": "monster"})],
+		null,
+		[tr("What the merge changed …"), "history", func() -> void: show_report(true)],
 		[tr("World page"), "globe", func() -> void: App.navigate("world", {"world_id": _wid})],
-	])
+	]
+	if not _players.is_empty():
+		# the export copies the note files as they are (GM parts, secrets): not from the players' view
+		items = items.filter(func(i: Variant) -> bool: return i == null or str((i as Array)[0]) != tr("Export the listed entries as Markdown …"))
+	UI.context_menu(self, items)
 
 
-## Dialog: the headings a new page of each kind starts with, for this world.
-func _edit_templates() -> void:
-	if _wid.is_empty():
+## The template editor (stage E4); key "" = the overview of all templates and categories.
+func _edit_template(key: String) -> void:
+	_page.flush()
+	WikiTplEditor.open(self, _wid, key)
+
+# ================================================================ the merge: report, paused
+
+func _fill_banner() -> void:
+	UI.clear(_banner)
+	if not WikiMerge.paused():
 		return
-	var kinds: Array = Wiki.kinds(_wid).filter(func(k: Array) -> bool: return str(k[0]) != "npc")
-	var texts := {}
-	for k: Array in kinds:
-		texts[str(k[0])] = Wiki.template(_wid, str(k[0]))
-	var cur: Array = [str(kinds[0][0])]
-	var edit := UI.text_edit(str(texts[cur[0]]), "", 240)
-	edit.custom_minimum_size = UI.sv(460, 260)
-	edit.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	var opt := UI.option(kinds.map(func(k: Array) -> Array: return [Wiki.kind_label(_wid, str(k[0])), str(k[0])]), cur[0], func(v: Variant) -> void:
-		texts[cur[0]] = edit.text
-		cur[0] = str(v)
-		edit.text = str(texts[cur[0]]))
-	opt.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	var reset := UI.button(tr("Built-in template"), "rotate-ccw", func() -> void: edit.text = Wiki.default_template(str(cur[0])), "Flat",
-		tr("Back to the headings the app suggests"))
-	var hint := UI.muted(tr("A new page of this kind starts with this text (Markdown). NPC pages have their own parts."), true)
-	hint.custom_minimum_size.x = UI.s(460)       # a wrapping label: else the dialog grows to one word per line
-	var box := UI.vbox([UI.hbox([UI.label(tr("Kind")), opt, UI.spacer(), reset], 8), edit, hint], 8)
-	UI.dialog(self, tr("Templates of new pages"), box, func() -> void:
-		texts[cur[0]] = edit.text
-		for key: String in texts:
-			var t := str(texts[key])
-			Wiki.set_template(_wid, key, null if t.strip_edges() == Wiki.default_template(key).strip_edges() else t), tr("Save"), 520)
+	var text := UI.label(tr("Wiki, notes and characters are not merged: the merge was undone and waits."))
+	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var go := UI.button(tr("Merge now"), "play", func() -> void:
+		UI.confirm(self, tr("Merge now"), tr("Merge wiki, notes and characters again? A backup is made first."), func() -> void:
+			WikiMerge.resume()
+			_report_shown = false
+			_refresh_all()
+			show_report(false), tr("Merge")))
+	var p := UI.panel(UI.margin(UI.hbox([UI.icon_rect("pause", 16, AppTheme.WARNING), text, go], 8), 8), "Card")
+	_banner.add_child(p)
+	_banner.add_child(UI.spacer(4))
+
+
+func _maybe_report() -> void:
+	if _report_shown or not is_visible_in_tree():
+		return
+	var r := WikiMerge.report()
+	if r.is_empty() or bool(r.get("seen", false)):
+		return
+	_report_shown = true
+	show_report(false)
+
+
+## The report of the last merge: what changed, with "Undo the merge".
+func show_report(always: bool) -> void:
+	var r := WikiMerge.report()
+	if r.is_empty():
+		if always:
+			UI.alert(self, tr("Merge of wiki and notes"), tr("There is no report of a merge."))
+		return
+	# a report of a later update alone (population as a number, WikiMigrate step 10) has no merge to undo
+	var after := bool(r.get("after_merge", false)) and str(r.get("backup", "")).is_empty()
+	var box := UI.vbox([], 6)
+	var intro := UI.paragraph(tr("This update of the app changed the wiki. A backup of everything before lies in the workspace's backups folder.") if after
+		else tr("Wiki, notes and “Players & characters” are one wiki now. This is what the app changed. A backup of everything before lies in the workspace's backups folder."))
+	intro.custom_minimum_size.x = UI.s(520)
+	box.add_child(intro)
+	var groups := {}
+	var order: Array = []
+	for e: Dictionary in r.get("entries", []):
+		var k := str(e.get("kind", ""))
+		if not groups.has(k):
+			groups[k] = []
+			order.append(k)
+		(groups[k] as Array).append(e)
+	if groups.has("population") or after:
+		var pop := UI.paragraph(tr("Population is a number field now: written numbers became numbers, anything else written there stays as a note next to it."))
+		pop.custom_minimum_size.x = UI.s(520)
+		box.add_child(pop)
+	var labels := {"template": "Templates", "place": "Places##category", "pc": "Player characters", "party": "Parties", "note": "Notes##category",
+		"duplicate": "Same titles", "link": "Links##merge", "missing": "Links without a target", "relation": "Relations##tab", "event": "Events", "voice": "Voices",
+		"population": "Population"}
+	var list := UI.vbox([], 8)
+	for k: String in order:
+		var rows := UI.vbox([], 2)
+		for e: Dictionary in (groups[k] as Array).slice(0, 40):
+			var ids: Array = e.get("ids", [])
+			var line := UI.label("• " + str(e.get("text", "")))
+			line.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+			line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			var row := UI.hbox([line], 6)
+			if not ids.is_empty() and Notes.has_note(str(ids[0])):
+				var first := str(ids[0])
+				row.add_child(UI.button(tr("Open"), "", func() -> void: _open_page(first), "Flat"))
+			rows.add_child(row)
+		if (groups[k] as Array).size() > 40:
+			rows.add_child(UI.muted(tr("… and %d more") % ((groups[k] as Array).size() - 40)))
+		list.add_child(UI.vbox([UI.label("%s (%d)" % [tr(str(labels.get(k, k.capitalize()))), (groups[k] as Array).size()], "Bold"), rows], 3))
+	if order.is_empty():
+		list.add_child(UI.muted(tr("Nothing needed changing.")))
+	var sc := UI.scroll(list)
+	sc.custom_minimum_size = UI.sv(540, 320)
+	box.add_child(sc)
+	if after:
+		var only := UI.muted(tr("This update changed numbers only; the backup lies in the backups folder."), true)
+		only.name = "NumbersOnly"
+		box.add_child(only)
+		var d2 := UI.dialog(self, tr("What the update changed"), box, Callable(), tr("OK"), 580)
+		d2.visibility_changed.connect(func() -> void:
+			if not d2.visible:
+				WikiMerge.mark_seen())
+		return
+	var undo := UI.button(tr("Undo the merge …"), "rotate-ccw", func() -> void:
+		UI.confirm(self, tr("Undo the merge"), tr("Put back wiki, notes and characters as they were before the merge? Changes made since then are lost (they go to the trash)."), func() -> void:
+			if WikiMerge.undo():
+				App.toast(tr("The merge was undone."), "success")
+			else:
+				App.toast(tr("There is no backup to put back."), "warning")
+			_page_id = ""
+			_hist = [""]
+			_hist_i = 0
+			_refresh_all(), tr("Undo")), "Flat")
+	box.add_child(UI.hbox([UI.spacer(), undo], 6))
+	var dlg := UI.dialog(self, tr("Merge of wiki and notes"), box, Callable(), tr("OK"), 580)
+	dlg.visibility_changed.connect(func() -> void:
+		if not dlg.visible:
+			WikiMerge.mark_seen())
 
 # ================================================================ prefs
 
 func _load_prefs() -> void:
 	var all: Variant = App.get_setting(SETTINGS_KEY, {})
 	_prefs = (all[App.workspace] as Dictionary).duplicate(true) if all is Dictionary and (all as Dictionary).get(App.workspace) is Dictionary else {}
-	_folded.clear()
-	for k: Variant in _prefs.get("folded", []):
-		_folded[str(k)] = true
 
 
 func _write_prefs() -> void:
-	_prefs["folded"] = _folded.keys()
+	if _list != null:
+		_prefs["folded"] = _list.folded.keys()
+		_prefs["list"] = _list.prefs.duplicate()
 	var all: Variant = App.get_setting(SETTINGS_KEY, {})
 	var store: Dictionary = (all as Dictionary).duplicate() if all is Dictionary else {}
 	store[App.workspace] = _prefs.duplicate(true)

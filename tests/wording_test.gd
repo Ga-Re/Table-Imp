@@ -23,7 +23,7 @@ func run() -> void:
 			check(not v.contains(w), "“%s” in: %s" % [w, v])
 		var m := bracket.search(v.replace("http(s)", "http"))
 		check(m == null, "count form “%s” in: %s" % [m.get_string() if m != null else "", v])
-		if v.begins_with("Willkommen") and not v.contains("Table Imp") and not greetings.has(v):
+		if v.begins_with("Willkommen,") and not v.contains("Table Imp") and not greetings.has(v):
 			greetings.append(v)
 	check(greetings.size() == 1, "one greeting, found: %s" % " | ".join(greetings))
 	check(str(cat.get("Welcome back, Dungeon Master.", "")) == "Willkommen, Spielleitung!", "dashboard greets “Willkommen, Spielleitung!” (%s)" % cat.get("Welcome back, Dungeon Master.", ""))

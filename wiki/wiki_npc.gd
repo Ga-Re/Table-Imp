@@ -17,7 +17,7 @@ extends RefCounted
 ## [NPC key, English heading]; ALIASES: other headings that mean the same section.
 const SECTIONS := [["appearance", "Appearance##npc"], ["personality", "Personality"], ["voice", "Voice##npc"], ["quirk", "Quirk"],
 	["motivation", "Motivation"], ["notes", "Notes"]]
-const ALIASES := {"Voice & mannerism": "voice", "Voice": "voice", "Appearance": "appearance"}
+const ALIASES := {"Voice & mannerism": "voice", "Voice": "voice", "Appearance": "appearance", "Goals": "motivation"}
 const FIELDS := {"species": "species", "gender": "gender", "age": "age", "occupation": "occupation", "attitude": "attitude", "status": "life"}
 const SECRET := "Secret"
 
@@ -36,6 +36,8 @@ static func read(n: Dictionary) -> Dictionary:
 	var texts := texts_of(Wiki.with_gm_text(body, "", SECRET))
 	for s: Array in SECTIONS:
 		out[str(s[0])] = str(texts.get(str(s[0]), ""))
+	if not str(Wiki.field(n, "voice")).strip_edges().is_empty():       # wiki merge: a one-line voice is a field of the page
+		out["voice"] = str(Wiki.field(n, "voice")).strip_edges()
 	out["tags"] = (n.get("tags", []) as Array).duplicate() if n.get("tags") is Array else []
 	return out
 
@@ -49,12 +51,18 @@ static func write(n: Dictionary, doc: Dictionary) -> void:
 	for k: String in FIELDS:
 		var v := str(doc.get(k, ""))
 		Wiki.set_field(n, FIELDS[k], v, false)
-	_set_first(n, "lives_in", str(doc.get("location", "")), "place")
+	_set_first(n, "lives_in", str(doc.get("location", "")), "location")
 	_set_first(n, "member_of", str(doc.get("faction", "")), "faction")
 	var body := Wiki.with_gm_text(str(n.get("body", "")), "", SECRET)
 	var texts := {}
 	for s: Array in SECTIONS:
 		texts[str(s[0])] = str(doc.get(str(s[0]), ""))
+	var voice := str(texts.get("voice", "")).strip_edges()
+	if not voice.contains("\n"):              # one line: the field "voice"; more: its own section
+		Wiki.set_field(n, "voice", voice, false)
+		texts["voice"] = ""
+	else:
+		Wiki.set_field(n, "voice", "", false)
 	body = with_texts(body, texts)
 	n["body"] = Wiki.with_gm_text(body, str(doc.get("secret", "")), SECRET)
 	n["tags"] = (doc.get("tags", []) as Array).duplicate() if doc.get("tags") is Array else []

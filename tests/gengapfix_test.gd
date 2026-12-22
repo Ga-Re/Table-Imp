@@ -7,7 +7,7 @@ extends Node
 ##  D4  compendium consumables are valued at half the rarity value like SRD 5.2.1
 ##  D5  "Add to scene" of an NPC result creates an NPC entity + a linked scene note (not convertible)
 ##  D6  the "generated" tag is created in the active language
-##  D8  the NPC list scrolls to the opened NPC
+##  D8  (wiki merge) an old link to one NPC of many opens its wiki page
 ##  D9  an NPC's own note converts back with gender, age, occupation and stat block, no stray blank lines
 ##  D10 one note belongs to one NPC (both sides of the link stay in sync)
 ##  D11 a sync-conflict copy "<id> 2.json" does not bring a deleted NPC back
@@ -405,30 +405,17 @@ func _d6_generated_tag() -> void:
 
 # ---------------------------------------------------------------- D8
 
+## (The people view's NPC list is gone with the wiki merge: an NPC is its wiki page, the wiki list shows it.) An old link to
+## one NPC of many opens exactly its page.
 func _d8_scroll_to_npc() -> void:
 	for i in 40:
 		NpcStore.create("Scrolltest %02d" % i, {})
 	var last: Array = NpcStore.filter(NpcStore.list(), {"text": "scrolltest 39"})
-	get_tree().root.theme = AppTheme.build()
-	var host := Control.new()
-	host.size = Vector2(1100, 680)
-	get_tree().root.add_child(host)
-	var view: Control = (load("res://people/people_view.gd") as GDScript).new()
-	host.add_child(view)
-	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	await get_tree().process_frame
-	view.call("open", {"npc_id": str(last[0]["id"])})
-	for _i in 6:
-		await get_tree().process_frame
-	var tree: Tree = view.get("_npc_tree")
-	var sel := tree.get_selected()
-	check(sel != null and str(sel.get_metadata(0)) == str(last[0]["id"]), "opened NPC selected")
-	check(tree.get_scroll().y > 0.0, "list scrolled (offset %.0f, list height %.0f, %d rows)" % [tree.get_scroll().y, tree.size.y, tree.get_root().get_child_count()])
-	if sel != null:
-		# get_item_area_rect() is relative to the visible area (scroll offset already applied)
-		var rect := tree.get_item_area_rect(sel)
-		check(rect.position.y >= 0.0 and rect.end.y <= tree.size.y + 1.0, "selected row visible (row y %.0f–%.0f in a list of %.0f, scroll %.0f)" % [rect.position.y, rect.end.y, tree.size.y, tree.get_scroll().y])
-	host.queue_free()
+	var nid := str(last[0]["id"])
+	var r := Views.resolve("people", {"npc_id": nid})
+	var pid := str((r["args"] as Dictionary).get("page_id", ""))
+	check(str(r["view"]) == "wiki" and not pid.is_empty() and pid == TypeLinks.page_of_npc(nid), "old NPC link -> its wiki page: %s" % [r])
+	check(str(Notes.get_note(pid).get("title", "")) == "Scrolltest 39", "... the page of that NPC")
 	await get_tree().process_frame
 	for d in NpcStore.filter(NpcStore.list(), {"text": "scrolltest"}):
 		NpcStore.delete(str(d["id"]))

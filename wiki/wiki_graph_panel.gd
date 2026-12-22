@@ -102,8 +102,8 @@ func _save() -> void:
 
 
 ## Show the world `w` as the players of `c` know it ("" = the GM), around page `around` (radius from the filter; the small
-## graph: radius `small_radius`).
-func show_world(w: String, c: String, around: String = "", small_radius: int = 1) -> void:
+## graph: radius `small_radius`). data: WikiGraphData.build() the owner made already (the small graph; {} = build it).
+func show_world(w: String, c: String, around: String = "", small_radius: int = 1, data: Dictionary = {}) -> void:
 	var changed := w != wid
 	wid = w
 	cid = c
@@ -112,6 +112,10 @@ func show_world(w: String, c: String, around: String = "", small_radius: int = 1
 	if changed and not _small:
 		graph._fitted = false
 	_fill_menus()
+	if _small and not data.is_empty():
+		graph.selected = center
+		graph.set_data(data, {})
+		return
 	refresh(small_radius)
 
 

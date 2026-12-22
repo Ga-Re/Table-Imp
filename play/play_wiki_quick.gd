@@ -1,7 +1,8 @@
 class_name PlayWikiQuick
 extends PopupPanel
-## ⌘K in Play (wiki stage 4): quick search over the wiki pages of the running world and the compendium entries of the
-## enabled sources of the campaign's rule system. Enter / click opens the result as a floating card (WikiCard).
+## ⌘K in Play (wiki stage 4): quick search over the wiki pages of the running world, its smart folders (WikiQuick.folder_rows)
+## and the compendium entries of the enabled sources of the campaign's rule system. Enter / click opens the result as a
+## floating card (WikiCard; a smart folder as its folder card).
 
 const LIMIT_PAGES := 30
 const LIMIT_CMP := 12
@@ -45,6 +46,10 @@ func _fill() -> void:
 	var w := Wiki.world_of(_cid) if not _cid.is_empty() else {}
 	var wid := str(w.get("id", ""))
 	if not wid.is_empty():
+		if not q.is_empty():
+			for r: Dictionary in WikiQuick.folder_rows(wid, _cid, Array(q.split(" ", false))):
+				var fi := _list.add_item("%s  ·  %s" % [r["title"], r["sub"]], UI.icon(str(r["icon"]), 16, AppTheme.ACCENT))
+				_list.set_item_metadata(fi, ["smart", str(r["id"]), wid])
 		var pages := Wiki.pages(wid)
 		var hits: Array = pages.filter(func(p: Dictionary) -> bool: return q.is_empty() or str(p["title"]).to_lower().contains(q))
 		hits.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
@@ -93,5 +98,9 @@ func _take(i: int) -> void:
 	hide()
 	if str(m[0]) == "page":
 		WikiCard.show_page(owner, str(m[1]))
+	elif str(m[0]) == "smart":
+		var host: Node = owner.get_tree().get_first_node_in_group(WikiCardHost.GROUP) if owner != null and owner.is_inside_tree() else null
+		if host != null:
+			host.call("open_folder", str(m[2]), str(m[1]))
 	else:
 		WikiCard.show_link(owner, AppLinks.href("cmp", str(m[1])))

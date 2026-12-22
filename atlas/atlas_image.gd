@@ -24,10 +24,14 @@ static func cache_path(asset_id: String) -> String:
 static func _map(id: String, cb: Callable) -> void:
 	var file := cache_path(id)
 	if FileAccess.file_exists(file):
-		var img := Image.load_from_file(file)
-		if img != null and not img.is_empty():
-			img.generate_mipmaps()
-			_give(cb, ImageTexture.create_from_image(img))
+		var got := {"img": null}
+		await _in_background(func() -> void:
+			var read := Image.load_from_file(file)
+			if read != null and not read.is_empty():
+				read.generate_mipmaps()
+				got["img"] = read)
+		if got["img"] != null:
+			_give(cb, ImageTexture.create_from_image(got["img"]))
 			return
 	# the small thumbnail first, the sharp picture when it is ready
 	Library.request_thumbnail(id, func(tex: Variant) -> void:
@@ -41,9 +45,34 @@ static func _map(id: String, cb: Callable) -> void:
 	for old in DirAccess.get_files_at(App.cache_dir("atlas")):
 		if old.begins_with(id + "-"):
 			DirAccess.remove_absolute(App.cache_dir("atlas").path_join(old))
-	img.save_webp(file, true, 0.9)
-	img.generate_mipmaps()
-	_give(cb, ImageTexture.create_from_image(img))
+	var out := {}
+	await _in_background(func() -> void:
+		var shown: Image = img.duplicate()
+		shown.generate_mipmaps()
+		out["img"] = shown)
+	_give(cb, ImageTexture.create_from_image(out["img"]))
+	Store.spawn(_save.bind(img, file), "AtlasImage save")
+
+
+## Worker: under another name first, so that nobody reads half a file.
+static func _save(img: Image, file: String) -> void:
+	var tmp := "%s.%d.tmp" % [file, OS.get_thread_caller_id()]
+	if img.save_webp(tmp, true, 0.9) == OK:
+		DirAccess.rename_absolute(tmp, file)
+	else:
+		DirAccess.remove_absolute(tmp)
+
+
+## Runs `job` on a worker thread and waits for it without holding up the window (a 4096 px picture takes ~0.1 s to read
+## and longer to write).
+static func _in_background(job: Callable) -> void:
+	var state := {"done": false}
+	Store.spawn(func() -> void:
+		job.call()
+		(func() -> void: state["done"] = true).call_deferred(), "AtlasImage")
+	var tree := Engine.get_main_loop() as SceneTree
+	while not bool(state["done"]):
+		await tree.process_frame
 
 
 static func _give(cb: Callable, tex: Variant) -> void:

@@ -111,15 +111,17 @@ func _test_compendium_view() -> void:
 	await _frames(1)
 
 
+## Bestiary merge (December 2026): the bestiary is the Compendium's Monster area; a monster opened by its enemy ref and an
+## own enemy both show stat block D there.
 func _test_bestiary() -> void:
 	EnemyDB.reset_cache()
-	var b := BestiaryPanel.new()
-	b.size = Vector2(1200, 900)
-	get_tree().root.add_child(b)
+	var view: Control = (load("res://compendium/compendium_view.gd") as GDScript).new()
+	view.size = Vector2(1200, 900)
+	get_tree().root.add_child(view)
 	await _frames(2)
-	b.show_ref("cmp:" + MON)
-	await _frames(2)
-	var sb := (b.get("_detail") as Node).find_child("StatBlock", true, false) as StatBlockD
+	view.call("open", {"type": "monster", "ref": "cmp:" + MON})
+	await _frames(3)
+	var sb := (view.get("_stat_head") as Node).get_node_or_null("StatBlock") as StatBlockD
 	check(sb != null, "bestiary: compendium monster as stat block D")
 	if sb != null:
 		check(_has_term_link(sb.text_labels()) and _hovered(sb.text_labels()), "bestiary: term links + hover")
@@ -132,14 +134,15 @@ func _test_bestiary() -> void:
 	doc["environments"] = ["forest"]
 	Library.save_doc(str(orc["id"]), doc)
 	EnemyDB.reset_cache()
-	b.show_ref(ref)
-	await _frames(2)
-	var sb2 := (b.get("_detail") as Node).find_child("StatBlock", true, false) as StatBlockD
+	CompEnemies.invalidate()
+	view.call("open", {"ref": ref})
+	await _frames(3)
+	var sb2 := (view.get("_stat_head") as Node).get_node_or_null("StatBlock") as StatBlockD
 	check(sb2 != null, "bestiary: custom enemy as stat block D too")
 	if sb2 != null:
 		var m := sb2.get_model()
 		check((m["chips"] as PackedStringArray).size() >= 2 and str(m["habitat"]).length() > 0, "bestiary: custom enemy chips (CR + XP) and habitat: %s / %s" % [m["chips"], m["habitat"]])
-	b.queue_free()
+	view.queue_free()
 	await _frames(1)
 
 

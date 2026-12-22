@@ -68,8 +68,8 @@ func run() -> void:
 	if _browser == null:
 		return
 	eq(_browser.listed_ids().size(), Library.item_count(), "grid lists the whole library")
-	# token art: + "Effects" (A1) and the "Conditions" entry after the kinds (B2)
-	check((_view.get("_kinds") as ItemList).item_count == 14, "thirteen kind filters (incl. Map pictures, Videos, Terrain & textures, Effects) + Conditions")
+	# token art: + "Effects" (A1); the "Conditions" entry moved to the Compendium (compendium pictures, December 2026)
+	check((_view.get("_kinds") as ItemList).item_count == 13, "thirteen kind filters (incl. Map pictures, Videos, Terrain & textures, Effects), no Conditions entry (got %d)" % (_view.get("_kinds") as ItemList).item_count)
 	check((_view.get("_cols") as ItemList).item_count >= 4, "collections listed")
 	check((_view.get("_tags") as ItemList).item_count >= 5, "tags listed")
 

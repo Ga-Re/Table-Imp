@@ -128,7 +128,7 @@ func show_package(p: Dictionary) -> void:
 			world_entry = e
 		elif str(e["area"]) == "campaign":
 			camp_entry = e
-	var wants_world := areas.has("world") or areas.has("pages") or areas.has("campaign")
+	var wants_world := areas.has("world") or areas.has("pages") or areas.has("campaign") or areas.has("templates")
 	# review fix B: a pure condition set needs no world – just looking at it must not make "General"
 	_cond_only = not areas.is_empty() and areas.keys().all(func(a: Variant) -> bool: return str(a) in [PkgConditions.AREA, PkgCompArt.AREA])
 	var first := _first_world() if not _cond_only else ""   # may make the world "General": before the list is built

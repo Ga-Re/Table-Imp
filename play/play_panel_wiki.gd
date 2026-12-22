@@ -3,15 +3,22 @@ extends PlayPanel
 ## Dock tab "Wiki" (wiki stage 4): the pages of the running scene – its place (and the place that lies around it), NPCs with
 ## a token on the map, pages the scene text and its handouts name – and the open quests, plus a search over all pages of
 ## the world. A row opens the page as a floating card; the eye sets what the players of the campaign know.
+## "Smart folders": the world's smart folders (WikiSmart) that have entries in the running campaign, folded (name and
+## count); unfolded they list their entries as the same rows. Their pages come from WikiSmart's cache, so a rebuild stays
+## cheap; token changes only rebuild when the NPC tokens on the map changed.
+
+const FOLDER_ROWS := 60                  # entries an unfolded smart folder lists
 
 var _search: LineEdit
 var _body: VBoxContainer
 var _phones: CheckButton                 # wiki stage 5: "What we know" on the players' phones (running campaign)
+var _unfolded := {}                      # smart folder id -> true: its entries are shown
+var _tokens_sig := "-"                   # the NPC tokens on the map when last looked (see _on_tokens)
 
 
 func setup() -> void:
 	Play.scene_changed.connect(invalidate)
-	Play.tokens_changed.connect(invalidate)
+	Play.tokens_changed.connect(_on_tokens)
 	Wiki.bus().changed.connect(func(_w: String) -> void: invalidate())
 	Notes.changed.connect(func(_id: String) -> void: invalidate())
 	_search = UI.search_box(tr("Search pages …"), func(_t: String) -> void: invalidate())
@@ -45,6 +52,76 @@ func rebuild() -> void:
 		var st := str(Wiki.field(p, "status"))
 		return Wiki.kind_of(p) in ["quest", "questline"] and (st.is_empty() or st == "open" or st == "active"))
 	_section(tr("Open quests"), quests, cid, wid, tr("No open quests."))
+	var smart := UI.vbox([], 2)
+	smart.name = "SmartFolders"
+	_body.add_child(smart)
+	fill_smart(smart, cid, wid)
+
+
+## Hit points, conditions or a move of a token change nothing here: only a token of an NPC that comes, goes or is renamed
+## (the pages of the scene) rebuilds the tab.
+func _on_tokens() -> void:
+	var sig := _token_sig()
+	if sig != _tokens_sig:
+		_tokens_sig = sig
+		invalidate()
+
+
+static func _token_sig() -> String:
+	if not Play.is_running():
+		return ""
+	var parts := PackedStringArray()
+	for t: Variant in Play.tokens():
+		if t is Dictionary and str((t as Dictionary).get("kind", "")) in ["npc", "monster"]:
+			parts.append("%s|%s|%s" % [t.get("id", ""), t.get("npc_id", ""), t.get("name", "")])
+	return ",".join(parts)
+
+
+## The section "Smart folders" in box: every smart folder of the world with entries in campaign cid (folded: name and
+## count, the rules as tooltip); a click unfolds it, its entries are the tab's rows. Nothing when no folder has entries.
+func fill_smart(box: VBoxContainer, cid: String, wid: String) -> void:
+	UI.clear(box)
+	var rows: Array = []
+	for f: Dictionary in WikiSmart.list(wid):
+		var pages := WikiSmart.pages(wid, f, cid)
+		if not pages.is_empty():
+			rows.append([f, pages])
+	if rows.is_empty():
+		return
+	box.add_child(UI.label(tr("Smart folders").to_upper(), "Small"))
+	for r: Array in rows:
+		var f: Dictionary = r[0]
+		var pages: Array = r[1]
+		var id := str(f["id"])
+		var open := _unfolded.has(id)
+		var b := UI.button(str(f["name"]), "chevron-down" if open else "chevron-right", func() -> void:
+			if _unfolded.has(id):
+				_unfolded.erase(id)
+			else:
+				_unfolded[id] = true
+			(func() -> void:                          # not inside the button's own signal; the tab may be rebuilt meanwhile
+				if is_instance_valid(box) and not box.is_queued_for_deletion():
+					fill_smart(box, cid, wid)).call_deferred(), "Flat", WikiSmart.describe(wid, f))
+		b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size.x = UI.s(60)
+		b.set_meta("smart_folder", id)
+		var count := UI.muted(str(pages.size()))
+		count.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		box.add_child(UI.hbox([b, UI.icon_rect(WikiSmart.icon_of(f), 14, AppTheme.MUTED), count], 6))
+		if open:
+			var list := UI.vbox([], 2)
+			for p: Dictionary in pages.slice(0, FOLDER_ROWS):
+				list.add_child(_row(p, cid, wid))
+			if pages.size() > FOLDER_ROWS:
+				list.add_child(UI.muted("…"))
+			var indent := MarginContainer.new()
+			indent.add_theme_constant_override("margin_left", UI.s(18))
+			indent.add_child(list)
+			box.add_child(indent)
+	box.add_child(UI.spacer(UI.s(6)))
 
 
 ## Light entries of the pages that belong to the scene, in order: place, the place around it, NPCs on the map, named pages.

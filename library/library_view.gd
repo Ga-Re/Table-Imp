@@ -208,6 +208,9 @@ func _build_rail() -> Control:
 	_cols = _rail_list()
 	_cols.custom_minimum_size.y = UI.s(60)       # fitted to its rows (max. 7) in _fit_collections()
 	_cols.allow_rmb_select = true
+	FileDrop.on(_cols, func(files: PackedStringArray) -> bool:      # onto a collection: into it
+		var i := _cols.get_item_at_position(_cols.get_local_mouse_position(), true)
+		return drop_on_collection(str(_col_ids[i]) if i >= 0 and i < _col_ids.size() else "", files))
 	_cols.item_selected.connect(func(i: int) -> void:
 		_collection = str(_col_ids[i]) if i < _col_ids.size() else ""
 		_apply_filter()
@@ -673,6 +676,17 @@ func _import_opts() -> Dictionary:
 	if not _collection.is_empty() and _collection != "starter":
 		opts["collection"] = _collection
 	return opts
+
+
+## Files dropped onto a row of the collections: shown and imported there ("" = no collection, "starter" takes none).
+func drop_on_collection(id: String, files: PackedStringArray) -> bool:
+	if id.is_empty() or id == "starter":
+		return false
+	_collection = id
+	_apply_filter()
+	_refresh_rail()
+	_import(files)
+	return true
 
 
 func _import_files_dialog() -> void:

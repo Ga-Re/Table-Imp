@@ -41,6 +41,18 @@ func open_link(link: String) -> WikiCard:
 	return card
 
 
+## A smart folder (WikiSmart) as a card: its entries for the running campaign; an entry opens as a card of its own.
+func open_folder(wid: String, folder_id: String) -> WikiCard:
+	for c: WikiCard in cards():
+		if c.folder_id == folder_id:
+			move_child(c, -1)
+			_flash(c)
+			return c
+	var card := _new_card()
+	card.show_folder(wid, folder_id)
+	return card
+
+
 ## Wiki stage 5: the graph around a page as a card.
 func open_graph(pid: String) -> WikiCard:
 	for c: WikiCard in cards():

@@ -1,6 +1,6 @@
 class_name EnemyDB
 extends RefCounted
-## The bestiary data layer: ONE list of "enemy records" over
+## The enemy data layer (the Compendium's Monster area, formerly the bestiary): ONE list of "enemy records" over
 ##   * library creatures (Library kind "creature", Model.creature() docs)       ref "lib:<item id>"
 ##   * compendium monsters (Compendium index rows of type "monster")           ref "cmp:<entry id>"
 ## plus local additions the compendium cannot store (token / portrait / environments of a compendium
@@ -213,6 +213,13 @@ static func overlay(entry_id: String) -> Dictionary:
 	if not (out["token_crop"] is Dictionary):
 		out["token_crop"] = {}
 	return out
+
+
+## Environment keys of a compendium monster (the overlay file only; cheap for long lists — no picture lookup).
+static func overlay_envs(entry_id: String) -> Array:
+	_load_overlay()
+	var o: Variant = _overlay.get(entry_id)
+	return (o["environments"] as Array) if o is Dictionary and o.get("environments") is Array else []
 
 
 static func set_overlay(entry_id: String, data: Dictionary) -> void:
@@ -629,7 +636,7 @@ static func _apply_stats(e: Dictionary, data: Dictionary) -> void:
 		e["init_bonus"] = int(floor((Store.f(data["abilities"]["dex"], 10.0) - 10.0) / 2.0))
 
 
-## Drag data of an enemy (bestiary list -> scene encounter / map):
+## Drag data of an enemy (Compendium Monster list -> scene encounter / map):
 ## {type: "dmc_enemy", ref, src, id, name, cr, creature_id, compendium_id}
 static func drag_data(rec: Dictionary) -> Dictionary:
 	return {

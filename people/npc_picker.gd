@@ -1,7 +1,7 @@
 class_name NpcPicker
 extends RefCounted
-## Small search-and-pick dialogs used by the NPC form (gengap, wave 8): a stat block from the bestiary
-## (custom enemies + compendium monsters, EnemyDB refs) and a note to link.
+## Small search-and-pick dialogs used by the NPC form (gengap, wave 8): a stat block of an enemy (own enemies +
+## compendium monsters, EnemyDB refs) and a note to link.
 
 
 ## cb(ref: String, name: String) — EnemyDB ref "lib:<id>" | "cmp:<id>".
@@ -13,7 +13,7 @@ static func pick_statblock(owner: Node, cb: Callable) -> AcceptDialog:
 		rows.append({"id": str(r["ref"]), "name": str(r["name"]),
 			"text": "%s · %s %s · %s" % [r["name"], I18n.t("CR"), r.get("cr", "?"), r.get("source_name", "") if str(r.get("src", "")) == "compendium" else I18n.t("My enemies")]})
 	return _pick(owner, I18n.t("Link stat block"), I18n.t("Search enemies …"), rows,
-		I18n.t("No enemies yet. Create enemies on the Enemies tab or enable a compendium source."),
+		I18n.t("No enemies yet. Create your own enemies in the compendium (Monsters) or enable a compendium source."),
 		func(row: Dictionary) -> void: cb.call(str(row["id"]), str(row["name"])))
 
 

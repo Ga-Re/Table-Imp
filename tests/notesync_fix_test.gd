@@ -103,8 +103,6 @@ func _test_preview_escapes() -> void:
 	eq(Markdown.summary("Gegner mit HP \\< 10 und \\*literal\\*"), "Gegner mit HP < 10 und *literal*", "summary unescapes")
 	eq(Markdown.plain_inline("Gegner mit HP \\< 10 und **fett** [[Ort|Hafen]] [Link](https://x.y)"), "Gegner mit HP < 10 und fett Hafen Link", "plain_inline")
 	eq(Markdown.plain_inline("snake_case_name and _it_"), "snake_case_name and it", "plain_inline keeps intraword underscores")
-	var nv: GDScript = load("res://notes/notes_view.gd")
-	eq(nv.call("_make_snippet", "Gegner mit HP \\< 10 und \\*literal\\*\n"), "Gegner mit HP < 10 und *literal*", "list snippet unescapes")
 
 
 func _test_strip_inline_html() -> void:
@@ -318,9 +316,6 @@ func _test_r2_plain_inline() -> void:
 			["**unclosed bold", "**unclosed bold"], ["Note*", "Note*"], ["***x*** y", "x y"], ["**`code`**", "code"]]:
 		eq(Markdown.plain_inline(pair[0]), pair[1], "R2-4 plain_inline " + pair[0])
 	eq(Markdown.summary("5 * 3 * 2 = 30\nmehr"), "5 * 3 * 2 = 30", "R2-4 summary keeps literal stars")
-	var nv: GDScript = load("res://notes/notes_view.gd")
-	eq(nv.call("_make_snippet", "Zeile\\\nZwei"), "Zeile · Zwei", "R2-4 snippet without the hard-break backslash")
-	eq(nv.call("_make_snippet", "Preis: 5 € *\n"), "Preis: 5 € *", "R2-4 snippet keeps a literal star")
 	# the preview agrees: spaces around ** are no emphasis
 	eq(_plain(Markdown.inline("a ** b ** c")), "a ** b ** c", "R2-4 preview keeps ' ** '")
 

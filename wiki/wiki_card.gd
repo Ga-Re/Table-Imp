@@ -1,17 +1,21 @@
 class_name WikiCard
 extends PanelContainer
-## A floating card over Play (wiki stage 4): a wiki page to read (compact WikiReader) with the knowledge of the running
+## A floating card over Play (wiki stage 4): a wiki page to read (compact WikiPage) with the knowledge of the running
 ## campaign, "Show on the TV", a note to the session log and – for an NPC – its actions; or an entry of the app's links
-## (compendium …). Moved by its head, closed with ×. Lives in a WikiCardHost (the layer over the battle map).
+## (compendium …); or the entries of a smart folder (WikiSmart, from ⌘K), each opening as a card of its own.
+## Moved by its head, closed with ×. Lives in a WikiCardHost (the layer over the battle map).
 
 signal closed
 
 const W := 440.0
 const MAX_H := 560.0
+const MAX_ROWS := 200                    # entries a folder card lists
 
 var page_id := ""                        # wiki page shown ("" = a link card)
 var href := ""                           # app link shown (compendium entry …)
 var graph_of := ""                       # wiki stage 5: a graph card around this page
+var folder_id := ""                      # a smart folder whose entries are shown (folder_wid: its world)
+var folder_wid := ""
 var _graph_btn: Button
 var _body: VBoxContainer
 var _scroll: ScrollContainer
@@ -64,6 +68,8 @@ func _init() -> void:
 	head.add_child(UI.icon_button("book", tr("Open in wiki"), func() -> void:
 		if not page_id.is_empty():
 			App.navigate("wiki", {"page_id": page_id})
+		elif not folder_id.is_empty():
+			App.navigate("wiki", {"smart_folder": folder_id, "world_id": folder_wid})
 		elif not href.is_empty():
 			var go: Variant = AppLinks.resolve(href).get("go")
 			if go is Callable and (go as Callable).is_valid():
@@ -84,7 +90,7 @@ func _init() -> void:
 func _ready() -> void:
 	Wiki.bus().changed.connect(func(_w: String) -> void: _refresh_soon())
 	Notes.changed.connect(func(id: String) -> void:
-		if id == page_id:
+		if id == page_id or not folder_id.is_empty():     # a folder: any page may come or go (a deleted one too)
 			_refresh_soon())
 
 
@@ -97,6 +103,7 @@ func show_wiki(pid: String) -> void:
 	page_id = pid
 	href = ""
 	graph_of = ""
+	folder_id = ""
 	_refresh()
 
 
@@ -105,17 +112,29 @@ func show_graph(pid: String) -> void:
 	graph_of = pid
 	page_id = ""
 	href = ""
+	folder_id = ""
 	_refresh()
 
 
 func show_href(link: String) -> void:
 	href = link
 	page_id = ""
+	folder_id = ""
+	_refresh()
+
+
+## The entries of a smart folder of world wid (for the running campaign); follows changes of pages, knowledge and rules.
+func show_folder(wid: String, id: String) -> void:
+	folder_wid = wid
+	folder_id = id
+	page_id = ""
+	href = ""
+	graph_of = ""
 	_refresh()
 
 
 func _refresh_soon() -> void:
-	if _queued or page_id.is_empty() and graph_of.is_empty():
+	if _queued or page_id.is_empty() and graph_of.is_empty() and folder_id.is_empty():
 		return
 	var f := get_viewport().gui_get_focus_owner() if is_inside_tree() else null
 	if f != null and is_ancestor_of(f):
@@ -132,6 +151,8 @@ func _refresh() -> void:
 	_graph_btn.visible = not page_id.is_empty()
 	if not graph_of.is_empty():
 		_fill_graph()
+	elif not folder_id.is_empty():
+		_fill_folder()
 	elif not page_id.is_empty():
 		_fill_page()
 	else:
@@ -160,10 +181,12 @@ func _fill_page() -> void:
 	var wid := Wiki.world_id_of(n)
 	_title.text = str(n["title"])
 	_icon.texture = UI.icon(str(Wiki.kind(wid, Wiki.kind_of(n))[2]), 16, AppTheme.ACCENT)
-	var reader := WikiReader.new()
+	var reader := WikiPage.new()                 # wiki merge: the entry by its template, compact
+	reader.compact = true
 	reader.open_page.connect(func(id: String) -> void: WikiCard.show_page(self, id))
+	reader.menu_requested.connect(func() -> void: App.navigate("wiki", {"page_id": page_id}))
 	_body.add_child(reader)
-	reader.show_page(n, "", {"compact": true, "known_cid": _cid()})
+	reader.show_page(n, "", _cid())
 	# NPC actions
 	var npc_id := str(Wiki.field(n, "dmc_npc"))
 	if not npc_id.is_empty() and not NpcActions.of(NpcStore.get_npc(npc_id)).is_empty():
@@ -201,14 +224,14 @@ func show_on_tv() -> void:
 	var cid := _cid()
 	if n.is_empty() or cid.is_empty():
 		return
-	Play.show_handout(handout_of(n))
+	Play.show_handout(handout_of(n, _cid()))
 	Wiki.set_known(cid, page_id, "known", tr("shown on the TV"))
 	if not Play.is_player_window_open():
 		App.toast(tr("The player window is not open. The handout appears as soon as you open it."), "warning")
 
 
 ## Handout of a page: title, its picture (or the NPC's portrait) and the text without GM parts.
-static func handout_of(n: Dictionary) -> Dictionary:
+static func handout_of(n: Dictionary, cid: String = "") -> Dictionary:
 	var md := "# %s\n\n" % n["title"]
 	var pic := Wiki.image_path(n)
 	if pic.is_empty() and Wiki.kind_of(n) == "npc":
@@ -216,7 +239,7 @@ static func handout_of(n: Dictionary) -> Dictionary:
 		pic = Library.file_path(asset) if not asset.is_empty() else ""
 	if not pic.is_empty():
 		md += "![](<%s>)\n\n" % pic
-	md += Wiki.strip_gm(str(n.get("body", "")))
+	md += Wiki.players_md(cid, n) if not cid.is_empty() else Wiki.strip_gm(str(n.get("body", "")))   # held back parts stay out
 	return {"id": "wiki:" + str(n["id"]), "title": str(n["title"]), "note_id": str(n["id"]), "text": md, "caption": ""}
 
 
@@ -233,6 +256,52 @@ func _fill_graph() -> void:
 	g.selected.connect(func(id: String) -> void: WikiCard.show_page(self, id))
 	_body.add_child(g)
 	g.show_world(Wiki.world_id_of(n), "", graph_of, 2)
+	_body.add_child(UI.muted(tr("Click a page to open it as a card."), true))
+
+
+## A smart folder: category and count, its rules, then its entries (a click opens one as a card).
+func _fill_folder() -> void:
+	var f := WikiSmart.get_folder(folder_wid, folder_id)
+	if f.is_empty():
+		_title.text = tr("Smart folder")
+		_icon.texture = UI.icon(WikiSmart.DEFAULT_ICON, 16, AppTheme.ACCENT)
+		_body.add_child(UI.muted(tr("Missing smart folder"), true))
+		return
+	_title.text = str(f["name"])
+	_icon.texture = UI.icon(WikiSmart.icon_of(f), 16, AppTheme.ACCENT)
+	var cid := _cid()
+	if cid.is_empty() or str(Wiki.world_of(cid).get("id", "")) != folder_wid:
+		cid = WorldContext.campaign_id(folder_wid)
+	var pages := WikiSmart.pages(folder_wid, f, cid)
+	var n := pages.size()
+	var head := UI.muted("%s · %s" % [WikiSmart.category_label(folder_wid, str(f["category"])), tr("1 entry") if n == 1 else tr("%d entries") % n])
+	head.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	_body.add_child(head)
+	var rules := UI.muted(WikiSmart.describe(folder_wid, f), true)
+	rules.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	rules.add_theme_font_size_override("font_size", UI.s(11))
+	_body.add_child(rules)
+	if pages.is_empty():
+		_body.add_child(UI.muted(tr("No entry matches the rules yet."), true))
+		return
+	var list := UI.vbox([], 1)
+	list.name = "FolderEntries"
+	for p: Dictionary in pages.slice(0, MAX_ROWS):
+		var id := str(p["id"])
+		var b := UI.button(str(p["title"]), str(Wiki.kind(folder_wid, Wiki.kind_of(p))[2]), func() -> void: WikiCard.show_page(self, id), "Flat",
+			tr("Open as a card over the map"))
+		b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size.x = UI.s(60)
+		b.set_meta("page_id", id)
+		var sub := UI.muted(str(Wiki.badge(p)[0]))
+		sub.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		list.add_child(UI.hbox([b, sub], 6))
+	if n > MAX_ROWS:
+		list.add_child(UI.muted("…"))
+	_body.add_child(list)
 	_body.add_child(UI.muted(tr("Click a page to open it as a card."), true))
 
 

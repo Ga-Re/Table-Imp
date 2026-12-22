@@ -1,15 +1,16 @@
 class_name LinkSlash
 extends PanelContainer
 ## The slash menu: "/" in a text field lists characters, NPCs, places, scenes, notes, compendium entries and creatures;
-## Enter, Tab or a click puts a link to it into the text. Works in the rich view of every MarkdownEditor (RichEditor), in its
-## Markdown view (CodeEdit) and in single-line fields (LineEdit, the session log): there the names stay plain and
-## links_of() gives the Markdown when the text is taken.
+## Enter, Tab or a click puts a link to it into the text. A bare "/" lists only the types ("npc:", "ort:", "zauber:" …,
+## LinkWords.type_rows()); choosing one writes its word and lists that type, typing a name searches everything.
+## Works in the rich view of every MarkdownEditor (RichEditor), in its Markdown view (CodeEdit) and in single-line fields
+## (LineEdit, the session log): there the names stay plain and links_of() gives the Markdown when the text is taken.
 ##
 ##   LinkSlash.attach(control)        RichEditor | TextEdit / CodeEdit | LineEdit
 ## The menu never takes the keyboard focus: the field keeps it, the menu only listens to Up / Down / Enter / Tab / Esc.
 
 const MAX_QUERY := 40
-const ROWS := 9
+const ROWS := 9                               # rows in view; more scroll (↑ ↓ keep the chosen one in view, wheel, bar)
 
 var field: Control
 var campaign := Callable()                    # -> campaign id for the search ("" = context)
@@ -18,6 +19,7 @@ var _start := Vector2i(-1, -1)                # where the "/" is (rich: block, o
 var _query := "\n"
 var _rows: Array = []
 var _pick := 0
+var _scroll: ScrollContainer
 var _list: VBoxContainer
 var _hint: Label
 var _taken: Array = []                        # LineEdit: [[shown name, Markdown], …] put in since the field was empty
@@ -53,9 +55,13 @@ static func of(c: Control) -> LinkSlash:
 func _init() -> void:
 	add_theme_stylebox_override("panel", AppTheme.frame(AppTheme.SURFACE2, 8.0, AppTheme.BORDER, 1.0, 6.0, 6.0))
 	_list = UI.vbox([], 1)
+	_scroll = UI.scroll(_list)
+	_scroll.focus_mode = Control.FOCUS_NONE         # the field keeps the focus, also when the bar is dragged
+	_scroll.get_v_scroll_bar().focus_mode = Control.FOCUS_NONE
+	_scroll.get_h_scroll_bar().focus_mode = Control.FOCUS_NONE
 	_hint = UI.muted("")
 	_hint.add_theme_font_size_override("font_size", UI.s(11))
-	add_child(UI.vbox([_list, _hint], 4))
+	add_child(UI.vbox([_scroll, _hint], 4))
 	custom_minimum_size.x = UI.s(320)
 
 
@@ -82,8 +88,8 @@ func _nav(e: InputEventKey) -> bool:
 	match e.keycode:
 		KEY_UP, KEY_DOWN:
 			if not _rows.is_empty():
-				_pick = posmod(_pick + (1 if e.keycode == KEY_DOWN else -1), mini(_rows.size(), ROWS))
-				_show()
+				_pick = posmod(_pick + (1 if e.keycode == KEY_DOWN else -1), _rows.size())
+				_mark()
 			return true
 		KEY_ENTER, KEY_KP_ENTER, KEY_TAB:
 			if _rows.is_empty():
@@ -154,11 +160,15 @@ func _update(q: String) -> void:
 	if q == _query:
 		return
 	_query = q
+	SlowLog.mark("slash menu: search")
 	if q.contains("  ") or q.begins_with(" "):
 		close()
 		return
 	var cid := str(campaign.call()) if campaign.is_valid() else AppLinks.context_campaign()
-	_rows = AppLinks.search(q, cid, 40)
+	if q.is_empty():                                # a bare "/": only the types, the entries come with a word or a name
+		_rows = LinkWords.type_rows(str(Wiki.world_of(cid).get("id", "")) if not cid.is_empty() else WorldContext.world_id())
+	else:
+		_rows = AppLinks.search(q, cid, 40)
 	_pick = 0
 	_show()
 
@@ -166,7 +176,7 @@ func _update(q: String) -> void:
 
 func _show() -> void:
 	UI.clear(_list)
-	for i in mini(_rows.size(), ROWS):
+	for i in _rows.size():
 		var r: Dictionary = _rows[i]
 		var b := UI.button(str(r["title"]), str(r["icon"]), take.bind(i), "Flat")
 		b.focus_mode = Control.FOCUS_NONE
@@ -174,18 +184,45 @@ func _show() -> void:
 		b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.clip_text = true
-		if i == _pick:
-			b.add_theme_stylebox_override("normal", AppTheme.sb(Color(AppTheme.ACCENT, 0.22), 6, Color.TRANSPARENT, 0, 8, 3))
 		var sub := UI.muted(str(r["sub"]))
 		sub.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		sub.clip_text = true
 		sub.custom_minimum_size.x = UI.s(110)
 		sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		_list.add_child(UI.hbox([b, sub], 4))
-	_hint.text = I18n.t("Nothing found for “%s”.") % _query if _rows.is_empty() else I18n.t("↑ ↓ choose · Enter put in · Esc close")
+	# ROWS rows in view (rows are alike: a button is as high as its largest style), the rest scroll
+	var shown := mini(_rows.size(), ROWS)
+	var row_h := (_list.get_child(0) as Control).get_combined_minimum_size().y if shown > 0 else 0.0
+	_scroll.custom_minimum_size.y = shown * row_h + maxi(shown - 1, 0) * _list.get_theme_constant("separation")
+	_scroll.scroll_vertical = 0
+	_mark()
+	if _rows.is_empty():
+		_hint.text = I18n.t("Nothing found for “%s”.") % _query
+	elif _query.is_empty():
+		_hint.text = I18n.t("Type to search · ↑ ↓ choose · Enter put in · Esc close")
+	else:
+		_hint.text = I18n.t("↑ ↓ choose · Enter put in · Esc close")
 	visible = true
 	reset_size()
 	_place()
+
+
+## Mark the chosen row and scroll it into view (by the row's place in the list, so several keys in one frame scroll right).
+func _mark() -> void:
+	for i in _list.get_child_count():
+		var b := _list.get_child(i).get_child(0) as Button
+		if i == _pick:
+			b.add_theme_stylebox_override("normal", AppTheme.sb(Color(AppTheme.ACCENT, 0.22), 6, Color.TRANSPARENT, 0, 8, 3))
+		else:
+			b.remove_theme_stylebox_override("normal")
+	if _pick >= _list.get_child_count():
+		return
+	var row := _list.get_child(_pick) as Control
+	var view := _scroll.custom_minimum_size.y
+	if row.position.y < _scroll.scroll_vertical:
+		_scroll.scroll_vertical = int(row.position.y)
+	elif row.position.y + row.size.y > _scroll.scroll_vertical + view:
+		_scroll.scroll_vertical = ceili(row.position.y + row.size.y - view)
 
 
 func _place() -> void:
@@ -216,6 +253,14 @@ func take(i: int) -> void:
 	var r: Dictionary = _rows[i]
 	var start := _start
 	var length := _query.length() + 1
+	if str(r.get("kind", "")) == "type":            # "/n" → "/npc:" and the menu stays open for that type
+		_put_query(str(r["word"]) + ":")
+		return
+	if str(r.get("kind", "")) == "create":          # "/npc:New name" → the entry is made, then linked
+		r = AppLinks.make_entry(r)
+		if r.is_empty():
+			close()
+			return
 	close()
 	if field is RichEditor:
 		var ed := field as RichEditor
@@ -232,6 +277,30 @@ func take(i: int) -> void:
 		var te := field as TextEdit
 		te.select(start.x, start.y, start.x, start.y + length)
 		te.insert_text_at_caret(str(r["md"]) + " ")
+	field.grab_focus()
+
+
+## Replace what follows the "/" with `q` (the caret after it) and search again.
+func _put_query(q: String) -> void:
+	var start := _start
+	var length := _query.length()
+	if field is RichEditor:
+		var ed := field as RichEditor
+		ed.document.select(Vector2i(start.x, start.y + 1), Vector2i(start.x, start.y + 1 + length))
+		ed.document.delete_selection()
+		ed.document.insert_text(q)
+		ed.call("_after_action")
+	elif field is LineEdit:
+		var le := field as LineEdit
+		var t := le.text
+		le.text = t.substr(0, start.y + 1) + q + t.substr(start.y + 1 + length)
+		le.caret_column = start.y + 1 + q.length()
+	else:
+		var te := field as TextEdit
+		te.select(start.x, start.y + 1, start.x, start.y + 1 + length)
+		te.insert_text_at_caret(q)
+	_query = "\n"
+	_update(q)
 	field.grab_focus()
 
 

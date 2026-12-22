@@ -30,7 +30,7 @@ static func capture(win: Window) -> Dictionary:
 
 
 static func save(win: Window) -> void:
-	if App.is_headless() or win == null:
+	if App.is_headless() or win == null or StartWindow.active():
 		return
 	var s := capture(win)
 	if str(s["mode"]) == "minimized":
@@ -98,6 +98,23 @@ static func restore(win: Window) -> bool:
 			_apply_frame.call_deferred(win, s)
 			return true
 	return false
+
+
+static var _kept := Rect2i()             # place of the normal window while it is maximized since the app start
+
+
+## The app opened maximized: the first time it is made smaller, it goes to the remembered place.
+static func keep_frame(frame: Rect2i) -> void:
+	_kept = frame
+
+
+## After a change of the window (main.gd).
+static func use_kept_frame(win: Window) -> void:
+	if not _kept.has_area() or win.mode != Window.MODE_WINDOWED:
+		return
+	var r := _kept
+	_kept = Rect2i()
+	_apply_frame.call_deferred(win, {"x": r.position.x, "y": r.position.y, "w": r.size.x, "h": r.size.y})
 
 
 static func _apply_frame(win: Window, s: Dictionary) -> void:

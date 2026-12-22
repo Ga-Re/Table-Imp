@@ -103,23 +103,10 @@ func _views() -> void:
 			["campaigns", {"campaign_id": cid, "session_id": str(sc["session_id"]), "scene_id": str(sc["id"])}], ["market", {}], ["library", {}], ["people", {}]]:
 		App.navigate(str(def[0]), def[1])
 		await _frames(8)
-		var v: Node = main.get("_views")[str(def[0])]
+		var v: Node = main.get("_views")[str(main.get("_current"))]      # retired ids (notes, people) land in the wiki
 		var heads := v.find_children("*", "AppHeader", true, false).filter(func(n: Node) -> bool: return (n as Control).is_visible_in_tree())
 		check(not heads.is_empty(), "%s %s: the page header is an AppHeader" % [def[0], str(def[1].keys())])
-	# dashboard: "Sync notes" only with a sync target
-	App.navigate("dashboard")
-	await _frames(6)
-	var dv: Node = main.get("_views")["dashboard"]
-	var sync_btn := _button(dv, tr("Sync notes"))
-	check(sync_btn == null or not sync_btn.is_visible_in_tree(), "dashboard without a sync target: no Sync notes button")
-	NotesSync.add_target("folder", "Test", {"path": OS.get_environment("DMC_WORKSPACE").path_join("sync-target")})
-	dv.set("_dirty", true)
-	App.navigate("notes")
-	await _frames(2)
-	App.navigate("dashboard")
-	await _frames(6)
-	sync_btn = _button(dv, tr("Sync notes"))
-	check(sync_btn != null and sync_btn.is_visible_in_tree(), "dashboard with a sync target: Sync notes is there")
+	# (the dashboard's "Sync notes" button went with the start screen, December 2026: syncing lives in the wiki)
 	main.queue_free()
 	await _frames(2)
 

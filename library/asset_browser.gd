@@ -443,9 +443,13 @@ func set_show_import(on: bool) -> void:
 
 ## Open the native file dialog and import the chosen files (same as the import button).
 func import_dialog() -> void:
-	UI.pick_file(self, func(paths: PackedStringArray) -> void:
-		_await_import = true
-		Library.import_paths(paths, import_opts), "open_many", import_filters(), tr("Import files"))
+	UI.pick_file(self, import_files, "open_many", import_filters(), tr("Import files"))
+
+
+## Import these files; the first one is selected when they are there.
+func import_files(paths: PackedStringArray) -> void:
+	_await_import = true
+	Library.import_paths(paths, import_opts)
 
 
 ## File dialog filters ("*.png,*.jpg;Images" …) in the active language.

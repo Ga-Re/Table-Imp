@@ -782,7 +782,7 @@ func _test_view_with_data() -> void:
 		for b in (view.get("_actions") as Control).get_children():
 			if b is Button:
 				labels.append((b as Button).text)
-		check(labels.has("Open in library"), "wave 5: detail offers 'Open in library' for a monster added earlier: " + str(labels))
+		check(labels.has("Show own copy"), "wave 5 (bestiary merge): detail offers 'Show own copy' for a monster added earlier: " + str(labels))
 		lib.call("delete_items", [lib_id, str(copy.get("id", ""))])
 	# source manager with an installed source
 	view.call("_toggle_sources")

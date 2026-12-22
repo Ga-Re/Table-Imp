@@ -99,6 +99,7 @@ func _init() -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_theme_constant_override("separation", UI.s(6))
+	FileDrop.on(self, func(files: PackedStringArray) -> bool: return drop_files(files, get_global_mouse_position()))
 	_view = "markdown" if str(App.get_setting(SETTING, "rich")) == "markdown" else "rich"
 
 	var tools := UI.flow([], 2)

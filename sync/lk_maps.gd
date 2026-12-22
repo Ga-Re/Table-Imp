@@ -368,9 +368,9 @@ func _page_note(wid: String, rid: String) -> String:
 	var n := Notes.get_note(nid)
 	if n.is_empty():
 		return ""
-	if Wiki.world_id_of(n) != wid or Wiki.kind_of(n) != "place":
+	if Wiki.world_id_of(n) != wid or not Wiki.is_place(n):
 		Wiki.set_field(n, "dmc_world", wid, false)
-		Wiki.set_field(n, "dmc_kind", "place", false)
+		Wiki.set_field(n, "dmc_kind", "location", false)
 		Notes.save_note(n)
 	return nid
 

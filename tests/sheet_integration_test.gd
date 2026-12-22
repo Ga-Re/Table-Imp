@@ -1,7 +1,7 @@
 extends Node
 ## Cross-module integration of the character sheets (P16, design 1.7 / 7.2) with the REAL official rules packages installed
 ## into the scratch workspace:
-## - a legacy character opened in the people view is migrated; every flat projection / state value stays, and Play's
+## - a legacy character opened in the character sheet is migrated; every flat projection / state value stays, and Play's
 ##   token_from_character and SaveBonus.detail give the same numbers before and after (all legacy fixtures of P5);
 ## - multiclass: PeopleUtil.class_line shows "Fighter 3 / Wizard 2" without an extra level, SaveBonus.class_levels reads
 ##   sheet.levels; Monk 14 gives every save once (set semantics);
@@ -184,29 +184,31 @@ func saves(ch: Dictionary, conditions: Array = []) -> Dictionary:
 		out[ab] = [int(d["bonus"]), bool(d["proficient"]), str(d["mode"])]
 	return out
 
-# ---------------------------------------------------------------- legacy: people view + numbers
+# ---------------------------------------------------------------- legacy: the sheet host + numbers
 
+## The character sheet (on the character's wiki page since the people view is gone) migrates a legacy character when it
+## opens it, without changing a single number.
 func test_people_view_migration() -> void:
 	var id := legacy("legacy_brom")
 	var before := Campaigns.get_character(id).duplicate(true)
 	var tok := token(before)
 	var sv := saves(before)
-	var pv: Control = (load("res://people/people_view.gd") as GDScript).new()
-	pv.size = Vector2(1400, 860)
-	add_child(pv)
+	var cs: Control = (load("res://people/character_sheet.gd") as GDScript).new()
+	cs.size = Vector2(1400, 860)
+	add_child(cs)
 	await frames()
-	pv.call("show_character", id)
+	cs.call("edit", id)
 	await frames()
 	var after := Campaigns.get_character(id)
-	check(SheetDoc.has_sheet(after), "the legacy character opened in the people view got its sheet")
+	check(SheetDoc.has_sheet(after), "the legacy character opened in the sheet got its sheet")
 	eq(str(SheetDoc.sheet(after).get("rules", "")), "dnd5e-2024", "mapped to the 2024 rules")
 	eq(flat(after, before["save_proficiencies"], rs_of(after)), flat(before, before["save_proficiencies"], rs_of(after)),
-		"people view: every flat value unchanged")
-	eq(token(after), tok, "people view: Play token_from_character unchanged")
-	eq(saves(after), sv, "people view: SaveBonus.detail unchanged")
+		"sheet host: every flat value unchanged")
+	eq(token(after), tok, "sheet host: Play token_from_character unchanged")
+	eq(saves(after), sv, "sheet host: SaveBonus.detail unchanged")
 	check(bool(SaveBonus.detail(after, "con").get("sheet", false)), "the save now comes from the sheet")
-	pv.call("flush")
-	pv.queue_free()
+	cs.call("flush")
+	cs.queue_free()
 	await frames()
 
 

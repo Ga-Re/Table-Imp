@@ -338,11 +338,12 @@ func _npc_card() -> Control:
 		texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		texts.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		box.add_child(CampaignUi.click_card(UI.hbox([CampaignUi.thumb(str(npc.get("portrait_asset", "")), 34, 34, "user"), texts], 10),
-			func() -> void: App.navigate("people", {"tab": "npcs", "npc_id": id}), 0, 0, tr("Open NPC")))
+			func() -> void: App.navigate("wiki", {"npc_id": id}), 0, 0, tr("Open NPC")))
 	var actions: Array = [UI.button(tr("New NPC"), "plus", _new_npc, "Flat")]
 	if npcs.size() > NPC_ROWS:
+		var wid := _wid
 		actions.append(UI.button(tr("All NPCs (%d)") % npcs.size(), "drama", func() -> void:
-			App.navigate("people", {"tab": "npcs"}), "Flat"))
+			App.navigate("wiki", {"world_id": wid}), "Flat"))         # the wiki lists them under NPCs
 	var card := CampaignUi.card(tr("NPCs"), box, actions, "drama")
 	card.name = "NpcCard"
 	return card
@@ -353,4 +354,4 @@ func _new_npc() -> void:
 	UI.prompt(self, tr("New NPC"), tr("Name"), "", func(name: String) -> void:
 		var cid := WorldContext.campaign_id(wid)
 		var npc := NpcStore.create(name, {"world_id": wid, "campaign_ids": [cid] if not cid.is_empty() else []})
-		App.navigate("people", {"tab": "npcs", "npc_id": str(npc["id"])}))
+		App.navigate("wiki", {"npc_id": str(npc["id"]), "edit": true}))

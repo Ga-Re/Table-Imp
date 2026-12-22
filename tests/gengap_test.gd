@@ -286,45 +286,31 @@ func _t2_links() -> void:
 	check(not Notes.get_note(str(made["id"])).get("extra", {}).has("dmc_npc"), "deleting the NPC unlinks its notes (notes stay)")
 
 
+## The NPC form (people/npc_panel.gd) — hosted by the NPC's wiki page since the people view is gone (wiki merge).
 func _t2_view() -> void:
 	get_tree().root.theme = AppTheme.build()
-	var view: Control = (load("res://people/people_view.gd") as GDScript).new()
-	get_tree().root.add_child(view)
-	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	await get_tree().process_frame
-	var tabs: Array = view.get("TABS")
-	check(tabs.map(func(t: Array) -> String: return str(t[0])).has("npcs"), "NPCs tab registered")
 	var berta: Array = NpcStore.filter(NpcStore.list(), {"text": "berta"})
-	view.call("open", {"npc_id": str(berta[0]["id"])})
+	var bid := str(berta[0]["id"])
+	# an old NPC link opens the NPC's wiki page
+	var r := Views.resolve("people", {"tab": "npcs", "npc_id": bid})
+	check(str(r["view"]) == "wiki" and str((r["args"] as Dictionary).get("page_id", "")) == TypeLinks.page_of_npc(bid) and not TypeLinks.page_of_npc(bid).is_empty(),
+		"people {npc_id} -> the NPC's wiki page: %s" % [r])
+	var panel: Control = (load("res://people/npc_panel.gd") as GDScript).new()
+	get_tree().root.add_child(panel)
+	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	panel.call("edit", bid)
 	await get_tree().process_frame
 	await get_tree().process_frame
-	var panel: Control = view.get("_npc_panel")
-	check(panel.visible and str(panel.call("current_id")) == str(berta[0]["id"]), "open({npc_id}) shows the NPC")
-	var tree: Tree = view.get("_npc_tree")
-	check(tree.get_root() != null and tree.get_root().get_child_count() == NpcStore.count(), "list shows every NPC")
-	var search: LineEdit = view.get("_npc_search")
-	search.text = "corwin"
-	view.call("_refresh_npcs")
-	check(tree.get_root().get_child_count() == 1, "search filters the list")
-	search.text = ""
-	view.call("_refresh_npcs")
+	check(str(panel.call("current_id")) == bid, "edit(id) shows the NPC")
 	# edits in the form autosave
 	var doc: Dictionary = panel.get("_doc")
 	doc["location"] = "Bell tower"
 	panel.call("_touch")
 	panel.call("flush")
-	check(str(NpcStore.get_npc(str(berta[0]["id"]))["location"]) == "Bell tower", "form edit saved")
-	# the convert banner appears for unconverted NPC notes
-	Notes.create_note("", "Fresh NPC note", {"type": "npc", "body": "**Occupation:** Baker"})
-	view.call("_refresh_npcs")
-	check(bool((view.get("_npc_convert") as Collapsible).expanded), "convert banner shown")
-	NpcStore.convert_notes("*")
-	view.call("_refresh_npcs")
-	check(not bool((view.get("_npc_convert") as Collapsible).expanded), "banner hidden after converting")
-	for t: Array in tabs:
-		view.call("open", {"tab": str(t[0])})
-		await get_tree().process_frame
-	view.queue_free()
+	check(str(NpcStore.get_npc(bid)["location"]) == "Bell tower", "form edit saved")
+	panel.call("edit", "nope")
+	check(str(panel.call("current_id")) == "", "an unknown id clears the form")
+	panel.queue_free()
 	await get_tree().process_frame
 
 # ---------------------------------------------------------------- 3 Roll loot

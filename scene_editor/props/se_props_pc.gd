@@ -14,7 +14,7 @@ func build() -> void:
 		var box := UI.hbox([UI.icon_rect("person-standing", 18, SeTool.COL_PC), UI.label(str(it.get("name", "")), "")], 8)
 		(box.get_child(1) as Label).auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		(box.get_child(1) as Label).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		box.add_child(UI.button(I18n.t("Open character"), "user", func() -> void: App.navigate("people", {"character_id": cid}), "Flat"))
+		box.add_child(UI.button(I18n.t("Open character"), "user", func() -> void: App.navigate("wiki", {"character_id": cid}), "Flat"))
 		box.name = "CharacterRow"
 		add_child(box)
 	elif str(it.get("kind", "")) == "marker":

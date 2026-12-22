@@ -493,18 +493,20 @@ func _test_final_gate(keys: Dictionary, wid: String) -> void:
 		if str(c["name"]) == "Review B":
 			camp = c
 	check(not camp.is_empty(), "final: the review B campaign exists")
-	var panel: Control = (load("res://people/party_panel.gd") as GDScript).new()
-	add_child(panel)
-	for cid: String in [str(camp.get("id", "")), ""]:
-		panel.call("set_campaign", cid)
-		await frames(1)
-		var texts: Array = []
-		for l: Node in panel.find_children("*", "Label", true, false):
-			texts.append((l as Label).text)
-		check(texts.any(func(x: String) -> bool: return x.contains("Blessed")), "final: party table (campaign '%s') shows the world's own condition by name" % cid)
-		if not cid.is_empty():   # (all characters: "Cora" carries a deleted own condition on purpose)
-			check(not texts.any(func(x: String) -> bool: return x.contains("Unknown condition")), "final: party table (campaign '%s') has no 'Unknown condition'" % cid)
-	panel.queue_free()
+	# the party table of the wiki's party page (WikiParty; it replaced the people view's party panel)
+	var table := WikiParty.table(str(camp.get("id", "")), "", wid)
+	add_child(table)
+	await frames(1)
+	var texts: Array = []
+	for l: Node in table.find_children("*", "Label", true, false):
+		texts.append((l as Label).text)
+	check(texts.any(func(x: String) -> bool: return x.contains("Blessed")), "final: party table shows the world's own condition by name")
+	check(not texts.any(func(x: String) -> bool: return x.contains("Unknown condition")), "final: party table has no 'Unknown condition'")
+	var ids: Array = camp.get("character_ids", [])
+	if not ids.is_empty():
+		eq(str(WikiParty.values(Campaigns.get_character(str(ids[0])), str(camp["id"]))["conditions"]), "Blessed, Prone, Exhaustion 3",
+			"final: party table conditions in the character's world")
+	table.queue_free()
 	# restore_play_world: an editor's world is given back; without Play that is none
 	ConditionStore.set_active_world(wid)
 	eq(Conditions.active_world, wid, "final: an editor's world is active")

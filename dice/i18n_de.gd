@@ -126,7 +126,7 @@ const DATA := {
 	"Only a d20": "Nur ein W20",
 	"Roll one d20 against the DC without a target (the old way: add the bonus yourself)": "Einen W20 gegen den SG ohne Ziel würfeln (wie bisher: Bonus selbst addieren)",
 	"No characters in this campaign.": "Keine Charaktere in dieser Kampagne.",
-	"No campaign with characters yet: add characters under Players & characters, or add targets below.": "Noch keine Kampagne mit Charakteren: Charaktere unter Spieler & Charaktere anlegen oder unten Ziele hinzufügen.",
+	"No campaign with characters yet: add characters on a campaign's Party tab, or add targets below.": "Noch keine Kampagne mit Charakteren: Lege Charaktere im Tab „Gruppe“ einer Kampagne an oder füge unten Ziele hinzu.",
 	"The whole party is listed under the combatants.": "Die ganze Gruppe steht bei den Kampfteilnehmern.",
 	"(hidden)": "(verborgen)",
 	"Typed by hand": "Von Hand eingegeben",

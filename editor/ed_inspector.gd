@@ -248,7 +248,7 @@ func _build_single(kind: String, id: String) -> void:
 			actions.append(UI.button(tr("Rotate 90° right"), "rotate-cw", func() -> void: ed.rotate_tokens([{"kind": "token", "id": id}], 90.0), "", "R"))
 			var cid := str(it.get("character_id", ""))
 			if not cid.is_empty():
-				actions.append(UI.button(tr("Open character"), "user", func() -> void: App.navigate("people", {"character_id": cid})))
+				actions.append(UI.button(tr("Open character"), "user", func() -> void: App.navigate("wiki", {"character_id": cid})))
 		"region":
 			EdForms.region(_form)
 		"drawing":

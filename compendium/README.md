@@ -42,7 +42,7 @@ func is_favorite(id: String) -> bool
 signal changed                                                           # sources / cache changed → re-query
 ```
 
-Monster search examples (for the Enemies area / encounter generator):
+Monster search examples (for the Monster area / encounter generator):
 
 ```gdscript
 Compendium.search("", ["monster"], 0, {"num_min": 0.25, "num_max": 2.0, "sort": "num"})   # CR 1/4 … 2
@@ -83,9 +83,18 @@ Encounter-table references (`Model.encounter_table_row().enemies[].ref = "cmp:<e
 
 ### Navigation
 
-`App.navigate("compendium", {entry_id})` opens an entry; `{type, query}` opens a filtered list.
-The detail pane of a monster offers "Add to library as enemy" / "Open in library" and — when
-`res://enemies/enemies_view.gd` exists — "Open in Enemies" (`App.navigate("enemies", {"entry_id": id})`).
+`App.navigate("compendium", {entry_id})` opens an entry; `{type, query}` opens a filtered list. The Monster area is
+the bestiary too (bestiary merge, December 2026): `App.navigate("compendium", {type = "monster", ref | item_id |
+creature_id | entry_id | compendium_id | group_id | new_enemy | search})` selects an own enemy / a monster, filters to
+an enemy group, makes a new own enemy or searches (the retired "enemies" view and the people view's Enemies tab
+forward here through `Views.resolve`). The detail pane of a monster offers "Copy as own enemy" (or "Show own copy"),
+groups, environments and "Add to scene …"; an own enemy's detail has its stat block editor and picture row.
+
+Own enemies in the list (`comp_enemies.gd`, `CompEnemies`): pseudo rows with the id `"lib:<item id>"`, source
+`Compendium.OWN`, merged into the monster rows in the Compendium's order (`merge()`, one walk); the Monster pill stays
+even at count 0 so own enemies can be made without any source. `comp_enemy_ui.gd` (`CompEnemyUi`): enemy groups,
+environment chips and chooser, an own enemy's stat block, "Add to scene …". While the stat block editor is open the
+picture row saves the pictures; the editor's autosave keeps them (`_flush_form` takes the picture fields from disk).
 
 ## Compendium packages (December 2026)
 
@@ -127,8 +136,8 @@ the encounter generator's copied text ends with `Compendium.credits_for(ids)`; S
 per installed package (`Compendium.about_text()`, refreshed on `Compendium.changed`).
 
 **Stat blocks** (monsters): `StatBlockD` (compendium/statblock_d.gd, layout D: header, four tiles, ability column,
-details, sections with recharge chips, footer) in the compendium detail pane (`show_name: false`) and the bestiary
-(compendium monsters and custom enemies via `StatBlockD.from_creature(doc)`); `StatBlockG` (statblock_g.gd, narrow
+details, sections with recharge chips, footer) in the compendium detail pane (`show_name: false`), for own enemies too
+(`StatBlockD.from_creature(doc)`); `StatBlockG` (statblock_g.gd, narrow
 card with roll buttons) in Play (`PlayPanel.show_creature` / `stat_card`: initiative "Stat block", token menu).
 Both take `opts.linkify = TermLinker.linker({place, self_id, system})`; their `text_labels()` get hover cards
 (`TermLinker.attach_all`). Other entry types: the detail text goes through `TermLinker.linkify_bbcode` (never the
@@ -166,7 +175,7 @@ belongs to the Compendium.
 
 | File | What |
 |---|---|
-| `comp_art.gd` | `CompArt` (static): pictures of entries. Global `<workspace>/compendium/art.json`, per world `world.settings.comp_art`; records by entry id and by name key (`<type>|<english name>`); lookup world ids → world names → global ids → global names; monsters hold `portrait_asset` / `token_asset` / `token_crop` (the bestiary and placed tokens read them through `EnemyDB`), every other type `asset_id` |
+| `comp_art.gd` | `CompArt` (static): pictures of entries. Global `<workspace>/compendium/art.json`, per world `world.settings.comp_art`; records by entry id and by name key (`<type>|<english name>`); lookup world ids → world names → global ids → global names; monsters hold `portrait_asset` / `token_asset` / `token_crop` (the Monster area and placed tokens read them through `EnemyDB`), every other type `asset_id` |
 | `comp_art_bar.gd` | `CompArtBar`: the pictures of an entry, left of it (narrow pane: above its text). A picture takes the shape of its file, round corners, no frame; click enlarges; change, remove, origin and "Reset to global" under the pointer; fields without a picture are "Add …" buttons (`add_row`); "only this entry / every entry of the name" |
 | `comp_art_bulk.gd` | `CompArtBulk`: pictures from a folder matched by file name, with a check list |
 | `comp_conditions.gd` | `CompConditions`: joins condition entries of the sources with the condition catalogue; pseudo rows `cond:<key>` for own conditions and rule conditions no source describes |
@@ -184,7 +193,7 @@ belongs to the Compendium.
 * **Own entries** (`Compendium.own_save / own_delete / own_entry / is_own`, source id `Compendium.OWN`): stored in
   `<workspace>/compendium/own/entries.json`, types `Compendium.OWN_TYPES`, same `data` keys as the sources' entries, so
   search, quick filters, renderers, links and the character sheet treat them like any entry. The source filter "Own
-  entries" lists them (and own conditions). Own monsters are the bestiary's enemies.
+  entries" lists them (and own conditions). Own enemies (library creatures) show in the Monster area as well (`CompEnemies`).
 * **Where pictures show**: the entry and its list row, hover cards and info windows (`TermLinker.entry_picture`), the
   character sheet's equipment and spell rows (`SheetGearUI.entry_thumb`), and "Show on TV" on the entry while a scene
   runs (a handout; never by itself).

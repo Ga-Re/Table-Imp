@@ -871,7 +871,6 @@ const DATA := {
 	"One vision source for the whole party – ideal when playing with real miniatures": "Eine Sichtquelle für die ganze Gruppe – ideal, wenn mit echten Miniaturen gespielt wird",
 	"Creature from library …": "Gegner aus Bibliothek …",
 	"Choose a creature": "Gegner wählen",
-	"No player characters yet (see “Players & characters”). Until then a party marker reveals the fog.": "Noch keine Spielercharaktere angelegt (Bereich „Spieler & Charaktere“). Bis dahin deckt ein Partymarker den Nebel auf.",
 	"Player character as a start token": "Spielercharakter als Start-Token",
 	"Place all": "Alle platzieren",
 	"Place all active characters side by side in the centre of the view": "Alle aktiven Charaktere nebeneinander in die Bildmitte stellen",
@@ -1447,4 +1446,6 @@ const DATA := {
 	"Figures belong to scenes: place creatures and tokens in the scene editor (“Set up scene …”). The map editor builds the map.": "Figuren gehören in Szenen: Kreaturen und Tokens setzt du im Szenen-Editor („Szene einrichten …“). Der Karteneditor baut die Karte.",
 	"Opens the scene editor: figures, areas, triggers and the states of the map in this scene. The map itself stays unchanged.": "Öffnet den Szenen-Editor: Figuren, Bereiche, Auslöser und die Zustände der Karte in dieser Szene. Die Karte selbst bleibt unverändert.",
 	"The picture first gets one map file (or uses the one that already shows it); the scene is set up on top of it.": "Das Bild bekommt zuerst eine Kartendatei (oder nutzt die, die es schon zeigt); die Szene wird darauf eingerichtet.",
+	# people view removal, bestiary in the compendium, players on the start screen (December 2026)
+	"No player characters yet (add them on the campaign's Party tab). Until then a party marker reveals the fog.": "Noch keine Spielercharaktere (lege sie im Tab „Gruppe“ der Kampagne an). Bis dahin deckt ein Partymarker den Nebel auf.",
 }

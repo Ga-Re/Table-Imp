@@ -78,9 +78,13 @@ func build() -> void:
 	# ---- party
 	_party_box = UI.vbox([], 10)
 	var party_tab := add_tab("party", tr("Party"), "users")
-	party_tab.add_child(CampaignUi.card(tr("Party"), _party_box, [
-		UI.button(tr("Manage players & characters"), "users", func() -> void: App.navigate("people", {"tab": "party", "campaign_id": str(doc["id"])}), "Flat"),   # integrate (wave 9)
-	], "users"))
+	# players are global (start screen, tab "Players"); the party's own page lives in the wiki
+	var manage := UI.button(tr("Manage players"), "users", func() -> void: App.navigate("dashboard", {"tab": "players"}), "Flat",
+		tr("All players of every world and campaign, on the start screen"))
+	manage.name = "ManagePlayers"
+	var party_page := UI.button(tr("Party page in the wiki"), "book-open", open_party_page, "Flat", tr("The page of this campaign's party in the wiki"))
+	party_page.name = "PartyPage"
+	party_tab.add_child(CampaignUi.card(tr("Party"), _party_box, [manage, party_page], "users"))
 	_purse = PurseEditor.new()
 	_purse.setup(cid)
 	party_tab.add_child(CampaignUi.card(tr("Party purse"), _purse, [], "package"))
@@ -102,6 +106,7 @@ func build() -> void:
 
 func _build_settings(body: VBoxContainer) -> void:
 	_cover_box = UI.vbox([], 6)
+	AssetPicker.drop_on(_cover_box, {"kind": "image"}, _set_cover)
 	var pitch := UI.text_edit(str(doc.get("pitch", "")), tr("What is it about? One or two sentences."), 72, func(t: String) -> void:
 		doc["pitch"] = t
 		changed()
@@ -407,11 +412,13 @@ func _fill_start() -> void:
 	if mode == "image":
 		# the picture is its own button: click it to choose or change it
 		var id := str(doc.get("start_bg_asset", ""))
+		var chosen := func(item: Dictionary) -> void:
+			doc["start_bg_asset"] = str(item.get("id", ""))
+			changed(true)
+			_fill_start.call_deferred()
 		var well := AnimThumb.well_button(84, tr("Choose the picture for the start screen"), func() -> void:
-			AssetPicker.pick(self, {"kind": "image"}, func(item: Dictionary) -> void:
-				doc["start_bg_asset"] = str(item.get("id", ""))
-				changed(true)
-				_fill_start.call_deferred(), tr("Picture for the start screen")))
+			AssetPicker.pick(self, {"kind": "image"}, chosen, tr("Picture for the start screen")))
+		AssetPicker.drop_on(well, {"kind": "image"}, chosen)
 		well.name = "StartBgPicture"
 		var thumb: AnimThumb = well.get_meta("thumb")
 		thumb.cover = true
@@ -494,21 +501,31 @@ func _session_card(s: Dictionary) -> Control:
 
 # ---------------------------------------------------------------- party
 
+## Players and characters are toggle chips: a click puts them into the campaign or takes them out. Next to each player a
+## button opens the player window (PlayerWindow); "+ Player" makes a new player who joins this campaign.
 func _fill_party() -> void:
 	UI.clear(_party_box)
 	var players := Campaigns.list_players()
 	var characters := Campaigns.list_characters()
 	if players.is_empty() and characters.is_empty():
-		_party_box.add_child(UI.muted(tr("No players or characters yet. Set up your group under “Players & characters”, then assign them to the campaign here."), true))
-		_party_box.add_child(UI.hbox([UI.button(tr("Set up your group"), "user-plus", func() -> void: App.navigate("people", {"tab": "players"}))]))   # integrate (wave 9): explicit tab
+		_party_box.add_child(UI.muted(tr("No players or characters yet. Add the players of your group: they join this campaign, and their characters get pages in the wiki."), true))
+		var setup := UI.button(tr("Set up your group"), "user-plus", new_player, "", tr("New player – joins this campaign"))
+		setup.name = "NewPlayer"
+		_party_box.add_child(UI.hbox([setup]))
 		return
 	var player_ids: Array = doc["player_ids"]
 	var character_ids: Array = doc["character_ids"]
-	if not players.is_empty():
-		var chips := UI.flow([], 6)
-		for p in players:
-			chips.add_child(CampaignUi.chip(str(p["name"]), player_ids.has(p["id"]), _toggle_id.bind("player_ids", str(p["id"]), "")))
-		_party_box.add_child(UI.section(tr("Players"), chips))
+	var pchips := UI.flow([], 6)
+	for p in players:
+		var pid := str(p["id"])
+		var chip := CampaignUi.chip(str(p["name"]), player_ids.has(p["id"]), _toggle_id.bind("player_ids", pid, ""))
+		var open_p := UI.icon_button("external-link", tr("Open player"), func() -> void: PlayerWindow.open(self, pid), 14)
+		open_p.name = "OpenPlayer"
+		pchips.add_child(UI.hbox([chip, open_p], 2))
+	var add := UI.button(tr("Player"), "plus", new_player, "Flat", tr("New player – joins this campaign"))
+	add.name = "NewPlayer"
+	pchips.add_child(add)
+	_party_box.add_child(UI.section(tr("Players"), pchips))
 	if not characters.is_empty():
 		var chips := UI.flow([], 6)
 		for ch in characters:
@@ -522,7 +539,7 @@ func _fill_party() -> void:
 			if character_ids.has(ch["id"]) and str(ch.get("status", "active")) == "active":
 				# in the party: one click to the character sheet
 				var cid := str(ch["id"])
-				var open := UI.icon_button("external-link", tr("Open character"), func() -> void: App.navigate("people", {"character_id": cid}), 14)
+				var open := UI.icon_button("external-link", tr("Open character"), func() -> void: PlayerWindow.open_character(cid, str(doc["id"])), 14)
 				chips.add_child(UI.hbox([chip, open], 2))
 			else:
 				chips.add_child(chip)
@@ -534,6 +551,26 @@ func _fill_party() -> void:
 		var levels: Array = party.map(func(ch: Dictionary) -> int: return Store.i(ch.get("level", 1), 1))
 		# the characters are the chips above: here only the active party in numbers (retired ones do not count)
 		_party_box.add_child(UI.muted((tr("%d character · avg. level %s") if party.size() == 1 else tr("%d characters · avg. level %s")) % [party.size(), PeopleUtil.avg_level_text(levels)]))
+
+
+## A new player (the player window opens on it), who joins this campaign at once.
+func new_player() -> Window:
+	var win := PlayerWindow.open(self, "")
+	if win != null:
+		_toggle_id(true, "player_ids", str(win.get_meta("player_id", "")), "")
+	return win
+
+
+## The party's page in the wiki (made when the campaign has none yet).
+func open_party_page() -> void:
+	var cid := str(doc["id"])
+	var page := WikiMerge.party_page(cid)
+	if page.is_empty():
+		page = WikiMerge.make_party(cid)
+	if page.is_empty():
+		App.toast(tr("The campaign needs a world for its party page."), "warning")
+		return
+	App.navigate("wiki", {"page_id": str(page["id"])})
 
 
 func _toggle_id(on: bool, key: String, id: String, player_id: String) -> void:
@@ -558,7 +595,7 @@ func _fill_notes() -> void:
 	var shown: Array = entries.slice(0, MAX_NOTES)
 	_notes_box.add_child(CampaignUi.note_list(shown, tr("No notes for this campaign yet. Keep lore, NPCs, places and ideas here.")))
 	if entries.size() > shown.size():
-		_notes_box.add_child(UI.button(tr("… show %d more in Notes") % (entries.size() - shown.size()), "arrow-right", func() -> void: App.navigate("notes", {"campaign_id": doc["id"]}), "Flat"))
+		_notes_box.add_child(UI.button(tr("… show %d more in the wiki") % (entries.size() - shown.size()), "arrow-right", func() -> void: App.navigate("notes", {"campaign_id": doc["id"]}), "Flat"))
 
 
 func _new_note() -> void:

@@ -190,7 +190,7 @@ func _header_gives_way() -> void:
 	h.size = Vector2(h1w + btn.get_combined_minimum_size().x + UI.s(60), h.size.y)
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_check(btn.position.x + btn.size.x <= h.size.x + 0.5, "the action button stays inside a narrow header")
+	_check(btn.global_position.x - h.global_position.x + btn.size.x <= h.size.x + 0.5, "the action button stays inside a narrow header")
 	_check(sub.text_overrun_behavior == TextServer.OVERRUN_TRIM_ELLIPSIS, "subtitle ellipsizes")
 	sub.queue_redraw()
 	await get_tree().process_frame
@@ -203,5 +203,5 @@ func _header_gives_way() -> void:
 	await get_tree().process_frame
 	UI._overrun_tooltip(sub)
 	_check(sub.tooltip_text == "", "a subtitle that fits has no tooltip (got '%s')" % sub.tooltip_text)
-	_check(btn.position.x + btn.size.x >= h.size.x - 1.0, "actions stay right-aligned")
+	_check(btn.global_position.x - h.global_position.x + btn.size.x >= h.size.x - 1.0, "actions stay right-aligned")
 	host.queue_free()

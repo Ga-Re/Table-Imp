@@ -57,10 +57,13 @@ func build(box: VBoxContainer, _before: Dictionary, _after: Dictionary) -> void:
 	for pk: Array in [["portrait_asset", "Choose portrait", "portrait"], ["token_asset", "Choose token", "token"]]:
 		var key2: String = pk[0]
 		var cur := str(values.get(key2, ""))
+		var chosen := func(item: Dictionary) -> void:
+			if item.has("id") and is_instance_valid(wiz):
+				wiz.set_step_value(id, key2, str(item["id"]))
+		var filter := {"kind": "image", "category": str(pk[2])}
 		var b := UI.button(I18n.t(str(pk[1])) + (" ✓" if not cur.is_empty() else ""), "image", func() -> void:
-			AssetPicker.pick(box, {"kind": "image", "category": str(pk[2])}, func(item: Dictionary) -> void:
-				if item.has("id"):
-					wiz.set_step_value(id, key2, str(item["id"])), I18n.t(str(pk[1]))))
+			AssetPicker.pick(box, filter, chosen, I18n.t(str(pk[1]))))
+		AssetPicker.drop_on(b, filter, chosen)
 		b.name = "Pick_" + key2
 		row.add_child(b)
 	box.add_child(row)

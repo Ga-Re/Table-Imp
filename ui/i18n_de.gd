@@ -155,4 +155,5 @@ const DATA := {
 	"Token from the portrait": "Token aus dem Porträt",
 	"Zoom": "Zoom",
 	"Drag the picture to move it, scroll to zoom. The token shows what lies inside the circle.": "Bild ziehen zum Verschieben, scrollen zum Zoomen. Der Token zeigt, was im Kreis liegt.",
+	"These files do not fit here. Drop a picture onto a picture field.": "Diese Dateien passen hier nicht. Zieh ein Bild auf ein Bildfeld.",
 }

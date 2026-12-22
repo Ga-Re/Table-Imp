@@ -157,7 +157,7 @@ func _do_save(overwrite: bool) -> void:
 func _open_note() -> void:
 	var n := SessionLog.summary_note(campaign_id, session_id)
 	if not n.is_empty():
-		App.navigate("notes", {"note_id": n["id"]})
+		App.navigate("wiki", {"page_id": n["id"]})
 
 
 func _export() -> void:

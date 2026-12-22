@@ -63,27 +63,10 @@ func run() -> void:
 	spot["extra"]["category"] = "village"
 	Notes.save_note(spot)
 	Wiki.add_link(Notes.get_note(str(spot["id"])), "located_in", str(region["id"]))
-	App.navigate("notes", {"note_id": str(page["id"])})
+	App.navigate("wiki", {"page_id": str(page["id"])})
 	await get_tree().create_timer(1.2).timeout
 	await snap("w1_page")
-	for l in get_tree().root.find_children("*", "NotesList", true, false):
-		(l as NotesList).set_mode("compact")
-	await snap("w0_compact")
-	for l in get_tree().root.find_children("*", "NotesList", true, false):
-		(l as NotesList).set_mode("list")
-	var panel := get_tree().root.find_children("*", "WikiPagePanel", true, false)[0] as WikiPagePanel
-	panel.pick_relation()
-	await get_tree().create_timer(0.5).timeout
-	for w in get_tree().root.find_children("*", "ConfirmationDialog", true, false):
-		var le := (w as Node).find_children("*", "LineEdit", true, false)
-		if not le.is_empty():
-			(le[0] as LineEdit).text = "Alter St"
-			(le[0] as LineEdit).text_changed.emit("Alter St")
-	var dlgs := get_tree().root.find_children("*", "ConfirmationDialog", true, false)
-	await snap("w2_connect", (dlgs[0] as Window) if not dlgs.is_empty() else null)
-	for w in get_tree().root.find_children("*", "ConfirmationDialog", true, false):
-		(w as Window).queue_free()
-	await get_tree().process_frame
+	# (the connect dialog of the old notes panel went with the notes view, wiki merge December 2026)
 	App.navigate("campaigns", {"campaign_id": cid, "tab": "settings"})
 	await get_tree().create_timer(1.0).timeout
 	await snap("w3_campaign")

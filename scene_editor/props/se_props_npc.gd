@@ -107,7 +107,7 @@ func _head(it: Dictionary, n: Dictionary) -> void:
 		if not pid.is_empty():
 			App.navigate("wiki", {"page_id": pid})
 		else:
-			App.navigate("people", {"tab": "npcs", "npc_id": nid}), "")
+			App.navigate("wiki", {"npc_id": nid}), "")     # the wiki makes the page
 	wiki.name = "OpenWikiPage"
 	var card := UI.button(I18n.t("Show as card"), "eye", func() -> void: AppLinks.show(self, AppLinks.href("npc", nid)), "Flat")
 	card.name = "ShowAsCard"
@@ -181,7 +181,7 @@ func _linked(it: Dictionary, n: Dictionary) -> void:
 		var note_d := Notes.get_note(str(nid))
 		if not note_d.is_empty():
 			var note_id := str(nid)
-			rows.append([I18n.tf("Note “%s”", [str(note_d.get("title", ""))]), I18n.t("linked note of the wiki page"), "notebook-pen", func() -> void: App.navigate("notes", {"note_id": note_id})])
+			rows.append([I18n.tf("Note “%s”", [str(note_d.get("title", ""))]), I18n.t("linked note of the wiki page"), "notebook-pen", func() -> void: App.navigate("wiki", {"page_id": note_id})])
 	if rows.is_empty():
 		return
 	var box := UI.vbox([], 4)

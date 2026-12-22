@@ -314,7 +314,7 @@ func _new_group() -> void:
 func _saved_menu() -> void:
 	var gs := EnemyDB.groups()
 	if gs.is_empty():
-		App.toast(I18n.t("No saved groups yet – make them in the bestiary (e.g. “Bandit gang”)."), "info")
+		App.toast(I18n.t("No saved groups yet – make them in the compendium under Monsters (e.g. “Bandit gang”)."), "info")
 		return
 	var items: Array = []
 	for g: Dictionary in gs:

@@ -112,9 +112,17 @@ func test_view(cid: String, wid: String, town: Dictionary, mara: Dictionary) -> 
 	var home := view.find_children("*", "WikiHome", true, false)[0] as WikiHome
 	check(home.is_visible_in_tree(), "the start page of the world")
 	check(_texts(home).has(I18n.t("Recently discovered")), "start page: recently discovered")
-	var tree := view.find_children("*", "Tree", true, false)[0] as Tree
+	var tree := view.find_child("WikiTree", true, false) as Tree
 	var rows := _rows(tree.get_root())
-	check(rows.has("Grauenfels") and rows.has("Mara Ferrywoman"), "pages in the tree")
+	check(rows.has("Grauenfels") and rows.has("Mara Ferrywoman"), "entries in the list")
+	# notes in their folders (WikiFolders: a real folder inside the template folder)
+	var memo := Wiki.new_entry(wid, "note", "Folder memo")
+	check(WikiFolders.create(wid, "notes", "Ideas", cid), "a notes folder")
+	WikiFolders.move_pages(wid, [str(memo["id"])], "Ideas", "notes")
+	view.call("_refresh_all")
+	await frames(2)
+	var memo_row := _item(tree.get_root(), str(memo["id"]))
+	check(memo_row != null and str(memo_row.get_parent().get_metadata(0)) == WikiList.META_FOLDER + "notes|Ideas", "a note in its folder row")
 	# P8: a scene the NPC is placed in (scene.npc_ids)
 	var ses := Campaigns.create_session(cid, "Ambush")
 	var placed := Campaigns.create_scene(cid, str(ses["id"]), "Ambush at the bridge")
@@ -122,59 +130,69 @@ func test_view(cid: String, wid: String, town: Dictionary, mara: Dictionary) -> 
 	Campaigns.save_scene(placed)
 	view.call("open", {"page_id": str(mara["id"])})
 	await frames(4)
-	var reader := view.find_children("*", "WikiReader", true, false)[0] as WikiReader
-	check(reader.is_visible_in_tree() and str(reader.note["id"]) == str(mara["id"]), "a page to read")
-	var appears := reader.find_child("AppearsIn", true, false)
-	check(appears != null and _texts(reader).has(I18n.t("Appears in").to_upper()), "an NPC page: its own block 'Appears in'")
-	var jump := reader.find_child("SceneEditor_" + str(placed["id"]), true, false) as Button
+	var page := view.find_children("*", "WikiPage", true, false)[0] as WikiPage
+	check(page.is_visible_in_tree() and str(page.note["id"]) == str(mara["id"]), "an entry to read")
+	check(_rich(page).contains("[url=note:Grauenfels]"), "the name of another entry is a link")
+	check(_texts(page).has(I18n.t("Lives in")), "the profile box lists its fields")
+	page.tab = "refs"
+	page.call("_rebuild_tab")
+	await frames(2)
+	var appears := page.find_child("AppearsIn", true, false)
+	check(appears != null and _texts(page).has(I18n.t("Appears in").to_upper()), "an NPC: its own block 'Appears in'")
+	var jump := page.find_child("SceneEditor_" + str(placed["id"]), true, false) as Button
 	check(jump != null and appears != null and appears.is_ancestor_of(jump) and jump.text == I18n.t("Set up scene"), "…with a labelled jump into the scene editor")
-	var mentioned := reader.find_child("MentionedIn", true, false)
-	check(mentioned == null or mentioned.find_child("SceneEditor_" + str(placed["id"]), true, false) == null, "…and the scene is not repeated under 'Mentioned in'")
-	var bb := _rich(reader)
-	check(bb.contains("[url=note:Grauenfels]"), "the name of another page is a link")
-	check(_texts(reader).has(I18n.t("Lives in")), "the info box lists its connections")
-	reader.open_page.emit(str(town["id"]))
+	page.open_page.emit(str(town["id"]))
 	await frames(4)
-	eq(str(reader.note["id"]), str(town["id"]), "a link opens the other page")
-	check(_rich(reader).contains("The council takes bribes."), "the GM sees the part only for them")
-	check(_texts(reader).has(I18n.t("Mentioned in").to_upper()), "mentioned in")
+	eq(str(page.note["id"]), str(town["id"]), "a link opens the other entry")
+	page.tab = "secrets"
+	page.call("_rebuild_tab")
+	await frames(2)
+	check(_rich(page).contains("The council takes bribes."), "the GM sees the secrets")
+	page.tab = "refs"
+	page.call("_rebuild_tab")
+	await frames(2)
+	check(_texts(page).has(I18n.t("Mentioned in").to_upper()), "mentioned in")
 	view.call("_go", -1)
 	await frames(4)
-	eq(str(reader.note["id"]), str(mara["id"]), "back")
+	eq(str(page.note["id"]), str(mara["id"]), "back")
 	view.call("_go", 1)
 	await frames(4)
-	eq(str(reader.note["id"]), str(town["id"]), "forward")
+	eq(str(page.note["id"]), str(town["id"]), "forward")
 	# the players' view
 	view.call("_set_view", cid)
 	await frames(4)
-	check(not _rich(reader).contains("The council takes bribes."), "players' view: no part only for the GM")
+	check(page.find_child("Tab_secrets", true, false) == null and not _rich(page).contains("The council takes bribes."), "players' view: no secrets")
 	Wiki.set_known(cid, str(mara["id"]), "unknown")
 	await frames(4)
-	var it := _item(tree.get_root(), str(mara["id"]))
-	check(it != null and it.get_custom_color(0) == AppTheme.FAINT, "an unknown page is greyed in the players' view")
+	check(_item(tree.get_root(), str(mara["id"])) == null, "an unknown entry is not listed in the players' view")
 	# edit in the wiki
 	view.call("_toggle_edit")
 	await frames(4)
-	var editor := view.find_children("*", "WikiEditor", true, false)[0] as WikiEditor
-	check(editor.is_visible_in_tree() and not reader.is_visible_in_tree(), "Edit opens the editor in the wiki")
-	eq(str(view.get("_cid")), "", "editing shows everything")
-	var md := editor.find_children("*", "MarkdownEditor", true, false)[0] as MarkdownEditor
-	md.load_text("A grey town on the river. New line.")
-	editor.flush()
+	check(page.editing and page.is_visible_in_tree(), "Edit: the entry in edit mode")
+	eq(str(view.get("_players")), "", "editing shows everything")
+	page.tab = "general"
+	page.call("_rebuild_tab")
+	await frames(2)
+	var md := page.find_child("Editor_body", true, false) as MarkdownEditor
+	check(md != null, "an editor for the description")
+	if md != null:
+		md.load_text("A grey town on the river. New line.")
+	page.flush()
 	check(str(Notes.get_note(str(town["id"]))["body"]).contains("New line."), "edits are saved")
+	check(str(Notes.get_note(str(town["id"]))["body"]).contains("The council takes bribes."), "the secrets stay")
 	view.call("_toggle_edit")
 	await frames(4)
-	check(reader.is_visible_in_tree() and _rich(reader).contains("New line."), "Done: back to reading")
-	# a picture of the page
+	check(not page.editing and _rich(page).contains("New line."), "Done: back to reading")
+	# a picture of the entry
 	var img := Image.create(40, 30, false, Image.FORMAT_RGBA8)
 	img.fill(Color.RED)
 	var file := App.ws("pic-test.png")
 	img.save_png(file)
-	check(Wiki.set_image(Notes.get_note(str(town["id"])), file), "a picture for the page")
+	check(Wiki.set_image(Notes.get_note(str(town["id"])), file), "a picture for the entry")
 	check(FileAccess.file_exists(Wiki.image_path(Notes.get_note(str(town["id"])))), "stored next to the notes")
 	view.call("_show_current")
 	await frames(4)
-	check(reader.find_children("*", "TextureRect", true, false).any(func(t: TextureRect) -> bool: return t.texture != null and t.custom_minimum_size.y > 150), "the picture in the info box")
+	check(page.find_children("*", "TextureRect", true, false).any(func(t: TextureRect) -> bool: return t.texture != null and t.custom_minimum_size.y > 150), "the picture in the profile box")
 	view.queue_free()
 
 

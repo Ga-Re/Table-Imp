@@ -191,8 +191,6 @@ const DATA := {
 	"Random encounter": "Zufallsbegegnung",
 	"Encounter tables": "Begegnungstabellen",
 	"Encounter table": "Begegnungstabelle",
-	"Enemies come from the bestiary: Players & characters → Enemies.": "Die Gegner kommen aus dem Bestiarium: Spieler & Charaktere → Gegner.",
-	"Open bestiary": "Bestiarium öffnen",
 	# encounters on the road
 	"Choose a campaign under “Notes go to” first.": "Wähle zuerst unter „Notizen in“ eine Kampagne.",
 	"Keep for a journey": "Für eine Reise vormerken",
@@ -200,4 +198,10 @@ const DATA := {
 	"Make a scene": "Szene anlegen",
 	"Saved as a note.": "Als Notiz gespeichert.",
 	"Copied.": "Kopiert.",
+	# wiki merge E7–E10 (December 2026)
+	"Save in the wiki as %s": "Im Wiki speichern als %s",
+	"Saved in the wiki as “%s”.": "Im Wiki gespeichert als „%s“.",
+	# people view removal, bestiary in the compendium, players on the start screen (December 2026)
+	"Enemies come from the compendium: Monsters, with your own enemies.": "Die Gegner kommen aus dem Kompendium: Monster, samt deinen eigenen Gegnern.",
+	"Open monsters": "Monster öffnen",
 }

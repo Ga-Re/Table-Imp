@@ -49,10 +49,12 @@ static func map(panel: AtlasPanel, box: VBoxContainer) -> void:
 	var scale := UI.muted(I18n.t("The whole width is %s %s.") % [MapGeo.format_distance(Store.f(m["per_width"]), ""), m["unit"]] if Atlas.has_scale(m) else I18n.t("No scale yet: ways and travel times cannot be measured."), true)
 	box.add_child(UI.section(I18n.t("Scale##map"), UI.vbox([scale, UI.button(I18n.t("Set scale …"), "ruler", panel.set_mode.bind("scale"))], 6)))
 	box.add_child(UI.sep())
+	var replaced := func(it: Dictionary) -> void:
+		if not it.is_empty():
+			Atlas.set_map_asset(cid, id, str(it["id"]))
 	box.add_child(UI.flow([
-		UI.button(I18n.t("Replace picture …"), "image", func() -> void: AssetPicker.pick_map(panel, func(it: Dictionary) -> void:
-			if not it.is_empty():
-				Atlas.set_map_asset(cid, id, str(it["id"])), I18n.t("Replace picture"))),
+		AssetPicker.drop_on(UI.button(I18n.t("Replace picture …"), "image", func() -> void: AssetPicker.pick_map(panel, replaced, I18n.t("Replace picture"))),
+			{"kind": "map"}, replaced),
 		UI.button(I18n.t("Remove map …"), "trash-2", func() -> void:
 			UI.confirm(panel, I18n.t("Remove map"), I18n.t("Remove “%s” with its %d places? The scenes and notes themselves stay.") % [m["name"], Atlas.places_of(cid, id).size()] + Atlas.shared_note(cid),
 				func() -> void:
@@ -75,10 +77,12 @@ static func _picture(panel: AtlasPanel, asset: String, title: String, picked: Ca
 				thumb.texture = tex, 128)
 		LibHover.attach(thumb, func(_at: Vector2) -> Variant: return asset)
 		row.add_child(thumb)
-	row.add_child(UI.button(I18n.t("Own picture …"), "image", func() -> void:
-		AssetPicker.pick(panel, {"kind": ["image", "creature", "object"]}, func(it: Dictionary) -> void:
-			if not it.is_empty():
-				picked.call(str(it["id"])), title), "Flat"))
+	var filter := {"kind": ["image", "creature", "object"]}
+	var chosen := func(it: Dictionary) -> void:
+		if not it.is_empty() and is_instance_valid(panel):
+			picked.call(str(it["id"]))
+	row.add_child(UI.button(I18n.t("Own picture …"), "image", func() -> void: AssetPicker.pick(panel, filter, chosen, title), "Flat"))
+	AssetPicker.drop_on(row, filter, chosen)
 	if not asset.is_empty():
 		row.add_child(UI.icon_button("x", I18n.t("Use the symbol again"), func() -> void: picked.call(""), 15))
 	return row

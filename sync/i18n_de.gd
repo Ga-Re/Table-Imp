@@ -481,6 +481,7 @@ const DATA := {
 	"↓ %d NPCs changed in Obsidian": "↓ %d NSCs in Obsidian geändert",
 	"This folder lies in an Obsidian vault. As an Obsidian target its wiki pages look like in Table Imp and you get templates for new pages.": "Dieser Ordner liegt in einem Obsidian-Vault. Als Obsidian-Ziel sehen seine Wiki-Seiten aus wie in Table Imp und du bekommst Vorlagen für neue Seiten.",
 	"Set up as Obsidian target": "Als Obsidian-Ziel einrichten",
+	"Obsidian": "Obsidian",
 	"Edit Obsidian target": "Obsidian-Ziel bearbeiten",
 	"Set up Obsidian": "Obsidian einrichten",
 	"Your notes and wiki pages as files in an Obsidian vault – two-way, also from your phone. Wiki pages look like in Table Imp, new pages start from templates.": "Deine Notizen und Wiki-Seiten als Dateien in einem Obsidian-Vault – in beide Richtungen, auch vom Handy. Wiki-Seiten sehen aus wie in Table Imp, neue Seiten beginnen mit Vorlagen.",
@@ -528,7 +529,7 @@ const DATA := {
 	"HP##statblock": "TP",
 	"Speed##statblock": "Bewegung",
 	"CR##statblock": "HG",
-	"STR##ability": "STR",
+	"STR##ability": "STÄ",
 	"DEX##ability": "GES",
 	"CON##ability": "KON",
 	"INT##ability": "INT",
@@ -613,4 +614,7 @@ const DATA := {
 	"What “Save” does in the vault with the choices as they are now.": "Was „Speichern“ mit der jetzigen Auswahl im Vault tut.",
 	"The vault's settings folder (.obsidian) is missing – is the drive connected?": "Der Einstellungsordner des Vaults (.obsidian) fehlt – ist das Laufwerk verbunden?",
 	"Target": "Ziel",
+	# wiki merge E7–E10 (December 2026)
+	"First sync after the wiki merge: every entry was sent once more – with its template and fields, links as [[Title]]. That is expected; afterwards only changes travel.": "Erster Sync nach der Wiki-Zusammenführung: Jeder Eintrag wurde noch einmal gesendet – mit Vorlage und Feldern, Links als [[Titel]]. Das ist so gewollt; danach wandern nur Änderungen.",
+	"+ %d entries got their own NPC or character sheet": "+ %d Einträge haben einen eigenen NSC oder Charakterbogen bekommen",
 }

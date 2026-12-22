@@ -26,11 +26,6 @@ func run() -> void:
 	await get_tree().process_frame
 	var map_id := str(ed.get("map_id"))
 	ed.call("save_now", true)
-	var n := Notes.create_note("", "Old workspace note", {"body": "old body"})
-	var nv := _mk("res://notes/notes_view.gd")
-	await _wait(0.3)
-	nv.call("open", {"note_id": n["id"]})
-	await _wait(0.3)
 	var c := Campaigns.create_campaign("Old campaign")
 	var s := Campaigns.create_session(c["id"], "S")
 	var sc := Campaigns.create_scene(c["id"], s["id"], "Old scene")
@@ -39,7 +34,7 @@ func run() -> void:
 	await _wait(0.5)
 	Library.flush()
 	# views are hidden when the user goes to the settings
-	for v: Control in [ed, nv, cv]:
+	for v: Control in [ed, cv]:
 		v.visible = false
 	await _wait(0.2)
 
@@ -61,22 +56,6 @@ func run() -> void:
 		Library.flush()
 		note("  after one edit + autosave: map exists in NEW workspace library=%s ; old workspace doc has the token=%s" % [
 			Library.has_item(map_id), str(FileAccess.get_file_as_string(old_ws.path_join("library/collections/local/docs/%s.json" % map_id))).contains("Goblin")])
-	# --- back to the notes view
-	nv.visible = true
-	nv.call("open", {})
-	await _wait(0.4)
-	var cur: Dictionary = nv.get("_current")
-	note("notes view after the switch: open note=%s" % str(cur.get("title", "(none)")))
-	if not cur.is_empty():
-		var md: Object = nv.get("_md")
-		md.set("text", "typed after the switch")
-		nv.call("_on_body_changed", "typed after the switch")
-		await _wait(0.3)
-		var listed: Array = []
-		for e in Notes.list_notes():
-			listed.append("%s -> %s" % [e["title"], "OLD workspace file" if str(e["path"]).begins_with(old_ws + "/") else "new workspace file"])
-		note("  after typing: notes of the NEW workspace: %s" % str(listed))
-		note("  old workspace note body now: %s" % str(Frontmatter.parse(FileAccess.get_file_as_string(str(n["path"])))["body"]).strip_edges())
 	# --- back to the campaign view
 	cv.visible = true
 	cv.call("open", {})
@@ -89,6 +68,6 @@ func run() -> void:
 		cv.call("touch", "scene" if d.has("session_id") else "campaign", d, true)
 		await _wait(0.2)
 	note("  stray campaign folders in the NEW workspace: %s" % str(Store.list_dirs(new_ws.path_join("campaigns"))))
-	for v: Control in [ed, nv, cv]:
+	for v: Control in [ed, cv]:
 		v.queue_free()
 	await _wait(0.1)

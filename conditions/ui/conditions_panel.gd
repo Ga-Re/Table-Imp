@@ -610,6 +610,15 @@ func _layer_card(slot: String, title: String, what: String) -> Control:
 	tile.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	tile.tooltip_text = I18n.t("Click to choose the picture: effects, tokens or other pictures; animated ones (GIF, WebP, APNG) play")
 	tile.pressed.connect(func() -> void: _choose_picture(slot))
+	FileDrop.on(tile, func(files: PackedStringArray) -> bool:
+		var key := selected
+		var pics := Array(files).filter(func(f: String) -> bool: return AssetPicker.accepts({"kind": "image"}, f))
+		if pics.is_empty() or key.is_empty():
+			return false
+		AssetPicker.import_one(str(pics[0]), {"kind": "image", "category": "effect" if slot == "art" else "other"}, func(it: Dictionary) -> void:
+			if is_instance_valid(self) and selected == key:
+				set_picture(str(it["id"]), slot))
+		return true)
 	var ground := Panel.new()
 	var gsb := StyleBoxFlat.new()
 	gsb.bg_color = Color(1, 1, 1, 0.05)

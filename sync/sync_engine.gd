@@ -63,6 +63,11 @@ var default_campaign := ""
 ## Notes roots ("" = global notes, campaign ids) whose EMPTY folders are mirrored too.
 var folder_scopes: Array = []
 
+## Wiki merge (plan §6.1): a thread-safe snapshot of the wiki entries for the link conversion, from wiki_links_snapshot():
+## {pages: {id: {title, kind, world, campaign}}}. Typed links [Name](dmc:<type>/<id>) go out as [[Title|Name]] and come
+## back as typed links when the title names exactly one entry of the note's world. Empty = no conversion.
+var wiki_links: Dictionary = {}
+
 var _caps: Dictionary = {}
 var _notes: Dictionary = {}
 var _folders: Dictionary = {}
@@ -152,6 +157,147 @@ static func guard_trips(tracked: int, missing: int, side_empty: bool) -> bool:
 	return missing >= 3 and missing * 5 > tracked
 
 
+# ================================================================ wiki links (wiki merge)
+
+## Thread-safe data for links_out / links_in (call on the main thread).
+static func wiki_links_snapshot() -> Dictionary:
+	var pages := {}
+	for e: Dictionary in Notes.list_notes("*"):
+		var extra: Dictionary = e.get("extra", {}) if e.get("extra") is Dictionary else {}
+		var wid := str(extra.get("dmc_world", ""))
+		if wid.is_empty():
+			continue
+		pages[str(e["id"])] = {"title": str(e.get("title", "")), "kind": Wiki.kind_of(e), "world": wid, "campaign": str(e.get("campaign", ""))}
+	return {"pages": pages}
+
+
+## [frontmatter (with its fences, "" = none), body]
+static func _split_front(text: String) -> Array:
+	if not text.begins_with("---\n"):
+		return ["", text]
+	var end := text.find("\n---", 4)
+	if end < 0:
+		return ["", text]
+	var after := text.find("\n", end + 4)
+	if after < 0:
+		return [text, ""]
+	return [text.substr(0, after + 1), text.substr(after + 1)]
+
+
+## Typed links of wiki entries → [[Title]] / [[Title|Name]] (code and pictures untouched).
+static func links_out(text: String, idx: Dictionary) -> String:
+	var pages: Dictionary = idx.get("pages", {})
+	if pages.is_empty() or not text.contains("(dmc:"):
+		return text
+	var parts := _split_front(text)
+	var rx := RegEx.create_from_string("(?<!!)\\[([^\\]\\n]*)\\]\\(dmc:([a-z_0-9]+)/([^)\\s]+)\\)")
+	var out := PackedStringArray()
+	var fence := false
+	for line in str(parts[1]).split("\n"):
+		var t := line.strip_edges()
+		if t.begins_with("```") or t.begins_with("~~~"):
+			fence = not fence
+		if fence or not line.contains("(dmc:"):
+			out.append(line)
+			continue
+		var res := line
+		var ms := rx.search_all(line)
+		for i in range(ms.size() - 1, -1, -1):
+			var m: RegExMatch = ms[i]
+			var p: Variant = pages.get(m.get_string(3).uri_decode())
+			if not (p is Dictionary):
+				continue
+			var title := str(p["title"])
+			var name := m.get_string(1).strip_edges()
+			var link := "[[%s]]" % title if name.is_empty() or name == title else "[[%s|%s]]" % [title, name]
+			res = res.substr(0, m.get_start()) + link + res.substr(m.get_end())
+		out.append(res)
+	return str(parts[0]) + "\n".join(out)
+
+
+## [[Title]] / [[Title|Shown]] → typed links when the title names exactly one entry of the note's world (and of its
+## campaign or the world level). The frontmatter (link fields), pictures, [[Title#part]] and code stay.
+static func links_in(text: String, idx: Dictionary, fallback_world: String = "") -> String:
+	var pages: Dictionary = idx.get("pages", {})
+	if pages.is_empty() or not text.contains("[["):
+		return text
+	var parts := _split_front(text)
+	var front := str(parts[0])
+	var wid := fallback_world
+	var cid := ""
+	var wm := RegEx.create_from_string("(?m)^dmc_world:\\s*\"?([^\"\\n]+?)\"?\\s*$").search(front)
+	if wm != null:
+		wid = wm.get_string(1)
+	var cm := RegEx.create_from_string("(?m)^dmc_campaign:\\s*\"?([^\"\\n]*?)\"?\\s*$").search(front)
+	if cm != null:
+		cid = cm.get_string(1)
+	if wid.is_empty():
+		return text
+	var titles := {}
+	for id: String in pages:
+		var p: Dictionary = pages[id]
+		if str(p["world"]) != wid or (not str(p["campaign"]).is_empty() and str(p["campaign"]) != cid):
+			continue
+		var key := str(p["title"]).strip_edges().to_lower()
+		titles[key] = titles.get(key, []) + [id]
+	var rx := RegEx.create_from_string("(!?)\\[\\[([^\\]\\n]+)\\]\\]")
+	var out := PackedStringArray()
+	var fence := false
+	for line in str(parts[1]).split("\n"):
+		var t := line.strip_edges()
+		if t.begins_with("```") or t.begins_with("~~~"):
+			fence = not fence
+		if fence or not line.contains("[["):
+			out.append(line)
+			continue
+		var res := line
+		var ms := rx.search_all(line)
+		for i in range(ms.size() - 1, -1, -1):
+			var m: RegExMatch = ms[i]
+			if m.get_string(1) == "!" or m.get_string(2).contains("#"):
+				continue
+			var inner := m.get_string(2)
+			var title := inner.get_slice("|", 0).strip_edges()
+			var shown := inner.get_slice("|", 1).strip_edges() if inner.contains("|") else title
+			var hits: Array = titles.get(title.to_lower(), [])
+			if hits.size() != 1:
+				continue
+			var id := str(hits[0])
+			var name := shown.replace("[", "(").replace("]", ")")
+			res = res.substr(0, m.get_start()) + "[%s](dmc:%s/%s)" % [name, pages[id]["kind"], id.uri_encode()] + res.substr(m.get_end())
+		out.append(res)
+	return front + "\n".join(out)
+
+
+## Of two remote files with the same dmc_id: is `a` the original rather than `b`? Closer to the last synced text, then older.
+func _closer(nid: String, a: Dictionary, b: Dictionary) -> bool:
+	var bp := state_dir.path_join("base").path_join(nid + ".md")
+	if FileAccess.file_exists(bp):
+		var base := read_file(bp)
+		var sa := _likeness(base, str(a.get("_text", "")))
+		var sb := _likeness(base, str(b.get("_text", "")))
+		if not is_equal_approx(sa, sb):
+			return sa > sb
+	return int(a.get("mtime", 0)) < int(b.get("mtime", 0))
+
+
+## Share of the lines of `base` that `text` still has (0..1).
+static func _likeness(base: String, text: String) -> float:
+	var lines := {}
+	for l in norm(text).split("\n"):
+		lines[l.strip_edges()] = true
+	var all := 0
+	var same := 0
+	for l in norm(base).split("\n"):
+		var t := l.strip_edges()
+		if t.is_empty():
+			continue
+		all += 1
+		if lines.has(t):
+			same += 1
+	return float(same) / float(all) if all > 0 else 0.0
+
+
 ## The text a note has on the remote side for a provider with/without frontmatter support.
 static func remote_form(local_text: String, frontmatter: bool, fallback_title: String = "") -> String:
 	if frontmatter:
@@ -209,6 +355,7 @@ func run() -> Dictionary:
 
 	# ---- unknown remote notes: renamed (same dmc_id), paired with a local note, or new
 	if two_way:
+		var read_ok: Array = []
 		for e: Dictionary in unknown:
 			if e.get("placeholder", false):
 				continue
@@ -222,6 +369,23 @@ func run() -> Dictionary:
 				if int(r.get("mtime", 0)) > 0:
 					e["mtime"] = int(r["mtime"])
 				nid = str(parse_note(e["_text"])["id"])
+			e["_nid"] = nid
+			read_ok.append(e)
+		# wiki merge (plan §6.1): renamed AND copied in the same run – the file closest to the last synced text keeps the
+		# id (then the older one), the others are copies
+		var keeper := {}
+		for e: Dictionary in read_ok:
+			var nid := str(e["_nid"])
+			if nid.is_empty() or r_of.has(nid):
+				continue
+			if not keeper.has(nid) or _closer(nid, e, keeper[nid]):
+				keeper[nid] = e
+		for e: Dictionary in read_ok:
+			var nid := str(e["_nid"])
+			if not nid.is_empty() and keeper.has(nid) and str((keeper[nid] as Dictionary).get("remote_id", "")) != str(e.get("remote_id", "")):
+				e["_fresh"] = true          # duplicated file: same dmc_id twice -> gets its own id
+				r_of[Store.new_id()] = e
+				continue
 			if not nid.is_empty() and not r_of.has(nid):
 				if _notes.has(nid):
 					var st: Dictionary = _notes[nid]
@@ -972,7 +1136,7 @@ func _local_form(loc: Dictionary) -> String:
 		return loc["_form"]
 	var raw := read_file(str(loc["path"]))
 	loc["_raw"] = raw
-	var form := remote_form(raw, _caps.get("frontmatter", false), str(loc.get("title", "")))
+	var form := remote_form(links_out(raw, wiki_links), _caps.get("frontmatter", false), str(loc.get("title", "")))
 	if _att != null and SyncAttach.has_pictures(form):
 		var conv := _att.to_remote(form, str(loc["path"]), _canon(loc).get_base_dir(), str(loc.get("id", "")))
 		form = conv["text"]
@@ -1128,6 +1292,15 @@ func _remote_hash(re: Dictionary, st: Dictionary, id: String = "") -> Dictionary
 
 ## Convert a remote-form text into the local file text for note `id`.
 func _to_local(theirs: String, id: String, old_raw: String, defaults: Dictionary, fallback_title: String, fresh: bool) -> String:
+	var t := _to_local_text(theirs, id, old_raw, defaults, fallback_title, fresh)
+	var world := ""
+	if not old_raw.is_empty():
+		var wm := RegEx.create_from_string("(?m)^dmc_world:\\s*\"?([^\"\\n]+?)\"?\\s*$").search(str(_split_front(old_raw)[0]))
+		world = wm.get_string(1) if wm != null else ""
+	return links_in(t, wiki_links, world)
+
+
+func _to_local_text(theirs: String, id: String, old_raw: String, defaults: Dictionary, fallback_title: String, fresh: bool) -> String:
 	var t := norm(theirs)
 	if _caps.get("frontmatter", false):
 		var n := parse_note(t, fallback_title)

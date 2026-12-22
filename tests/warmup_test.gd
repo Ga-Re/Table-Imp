@@ -17,7 +17,7 @@ func _frames(n: int) -> void:
 
 
 func run() -> void:
-	for id: String in ["play", "map_editor", "campaigns", "market", "notes"]:
+	for id: String in ["play", "map_editor", "campaigns", "market", "wiki"]:
 		check(ViewWarmup.PATHS.has(str(Views.get_def(id)["script"])), "%s is warmed up" % id)
 	# opening a view while warming up is still running: it opens, without errors
 	ViewWarmup.start()

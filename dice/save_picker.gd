@@ -199,7 +199,7 @@ func _fill_party() -> void:
 	for c: Control in _party_sel:
 		c.visible = shown > 0
 	if shown == 0:
-		var msg := tr("No characters in this campaign.") if cid != null else tr("No campaign with characters yet: add characters under Players & characters, or add targets below.")
+		var msg := tr("No characters in this campaign.") if cid != null else tr("No campaign with characters yet: add characters on a campaign's Party tab, or add targets below.")
 		if not in_combat.is_empty() and not list.is_empty():
 			msg = tr("The whole party is listed under the combatants.")
 		var l := UI.muted(msg, true)

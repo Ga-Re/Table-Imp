@@ -354,6 +354,39 @@ func move_note(id: String, folder: String) -> bool:
 	return true
 
 
+## Wiki merge E1 ("applies to"): move a note into ANOTHER notes root (a campaign's or the global one) and folder. The
+## id (dmc_id) stays, so every typed link keeps working; pictures follow (relocate_attachments). False if the target
+## file exists or the note is unknown.
+func move_note_root(id: String, campaign_id: String, folder: String) -> bool:
+	if not _index.has(id):
+		return false
+	var n := get_note(id)
+	if n.is_empty():
+		return false
+	var f := clean_folder(folder)
+	if str(n.get("campaign", "")) == campaign_id:
+		return move_note(id, f)
+	var old_path := str(n["path"])
+	var dir := folder_path(campaign_id, f)
+	var target := dir.path_join(old_path.get_file())
+	if FileAccess.file_exists(target):
+		return false
+	Store.ensure_dir(dir)
+	n["body"] = relocate_attachments(str(n.get("body", "")), old_path, target)
+	n["campaign"] = campaign_id
+	n["folder"] = f
+	n["path"] = target
+	n["session"] = ""                     # sessions and scenes belong to the old campaign
+	n["scene"] = ""
+	if not Store.write_text(target, compose(n)):
+		return false
+	n["mtime"] = FileAccess.get_modified_time(target)
+	_index[id] = _light(n)
+	Store.trash(old_path)
+	changed.emit(id)
+	return true
+
+
 func _collect_folders(dir: String, rel: String, out: PackedStringArray) -> void:
 	var names := Store.list_dirs(dir)
 	names.sort()

@@ -1,7 +1,7 @@
 extends Node
 ## Screenshot driver for gengap (wave 8). One windowed run saves several PNGs into $GG_OUT (default
 ## /tmp/dmc-shots-w8-gengap/en/):
-##   GG_OUT=/tmp/dmc-shots-w8-gengap/en/ tools/shot.sh people /tmp/dmc-shots-w8-gengap/en/last.png 2 '{}' res://tests/gengap_shot.gd
+##   GG_OUT=/tmp/dmc-shots-w8-gengap/en/ tools/shot.sh wiki /tmp/dmc-shots-w8-gengap/en/last.png 2 '{}' res://tests/gengap_shot.gd
 ## German: DMC_WORKSPACE=<dir with settings.json {"language":"de"}>.
 ## GG_SIZE=min (1100 × 680 logical, default) | max.
 ## Shots: 1 NPC list + form (top), 2 form (bottom: stat block, links, notes), 3 convert dialog content,
@@ -74,13 +74,14 @@ func run() -> void:
 		"**Rolle:** Anführerin der Stillen Schwestern\n\n**Geheimnis:** Gießt die siebte Glocke." if de else "**Role:** Leader of the Silent Sisters\n\n**Secret:** Casts the seventh bell."})  # i18n-ok
 	NpcStore.link_note(str(corwin["id"]), str(note["id"]))
 	Notes.create_note(cid, "Kessa Dreifinger" if de else "Kessa Three-Fingers", {"type": "npc", "body": "**Beruf:** Räuberin" if de else "**Occupation:** Bandit"})  # i18n-ok
-	# ---- 1/2 people → NPCs
-	App.navigate("people", {"npc_id": str(berta["id"])})
+	# ---- 1/2 the NPC's wiki page (the people view is gone: wiki merge)
+	App.navigate("wiki", {"npc_id": str(berta["id"])})
 	await frames(8)
-	var pv := _view("res://people/people_view.gd")
+	var pv := _view("res://wiki/wiki_view.gd")
 	await snap("1_npcs")
-	var panel: ScrollContainer = pv.get("_npc_panel")
-	panel.scroll_vertical = int(panel.get_v_scroll_bar().max_value)
+	var panel := _view("res://people/npc_panel.gd") as ScrollContainer
+	if panel != null:
+		panel.scroll_vertical = int(panel.get_v_scroll_bar().max_value)
 	await snap("2_npc_form_bottom")
 	# ---- 3 convert dialog content
 	var notes := NpcStore.convertible_notes("*")
@@ -138,9 +139,9 @@ func run() -> void:
 	ch["save_proficiencies"] = ["str", "con", "wis"]
 	ch["conditions"] = ["Poisoned", "Exhaustion 2"]
 	Campaigns.save_character(ch)
-	App.navigate("people", {"character_id": str(ch["id"])})
+	App.navigate("wiki", {"character_id": str(ch["id"])})
 	await frames(8)
-	pv = _view("res://people/people_view.gd")
+	pv = _view("res://wiki/wiki_view.gd")
 	var sheet: ScrollContainer = null
 	for n in pv.find_children("*", "ScrollContainer", true, false):
 		if n.get_script() != null and (n.get_script() as Script).resource_path == "res://people/character_sheet.gd":

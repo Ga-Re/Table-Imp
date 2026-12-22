@@ -167,10 +167,13 @@ static func open(owner: Node, item_id: String, on_saved: Callable = Callable()) 
 				if is_instance_valid(token_rect) and str(token["id"]) == tid and tex != null:
 					token_rect.texture = tex, 128)
 	show_token.call()
+	var token_filter := {"kind": "image", "category": ["token", "portrait", "object", "other"]}
+	var token_chosen := func(it: Dictionary) -> void:
+		token["id"] = str(it["id"])
+		if is_instance_valid(token_name):
+			show_token.call()
 	var pick_btn := UI.button(I18n.t("Choose token …"), "image", func() -> void:
-		AssetPicker.pick(form, {"kind": "image", "category": ["token", "portrait", "object", "other"]}, func(it: Dictionary) -> void:
-			token["id"] = str(it["id"])
-			show_token.call(), I18n.t("Choose token image")))
+		AssetPicker.pick(form, token_filter, token_chosen, I18n.t("Choose token image")))
 	var clear_btn := UI.icon_button("x", I18n.t("Remove token image"), func() -> void:
 		token["id"] = ""
 		show_token.call())
@@ -178,7 +181,7 @@ static func open(owner: Node, item_id: String, on_saved: Callable = Callable()) 
 	(f["size"] as OptionButton).item_selected.connect(func(_i: int) -> void:
 		(f["token_size"] as SpinBox).value = float(SIZE_CELLS.get(str(UI.option_value(f["size"])), 1.0)))
 	form.add_child(UI.section(I18n.t("Token"), UI.vbox([
-		UI.hbox([token_rect, UI.vbox([token_name, UI.hbox([pick_btn, clear_btn])], 4)], 10),
+		AssetPicker.drop_on(UI.hbox([token_rect, UI.vbox([token_name, UI.hbox([pick_btn, clear_btn])], 4)], 10), token_filter, token_chosen),
 		UI.form_row(I18n.t("Token size"), UI.hbox([f["token_size"], UI.spacer()])),
 	], 8)))
 
@@ -283,14 +286,15 @@ static func _asset_row(owner: Control, holder: Dictionary, empty_text: String, p
 				if is_instance_valid(rect) and str(holder["id"]) == aid and tex != null:
 					rect.texture = tex, 128)
 	show.call()
-	var pick := UI.button(pick_text, "image", func() -> void:
-		AssetPicker.pick(owner, filter, func(it: Dictionary) -> void:
-			holder["id"] = str(it["id"])
-			show.call(), pick_title))
+	var chosen := func(it: Dictionary) -> void:
+		holder["id"] = str(it["id"])
+		if is_instance_valid(rect):
+			show.call()
+	var pick := UI.button(pick_text, "image", func() -> void: AssetPicker.pick(owner, filter, chosen, pick_title))
 	var clear := UI.icon_button("x", remove_text, func() -> void:
 		holder["id"] = ""
 		show.call())
-	return UI.hbox([rect, UI.vbox([name_lbl, UI.hbox([pick, clear])], 4)], 10)
+	return AssetPicker.drop_on(UI.hbox([rect, UI.vbox([name_lbl, UI.hbox([pick, clear])], 4)], 10), filter, chosen)
 
 
 ## Full stat block as Markdown (for notes, handouts, the clipboard). English structure words are

@@ -419,7 +419,8 @@ func _test_switching(d: Dictionary) -> void:
 
 
 func _find_text(node: Node, text: String) -> bool:
-	if (node is Button or node is Label) and str(node.get("text")) == text:
+	# the player display button adds its state after a dot ("Player display · Closed")
+	if (node is Button or node is Label) and (str(node.get("text")) == text or str(node.get("text")).begins_with(text + " · ")):
 		return true
 	for c in node.get_children():
 		if _find_text(c, text):

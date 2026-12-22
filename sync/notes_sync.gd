@@ -344,6 +344,10 @@ func _run(list: Array[Dictionary], force: bool, auto: bool) -> void:
 		for nn in res.get("new_notes", []):
 			if nn is Dictionary and str(nn.get("type", "")) == "inbox":
 				_inbox_new[str(nn["id"])] = {"target": str(t["name"]), "title": str(nn.get("title", "")), "at": Store.now_iso()}
+		if WikiMerge.merged() and not bool(t.get("wiki_merge_seen", false)) and not bool(res.get("guard", false)):
+			# the first run after the wiki merge sends every page once more (new fields, typed links as [[links]])
+			t["wiki_merge_seen"] = true
+			(res["notices"] as Array).append(tr("First sync after the wiki merge: every entry was sent once more – with its template and fields, links as [[Title]]. That is expected; afterwards only changes travel."))
 		t["last_sync"] = Store.now_iso()
 		t["last_result"] = {"ok": bool(res.get("ok", false)), "summary": summarize(res), "errors": (res.get("errors", []) as Array).duplicate(),
 			"warnings": (res.get("warnings", []) as Array).size(), "guard": bool(res.get("guard", false)),
@@ -355,6 +359,8 @@ func _run(list: Array[Dictionary], force: bool, auto: bool) -> void:
 	_save_targets()
 	_syncing = false
 	Notes.rescan()
+	if WikiMerge.merged() and int(total["pulled"]) > 0:
+		WikiMigrate.upgrade_all_pages()          # a text population edited in a target becomes the number again
 	_refresh_caches()
 	_save_inbox()
 	targets_changed.emit()
@@ -379,6 +385,7 @@ func _run_target(t: Dictionary, force: bool, layout_data: Dictionary) -> Diction
 	engine.default_campaign = str(t.get("campaign", ""))
 	engine.folder_scopes = _folder_scopes(t, layout_data)
 	engine.locals = _scoped_locals(t)
+	engine.wiki_links = SyncEngine.wiki_links_snapshot()      # wiki merge: typed links ↔ [[links]] in the target
 	var obsidian := provider as ObsidianProvider
 	if obsidian != null:
 		# the vault follows the app (templates, look), and every page gets what it shows there (thread-safe snapshot)
@@ -403,6 +410,17 @@ func _run_target(t: Dictionary, force: bool, layout_data: Dictionary) -> Diction
 		await lm.run(LkMaps.worlds_for(t))
 	if res is Dictionary and obsidian != null and not bool(res.get("guard", false)):
 		await _obsidian_after(t, obsidian, res)
+	if res is Dictionary and not bool(res.get("guard", false)):
+		# wiki merge: what came in joins the wiki; copies of people pages get their own NPC / sheet (all targets)
+		var new_ids: Array = []
+		for nn: Variant in res.get("new_notes", []):
+			if nn is Dictionary:
+				new_ids.append(str(nn["id"]))
+		if not new_ids.is_empty() and WikiMerge.merged():
+			Notes.rescan()
+			var made := WikiMerge.after_sync(new_ids)
+			if made > 0:
+				res["log"].append(tr("+ %d entries got their own NPC or character sheet") % made)
 	if res is Dictionary:
 		return res
 	var broken := SyncEngine.new_result()
@@ -985,7 +1003,7 @@ func _save_inbox() -> void:
 	inbox_changed.emit()
 
 
-## Count badge on the Notes sidebar entry (app/main.gd set_nav_badge; absent on the welcome screen).
+## Count badge on the Wiki sidebar entry (inbox notes; app/main.gd set_nav_badge; absent on the welcome screen).
 func _update_badge(retries: int = 3) -> void:
 	if not is_inside_tree():
 		return
@@ -995,7 +1013,7 @@ func _update_badge(retries: int = 3) -> void:
 			_update_badge.call_deferred(retries - 1)
 		return
 	var n := _inbox_new.size()
-	shell.call("set_nav_badge", "notes", str(n) if n > 0 else "")
+	shell.call("set_nav_badge", "wiki", str(n) if n > 0 else "")
 
 
 ## The application shell (the node offering set_nav_badge): the current scene, or a child of the root.

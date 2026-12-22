@@ -93,10 +93,10 @@ static func open() -> void:
 	m._place()
 	# it shows a finished picture again: waiting for its own screen's refresh as well would only slow every frame
 	Play.add_child(m)
+	if m._fills_screen:
+		m.mode = Window.MODE_FULLSCREEN   # before it is shown, like the player display
 	m.show()
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED, m.get_window_id())
-	if m._fills_screen:
-		m.mode = Window.MODE_FULLSCREEN
 	# keep the keyboard on the GM window
 	Play.get_tree().root.grab_focus.call_deferred()
 	Play.tv_changed.emit()
@@ -206,7 +206,7 @@ func _place() -> void:
 	initial_position = Window.WINDOW_INITIAL_POSITION_ABSOLUTE
 	if w is int:
 		_fills_screen = true
-		borderless = true
+		borderless = false   # macOS hides a borderless one when the app loses the focus (see Play._open_window)
 		position = DisplayServer.screen_get_position(int(w))
 		size = DisplayServer.screen_get_size(int(w))
 		current_screen = int(w)

@@ -371,7 +371,7 @@ func _build_detail(box: VBoxContainer) -> void:
 		if not pid.is_empty():
 			App.navigate("wiki", {"page_id": pid})
 		else:
-			App.navigate("people", {"tab": "npcs", "npc_id": nid}), "Flat", I18n.t("Open the wiki page"))
+			App.navigate("wiki", {"npc_id": nid}), "Flat", I18n.t("Open the wiki page"))     # the wiki makes the page
 	c.add_child(UI.hbox([tag(SceneFigures.initials(nm), COL_NPC), head_col, wiki], 8))
 	# wiki excerpt
 	var sb: Dictionary = n.get("statblock", {}) if n.get("statblock") is Dictionary else {}

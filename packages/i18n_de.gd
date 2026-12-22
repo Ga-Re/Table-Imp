@@ -158,4 +158,7 @@ const DATA := {
 	"every entry of the name": "alle Einträge des Namens",
 	"one entry": "ein Eintrag",
 	"Pictures of compendium entries go to every world, or only to one world.": "Bilder von Kompendium-Einträgen gelten für alle Welten oder nur für eine Welt.",
+	# wiki merge E7–E10 (December 2026)
+	"Own template": "Eigene Vorlage",
+	"Changed standard template": "Geänderte Standardvorlage",
 }

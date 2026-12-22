@@ -61,7 +61,7 @@ func test_data(wid: String, cid: String, ids: Dictionary) -> void:
 	check(bool(_edge(g, ids["guild"], ids["mill"]).get("link", false)), "a [[link]] in the text is a line too")
 	check(_edge(WikiGraphData.build(wid, {"links": false}), ids["guild"], ids["mill"]).is_empty(), "links can be switched off")
 	var places := WikiGraphData.build(wid, {"kinds": ["place"]})
-	check((places["nodes"] as Array).all(func(n: Dictionary) -> bool: return n["kind"] == "place"), "filter: kinds")
+	check((places["nodes"] as Array).all(func(n: Dictionary) -> bool: return WikiTplStd.PLACES.has(n["kind"])), "filter: kinds")
 	check(not _edge(places, ids["town"], ids["region"]).is_empty(), "connections between the kept pages stay")
 	var only_seat := WikiGraphData.build(wid, {"rels": ["seat"]})
 	eq((only_seat["edges"] as Array).size(), 1, "filter: connection types")
@@ -156,11 +156,11 @@ func test_wiki(cid: String, wid: String, ids: Dictionary) -> void:
 		eq(panel.graph.nodes.size(), 6, "all pages")
 		panel.graph.node_activated.emit(ids["mara"])
 		await frames(4)
-		var reader := view.find_children("*", "WikiReader", true, false)[0] as WikiReader
+		var reader := view.find_children("*", "WikiPage", true, false)[0] as WikiPage
 		check(reader.is_visible_in_tree() and str(reader.note["id"]) == ids["mara"], "double click opens the page")
 		check(not panel.is_visible_in_tree(), "and leaves the graph")
 		var near := reader.find_children("*", "WikiGraphPanel", true, false)
-		check(not near.is_empty() and (near[0] as WikiGraphPanel).graph.nodes.size() == 2, "neighbours under the info box")
+		check(not near.is_empty() and (near[0] as WikiGraphPanel).graph.nodes.size() == 2, "neighbours under the profile box")
 	view.queue_free()
 	# a graph card in Play's card layer
 	var host := WikiCardHost.new()

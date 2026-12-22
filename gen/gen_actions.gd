@@ -41,15 +41,56 @@ static func copy(result: Dictionary) -> void:
 	App.toast(I18n.t("Copied to the clipboard."), "success")
 
 
+## Wiki merge: the template a result is saved with (tavern → place, shop → shop, hook → quest, rumour → clue …).
+const WIKI_TEMPLATES := {"tavern": "location", "shop": "shop", "hook": "quest", "rumour": "clue", "treasure": "item"}
+
+
 static func save_label(result: Dictionary) -> String:
-	return I18n.t("Save as NPC") if GenEngine.note_type(result) == "npc" else I18n.t("Save as note")
+	if GenEngine.note_type(result) == "npc":
+		return I18n.t("Save as NPC")
+	var key := wiki_template(result, default_campaign())
+	if not key.is_empty():
+		return I18n.t("Save in the wiki as %s") % I18n.t(str(WikiTpl.get_tpl(_world(default_campaign()), key).get("label", "")))
+	return I18n.t("Save as note")
+
+
+static func _world(campaign_id: String) -> String:
+	if not campaign_id.is_empty():
+		return str(Wiki.world_of(campaign_id).get("id", ""))
+	return WorldContext.world_id()
+
+
+## The wiki template for a result in the world of campaign_id ("" = a plain note / before the merge).
+static func wiki_template(result: Dictionary, campaign_id: String) -> String:
+	if not WikiMerge.merged():
+		return ""
+	var wid := _world(campaign_id)
+	var key := str(WIKI_TEMPLATES.get(str(result.get("kind", "")), "note"))
+	if wid.is_empty() or not WikiTpl.exists(wid, key) or not WikiTpl.is_on(wid, key):
+		return ""
+	return key
 
 
 ## Saves a result: an NPC result becomes a real NPC (people/ NpcStore, assigned to `campaign_id`; gengap,
-## wave 8), everything else a note. Returns the NPC / note ({} on failure).
+## wave 8), everything else a wiki entry of its template (a plain note before the merge). Returns the NPC / note.
 static func save_note(result: Dictionary, campaign_id: String) -> Dictionary:
 	if str(result.get("kind", "")) == "npc":
 		return save_npc(result, campaign_id)
+	var key := wiki_template(result, campaign_id)
+	if not key.is_empty():
+		var wid := _world(campaign_id)
+		var title := str(result.get("title", "")).strip_edges()
+		if title.is_empty():
+			title = I18n.t(str(GenEngine.KIND_LABELS.get(str(result.get("kind", "")), "Note")))
+		var scope := campaign_id if WikiScope.default_scope(wid, key, campaign_id) == "campaign" else ""
+		var e := Wiki.new_entry(wid, key, title, scope)
+		if not e.is_empty():
+			var n := Notes.get_note(str(e["id"]))
+			n["body"] = GenEngine.to_markdown(result, false)
+			n["tags"] = [GenEngine.generated_tag()]
+			NotesOps.save(n)
+			App.toast(I18n.t("Saved in the wiki as “%s”.") % str(n.get("title", "")), "success")
+			return Notes.get_note(str(n["id"]))
 	var n := GenEngine.save_note(result, campaign_id)
 	if n.is_empty():
 		App.toast(I18n.t("Could not save the note."), "error")

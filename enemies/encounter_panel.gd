@@ -327,7 +327,7 @@ func _fill_groups(select_id: String) -> void:
 			_group_opt.select(_group_opt.item_count - 1)
 
 
-## Preselect a theme group (bestiary → Manage groups: "Random encounter with this group").
+## Preselect a theme group (Compendium → Monsters → Groups → Manage groups: "Random encounter with this group").
 func set_group(group_id: String) -> void:
 	_fill_groups(group_id)
 
@@ -519,7 +519,7 @@ func _group_row(i: int, g: Dictionary) -> Control:
 	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name.focus_mode = Control.FOCUS_NONE
 	name.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	name.tooltip_text = I18n.t("Show in the bestiary")
+	name.tooltip_text = I18n.t("Open in compendium")
 	name.disabled = str(g.get("ref", "")).is_empty()
 	name.pressed.connect(func() -> void: enemy_activated.emit(str(g.get("ref", ""))))
 	var cr := UI.muted(I18n.t("CR %s") % str(g["cr"]))

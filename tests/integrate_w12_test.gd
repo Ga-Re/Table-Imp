@@ -18,7 +18,7 @@ extends Node
 ##    Scene editor P2: the goblins added to the map FILE in E become the scenes' own tokens (SceneMigration.migrate_map,
 ##    what the start migration does), so their squad is kept in the overlay's `add`; the grid switch is no scene content
 ##    any more (states-only rule, SceneRules) — it stays play state and "Reset scene" drops it
-## I  N10: a note with two tables edited as a real grid in the notes view: the edited table is canonical GFM (pipe
+## I  N10: a note with two tables edited as a real grid in the Markdown editor: the edited table is canonical GFM (pipe
 ##    escaped), the untouched table and the text around stay BYTE-IDENTICAL, an untouched note saves byte-identically;
 ##    renderers / sync converters (Markdown.to_bbcode, MdHtml, NotionMd) round-trip the edited table
 ## J  N9: the checkbox kit in real views (settings view, the reuse question, the scene page, the Play group menu)
@@ -457,25 +457,17 @@ func _key(ed2: Control, keycode: Key, unicode: int = 0, shift := false) -> void:
 
 
 func _test_i() -> void:
-	var note := Notes.create_note(str(c["id"]), "Loot", {"body": NOTE_SRC})
-	var other := Notes.create_note(str(c["id"]), "Loot copy", {"body": NOTE_SRC})
-	var path := str(other["path"])
-	var raw0 := FileAccess.get_file_as_string(path)
-	var nv: Control = (load("res://notes/notes_view.gd") as GDScript).new()
-	nv.size = Vector2(1400, 900)
-	add_child(nv)
-	await frames(3)
-	# an untouched note saves byte-identically
-	nv.call("open", {"note_id": str(other["id"])})
-	await frames(3)
-	var md: MarkdownEditor = nv.get("_md")
+	# the notes view is gone (wiki merge): the same editor, on its own
+	var host := Control.new()
+	host.size = Vector2(1400, 900)
+	add_child(host)
+	var md := MarkdownEditor.new()
+	md.size = Vector2(1200, 800)
+	host.add_child(md)
+	await frames(2)
+	md.load_text(NOTE_SRC)
+	await frames(2)
 	eq(md.text, NOTE_SRC, "(I) the editor reads the note unchanged")
-	nv.call("_flush")
-	nv.call("_save_now")
-	eq(FileAccess.get_file_as_string(path), raw0, "(I) an untouched note is written back byte-identically")
-	# the real grid: type into a cell of the first table
-	nv.call("open", {"note_id": str(note["id"])})
-	await frames(3)
 	md.set_view("rich")
 	await frames(2)
 	var rich := md.get_rich_editor()
@@ -487,7 +479,7 @@ func _test_i() -> void:
 			break
 	check(tb >= 0, "(I) the table is a TABLE block (a real grid, not Markdown text)")
 	if tb < 0:
-		nv.queue_free()
+		host.queue_free()
 		return
 	var n_tables := doc.blocks.filter(func(b: RichBlock) -> bool: return b.type == RichBlock.TABLE).size()
 	eq(n_tables, 2, "(I) both tables are grids")
@@ -500,8 +492,8 @@ func _test_i() -> void:
 	eq(doc.blocks[tb].text.substr(rg.x, rg.y - rg.x), "Goblin king|", "(I) typed into the cell (the pipe is text)")
 	_key(rich, KEY_TAB)
 	eq(doc.table_cell(doc.caret), Vector2i(1, 1), "(I) Tab → next cell")
-	nv.call("_flush")
-	var body := str(Notes.get_note(str(note["id"])).get("body", ""))
+	md.flush()
+	var body := md.text
 	check(body.begins_with("Intro\n\n| Name |"), "(I) the text before the table is unchanged")
 	check(body.contains("\n\nMiddle text\n\n" + UNTOUCHED_TABLE + "\nEnd.\n"), "(I) the untouched table + the text around it stay byte-identical:\n" + body)
 	check(body.contains("Goblin king\\|"), "(I) the typed pipe is stored escaped")
@@ -523,7 +515,7 @@ func _test_i() -> void:
 	var rd := RichDocument.new()
 	rd.set_markdown(body)
 	eq(rd.get_markdown(), body, "(I) the saved note opens and saves again byte-identically")
-	nv.queue_free()
+	host.queue_free()
 	await frames(2)
 
 # ================================================================ J checkbox kit in real views (N9)

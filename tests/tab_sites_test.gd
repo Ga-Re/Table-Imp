@@ -95,6 +95,15 @@ func _settings() -> void:
 	_no_old_tabs(v, "settings")
 	var tabs: AppTabPages = v.get("_tabs")
 	check(tabs != null and tabs.current_key() == "notes", "settings open on the asked tab")
+	# the sections stand at the left instead of a tab strip
+	check(not tabs.tabs.is_visible_in_tree(), "settings have no tab strip")
+	var nav: Dictionary = v.get("_nav")
+	var on := func() -> Array: return nav.keys().filter(func(k: String) -> bool: return (nav[k] as Button).button_pressed)
+	check(on.call() == ["notes"], "the open section is marked (%s)" % [on.call()])
+	(nav["table"] as Button).pressed.emit()
+	check(tabs.current_key() == "table" and on.call() == ["table"], "a click opens the section (%s)" % [on.call()])
+	check((nav["table"] as Button).get_global_rect().end.x <= tabs.get_global_rect().position.x, "the list stands left of the page")
+	(nav["notes"] as Button).pressed.emit()
 	App.navigate("dashboard")
 	await _frames(3)
 	App.navigate("settings")
@@ -117,9 +126,9 @@ func _dialogs(d: Dictionary) -> void:
 	await _frames(2)
 
 
-## Task 3: generators, marketplace, players & characters, compendium.
+## Task 3: generators, marketplace, compendium (the people view is gone: wiki merge).
 func _views_task3(_d: Dictionary) -> void:
-	for id: String in ["generators", "market", "people", "compendium"]:
+	for id: String in ["generators", "market", "compendium"]:
 		App.navigate(id)
 		await _frames(8)
 		var v: Node = main.get("_views")[id]
@@ -127,9 +136,6 @@ func _views_task3(_d: Dictionary) -> void:
 		var strips := v.find_children("*", "AppTabs", true, false)
 		check(strips.size() >= 1, "%s has an AppTabs (%d)" % [id, strips.size()])
 		check(v.get("_tabs") is AppTabs, "%s._tabs is the AppTabs" % id)
-	# people: no button group pretending to be tabs
-	var pv: Node = main.get("_views")["people"]
-	check(pv.get("_tab_buttons") == null or (pv.get("_tab_buttons") as Dictionary).is_empty(), "people: no segmented tab buttons")
 	# marketplace: the tabs stand below the header, the download count is a badge
 	var mv: Node = main.get("_views")["market"]
 	var mt: AppTabs = mv.get("_tabs")

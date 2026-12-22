@@ -61,4 +61,8 @@ const DATA := {
 	"Keep this card open": "Diese Karte offen lassen",
 	"Open the entry in the compendium": "Den Eintrag im Kompendium öffnen",
 	"AC %s · %s HP · CR %s": "RK %s · %s TP · HG %s",
+	# wiki merge E7–E10 (December 2026)
+	"Make the entry": "Eintrag anlegen",
+	# people view removal, bestiary in the compendium, players on the start screen (December 2026)
+	"Type to search · ↑ ↓ choose · Enter put in · Esc close": "Tippen zum Suchen · ↑ ↓ wählen · Enter einfügen · Esc schließen",
 }

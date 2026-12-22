@@ -92,7 +92,7 @@ func _note_row(n: Dictionary) -> Control:
 			fill.call()
 		fold.expanded = open
 		head.icon = UI.icon("chevron-down" if open else "chevron-right", 16))
-	var edit := UI.icon_button("external-link", tr("Open in notes"), func() -> void: App.navigate("notes", {"note_id": id}), 15)
+	var edit := UI.icon_button("external-link", tr("Open in the wiki"), func() -> void: App.navigate("notes", {"note_id": id}), 15)
 	return UI.vbox([UI.hbox([head, edit], 2), fold], 4)
 
 

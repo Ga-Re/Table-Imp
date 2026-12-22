@@ -3,6 +3,13 @@ extends VBoxContainer
 ## "Sync" panel: sync targets (status, enable, sync now, edit), open conflicts, sync log
 ## and the auto-sync switches. Shown as a dialog through SyncPanel.open(owner).
 
+## Width it asks for (logical px): the dialog needs it for its first frame, a page that has its own width sets it lower.
+var min_w := 720.0:
+	set(v):
+		min_w = v
+		_intro.custom_minimum_size.x = UI.s(v)
+		_tabs.custom_minimum_size.x = UI.s(v)
+var _intro: Label
 var _tabs: AppTabPages
 var _target_box: VBoxContainer
 var _sync_all: Button
@@ -31,11 +38,12 @@ func _init() -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var intro := UI.muted(tr("Edit your notes on the go – in Obsidian, any Markdown app on your phone, Nextcloud, GitHub, Notion or Joplin – and sync them here. Changed notes travel in both directions; conflicting changes are never lost. Notes you drop into an “Inbox” folder on the go appear in the Notes inbox."), true)
-	intro.custom_minimum_size.x = UI.s(720)   # wraps at the dialog width from the first frame (else the dialog opens huge)
+	_intro = intro
+	intro.custom_minimum_size.x = UI.s(min_w)   # wraps at the dialog width from the first frame (else the dialog opens huge)
 	add_child(intro)
 	_tabs = AppTabPages.new()
 	_tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_tabs.custom_minimum_size = UI.sv(720, 430)
+	_tabs.custom_minimum_size = UI.sv(min_w, 430)
 	add_child(_tabs)
 
 	# ---- targets
@@ -52,7 +60,7 @@ func _init() -> void:
 	auto_focus.tooltip_text = tr("At most every two minutes, in the background.")
 	style_switch(auto_start)
 	style_switch(auto_focus)
-	var targets_tab := UI.margin(UI.vbox([UI.hbox([_status, add, _sync_all]), UI.scroll(_target_box), UI.sep(), UI.hbox([auto_start, auto_focus], 24)], 10), 10)
+	var targets_tab := UI.margin(UI.vbox([UI.hbox([_status, add, _sync_all]), UI.scroll(_target_box), UI.sep(), UI.flow([auto_start, auto_focus], 24)], 10), 10)
 	_tabs.add_page("targets", tr("Targets"), "target", targets_tab)
 
 	# ---- conflicts

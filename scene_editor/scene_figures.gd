@@ -449,7 +449,7 @@ static func world_npcs(campaign_id: String) -> Array[Dictionary]:
 	var wid := str(Campaigns.get_campaign(campaign_id).get("world_id", "")) if not campaign_id.is_empty() else ""
 	if not wid.is_empty() and not Wiki.get_world(wid).is_empty():
 		var seen := {}
-		for e: Variant in Wiki.pages(wid, "npc"):
+		for e: Variant in Wiki.pages(wid, "npc") + Wiki.pages(wid, "enemy"):
 			if not (e is Dictionary):
 				continue
 			var nid := str(((e as Dictionary).get("extra", {}) as Dictionary).get("dmc_npc", ""))

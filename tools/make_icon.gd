@@ -28,7 +28,7 @@ func _init() -> void:
 	var set_dir := out_dir.path_join("TableImp.iconset")
 	DirAccess.make_dir_recursive_absolute(set_dir)
 	_sized(src, 1024).save_png(out_dir.path_join("icon.png"))
-	_sized(src, SPLASH).save_png(out_dir.path_join("splash.png"))
+	_clean(_sized(src, SPLASH)).save_png(out_dir.path_join("splash.png"))
 	for px: int in SIZES:
 		var img := _on_grid(src, px)
 		if px <= 512:
@@ -43,6 +43,15 @@ func _init() -> void:
 static func _sized(src: Image, px: int) -> Image:
 	var img := src.duplicate() as Image
 	img.resize(px, px, Image.INTERPOLATE_LANCZOS)
+	return img
+
+
+## Nearly invisible specks outside the frame become fully clear (the splash floats over the desktop).
+static func _clean(img: Image) -> Image:
+	for y in img.get_height():
+		for x in img.get_width():
+			if img.get_pixel(x, y).a < 0.06:
+				img.set_pixel(x, y, Color(0, 0, 0, 0))
 	return img
 
 

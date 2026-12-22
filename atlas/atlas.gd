@@ -17,7 +17,7 @@ static func shared_note(cid: String) -> String:
 
 
 ## A campaign file of the old kind (maps inside, version 1) moves its maps into the world when it is read.
-## Every place of a world is a wiki page (place.page_id, Wiki kind "place"): the page title is its name, the page's section
+## Every place of a world is a wiki page (place.page_id, template "location" or "region"): the page title is its name, the page's section
 ## only for the GM its description, what the players know of it is the wiki knowledge of the campaign (Wiki.known). The
 ## world file keeps the name as well (so a lost page can be made again). Edits on either side reach the other at once.
 ## A campaign without a world keeps everything in its own file (the old kind).
@@ -128,8 +128,8 @@ static func _push_pages(cid: String, wid: String, st: Dictionary) -> void:
 	for p: Dictionary in st["places"]:
 		if str(p.get("page_id", "")).is_empty():
 			var pid := Wiki.find(wid, str(p["name"]))
-			if pid.is_empty() or claimed.has(pid) or Wiki.kind_of(Notes.get_note(pid)) != "place":
-				var n := Wiki.create_page(wid, "place", str(p["name"]), Wiki.with_gm_text("", str(p.get("description", ""))))
+			if pid.is_empty() or claimed.has(pid) or not Wiki.is_place(Notes.get_note(pid)):
+				var n := Wiki.create_page(wid, "location", str(p["name"]), Wiki.with_gm_text("", str(p.get("description", ""))))
 				pid = str(n.get("id", ""))
 				_seen[pid] = [str(n.get("title", "")), str(p.get("description", ""))]
 				p["name"] = str(n.get("title", p["name"]))

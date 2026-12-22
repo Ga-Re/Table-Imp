@@ -8,7 +8,7 @@ extends RefCounted
 ## writes both. The world: that of the NPC's first campaign, else the world "General" (Wiki.general_world()).
 ## Signals: NpcStore.bus().changed(id)  ("" = many / reload)
 ##
-## Sources of NPCs: the people view ("NPCs" tab), "Save as NPC" in the Generators (from_result), and the
+## Sources of NPCs: the wiki (a new NPC page), "Save as NPC" in the Generators (from_result), and the
 ## one-click conversion of wave-7 NPC notes (convert_note / convert_notes). A converted note is kept and linked
 ## (npc.note_ids, note frontmatter `dmc_npc: <id>`), so nothing the GM wrote is lost.
 
@@ -197,7 +197,7 @@ static func _page_for(doc: Dictionary) -> Dictionary:
 	if wid.is_empty():
 		return {}
 	var free := ""                           # an NPC page of the same title that belongs to no NPC yet (made in the wiki)
-	for e: Dictionary in Wiki.pages(wid, "npc"):
+	for e: Dictionary in Wiki.pages(wid, "npc") + Wiki.pages(wid, "enemy"):
 		var owner := str((e.get("extra", {}) as Dictionary).get("dmc_npc", ""))
 		if owner == str(doc["id"]):
 			return notes.call("get_note", str(e["id"]))
@@ -206,6 +206,19 @@ static func _page_for(doc: Dictionary) -> Dictionary:
 	if not free.is_empty():
 		return notes.call("get_note", free)
 	return Wiki.create_page(wid, "npc", str(doc.get("name", "")))
+
+
+## The id of the NPC's wiki page, made when it has none or it was deleted ("" = no such NPC, or no world for it).
+## Old links to an NPC open this page (Views.resolve "people" {npc_id}, the wiki's {npc_id}).
+static func ensure_page(id: String) -> String:
+	var doc := get_npc(id)
+	if doc.is_empty():
+		return ""
+	var pid := str(doc.get("page_id", ""))
+	var notes := _notes()
+	if notes != null and not pid.is_empty() and not (notes.call("get_note", pid) as Dictionary).is_empty():
+		return pid
+	return str(save(doc).get("page_id", ""))
 
 
 ## Re-read every NPC file (after sync / external edits / a workspace switch).

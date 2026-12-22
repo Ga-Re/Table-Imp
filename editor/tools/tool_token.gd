@@ -295,7 +295,7 @@ func build_options(box: VBoxContainer) -> void:
 	], 4))
 	var chars := Campaigns.list_characters()
 	if chars.is_empty():
-		opt_note(box, I18n.t("No player characters yet (see “Players & characters”). Until then a party marker reveals the fog."))
+		opt_note(box, I18n.t("No player characters yet (add them on the campaign's Party tab). Until then a party marker reveals the fog."))
 	else:
 		var flow := UI.flow([], 4)
 		for c in chars:

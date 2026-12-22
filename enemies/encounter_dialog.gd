@@ -29,8 +29,8 @@ static func open(owner: Node, opts: Dictionary, on_done: Callable) -> AcceptDial
 			return
 		dlg.hide()
 		dlg.queue_free()
-		# enemiestab (wave 9): the bestiary is the people view's Enemies tab
-		App.navigate("people", {"tab": "enemies", "ref": ref}))
+		# bestiary merge (December 2026): monsters and own enemies live in the Compendium's Monster area
+		App.navigate("compendium", {"type": "monster", "ref": ref}))
 	panel.generate()
 	sync.call()
 	return dlg

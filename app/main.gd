@@ -19,6 +19,9 @@ const SIDEBAR_ANIM_KEY := "sidebar_anim"
 ## (logical px); below it they would be clipped to nothing anyway.
 const SIDEBAR_TEXT_MIN_W := 80.0
 
+## Views that take ~50-100 ms to make: made in a quiet moment after the start.
+const PREBUILT: PackedStringArray = ["campaigns", "play", "settings", "generators"]
+
 var _views: Dictionary = {}              # id -> Control
 var _nav_buttons: Dictionary = {}        # id -> Button
 var _nav_subs: Dictionary = {}           # id -> Label: the small second line under "World", "Campaign" and "Wiki"
@@ -49,6 +52,10 @@ var _nav_badges: Dictionary = {}         # view id -> Label
 
 
 func _enter_tree() -> void:
+	_apply_scale()
+
+
+func _apply_scale() -> void:
 	# HiDPI: no viewport stretching — scale the theme instead (keeps map rendering pixel-exact).
 	var k := 1.0
 	if not App.is_headless():
@@ -61,7 +68,13 @@ func _ready() -> void:
 	var win := get_window()
 	win.title = "Table Imp"
 	win.min_size = Vector2i(UI.s(MIN_W), UI.s(MIN_H))
-	if take_window_start(App.is_headless()):
+	var starting := StartWindow.active() and take_window_start(false)
+	if starting:
+		modulate.a = StartWindow.UNSEEN          # only the icon is seen until the first view is complete
+		await StartWindow.prepare(win)
+		_apply_scale()                           # it may stand on another screen now
+		win.min_size = Vector2i(UI.s(MIN_W), UI.s(MIN_H))
+	elif take_window_start(App.is_headless()):
 		# the window as the user left it last time (WindowState); nothing usable saved → maximized.
 		# integrate (wave 7): deferred — maximizing inside _ready made the engine add a child to the busy root
 		# ("Parent node is busy setting up children" in the exported app's log)
@@ -71,8 +84,13 @@ func _ready() -> void:
 		win.files_dropped.connect(_on_files_dropped)
 	if not App.configured:
 		_build_welcome()
+		if starting:
+			await StartWindow.ready_to_show(self)
+			StartWindow.reveal(win, self)
 		return
-	_warm_up_later()
+	if not starting:
+		_warm_up_later()
+	SlowLog.sync(self)                           # developer mode: notes slow reactions in a file
 	_collapsed = bool(App.get_setting("sidebar_collapsed", false))
 	WikiMigrate.run()                            # worlds above campaigns (December 2026), once, with a backup
 	App.workspace_changed.connect(func() -> void: WikiMigrate.run())
@@ -85,10 +103,14 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(_on_window_resized)
 	_on_window_resized(false)
 	_on_navigate(first_view(), {})
+	if starting:
+		await StartWindow.ready_to_show(_views.get(_current))
+		await StartWindow.reveal(win, self)
+		_warm_up_later()
 	StartChecks.run.call_deferred()          # once per app start: missing language/design, updates
 
 
-## The view the app opens with: the start screen (Settings → Appearance → Start screen), else the view used last.
+## The view the app opens with: the start screen (Settings → Start screen), else the view used last.
 static func first_view() -> String:
 	if bool(App.get_setting("start_screen", true)):
 		return START_VIEW
@@ -247,6 +269,8 @@ func is_sidebar_collapsed() -> bool:
 
 
 func _on_window_resized(animate: bool = true) -> void:
+	if not App.is_headless():
+		WindowState.use_kept_frame(get_window())
 	_save_window_soon()
 	if _sidebar == null:
 		return
@@ -560,6 +584,11 @@ static func _dir_writable(p: String) -> bool:
 # ---------------------------------------------------------------- navigation
 
 func _on_navigate(view_id: String, args: Dictionary) -> void:
+	if Views.is_route(view_id):      # retired ids (enemies, notes, people) forward before a view is made
+		# enemiestab-fix (wave 9): without args (saved last_view "enemies") the retired view's last tab decides
+		var r := Views.resolve(view_id, Views.legacy_args(view_id, args))
+		view_id = str(r["view"])
+		args = r["args"]
 	var def := Views.get_def(view_id)
 	if def.is_empty():
 		push_warning("Unknown view: " + view_id)
@@ -595,6 +624,19 @@ func _warm_up_later() -> void:
 	await get_tree().process_frame
 	if is_inside_tree():
 		ViewWarmup.start()
+		ViewWarmup.when_idle(func() -> void: LinkWords.all(WorldContext.world_id()))     # the first "/" in a text
+		ViewWarmup.when_idle(func() -> void: TermIndex.shared())                         # the first text with linked terms
+		if not App.is_headless():
+			for id: String in PREBUILT:
+				ViewWarmup.when_idle(_prebuild.bind(id))
+
+
+## Makes a view that was not opened yet, hidden (one per quiet moment, see ViewWarmup.when_idle): opening it then only
+## has to show it.
+func _prebuild(id: String) -> void:
+	if _views.has(id) or not App.configured:
+		return
+	_views[id] = _create_view(Views.get_def(id), false)
 
 
 func _input(event: InputEvent) -> void:
@@ -602,7 +644,7 @@ func _input(event: InputEvent) -> void:
 		ViewWarmup.note_input()
 
 
-func _create_view(def: Dictionary) -> Control:
+func _create_view(def: Dictionary, shown: bool = true) -> Control:
 	var view: Control = null
 	var path: String = def["script"]
 	if ResourceLoader.exists(path):
@@ -621,6 +663,7 @@ func _create_view(def: Dictionary) -> Control:
 	view.name = str(def["id"]).to_pascal_case()
 	if AppDesign.CALM_VIEWS.has(str(def["id"])):
 		view.theme = AppDesign.calm_theme()      # null = the app's theme
+	view.visible = shown
 	_content.add_child(view)
 	# the frame has its own margin around the view: nothing scrolls over or under it
 	var bare := _frame == null or AppDesign.CALM_VIEWS.has(str(def["id"]))
@@ -633,6 +676,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	var e := event as InputEventKey
 	if e == null or not e.pressed or e.echo or not UI.cmd_pressed(e) or e.shift_pressed or e.alt_pressed:
+		return
+	if e.keycode == KEY_K:                      # wiki merge: ⌘K searches everything, in every view
+		WikiQuick.toggle(self, _views.get("play") if _current == "play" else null)
+		accept_event()
 		return
 	var idx := e.keycode - KEY_1
 	if idx >= 0 and idx < 9 and idx < Views.LIST.size():
@@ -659,7 +706,8 @@ func _on_toast(text: String, kind: String) -> void:
 		var old := _toasts.get_child(0)
 		_toasts.remove_child(old)
 		old.queue_free()
-	var life := 6.0 if kind == "error" else 3.5
+	# a long message (a report of several lines) stays longer: one more second per 60 characters
+	var life := (6.0 if kind == "error" else 3.5) + floorf(maxf(text.length() - 120, 0) / 60.0)
 	var tw := p.create_tween()
 	p.modulate.a = 0.0
 	tw.tween_property(p, "modulate:a", 1.0, 0.15)
@@ -679,6 +727,8 @@ func _on_files_dropped(files: PackedStringArray) -> void:
 		files = PackedStringArray(Array(files).filter(func(f: String) -> bool: return f.get_extension().to_lower() != DmcPack.EXT))
 		if files.is_empty():
 			return
+	if FileDrop.take(get_window(), files):        # a picture field, a note … under the pointer
+		return
 	# Views may claim drops by implementing `handle_files_dropped(files) -> bool`.
 	var view: Control = _views.get(_current)
 	if view != null and view.has_method("handle_files_dropped") and view.call("handle_files_dropped", files):

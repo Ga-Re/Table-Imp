@@ -1,5 +1,6 @@
 extends ScrollContainer
-## The character sheet of the people view – a thin host (sheet v1, design 5.1). It opens the character's SheetSession
+## The character sheet of a player character's wiki page (WikiPage; formerly the people view) – a thin host (sheet v1,
+## design 5.1). It opens the character's SheetSession
 ## (which migrates an old character once, 1.6) and shows, from top to bottom: the toolbar (SheetToolbar, 5.8), the issues
 ## bar (SheetIssuesBar, 5.6) and the view kind of the setting "sheet_view_edit" (SheetViews: tabs / paper / table /
 ## sidebar). The toolbar can show another view kind for the session; a change of the setting switches live.
@@ -16,6 +17,9 @@ extends ScrollContainer
 
 ## Another character should be shown (after "Duplicate").
 signal character_requested(id: String)
+
+## The host's own "Duplicate" (set by the wiki page: it copies the whole entry, sheet and campaigns); empty = copy the sheet.
+var duplicate_override := Callable()
 
 const SETTING := "sheet_view_edit"
 ## View kinds that scroll by themselves (the host then does not scroll vertically).
@@ -92,6 +96,7 @@ func current_id() -> String:
 
 ## Show a character ("" or an unknown id clears the sheet). Pending edits of the previous one are saved.
 func edit(id: String) -> void:
+	SlowLog.mark("character sheet: open")
 	flush()
 	var s: SheetSession = SheetSession.open(id) if not id.is_empty() else null
 	if s == null:
@@ -129,7 +134,7 @@ func flush() -> void:
 		_session.flush()
 
 
-## Called by the people view for every Campaigns.changed. The session follows the character by itself; the host clears
+## Called by its host for every Campaigns.changed. The session follows the character by itself; the host clears
 ## the sheet when the character is gone and opens it again when its session was closed (restore, workspace change).
 func sync(kind: String, changed_id: String) -> void:
 	if _id.is_empty():
@@ -147,7 +152,7 @@ func sync(kind: String, changed_id: String) -> void:
 				_view.refresh(["player_id"])
 
 
-## Called by the people view when the Library index changed: thumbnails and light presets.
+## Called by its host when the Library index changed: thumbnails and light presets.
 func library_changed() -> void:
 	if _view != null and is_instance_valid(_view):
 		_view.refresh(["portrait_asset", "token_asset", "token_crop", "light"])
@@ -400,6 +405,9 @@ func _duplicate() -> void:
 	if _id.is_empty() or _session == null:
 		return
 	flush()
+	if duplicate_override.is_valid():
+		duplicate_override.call()
+		return
 	var copy: Dictionary = _session.doc.duplicate(true)
 	copy["id"] = Store.new_id()
 	copy["name"] = tr("%s (copy)") % str(_session.doc.get("name", ""))

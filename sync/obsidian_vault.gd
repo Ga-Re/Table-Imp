@@ -321,7 +321,31 @@ static func template_md(wid: String, k: Array) -> String:
 			body += "## %s\n\n" % I18n.t(str(s[1]))
 	else:
 		body = Wiki.template(wid, kind_key)
+		if WikiTpl.exists(wid, kind_key) and str(WikiTpl.get_tpl(wid, kind_key).get("start", "")).is_empty():
+			body = template_sections(WikiTpl.get_tpl(wid, kind_key))
 	return "\n".join(head) + "\n" + body.strip_edges() + "\n"
+
+
+## Wiki merge: the text sections of a template in the order of its tabs, as the headings a page reads back
+## (WikiSections): long texts as "## Label", checklists with a first task, wares lists with their table head, the
+## GM-only part as a callout. Computed and embedded sections are left out (Table Imp shows them).
+static func template_sections(t: Dictionary) -> String:
+	var out := PackedStringArray()
+	for tab: Array in WikiTpl.visible_tabs(t):
+		for skey: String in WikiTpl.sections_in(t, str(tab[0])):
+			if skey == "secret":
+				out.append("> %s %s\n> " % [Wiki.GM_MARK, I18n.t(WikiTpl.section_label(t, "secret"))])
+			elif skey.begins_with("f:"):
+				var f := WikiTpl.find_field(t, skey.substr(2))
+				var label := WikiSections.heading_for(skey, t)
+				match str(f.get("type", "")):
+					"longtext":
+						out.append("## %s\n" % label)
+					"checklist":
+						out.append("## %s\n\n- [ ] " % label)
+					"wares":
+						out.append("## %s\n\n%s" % [label, WikiSections.wares_md([])])
+	return "\n\n".join(out)
 
 # ================================================================ the snippet
 

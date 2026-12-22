@@ -14,6 +14,7 @@ const REPULSE := 9000.0
 const GRAVITY := 0.012
 const DAMP := 0.82
 const MAX_TICKS := 420
+const WORKER_FROM := 60                  # from this many pages the forces are computed on a worker thread
 ## Looks follow the design (user, December 2026): a page is the design's choice mark ("radio_off", "radio_on" when chosen –
 ## a diamond, a circle, an octagon … as the design draws it) with the symbol of its kind in the accent colour; lines and
 ## labels in the design's text colours and font, the ground is the design's "inset". Without a design: plain rings.
@@ -31,6 +32,7 @@ var _drag_moved := false
 var _panning := false
 var _ticks := 0
 var _fitted := false
+var _job: Dictionary = {}                # {ids, task, out}: the step a worker computes now
 
 
 func _init() -> void:
@@ -42,6 +44,7 @@ func _init() -> void:
 
 ## data: WikiGraphData.build(); saved: {id: Vector2} kept positions (fixed). Pages shown before keep their place.
 func set_data(data: Dictionary, saved: Dictionary = {}) -> void:
+	_drop_job()
 	var old := nodes
 	nodes = {}
 	edges = data.get("edges", [])
@@ -104,55 +107,123 @@ func fit() -> void:
 func _process(_d: float) -> void:
 	if not is_visible_in_tree():
 		return
-	var moving := _step()
+	var moving := true
+	if nodes.size() < WORKER_FROM:
+		moving = _step()
+	elif _job.is_empty():
+		_start_job()
+		return
+	elif not WorkerThreadPool.is_task_completed(int(_job["task"])):
+		return
+	else:
+		moving = _finish_job()
 	if not _fitted and (_ticks > 40 or not moving):
 		fit()
 	queue_redraw()
 	if not moving and _drag.is_empty():
 		set_process(false)
+	elif nodes.size() >= WORKER_FROM and _job.is_empty():
+		_start_job()
 
 
-## One step of the force layout. -> false when it has settled.
+func _exit_tree() -> void:
+	_drop_job()
+
+
+## One step of the force layout at once. -> false when it has settled.
 func _step() -> bool:
 	if nodes.is_empty():
 		return false
-	_ticks += 1
+	var s := _snapshot()
+	return _move(s["ids"], forces(s["pos"], s["a"], s["b"], s["want"]))
+
+# ---------------------------------------------------------------- the forces of a large graph on a worker thread
+
+## The state the forces are computed from, in packed arrays (a worker never touches `nodes`).
+func _snapshot() -> Dictionary:
 	var ids := nodes.keys()
-	var force := {}
-	for id: String in ids:
-		force[id] = -(nodes[id]["pos"] as Vector2) * GRAVITY
+	var pos := PackedVector2Array()
+	pos.resize(ids.size())
+	var index := {}
 	for i in ids.size():
-		var a: Dictionary = nodes[ids[i]]
-		for j in range(i + 1, ids.size()):
-			var b: Dictionary = nodes[ids[j]]
-			var d: Vector2 = a["pos"] - b["pos"]
-			var l2 := maxf(d.length_squared(), 25.0)
-			var f := d / sqrt(l2) * (REPULSE / l2)
-			force[ids[i]] += f
-			force[ids[j]] -= f
+		pos[i] = nodes[ids[i]]["pos"]
+		index[ids[i]] = i
+	var a := PackedInt32Array()
+	var b := PackedInt32Array()
+	var want := PackedFloat32Array()
 	for e: Dictionary in edges:
-		var a := str(e["a"])
-		var b := str(e["b"])
-		if not nodes.has(a) or not nodes.has(b):
-			continue
-		var d: Vector2 = nodes[b]["pos"] - nodes[a]["pos"]
+		var ia := int(index.get(str(e["a"]), -1))
+		var ib := int(index.get(str(e["b"]), -1))
+		if ia >= 0 and ib >= 0:
+			a.append(ia)
+			b.append(ib)
+			want.append(SPRING * (1.4 if bool(e.get("link", false)) else 1.0))
+	return {"ids": ids, "pos": pos, "a": a, "b": b, "want": want}
+
+
+## Force on every page: a pull to the middle, all push each other apart, connections pull together. Pure (worker-safe).
+static func forces(pos: PackedVector2Array, ea: PackedInt32Array, eb: PackedInt32Array, want: PackedFloat32Array) -> PackedVector2Array:
+	var n := pos.size()
+	var out := PackedVector2Array()
+	out.resize(n)
+	for i in n:
+		var p := pos[i]
+		var sum := out[i] - p * GRAVITY
+		for j in range(i + 1, n):
+			var d := p - pos[j]
+			var l2 := maxf(d.length_squared(), 25.0)
+			var f := d * (REPULSE / (l2 * sqrt(l2)))
+			sum += f
+			out[j] -= f
+		out[i] = sum
+	for k in ea.size():
+		var d := pos[eb[k]] - pos[ea[k]]
 		var len := maxf(d.length(), 0.01)
-		var want := SPRING * (1.4 if bool(e.get("link", false)) else 1.0)
-		var f := d / len * (len - want) * 0.04
-		force[a] += f
-		force[b] -= f
+		var f := d / len * (len - want[k]) * 0.04
+		out[ea[k]] += f
+		out[eb[k]] -= f
+	return out
+
+
+## Moves the pages by the forces. -> false when the layout has settled.
+func _move(ids: Array, force: PackedVector2Array) -> bool:
+	_ticks += 1
 	var energy := 0.0
-	for id: String in ids:
-		var n: Dictionary = nodes[id]
-		if bool(n["fixed"]) or id == _drag:
+	for i in ids.size():
+		var n: Dictionary = nodes[ids[i]]
+		if bool(n["fixed"]) or ids[i] == _drag:
 			n["vel"] = Vector2.ZERO
 			continue
-		var v: Vector2 = ((n["vel"] as Vector2) + (force[id] as Vector2)) * DAMP
+		var v := ((n["vel"] as Vector2) + force[i]) * DAMP
 		v = v.limit_length(40.0)
 		n["vel"] = v
 		n["pos"] = (n["pos"] as Vector2) + v
 		energy += v.length_squared()
 	return energy > 0.02 * ids.size() and _ticks < MAX_TICKS
+
+
+func _start_job() -> void:
+	var s := _snapshot()
+	var out := {}                            # written by the worker only, read after is_task_completed()
+	var pos: PackedVector2Array = s["pos"]
+	var a: PackedInt32Array = s["a"]
+	var b: PackedInt32Array = s["b"]
+	var want: PackedFloat32Array = s["want"]
+	_job = {"ids": s["ids"], "out": out, "task": WorkerThreadPool.add_task(func() -> void:
+		out["force"] = WikiGraphView.forces(pos, a, b, want), false, "Wiki graph layout")}
+
+
+func _finish_job() -> bool:
+	var job := _job
+	_drop_job()
+	return _move(job["ids"], (job["out"] as Dictionary)["force"])
+
+
+## Forget the running step (other pages, view closed): waits for it, at most some milliseconds.
+func _drop_job() -> void:
+	if not _job.is_empty():
+		WorkerThreadPool.wait_for_task_completion(int(_job["task"]))
+	_job = {}
 
 # ================================================================ drawing
 

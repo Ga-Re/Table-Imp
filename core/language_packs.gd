@@ -24,8 +24,20 @@ static func dir() -> String:
 	return d
 
 
-## [{lang, name, version, app_version}] of the installed language packages.
+static var _installed: Array = []          # installed(), read once: a package is close to 1 MB and the wiki asks for every heading
+static var _installed_dir := ""            # the folder _installed was read from ("" = read again)
+
+
+## [{lang, name, version, app_version}] of the installed language packages (kept until a package is installed or removed).
 static func installed() -> Array:
+	var d := dir()
+	if _installed_dir != d:
+		_installed = _read_installed()
+		_installed_dir = d
+	return _installed.duplicate(true)
+
+
+static func _read_installed() -> Array:
 	var out: Array = []
 	for f in DirAccess.get_files_at(dir()):
 		if f.get_extension() != "json":
@@ -99,6 +111,7 @@ static func placeholders(text: String) -> PackedStringArray:
 
 ## A language package changed: the language in use is loaded again at once (views built from now on use the new texts).
 static func _reload(lang: String) -> void:
+	_installed_dir = ""
 	I18n.forget(lang)
 	if lang == I18n.language:
 		I18n.setup(lang)

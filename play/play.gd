@@ -2530,7 +2530,7 @@ func save_profile(p: Dictionary) -> void:
 		set_calibration_screen(true)
 
 
-## Open / close the borderless player window on the configured display.
+## Open / close the player window, filling the configured display.
 func open_player_window() -> void:
 	_open_window(Vector2i.ZERO)
 
@@ -2561,7 +2561,9 @@ func _open_window(preview_size: Vector2i) -> void:
 		w.position = spos + (ssize - sz) / 2
 		w.borderless = false
 	else:
-		w.borderless = true
+		# not borderless: macOS hides a borderless window that covers its screen as soon as the app loses the focus,
+		# and the players would look at a black screen (tests/tv_focus_drive.gd)
+		w.borderless = false
 		w.position = spos
 		w.size = ssize
 	w.initial_position = Window.WINDOW_INITIAL_POSITION_ABSOLUTE

@@ -115,8 +115,9 @@ static func _word_at(text: String, word: String) -> int:
 	return -1
 
 
-## Text of a note, read again only when its file changed.
+## Text of a note, read again only when its file changed (or the app saved it: Wiki drops it, see forget_body).
 static func body_of(e: Dictionary) -> String:
+	Wiki.bus()
 	var id := str(e["id"])
 	var mt := int(e.get("mtime", 0))
 	var c: Array = _bodies.get(id, [])
@@ -124,6 +125,14 @@ static func body_of(e: Dictionary) -> String:
 		c = [mt, str(Notes.get_note(id).get("body", ""))]
 		_bodies[id] = c
 	return str(c[1])
+
+
+## A note was saved (file times count in seconds: two saves within one second look the same). "" = all of them.
+static func forget_body(id: String) -> void:
+	if id.is_empty():
+		_bodies.clear()
+	else:
+		_bodies.erase(id)
 
 
 ## `text` names the page: a wiki link to its title, the link of its NPC, or its title as a word of its own.
@@ -149,6 +158,7 @@ static func mentions(page: Dictionary, only_cid: String = "") -> Array:
 	var id := str(page.get("id", ""))
 	var npc_id := str(Wiki.field(page, "dmc_npc"))
 	var href := AppLinks.href("npc", npc_id) if not npc_id.is_empty() else ""
+	var typed := "/%s)" % id.uri_encode()           # wiki merge: a typed link [Name](dmc:<type>/<id>) names the page too
 	var camps: Array = Wiki.campaigns_of(wid)
 	if not only_cid.is_empty():
 		camps = camps.filter(func(c: Dictionary) -> bool: return str(c["id"]) == only_cid)
@@ -168,12 +178,13 @@ static func mentions(page: Dictionary, only_cid: String = "") -> Array:
 			continue
 		if is_page and not only_cid.is_empty() and Wiki.known(only_cid, str(e["id"])) == "unknown":
 			continue
-		if names(body_of(e), title, href):
+		var body := body_of(e)
+		if names(body, title, href) or (body.contains("(dmc:") and body.contains(typed)):
 			out.append({"kind": "page" if is_page else "note", "id": str(e["id"]), "title": str(e["title"]),
 				"sub": Wiki.kind_label(wid, Wiki.kind_of(e)) if is_page else Notes.type_label(str(e.get("type", "note")))})
 	var slog := (Engine.get_main_loop() as SceneTree).root.get_node_or_null("/root/SessionLog")
 	var place_ids := {}
-	if Wiki.kind_of(page) == "place":
+	if Wiki.is_place(page):
 		for p: Dictionary in Atlas.world_places(wid):
 			if str(p.get("page_id", "")) == id:
 				place_ids[str(p.get("id", ""))] = true
@@ -181,10 +192,16 @@ static func mentions(page: Dictionary, only_cid: String = "") -> Array:
 		for s: Dictionary in Campaigns.list_sessions(cid):
 			var sid := str(s["id"])
 			var label := str(s.get("title", ""))
+			# session planning (prep checklist) that names the entry: "Planned in"
+			var prep := "\n".join(PackedStringArray((s.get("prep_checklist", []) as Array).map(func(it: Variant) -> String:
+				return str((it as Dictionary).get("text", "")) if it is Dictionary else str(it))))
+			if not prep.is_empty() and (names(prep, title, href) or prep.contains(typed)):
+				out.append({"kind": "plan", "id": sid, "title": label, "sub": "%s · %s" % [cids[cid], I18n.t("Preparation")], "planned": str(s.get("status", "")) == "planned",
+					"args": {"campaign_id": cid, "session_id": sid}})
 			if slog != null:
 				var hits := 0
 				for en: Variant in slog.call("entries", cid, sid):
-					if en is Dictionary and names(str((en as Dictionary).get("text", "")), title, href):
+					if en is Dictionary and (names(str((en as Dictionary).get("text", "")), title, href) or str((en as Dictionary).get("text", "")).contains("(dmc:") and str((en as Dictionary).get("text", "")).contains(typed)):
 						hits += 1
 				if names(str(s.get("summary", "")), title, href):
 					hits += 1
@@ -195,16 +212,19 @@ static func mentions(page: Dictionary, only_cid: String = "") -> Array:
 				# scene editor: an NPC placed in the scene (scene.npc_ids, written on save) — "placed" lets the page offer
 				# a jump into the scene editor
 				var placed := not npc_id.is_empty() and sc.get("npc_ids") is Array and (sc["npc_ids"] as Array).has(npc_id)
-				if placed or place_ids.has(str(sc.get("place_id", ""))) or names(str(sc.get("description", "")), title, href):
+				var handout := (sc.get("handouts", []) as Array).any(func(h: Variant) -> bool: return h is Dictionary and str((h as Dictionary).get("note_id", "")) == id)
+				var desc := str(sc.get("description", ""))
+				if placed or handout or place_ids.has(str(sc.get("place_id", ""))) or names(desc, title, href) or desc.contains(typed):
 					out.append({"kind": "scene", "id": str(sc["id"]), "title": str(sc.get("title", "")), "sub": "%s · %s" % [cids[cid], label],
-						"args": {"campaign_id": cid, "session_id": sid, "scene_id": str(sc["id"])}, "placed": placed})
+						"args": {"campaign_id": cid, "session_id": sid, "scene_id": str(sc["id"])}, "placed": placed,
+						"planned": str(sc.get("status", "")) == "planned" and str(s.get("status", "")) != "done"})
 	return out
 
 
 ## The map marker of a place page: {cid (first campaign of the world, "" = none), place_id, map_id, pos: Vector2 (0..1),
 ## note_ids}, {} = not on a world map.
 static func marker(page: Dictionary) -> Dictionary:
-	if Wiki.kind_of(page) != "place":
+	if not Wiki.is_place(page):
 		return {}
 	var wid := Wiki.world_id_of(page)
 	for p: Dictionary in Atlas.world_places(wid):

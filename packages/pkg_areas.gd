@@ -16,6 +16,7 @@ const AREAS := [
 	# wiki stage 7
 	["world", "Worlds (whole)", "globe"],
 	["pages", "Wiki pages", "book"],
+	["templates", "Wiki templates", "layers"],          # wiki merge: own and changed templates of a world
 	["maps", "Battle maps", "map"],
 	["campaign", "Adventures (campaigns)", "scroll"],
 	["designs", "Designs", "palette"],
@@ -168,6 +169,8 @@ class Import extends RefCounted:
 
 ## [{id, title, sub}] of an area, for building a package.
 static func items(area: String) -> Array:
+	if area == PkgTemplates.AREA:
+		return PkgTemplates.items()
 	if area == PkgConditions.AREA:
 		return PkgConditions.items()
 	if area == PkgCompArt.AREA:
@@ -211,6 +214,8 @@ static func items(area: String) -> Array:
 
 ## One entry {area, id, title, data} ({} = gone).
 static func export_entry(area: String, id: String, ex: Export) -> Dictionary:
+	if area == PkgTemplates.AREA:
+		return PkgTemplates.export_entry(id, ex)
 	if area == PkgConditions.AREA:
 		return PkgConditions.export_entry(id, ex)
 	if area == PkgCompArt.AREA:
@@ -321,6 +326,8 @@ static func export_entry(area: String, id: String, ex: Export) -> Dictionary:
 
 ## The local id of what an earlier import of the same package made from this entry ("" = none).
 static func existing(area: String, pkg_id: String, entry_id: String) -> String:
+	if area == PkgTemplates.AREA:
+		return PkgTemplates.existing(pkg_id, entry_id)
 	if area == PkgConditions.AREA:
 		return PkgConditions.existing(entry_id)
 	if area == PkgCompArt.AREA:
@@ -390,6 +397,8 @@ static func import_entry(entry: Dictionary, im: Import) -> String:
 	var area := str(entry.get("area", ""))
 	var eid := str(entry.get("id", ""))
 	var d: Dictionary = entry.get("data", {}) if entry.get("data") is Dictionary else {}
+	if area == PkgTemplates.AREA:
+		return PkgTemplates.import_entry(eid, d, im)
 	if area == PkgConditions.AREA:
 		return PkgConditions.import_entry(d, im)
 	if area == PkgCompArt.AREA:
@@ -512,6 +521,8 @@ static func update_entry(entry: Dictionary, im: Import, local_id: String) -> boo
 	var area := str(entry.get("area", ""))
 	var eid := str(entry.get("id", ""))
 	var d: Dictionary = entry.get("data", {}) if entry.get("data") is Dictionary else {}
+	if area == PkgTemplates.AREA:
+		return PkgTemplates.update_entry(eid, d, im, local_id)
 	if area == PkgConditions.AREA:
 		return PkgConditions.update_entry(d, im, local_id)
 	if area == PkgCompArt.AREA:

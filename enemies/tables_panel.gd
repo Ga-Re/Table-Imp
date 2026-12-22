@@ -362,7 +362,7 @@ static func pick_enemy(owner: Node, cb: Callable) -> void:
 			list.set_item_metadata(idx, r)
 			if list.item_count >= 500:
 				break
-	var empty_hint := UI.muted(I18n.t("No enemies yet: create custom enemies in the bestiary or set up a compendium source."), true)
+	var empty_hint := UI.muted(I18n.t("No enemies yet: create own enemies in the compendium (Monsters) or set up a compendium source."), true)
 	empty_hint.visible = all.is_empty()
 	var content := UI.vbox([search, list, empty_hint], 8)
 	var dlg := UI.dialog(owner, I18n.t("Choose enemy"), content, func() -> void:

@@ -325,7 +325,7 @@ const DATA := {
 	"Stop playing": "Spiel beenden",
 	"Save the state and close the scene": "Stand speichern und die Szene schließen",
 	"*Empty*": "*Leer*",
-	"Open in notes": "In den Notizen öffnen",
+	"Open in the wiki": "Im Wiki öffnen",
 	# ---- dock: handouts
 	"No handout on the player display.": "Kein Handout auf der Spieleranzeige.",
 	"On the TV: %s": "Auf dem TV: %s",

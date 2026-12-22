@@ -321,7 +321,7 @@ func build_options(box: VBoxContainer) -> void:
 	_build_saved(box)
 	_build_quick(box)
 	_build_in_scene(box)
-	note(box, I18n.t("Your own enemies and saved groups are made in the bestiary; here they are marked “own”. Groups are arranged in the line-up (U)."))
+	note(box, I18n.t("Your own enemies and saved groups are made in the compendium (Monsters); here they are marked “own”. Groups are arranged in the line-up (U)."))
 	se().panel.set_footer(_ready_box())
 
 
@@ -488,7 +488,7 @@ func _build_saved(box: VBoxContainer) -> void:
 	s3.name = "SavedGroups"
 	var gs := EnemyDB.groups()
 	if gs.is_empty():
-		note(s3, I18n.t("No saved groups yet – make them in the bestiary (e.g. “Bandit gang”)."))
+		note(s3, I18n.t("No saved groups yet – make them in the compendium under Monsters (e.g. “Bandit gang”)."))
 	for g: Dictionary in gs:
 		var refs: Array = (g.get("refs", []) as Array).filter(func(r: Variant) -> bool: return not EnemyDB.record(str(r)).is_empty())
 		var names := PackedStringArray()

@@ -3,6 +3,8 @@ extends RefCounted
 ## Package 3: the code of the heavy views is translated the first time they open (Play ~0.7 s, map editor ~0.55 s,
 ## campaigns ~0.5 s). After the first frame the window asks for it in the background, so opening a view later does not
 ## wait. A view opened before that is ready waits at most as long as without warming up.
+## One script after the other, the view used last and the wiki first: asked for all at once, a click during the first
+## seconds waited behind the whole queue (~2 s instead of the ~0.5 s its own view takes).
 ## If loading in the background fails, the remaining scripts are loaded one at a time on the main thread, and only while
 ## nobody is using the app (no input for a second).
 
@@ -12,15 +14,26 @@ const PATHS: PackedStringArray = [
 	"res://scene_editor/scene_editor_view.gd",
 	"res://campaign/campaign_view.gd",
 	"res://market/market_view.gd",
-	"res://notes/notes_view.gd",
+	"res://wiki/wiki_view.gd",
+	"res://people/character_sheet.gd",
+	"res://compendium/compendium_view.gd",
+	"res://app/views/settings_view.gd",
+	"res://gen/gen_view.gd",
+	"res://library/library_view.gd",
+	"res://asset_editor/asset_editor_view.gd",
+	"res://world/world_view.gd",
 ]
 ## Folders whose scripts a view builds itself from when it opens (the map editor: its tools and helpers, ~450 ms).
-const DIRS: PackedStringArray = ["res://editor", "res://editor/tools", "res://scene_editor", "res://scene_editor/tools", "res://scene_editor/props"]
+const DIRS: PackedStringArray = ["res://editor", "res://editor/tools", "res://scene_editor", "res://scene_editor/tools", "res://scene_editor/props",
+	"res://sheets/ui", "res://sheets/play", "res://sheets/gear", "res://sheets/stats", "res://sheets/rest"]   # the character sheet: ~500 ms
 const IDLE_MS := 1000
+const STEP_S := 0.02                         # how soon the next script follows
 
+static var _queue: Array[String] = []        # paths not asked for yet
 static var _requested: Dictionary = {}      # path -> true (asked for in the background)
 static var _ready: Dictionary = {}          # path -> GDScript
 static var _fallback: Array[String] = []    # paths left for the main thread
+static var _jobs: Array[Callable] = []       # work done once the scripts are there, one at a time while nobody uses the app
 static var _last_input_ms := 0
 static var _started := false
 
@@ -43,30 +56,56 @@ static func start(paths: PackedStringArray = PackedStringArray()) -> void:
 	_started = true
 	if paths.is_empty():
 		paths = all_paths()
-	for p in paths:
-		if _ready.has(p) or _requested.has(p):
+	for p in _first_first(paths):
+		if _ready.has(p) or _requested.has(p) or _queue.has(p):
 			continue
 		if ResourceLoader.has_cached(p):
 			_ready[p] = load(p)
 			continue
-		if ResourceLoader.load_threaded_request(p, "", true) == OK:
+		_queue.append(p)
+	_next()
+	_collect_step()
+
+
+## The view used last, then the wiki and the character sheet, then the rest as listed.
+static func _first_first(paths: PackedStringArray) -> Array[String]:
+	var out: Array[String] = []
+	var last := str(Views.get_def(str(App.get_setting("last_app_view", ""))).get("script", ""))
+	for p: String in [last, "res://wiki/wiki_view.gd", "res://people/character_sheet.gd"]:
+		if paths.has(p) and not out.has(p):
+			out.append(p)
+	for p in paths:
+		if not out.has(p):
+			out.append(p)
+	return out
+
+
+## Ask for the next script when none is on its way.
+static func _next() -> void:
+	while _requested.is_empty() and not _queue.is_empty():
+		var p: String = _queue.pop_front()
+		if _ready.has(p):
+			continue
+		if ResourceLoader.has_cached(p):
+			_ready[p] = load(p)
+		elif ResourceLoader.load_threaded_request(p) == OK:
 			_requested[p] = true
 		else:
 			_fallback.append(p)
-	if not _fallback.is_empty():
-		_idle_step()
-	_collect_step()
+			if _fallback.size() == 1:
+				_idle_step()
 
 
 ## Number of scripts asked for in the background (tests).
 static func requests() -> int:
-	return _requested.size() + _ready.size() + _fallback.size()
+	return _queue.size() + _requested.size() + _ready.size() + _fallback.size()
 
 
 ## Every script is ready.
 static func done() -> bool:
 	collect()
-	if not _fallback.is_empty():
+	_next()
+	if not _fallback.is_empty() or not _queue.is_empty():
 		return false
 	for p: String in _requested:
 		if _ready.has(p):
@@ -95,6 +134,7 @@ static func script_for(path: String) -> GDScript:
 	if sc == null:
 		sc = load(path) as GDScript
 	_fallback.erase(path)
+	_queue.erase(path)
 	if sc != null:
 		_ready[path] = sc
 	return sc
@@ -124,13 +164,13 @@ static func note_input() -> void:
 	_last_input_ms = Time.get_ticks_msec()
 
 
-## Claims finished background loads every quarter second until none is left (done() also moves failed ones to the
+## Claims finished background loads and asks for the next until none is left (done() also moves failed ones to the
 ## main-thread fallback).
 static func _collect_step() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
-	if tree == null or _requested.is_empty():
+	if tree == null or (_requested.is_empty() and _queue.is_empty()):
 		return
-	tree.create_timer(0.25).timeout.connect(func() -> void:
+	tree.create_timer(STEP_S).timeout.connect(func() -> void:
 		done()
 		_collect_step())
 
@@ -145,3 +185,22 @@ static func _idle_step() -> void:
 		if Time.get_ticks_msec() - _last_input_ms >= IDLE_MS:
 			script_for(_fallback[0])
 		_idle_step())
+
+
+## Work for a quiet moment after the scripts are loaded (caches the first click would otherwise build).
+static func when_idle(job: Callable) -> void:
+	_jobs.append(job)
+	if _jobs.size() == 1:
+		_job_step()
+
+
+static func _job_step() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree == null or _jobs.is_empty():
+		return
+	tree.create_timer(0.25).timeout.connect(func() -> void:
+		if not _jobs.is_empty() and done() and Time.get_ticks_msec() - _last_input_ms >= IDLE_MS:
+			var job: Callable = _jobs.pop_front()
+			if job.is_valid():
+				job.call()
+		_job_step())

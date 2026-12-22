@@ -6,7 +6,7 @@ extends Control
 ## (a pulsing ring, a dot and a label), only the highlighted ones are shown.
 ## Without a world map: a picture (show_picture, drawn blurred with a slow drift) or nothing (show_none: the design's
 ## background behind this control shows).
-## `motion` false: no tour and no drift, a new place is shown at once (Settings → Appearance → Start screen).
+## `motion` false: no tour and no drift, a new place is shown at once (Settings → Start screen).
 
 const LEG := 7.0
 const FLY := 2.8
@@ -20,19 +20,77 @@ const SHADE := Color(0.74, 0.74, 0.74)
 const PICTURE_SHADE := Color(0.62, 0.62, 0.62)
 ## How far the view follows the pointer (logical px).
 const PARALLAX := Vector2(26, 18)
+const DRIFT_S := 1.0 / 31.0      # the drift needs no more than 30 pictures a second
 
 var motion := true
+## Where on the control the place in view is put (FOCUS; the start screen moves it right of its title area when the
+## window is narrow).
+var focus := FOCUS
+## Rects (local px) the start screen lays its title area, "Next steps", tabs and tiles over: a pin there is not drawn,
+## its label goes to the other side of the pin or is left out.
+var avoid: Array[Rect2] = []
 var _layers: Array = []          # [{key, kind ("map" | "picture"), tex, tour, idx, from, to, t, dur, alpha, fade, pins: {cid: alpha}, want: {cid: true}}]
 var _time := 0.0
 var _par := Vector2.ZERO
+var _par_target := Vector2.ZERO
+var _since := 0.0                # seconds since the last redraw
+var _drawn: Array = []           # _look() of the last redraw
+var _waiting := false            # a map was asked for and is not here yet
 var _request := 0                # newest texture request (an older answer arriving late is dropped)
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	visibility_changed.connect(func() -> void: set_process(is_visible_in_tree()))
+	visibility_changed.connect(_on_shown)
 	set_process(is_visible_in_tree())
+
+
+## A large world map takes up to ~200 MB: some seconds after another view was opened it is let go of, and loaded again
+## when the start screen comes back.
+const REST_S := 10.0
+var _hides := 0
+
+
+func _on_shown() -> void:
+	var on := is_visible_in_tree()
+	set_process(on)
+	_hides += 1
+	if on:
+		_reload()
+		return
+	var h := _hides
+	await get_tree().create_timer(REST_S).timeout
+	if h == _hides:
+		rest()
+
+
+## Let go of the maps (the layers stay, without their picture).
+func rest() -> void:
+	var any := false
+	for l: Dictionary in _layers:
+		if str(l["kind"]) == "map" and l["tex"] != null:
+			l["tex"] = null
+			any = true
+	if any:
+		queue_redraw()                       # the drawing holds the picture too
+		Library.drop_unused_textures_soon()
+
+
+## The map on top again, where the tour was.
+func _reload() -> void:
+	if _layers.is_empty():
+		return
+	var top: Dictionary = _layers.back()
+	if str(top["kind"]) != "map" or top["tex"] != null or float(top["fade"]) < 0.0:
+		return
+	var n := _request + 1
+	_request = n
+	AtlasImage.request(str(top["tour"]["asset_id"]), func(tex: Variant) -> void:
+		if n == _request and is_instance_valid(self) and tex is Texture2D:
+			top["tex"] = tex
+			top["alpha"] = 0.0 if motion else 1.0
+			queue_redraw())
 
 
 ## Wander over the world map of `tour` (StartData.tour). focus: a position on the map to fly to (null = keep going, or
@@ -59,9 +117,15 @@ func show_tour(tour: Dictionary, focus: Variant = null, show_pins: Array = []) -
 	layer["dur"] = FLY if motion else 0.0
 	var n := _request + 1
 	_request = n
+	_waiting = true
 	AtlasImage.request(str(tour["asset_id"]), func(tex: Variant) -> void:
-		if n != _request or not is_instance_valid(self) or not (tex is Texture2D):
+		if n != _request or not is_instance_valid(self):
 			return
+		_waiting = false
+		if not (tex is Texture2D):
+			return
+		if str(App.get_setting(StartWindow.LAST_MAP, "")) != str(tour["asset_id"]):
+			App.set_setting(StartWindow.LAST_MAP, str(tour["asset_id"]))      # read first at the next start
 		layer["tex"] = tex
 		_push(layer))
 
@@ -69,6 +133,7 @@ func show_tour(tour: Dictionary, focus: Variant = null, show_pins: Array = []) -
 ## A picture instead of a map (already blurred, see blurred()); null = show_none().
 func show_picture(key: String, tex: Texture2D) -> void:
 	_request += 1
+	_waiting = false
 	if tex == null:
 		show_none()
 		return
@@ -82,6 +147,7 @@ func show_picture(key: String, tex: Texture2D) -> void:
 ## Nothing: every layer fades out.
 func show_none() -> void:
 	_request += 1
+	_waiting = false
 	for l: Dictionary in _layers:
 		l["fade"] = -1.0
 
@@ -95,6 +161,18 @@ func highlight(pins: Array) -> void:
 func _new_layer(key: String, kind: String) -> Dictionary:
 	return {"key": key, "kind": kind, "tex": null, "tour": {}, "idx": 0, "from": {"c": Vector2(0.5, 0.5), "z": 1.0},
 		"to": {"c": Vector2(0.5, 0.5), "z": 1.0}, "t": 0.0, "dur": 0.0, "alpha": 0.0, "fade": 1.0, "pins": {}, "want": {}}
+
+
+## Is a map still on its way?
+func is_waiting() -> bool:
+	return _waiting
+
+
+## No fading: the newest picture is there at once (app start).
+func finish_fade() -> void:
+	for l: Dictionary in _layers:
+		l["alpha"] = 1.0 if float(l["fade"]) > 0.0 else 0.0
+	queue_redraw()
 
 
 func _push(layer: Dictionary) -> void:
@@ -142,6 +220,7 @@ func _process(delta: float) -> void:
 	if motion and get_viewport() != null:
 		var m := get_local_mouse_position() / size.max(Vector2.ONE) - Vector2(0.5, 0.5)
 		target = -Vector2(clampf(m.x, -0.5, 0.5) * UI.s(PARALLAX.x), clampf(m.y, -0.5, 0.5) * UI.s(PARALLAX.y))
+	_par_target = target
 	_par = _par.lerp(target, clampf(delta * 2.5, 0.0, 1.0))
 	var gone: Array = []
 	for l: Dictionary in _layers:
@@ -160,7 +239,21 @@ func _process(delta: float) -> void:
 			_next_leg(l)
 	for l: Dictionary in gone:
 		_layers.erase(l)
-	queue_redraw()
+	# the slow drift is drawn 30 times a second, what moves fast in every frame, and a still picture only when it changed
+	_since += delta
+	var look := _look()
+	if look != _drawn or is_moving() or (is_drifting() and _since >= DRIFT_S):
+		_drawn = look
+		_since = 0.0
+		queue_redraw()
+
+
+## What the picture depends on besides time (a change is drawn at once).
+func _look() -> Array:
+	var out: Array = [avoid.duplicate(), focus, motion]
+	for l: Dictionary in _layers:
+		out.append([l["key"], l["tex"], l["alpha"], (l["pins"] as Dictionary).duplicate()])
+	return out
 
 
 ## On to the next place of the tour (or, with one place, a little to and fro around it).
@@ -188,7 +281,7 @@ func _draw() -> void:
 			_draw_picture(l)
 
 
-## The map so that the place in view sits at FOCUS; it always covers the whole control (near the edges of the map the
+## The map so that the place in view sits at `focus`; it always covers the whole control (near the edges of the map the
 ## place moves away from FOCUS instead of showing an empty border).
 func _draw_map(l: Dictionary) -> void:
 	var tex: Texture2D = l["tex"]
@@ -199,7 +292,7 @@ func _draw_map(l: Dictionary) -> void:
 	var drift := 1.0 + (0.03 * sin(_time / 9.0) if motion else 0.0)
 	var s := maxf(size.x / ts.x, size.y / ts.y) * float(cam["z"]) * drift
 	var ds := ts * s
-	var pos := size * FOCUS + _par - (cam["c"] as Vector2) * ds
+	var pos := size * focus + _par - (cam["c"] as Vector2) * ds
 	pos.x = clampf(pos.x, size.x - ds.x, 0.0)
 	pos.y = clampf(pos.y, size.y - ds.y, 0.0)
 	var a := float(l["alpha"])
@@ -211,6 +304,8 @@ func _draw_map(l: Dictionary) -> void:
 
 
 func _draw_pin(at: Vector2, p: Dictionary, a: float) -> void:
+	if _blocked(Rect2(at - Vector2.ONE * UI.s(9), Vector2.ONE * UI.s(18))):
+		return
 	var col: Color = p["color"]
 	var k := fmod(_time, 2.4) / 2.4 if motion else 0.35
 	draw_arc(at, lerpf(UI.s(6), UI.s(30), k), 0.0, TAU, 48, Color(col, a * (1.0 - k)), UI.s(2), true)
@@ -222,6 +317,10 @@ func _draw_pin(at: Vector2, p: Dictionary, a: float) -> void:
 	var fs := UI.s(13)
 	var tw := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var box := Rect2(at + Vector2(UI.s(20), -UI.s(15)), Vector2(tw + UI.s(22), UI.s(30)))
+	if _blocked(box) or box.end.x > size.x:
+		box.position.x = at.x - UI.s(20) - box.size.x
+		if _blocked(box) or box.position.x < 0.0:
+			return                            # no room beside the pin: the pin alone
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(AppTheme.BG.darkened(0.45), 0.86 * a)
 	sb.border_color = Color(col, a)
@@ -230,6 +329,13 @@ func _draw_pin(at: Vector2, p: Dictionary, a: float) -> void:
 	draw_style_box(sb, box)
 	draw_string(font, box.position + Vector2(UI.s(11), (box.size.y + font.get_ascent(fs) - font.get_descent(fs)) * 0.5), text,
 		HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(AppTheme.TEXT, a))
+
+
+func _blocked(r: Rect2) -> bool:
+	for x: Rect2 in avoid:
+		if x.intersects(r):
+			return true
+	return false
 
 
 ## A blurred picture that covers the control and drifts slowly (zoom and a little sideways).
@@ -263,11 +369,19 @@ static func blurred(tex: Texture2D) -> Texture2D:
 	return ImageTexture.create_from_image(img)
 
 
-## True while something moves (the view keeps drawing continuously only then).
+## The slow tour of the map / drift of the picture.
+func is_drifting() -> bool:
+	return motion and not _layers.is_empty()
+
+
+## True while something moves fast: fading, pins, a flight to another place, following the pointer (the view draws every
+## frame only then).
 func is_moving() -> bool:
-	if motion and not _layers.is_empty():
+	if not _layers.is_empty() and _par.distance_to(_par_target) > 0.5:
 		return true
 	for l: Dictionary in _layers:
+		if str(l["kind"]) == "map" and is_equal_approx(float(l["dur"]), FLY) and float(l["t"]) < FLY:
+			return true
 		var a := float(l["alpha"])
 		if (float(l["fade"]) > 0.0 and a < 1.0) or (float(l["fade"]) < 0.0 and a > 0.0):
 			return true

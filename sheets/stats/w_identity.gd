@@ -365,10 +365,12 @@ func _image_slot(key: String, texts: Array, category: String, w: float, h: float
 	var assign := func(asset: String) -> void:
 		H.report(session.set_value(key, asset))
 		session.flush()
-	btn.pressed.connect(func() -> void:
-		AssetPicker.pick(self, {"kind": "image", "category": category}, func(item: Dictionary) -> void:
-			if item.has("id") and session != null and not session.is_closed():
-				assign.call(str(item["id"])), str(texts[3])))
+	var on_session := session
+	var chosen := func(item: Dictionary) -> void:
+		if item.has("id") and session != null and session == on_session and not session.is_closed():
+			assign.call(str(item["id"]))
+	btn.pressed.connect(func() -> void: AssetPicker.pick(self, {"kind": "image", "category": category}, chosen, str(texts[3])))
+	AssetPicker.drop_on(btn, {"kind": "image", "category": category}, chosen)
 	btn.gui_input.connect(func(e: InputEvent) -> void:
 		var mb := e as InputEventMouseButton
 		if mb != null and mb.pressed and mb.button_index == MOUSE_BUTTON_RIGHT and editable() and not str(doc.get(key, "")).is_empty():

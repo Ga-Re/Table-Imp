@@ -175,10 +175,9 @@ static func text_value(text: String, k: Dictionary) -> Variant:
 					return str(o[0])
 			return t
 		"number":
-			if t.is_valid_int():
-				return t.to_int()
-			if t.is_valid_float():
-				return t.to_float()
+			# as the page editor reads numbers ("12.000" is 12000, not 12.0); more than a number stays text for the
+			# post-sync upgrade (WikiMigrate.upgrade_page: the number, the rest as the note)
+			return WikiMigrate.number_value(t)
 	return t
 
 

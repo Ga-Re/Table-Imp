@@ -71,12 +71,17 @@ func _party() -> void:
 		App.navigate_requested.connect(cb)
 		(opens[0] as Button).pressed.emit()
 		App.navigate_requested.disconnect(cb)
-		check(not got.is_empty() and str(got[0][0]) == "people" and (got[0][1] as Dictionary).has("character_id"), "Open character goes to the character (%s)" % str(got))
-	# players & characters → party
-	App.navigate("people", {"tab": "party"})
+		var first := ""
+		for ch: Dictionary in chars:
+			if not TypeLinks.page_of_character(str(ch["id"])).is_empty() and not got.is_empty() and str((got[0][1] as Dictionary).get("page_id", "")) == TypeLinks.page_of_character(str(ch["id"])):
+				first = str(ch["id"])
+		check(not got.is_empty() and str(got[0][0]) == "wiki" and not first.is_empty(), "Open character goes to the character's wiki page (%s)" % str(got))
+	# the party page in the wiki (the people view is gone): the party table's stats line
+	App.navigate("people", {"tab": "party", "campaign_id": cid})
 	await _frames(8)
-	var pp := _texts(main.get("_views")["people"])
-	check(pp.any(func(t: String) -> bool: return t.contains("3 active") and t.contains(want)), "people party: 3 active, %s" % want)
+	check(str(main.get("_current")) == "wiki", "an old people party link opens the wiki (%s)" % main.get("_current"))
+	var pp := _texts(main.get("_views")["wiki"])
+	check(pp.any(func(t: String) -> bool: return t.contains("3 active") and t.contains(want)), "party page: 3 active, %s" % want)
 	main.queue_free()
 	await _frames(2)
 
@@ -142,8 +147,6 @@ func _links() -> void:
 	check(UI.is_safe_link("MAILTO:a@b.de") and UI.is_safe_link("HTTPS://x.org"), "upper-case schemes are links")
 	check(not UI.is_safe_link("JavaScript:alert(1)") and not UI.is_safe_link("FILE:///etc"), "unsafe schemes stay refused")
 	check(not Library.open_url("javascript:x"), "the library uses the same check")
-	var src := FileAccess.get_file_as_string("res://notes/notes_view.gd")
-	check(src.contains("to_lower().begins_with(\"mailto:\")"), "notes recognise MAILTO: in any case")
 
 
 func _notices() -> void:

@@ -1,6 +1,6 @@
 class_name StartData
 extends RefCounted
-## Data of the start screen (app/views/dashboard_view.gd): the campaign and world tiles, the texts of the big title area
+## Data of the start screen (app/views/dashboard_view.gd): the campaign, world and player tiles, the texts of the big title area
 ## and the tours over the world maps. Static and headless-safe; reads only (nothing is created or saved here).
 ##
 ## A TOUR is the world map of a world and the places on it in the order the view wanders through them:
@@ -125,6 +125,13 @@ static func system_label(key: String) -> String:
 	return key
 
 
+## ISO date of a planned session ("0" = in progress, so it sorts first; "" = none).
+static func next_date(s: Dictionary) -> String:
+	if s.is_empty():
+		return ""
+	return "0" if str(s.get("status", "")) == "running" else str(s.get("date", ""))
+
+
 ## "Next session: Thu, 2026-12-24" | "Session in progress" | "No date yet".
 static func next_text(s: Dictionary) -> String:
 	if s.is_empty():
@@ -195,7 +202,7 @@ static func world(w: Dictionary, pages: Array, camps: Array) -> Dictionary:
 	var counts := {"place": 0, "npc": 0}
 	var quests := 0
 	for p: Dictionary in pages:
-		var k := Wiki.kind_of(p)
+		var k := "place" if Wiki.is_place(p) else Wiki.kind_of(p)
 		if counts.has(k):
 			counts[k] = int(counts[k]) + 1
 		if k == "quest" and str(Wiki.field(p, "status")) in ["", "open", "active"]:
@@ -218,6 +225,47 @@ static func world(w: Dictionary, pages: Array, camps: Array) -> Dictionary:
 		"pages": pages.size(), "places": counts["place"], "npcs": counts["npc"], "quests": quests,
 		"recent": recent.slice(0, 3).map(func(p: Dictionary) -> String: return str(p["title"])),
 		"date": date,
+	}
+
+# ================================================================ players
+
+## The tiles of the players tab: the active players first, then the inactive ones, each by name. Players are global:
+## one player can play in campaigns of several worlds.
+static func players() -> Array:
+	var out: Array = []
+	for p: Dictionary in Campaigns.list_players():
+		out.append(player(p))
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if bool(a["active"]) != bool(b["active"]):
+			return bool(a["active"])
+		return str(a["name"]).naturalnocasecmp_to(str(b["name"])) < 0)
+	return out
+
+
+## Everything the tile of one player shows: {id, name, initial, color, active, campaigns: [{id, name, world_id,
+## world_name, status}], campaign_text, characters: [names], picture (Library id of a character's portrait or token)}.
+static func player(p: Dictionary) -> Dictionary:
+	var pid := str(p["id"])
+	var camps: Array = []
+	var parts: Array = []
+	for c: Dictionary in PlayerWindow.campaigns_of(pid):
+		var wname := str(Wiki.world_of(str(c["id"])).get("name", ""))
+		camps.append({"id": str(c["id"]), "name": str(c.get("name", "")), "world_id": str(c.get("world_id", "")), "world_name": wname,
+			"status": str(c.get("status", "active"))})
+		parts.append("%s (%s)" % [c.get("name", ""), wname] if not wname.is_empty() else str(c.get("name", "")))
+	var names: Array = []
+	var picture := ""
+	for ch: Dictionary in Campaigns.characters_of_player(pid):
+		names.append(str(ch.get("name", "")))
+		for key: String in ["portrait_asset", "token_asset"]:
+			if picture.is_empty() and not str(ch.get(key, "")).is_empty():
+				picture = str(ch[key])
+	var name := str(p.get("name", "")).strip_edges()
+	var hex := str(p.get("color", ""))
+	return {
+		"id": pid, "name": name, "initial": name.left(1).to_upper() if not name.is_empty() else "?",
+		"color": Color(hex) if Color.html_is_valid(hex) else color_of(pid), "active": bool(p.get("active", true)),
+		"campaigns": camps, "campaign_text": " · ".join(parts), "characters": names, "picture": picture,
 	}
 
 # ================================================================ tours
@@ -331,7 +379,7 @@ static func checklist(cid: String) -> Array:
 	var has_place := not Atlas.world_places(wid).is_empty()
 	if not has_place:
 		for n: Dictionary in Notes.list_notes("*"):
-			if Wiki.world_id_of(n) == wid and Wiki.kind_of(n) == "place":
+			if Wiki.world_id_of(n) == wid and Wiki.is_place(n):
 				has_place = true
 				break
 	var has_scene := false

@@ -20,7 +20,7 @@ func run() -> void:
 	await _publish_guards()
 	_market()
 	var tabs: Array = (load("res://app/views/settings_view.gd") as GDScript).get_script_constant_map()["TABS"]
-	check(tabs.size() == 8 and tabs.any(func(t: Array) -> bool: return t[0] == "accounts"), "8 settings tabs with Accounts")
+	check(tabs.size() == 9 and tabs.any(func(t: Array) -> bool: return t[0] == "accounts"), "9 settings tabs with Accounts")
 
 
 func _account() -> void:

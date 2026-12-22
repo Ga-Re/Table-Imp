@@ -2,7 +2,17 @@ extends Control
 ## View "compendium": browse the cached rules compendium (spells, monsters, species, classes ...)
 ## of all attached sources, with type tabs, quick filters and dedicated detail renderers, plus the
 ## source manager (installed sources, compendium packages, preset gallery, custom sources).
-## Navigation args: {entry_id} | {query, type} | {tab = "sources"}.
+## Bestiary merge (December 2026): the Monster area is the only place for monsters and enemies. The GM's own enemies
+## (library creatures, CompEnemies) are listed with the compendium monsters (marked "Own", source "Own entries"), with
+## their stat block editor (EnemyForm), duplicate / delete, environments, enemy groups (also as filters), "Add to scene …"
+## and drag & drop of a row onto a scene's encounter, Play or the scene editor ({type: "dmc_enemy"}, EnemyDB.drag_data).
+## Navigation args: {entry_id} | {query, type} | {tab = "sources"}, and for monsters / enemies:
+##   {entry_id | compendium_id}            a compendium monster
+##   {ref}                                 "lib:<item id>" own enemy | "cmp:<entry id>" compendium monster
+##   {item_id | creature_id}               an own enemy (library creature)
+##   {group_id}                            the Monster list filtered to an enemy group
+##   {new_enemy: true}                     a new own enemy with its stat block editor open
+## (several ids may come together, e.g. an encounter entry's creature_id and compendium_id: the first that exists wins).
 
 const Render := preload("res://compendium/compendium_render.gd")
 const Norm := preload("res://compendium/compendium_normalize.gd")
@@ -50,6 +60,10 @@ var _entry_sig := ""                 # state the shown entry was built with (see
 var _world := ""                      # target of pictures and condition settings: "" = global, else a world id
 var _force_browse := false            # browse without any loaded source (conditions and own entries)
 var _worlds_shown: Array = []
+var _editing_ref := ""                # bestiary merge: the own enemy whose stat block editor is open ("lib:<id>")
+var _form: EnemyForm                   # … the editor
+var _form_ref := ""                   # … the enemy it edits (saved to this one, whatever is selected meanwhile)
+var _own_enemies := -1                # number of own enemies the type pills were counted with
 
 # ---- nodes
 var _tabs: AppTabs
@@ -89,6 +103,10 @@ var _title: Label
 var _subtitle: Label
 var _fav_btn: Button
 var _actions: HFlowContainer
+var _used_box: VBoxContainer             # wiki merge: "Used in the wiki"
+var _enemy_box: VBoxContainer          # bestiary merge: environments + groups of a monster / own enemy, environment chooser
+var _enemy_chips: VBoxContainer        # … its chips
+var _save_timer: Timer                 # saves the stat block editor a moment after the last change
 var _text: RichTextLabel
 var _detail_scroll: ScrollContainer
 var _stat_head: VBoxContainer          # monster value tiles + ability row (real controls)
@@ -112,6 +130,11 @@ func _ready() -> void:
 	_search_timer.wait_time = 0.18
 	_search_timer.timeout.connect(_apply_search)
 	add_child(_search_timer)
+	_save_timer = Timer.new()
+	_save_timer.one_shot = true
+	_save_timer.wait_time = 0.8
+	_save_timer.timeout.connect(_flush_form)
+	add_child(_save_timer)
 
 	_tabs = AppTabs.new()
 	_tabs.add_tab("browse", tr("Compendium"), "book-open")
@@ -151,21 +174,39 @@ func _ready() -> void:
 		_struct_dirty = true                 # own conditions count in the type pills
 		_list_dirty = true
 		_refresh_if_needed.call_deferred())
+	# bestiary merge: own enemies are library creatures
+	Library.changed.connect(_on_library_changed)
+	Library.item_changed.connect(func(id: String) -> void:
+		if str(Library.get_item(id).get("kind", "")) == "creature":
+			_on_library_changed())
+	visibility_changed.connect(func() -> void:
+		if not is_visible_in_tree():
+			_flush_form())
 	_refresh_if_needed()
+
+
+func _exit_tree() -> void:
+	_flush_form()
 
 
 func open(args: Dictionary) -> void:
 	_pending_args = args.duplicate()
+	var enemy := _enemy_args(args)
 	if str(args.get("tab", "")) == "sources":
 		_mode = "sources"
 		_sources_dirty = true
-	elif args.has("entry_id") or args.has("query") or args.has("type"):
+	elif args.has("entry_id") or args.has("query") or args.has("type") or enemy:
 		_mode = "browse"
 		if str(args.get("type", "")) == "condition" or CompConditions.is_pseudo(str(args.get("entry_id", ""))):
 			_force_browse = true             # conditions need no loaded source
+		if enemy or str(args.get("type", "")) == "monster":
+			_force_browse = true             # nor do own enemies
 	if args.has("world"):
 		_world = str(args["world"]) if not Wiki.get_world(str(args["world"])).is_empty() else ""
-	_struct_dirty = true
+	# coming back without a target: the list stands as it was. Only what no signal reports is compared here (the worlds);
+	# building 1,900 rows again took ~75 ms every time
+	if not _pending_args.is_empty() or _world_items() != _worlds_shown:
+		_struct_dirty = true
 	_refresh_if_needed.call_deferred()
 
 
@@ -176,6 +217,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if (e.meta_pressed or e.ctrl_pressed) and e.keycode == KEY_F and _browse.visible:
 		_search.grab_focus()
 		_search.select_all()
+		accept_event()
+	elif (e.meta_pressed or e.ctrl_pressed) and e.keycode == KEY_S and _form != null and is_instance_valid(_form):
+		_flush_form()
+		App.toast(tr("Saved"), "success")
 		accept_event()
 
 # ================================================================ refresh plumbing
@@ -214,13 +259,14 @@ func _refresh_if_needed() -> void:
 func _update_mode() -> void:
 	var has_sources := not Compendium.sources().is_empty()
 	var has_rows := Compendium.count() > 0
+	var own_enemies := CompEnemies.count() > 0     # bestiary merge: own enemies are browsed here without any source too
 	var show_sources := _mode == "sources"
 	_sources_panel.visible = show_sources
 	if has_rows:
 		_force_browse = false
-	_first_run.visible = not show_sources and not has_sources and not has_rows and not _force_browse
+	_first_run.visible = not show_sources and not has_sources and not has_rows and not own_enemies and not _force_browse
 	_not_loaded.visible = not show_sources and has_sources and not has_rows and not _force_browse
-	_browse.visible = not show_sources and (has_rows or _force_browse)
+	_browse.visible = not show_sources and (has_rows or _force_browse or (own_enemies and not has_sources))
 	_tabs.select(_mode)
 	if _not_loaded.visible:
 		_rebuild_not_loaded()
@@ -236,29 +282,106 @@ func _toggle_sources() -> void:
 func _apply_args() -> void:
 	var args := _pending_args
 	_pending_args = {}
-	if args.has("entry_id"):
-		var row := _row_of(str(args["entry_id"]))
-		if row.is_empty():
-			App.toast(tr("This entry is not (or no longer) in the compendium."), "warning")
-			return
-		_system = ""
-		_source = ""
-		_query = ""
-		_fav_only = false
-		_search.text = ""
-		_fav_chip.set_pressed_no_signal(false)
-		_set_type(str(row["type"]))
-		_rebuild_selectors()
-		_selected_id = str(row["id"])
-		_list_dirty = true
-		_show_entry(_selected_id)
+	if bool(args.get("new_enemy", false)):
+		new_enemy()
+		return
+	# an entry, a monster or an own enemy (entry_id | compendium_id | ref | item_id | creature_id): the first that exists
+	var ids := CompEnemies.ids_from_args(args)
+	if not ids.is_empty():
+		for id in ids:
+			if not _row_of(id).is_empty():
+				_select_id(id)
+				return
+		App.toast(tr("This entry is not (or no longer) in the compendium."), "warning")
+		return
+	if not str(args.get("group_id", "")).is_empty():
+		show_group(str(args["group_id"]))
 		return
 	if args.has("type"):
 		_set_type(str(args["type"]))
-	if args.has("query"):
-		_query = str(args["query"])
+	if args.has("query") or args.has("search"):
+		_query = str(args.get("query", args.get("search", "")))
 		_search.text = _query
 	_list_dirty = true
+
+
+## Navigation args that name a monster or an own enemy (or ask for a new one / an enemy group).
+static func _enemy_args(args: Dictionary) -> bool:
+	for k: String in ["ref", "item_id", "creature_id", "compendium_id", "group_id"]:
+		if not str(args.get(k, "")).is_empty():
+			return true
+	return bool(args.get("new_enemy", false))
+
+
+## Shows an entry and selects it in the list: a compendium entry, a condition or an own enemy ("lib:<item id>"). Search,
+## favourites, system and source are cleared; the type's quick filters only when they would hide it.
+func _select_id(id: String) -> void:
+	var row := _row_of(id)
+	if row.is_empty():
+		return
+	_mode = "browse"
+	_force_browse = true
+	_system = ""
+	_source = ""
+	_query = ""
+	_fav_only = false
+	_search.text = ""
+	_fav_chip.set_pressed_no_signal(false)
+	_rebuild_selectors()
+	_set_type(str(row["type"]))
+	_struct_dirty = false
+	_selected_id = id
+	_entry = {}
+	_list_dirty = true
+	_refresh_if_needed()
+	if _browse.visible and not _listed(id) and _filters.has(_type):
+		_filters.erase(_type)
+		_rebuild_filters()
+		_refresh_list()
+
+
+## The Monster list filtered to an enemy group (the bestiary's group links).
+func show_group(group_id: String) -> void:
+	if EnemyDB.get_group(group_id).is_empty():
+		return
+	_mode = "browse"
+	_force_browse = true
+	_query = ""
+	_search.text = ""
+	_fav_only = false
+	_fav_chip.set_pressed_no_signal(false)
+	_source = ""                             # a group holds own enemies and monsters of every source
+	_filters["monster"] = {"group": group_id}
+	_rebuild_selectors()
+	_set_type("monster")
+	_struct_dirty = false
+	_list_dirty = true
+	_refresh_if_needed()
+
+
+## Is the entry a row of the list as shown?
+func _listed(id: String) -> bool:
+	var it := _tree.get_root().get_first_child() if _tree.get_root() != null else null
+	while it != null:
+		if str(it.get_metadata(0)) == id:
+			return true
+		it = it.get_next()
+	return false
+
+
+## Ids of the rows as listed (tests, drivers).
+func shown_ids() -> Array[String]:
+	var out: Array[String] = []
+	var it := _tree.get_root().get_first_child() if _tree.get_root() != null else null
+	while it != null:
+		out.append(str(it.get_metadata(0)))
+		it = it.get_next()
+	return out
+
+
+## The entry shown ("" = none; own enemies "lib:<item id>").
+func selected_id() -> String:
+	return _selected_id
 
 # ================================================================ first run / not loaded states
 
@@ -291,6 +414,7 @@ func _build_first_run() -> Control:
 	more.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	v.add_child(more)
 	v.add_child(_conditions_link())
+	v.add_child(_enemy_link())
 	var c := CenterContainer.new()
 	c.add_child(v)
 	return UI.expand(c)
@@ -338,12 +462,21 @@ func _rebuild_not_loaded() -> void:
 	more.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_not_loaded_box.add_child(more)
 	_not_loaded_box.add_child(_conditions_link())
+	_not_loaded_box.add_child(_enemy_link())
 
 
 ## Conditions (pictures on tokens, own conditions) work without any rules source.
 func _conditions_link() -> Button:
 	var b := UI.button(tr("Conditions and their pictures"), "heart-pulse", func() -> void: open({"type": "condition"}), "Flat",
 		tr("Conditions: pictures on tokens, own conditions, who sees what"))
+	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	return b
+
+
+## Own enemies (bestiary merge) work without any rules source too: a new one opens its stat block editor.
+func _enemy_link() -> Button:
+	var b := UI.button(tr("New enemy"), "skull", func() -> void: open({"new_enemy": true}), "Flat", tr("An enemy of your own with a full stat block"))
+	b.name = "NewEnemy"
 	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	return b
 
@@ -398,6 +531,7 @@ func _build_browse() -> Control:
 	_tree.set_column_custom_minimum_width(0, UI.s(150))
 	_tree.item_selected.connect(_on_tree_selected)
 	_tree.item_mouse_selected.connect(_on_tree_mouse)
+	_tree.set_drag_forwarding(_get_drag, Callable(), Callable())   # bestiary merge: monsters onto scenes, Play, the editor
 	UI.expand(_tree)
 	_count_label = UI.label("", "Small")
 	_list_empty_box = UI.vbox([], 8)
@@ -435,7 +569,14 @@ func _build_browse() -> Control:
 	_cond_box = UI.vbox([], 8)
 	_cond_box.name = "OnTokens"
 	_cond_box.visible = false
-	_detail_body = UI.vbox([_stat_head, _text, _cond_box], 10)
+	_used_box = UI.vbox([], 4)
+	_used_box.name = "UsedInWiki"
+	_used_box.visible = false
+	_enemy_chips = UI.vbox([], 0)
+	_enemy_box = UI.vbox([_enemy_chips], 8)
+	_enemy_box.name = "EnemyExtras"
+	_enemy_box.visible = false
+	_detail_body = UI.vbox([_enemy_box, _stat_head, _text, _cond_box, _used_box], 10)
 	_detail_scroll = UI.scroll(UI.margin(_detail_body, 0, 0, 2))
 	(_detail_scroll.get_child(0) as MarginContainer).add_theme_constant_override("margin_right", UI.s(12))
 	_attribution = UI.label("", "Small")
@@ -619,6 +760,10 @@ func _rebuild_selectors() -> void:
 	var pseudo := CompConditions.count(_world_key(), _scope())
 	if pseudo > 0:
 		counts["condition"] = int(counts.get("condition", 0)) + pseudo
+	_own_enemies = CompEnemies.count()
+	var mine := CompEnemies.count(_scope())
+	if mine > 0:
+		counts["monster"] = int(counts.get("monster", 0)) + mine
 	var types: Array[String] = [""]
 	for t: String in Compendium.TYPES:
 		types.append(t)
@@ -629,14 +774,14 @@ func _rebuild_selectors() -> void:
 	var total := 0
 	for t: String in counts:
 		total += int(counts[t])
-	if not _type.is_empty() and int(counts.get(_type, 0)) == 0:
+	if not _type.is_empty() and _type != "monster" and int(counts.get(_type, 0)) == 0:
 		_type = ""
 	UI.clear(_type_row)
 	_type_buttons.clear()
 	for t in types:
 		var n := total if t.is_empty() else int(counts.get(t, 0))
-		if n == 0 and not t.is_empty():
-			continue
+		if n == 0 and not t.is_empty() and t != "monster":
+			continue                             # the monsters stay: own enemies are made there (also without any source)
 		var full := tr("All") if t.is_empty() else Compendium.type_label(t, true)
 		var chip := UI.chip("%s  %d" % [I18n.t(str(TYPE_SHORT[t])) if TYPE_SHORT.has(t) else full, n], t == _type,
 			func(_on: bool) -> void: _select_type(t))
@@ -728,6 +873,7 @@ func _rebuild_filters() -> void:
 			nodes.append(UI.option(hi_items, float(_f("cr_max", -1.0)), func(v: Variant) -> void: _set_f("cr_max", float(v))))
 			nodes.append(_facet_option(tr("All types"), "type:", "type", func(v: String) -> String: return Norm.creature_type_label(v)))
 			nodes.append(_facet_option(tr("All sizes"), "size:", "size", func(v: String) -> String: return Norm.cap(Norm.size_label(v)), false, SIZE_RANK))
+			nodes.append_array(_enemy_filters())
 			sort_label = tr("Sort by CR")
 		"magic_item":
 			nodes.append(_facet_option(tr("All rarities"), "rarity:", "rarity", func(v: String) -> String: return Norm.rarity_label(v), false, Norm.RARITY_RANK))
@@ -765,6 +911,28 @@ func _rebuild_filters() -> void:
 		_rebuild_filters()
 		_refresh_list(), "Flat"))
 	_filter_fold.expanded = true
+
+
+## The bestiary's filters of the Monster area: environment and enemy group (the group one only when there are groups).
+func _enemy_filters() -> Array:
+	var env_items: Array = [[tr("All environments"), ""]]
+	for e: Array in EnemyDB.ENVIRONMENTS:
+		env_items.append([I18n.t(str(e[1])), str(e[0])])
+	var env := UI.option(env_items, str(_f("env")), func(v: Variant) -> void: _set_f("env", str(v)))
+	env.name = "EnvFilter"
+	var gs := EnemyDB.groups()
+	var g_items: Array = [[tr("All groups"), ""]]
+	var known := false
+	for g: Dictionary in gs:
+		g_items.append([str(g["name"]), str(g["id"])])
+		known = known or str(g["id"]) == str(_f("group"))
+	if not known:
+		(_filters.get(_type, {}) as Dictionary).erase("group")       # a deleted group
+	var grp := UI.option(g_items, str(_f("group")), func(v: Variant) -> void: _set_f("group", str(v)))
+	grp.name = "GroupFilter"
+	grp.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED     # group names are user data
+	grp.visible = not gs.is_empty()
+	return [env, grp]
 
 
 func _with_tags(tags: Array) -> Dictionary:
@@ -810,15 +978,23 @@ func _refresh_list() -> void:
 		_list_dirty = true
 		return
 	var types: Array = [] if _type.is_empty() else [_type]
-	var rows := Compendium.search(_query, types, 0, _search_opts())
+	var opts := _search_opts()
+	var rows := Compendium.search(_query, types, 0, opts)
 	if _type.is_empty() or _type == "condition":
-		var extra := CompConditions.rows(_world_key(), _query, _search_opts())
-		if not extra.is_empty():
+		var extra := CompConditions.rows(_world_key(), _query, opts)
+		if _type.is_empty() and not extra.is_empty():
+			rows = CompEnemies.merge(rows, extra, _query, false)   # in one walk: "All" can hold thousands of rows
+		elif not extra.is_empty():
 			rows.append_array(extra)
 			rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a["name"]).naturalnocasecmp_to(str(b["name"])) < 0)
+	if _type.is_empty() or _type == "monster":
+		# bestiary merge: the GM's own enemies among the monsters
+		rows = CompEnemies.merge(rows, CompEnemies.rows(_query, opts), _query, str(opts.get("sort", "")) == "num")
+	if _type == "monster":
+		rows = CompEnemies.filter_extra(rows, str(_f("env")), str(_f("group")))
 	_own_btn.visible = _type == "condition" or _type == "monster" or Compendium.OWN_TYPES.has(_type)
 	_own_btn.tooltip_text = tr("A condition of your own (Burning, Blessed …)") if _type == "condition" else \
-		(tr("An enemy of your own (opens Players & characters → Enemies)") if _type == "monster" else tr("An entry of your own in this category"))
+		(tr("An enemy of your own with a full stat block") if _type == "monster" else tr("An entry of your own in this category"))
 	if not _pic_filter.is_empty():
 		var want := _pic_filter == "with"
 		rows = rows.filter(func(r: Dictionary) -> bool: return (not _row_picture(r).is_empty()) == want)
@@ -898,6 +1074,9 @@ func _rebuild_list_empty() -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_list_empty_box.add_child(title)
 	var hint := tr("Mark entries with the star to find them here quickly.")
+	var no_monsters := _type == "monster" and _query.is_empty() and not has_filters and not _fav_only
+	if no_monsters:
+		hint = tr("No monsters yet: make an enemy of your own or set up a compendium source.")
 	if not _query.is_empty():
 		hint = (tr("Nothing found for “%s”.") % _query) if _type.is_empty() else tr("Nothing found for “%s” in %s.") % [_query, Compendium.type_label(_type, true)]
 		if _fav_only:
@@ -913,6 +1092,11 @@ func _rebuild_list_empty() -> void:
 		var b := UI.button(tr("Reset search and filters"), "x", _reset_search)
 		b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		_list_empty_box.add_child(b)
+	if no_monsters:
+		_list_empty_box.add_child(_enemy_link())
+		var src := UI.button(tr("Manage sources"), "database", _toggle_sources, "Flat")
+		src.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		_list_empty_box.add_child(src)
 
 
 func _reset_search() -> void:
@@ -945,6 +1129,17 @@ func _on_tree_mouse(_pos: Vector2, button: int) -> void:
 	if CompConditions.is_pseudo(id):
 		UI.context_menu(self, [[tr("Remove from favorites") if fav else tr("Add to favorites"), "star", func() -> void: _set_favorite(id, not fav)]])
 		return
+	if CompEnemies.is_ref(id):
+		UI.context_menu(self, [
+			[tr("Remove from favorites") if fav else tr("Add to favorites"), "star", func() -> void: _set_favorite(id, not fav)],
+			[tr("Edit"), "pencil", func() -> void: _edit_enemy(id)],
+			[tr("Duplicate"), "copy", func() -> void: _duplicate_enemy(id)],
+			[tr("Add to scene …"), "plus", func() -> void: add_to_scene(id)],
+			[tr("Export as package …"), "package", func() -> void: PkgBuildDialog.open(self, [["monsters", EnemyDB.ref_id(id)]])],
+			null,
+			[tr("Delete"), "trash-2", func() -> void: delete_enemy(id)],
+		])
+		return
 	var items: Array = [
 		[tr("Remove from favorites") if fav else tr("Add to favorites"), "star", func() -> void: _set_favorite(id, not fav)],
 		[tr("Copy as Markdown"), "copy", func() -> void: _copy_markdown(id)],
@@ -952,7 +1147,9 @@ func _on_tree_mouse(_pos: Vector2, button: int) -> void:
 	var row := Compendium.get_row(id)
 	if str(row.get("type", "")) == "monster":
 		items.append(null)
-		items.append([tr("Add to library as enemy"), "skull", func() -> void: _add_to_library(id)])
+		var copy := Compendium.library_item_for(id)
+		items.append([tr("Show own copy") if not copy.is_empty() else tr("Copy as own enemy"), "skull", func() -> void: _add_to_library(id)])
+		items.append([tr("Add to scene …"), "plus", func() -> void: add_to_scene(CompEnemies.ref_of(id))])
 	UI.context_menu(self, items)
 
 # ================================================================ detail pane
@@ -964,6 +1161,9 @@ func _entry_signature(id: String) -> String:
 		return ""
 	if CompConditions.is_pseudo(id):
 		return "cond"
+	if CompEnemies.is_ref(id):
+		var it := Library.get_item(EnemyDB.ref_id(id))
+		return "enemy|%s|%s|%s" % [it.get("updated", ""), it.get("name", ""), TermLinker.enabled_for("compendium")]
 	if Compendium.is_own(id):
 		return "own|%d" % hash(Compendium.own_entry(id))
 	var row := Compendium.get_row(id)
@@ -976,12 +1176,58 @@ func _entry_signature(id: String) -> String:
 func _drop_stale_entry() -> bool:
 	if _selected_id.is_empty() or _entry.is_empty() or _entry_signature(_selected_id) == _entry_sig:
 		return false
+	if not _editing_ref.is_empty() and _editing_ref == _selected_id:
+		return false                          # the stat block editor is open: it shows the newest state
 	_entry = {}
 	return true
 
 
+## The world whose wiki the compendium works with: the chosen picture world, else the current one.
+func _wiki_world() -> String:
+	return _world if not _world.is_empty() else WorldContext.world_id()
+
+
+func _enemy_to_wiki(id: String) -> void:
+	var e := WikiCmp.enemy_from_monster(_wiki_world(), id, str(_entry.get("name", "")))
+	if e.is_empty():
+		App.toast(tr("The enemy could not be made."), "error")
+		return
+	App.navigate("wiki", {"page_id": str(e["id"]), "edit": true})
+
+
+func _fill_used(type: String, id: String) -> void:
+	UI.clear(_used_box)
+	var rows := WikiCmp.used_in(_wiki_world(), type, id)
+	_used_box.visible = not rows.is_empty()
+	if rows.is_empty():
+		return
+	_used_box.add_child(UI.label(tr("Used in the wiki").to_upper(), "Small"))
+	var flow := UI.flow([], 6)
+	for r: Dictionary in rows:
+		var t := WikiTpl.get_tpl(_wiki_world(), str(r["kind"]))
+		var b := UI.button(str(r["title"]), str(t.get("icon", "file-text")), func() -> void: App.navigate("wiki", {"page_id": r["id"]}), "Flat",
+			"%s · %s" % [I18n.t(str(t.get("label", ""))), r["how"]])
+		b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		flow.add_child(b)
+	_used_box.add_child(flow)
+
+
 func _show_entry(id: String) -> void:
+	_flush_form()                             # the stat block editor of an own enemy is built again (or goes)
+	_form = null
+	_form_ref = ""
+	if _editing_ref != id:
+		_editing_ref = ""
 	_selected_id = id
+	UI.clear(_enemy_chips)
+	for c: Node in _enemy_box.get_children():
+		if c != _enemy_chips:
+			_enemy_box.remove_child(c)
+			c.queue_free()
+	_enemy_box.visible = false
+	if CompEnemies.is_ref(id):
+		_show_enemy(id)
+		return
 	if CompConditions.is_pseudo(id):
 		_show_pseudo(id)
 		return
@@ -1011,16 +1257,22 @@ func _show_entry(id: String) -> void:
 			var known := Compendium.library_item_for(id)
 			if not known.is_empty():
 				_lib_items[id] = known
-		var lib := get_node_or_null("/root/Library")
-		if _lib_items.has(id) and lib != null and bool(lib.call("has_item", str(_lib_items[id]))):
-			_actions.add_child(UI.button(tr("Open in library"), "library", func() -> void: App.navigate("library", {"kind": "creature", "item_id": _lib_items[id]})))
+		if _lib_items.has(id) and Library.has_item(str(_lib_items[id])):
+			# bestiary merge: the own copy is listed here, among the monsters
+			var copy := CompEnemies.PREFIX + str(_lib_items[id])
+			_actions.add_child(UI.button(tr("Show own copy"), "skull", func() -> void: _select_id(copy), "", tr("Show the own enemy made from this monster")))
 		else:
 			_lib_items.erase(id)
-			_actions.add_child(UI.primary(tr("Add to library as enemy"), "skull", func() -> void: _add_to_library(id)))
-		if enemies_available():
-			# enemiestab (wave 9): the bestiary is the people view's Enemies tab
-			_actions.add_child(UI.button(tr("Open in Enemies"), "swords", func() -> void: App.navigate("people", {"tab": "enemies", "entry_id": id}), "",
-				tr("Show this monster in the bestiary (Players & characters → Enemies)")))
+			var take := UI.primary(tr("Copy as own enemy"), "skull", func() -> void: _add_to_library(id))
+			take.tooltip_text = tr("An own enemy made from this monster, with a stat block you can change")
+			_actions.add_child(take)
+		var wiki_world := _wiki_world()
+		if not wiki_world.is_empty() and WikiTpl.is_on(wiki_world, "enemy"):
+			_actions.add_child(UI.button(tr("Enemy in the wiki"), "plus", func() -> void: _enemy_to_wiki(id), "",
+				tr("A new enemy entry of the world, based on this monster (picture and stat block come from it)")))
+		var ref := CompEnemies.ref_of(id)
+		_actions.add_child(UI.button(tr("Add to scene …"), "plus", func() -> void: add_to_scene(ref)))
+		_actions.add_child(CompEnemyUi.groups_menu(self, ref, _groups_changed))
 	if Compendium.is_own(id):
 		_subtitle.text = "%s · %s" % [Compendium.type_label(type), tr("Own entry")]
 		if not str(_entry.get("system", "")).is_empty():
@@ -1033,7 +1285,10 @@ func _show_entry(id: String) -> void:
 	if url.begins_with("http"):
 		_actions.add_child(UI.button(tr("Source"), "external-link", func() -> void: OS.shell_open(url), "", tr("Open the entry at its source: %s") % url))
 	var monster := type == "monster"
+	_fill_used(type, id)
 	_build_stat_block(src)
+	if monster:
+		_fill_enemy_box(id)
 	# term linking: rules, conditions, spells … of the text get their hover card (never the entry itself)
 	_text.visible = not monster
 	_text.text = "" if monster else TermLinker.linkify_bbcode(Render.bbcode(_entry, src, false), _term_opts(src))
@@ -1071,8 +1326,10 @@ func _world_key() -> String:
 	return "-" if _world.is_empty() else _world
 
 
-## Index row of a compendium entry or pseudo row of a condition ({} if unknown).
+## Index row of a compendium entry or pseudo row of a condition or an own enemy ({} if unknown).
 func _row_of(id: String) -> Dictionary:
+	if CompEnemies.is_ref(id):
+		return CompEnemies.row(id)
 	if CompConditions.is_pseudo(id):
 		return CompConditions.row_for(CompConditions.key_of(id), _world_key())
 	return Compendium.get_row(id)
@@ -1165,6 +1422,8 @@ func _show_on_tokens(key: String) -> void:
 ## The picture of a list row as it applies to the chosen world ("" = none): a condition's Compendium picture (not its
 ## pictures on tokens), else CompArt.
 func _row_picture(row: Dictionary) -> String:
+	if CompEnemies.is_ref(str(row.get("id", ""))):
+		return CompEnemies.picture_of(row)
 	if str(row.get("type", "")) == "condition":
 		var key := str(row.get("cond_key", "")) if row.has("cond_key") else CompConditions.key_for_row(row)
 		return Conditions.picture_of(key, _world_key()) if not key.is_empty() else ""
@@ -1293,7 +1552,7 @@ func _add_own() -> void:
 		"condition":
 			_ask_own_condition()
 		"monster":
-			App.navigate("people", {"tab": "enemies"})
+			new_enemy()                  # bestiary merge: own enemies live here
 		_:
 			if Compendium.OWN_TYPES.has(_type):
 				CompOwnEditor.open(self, _type, {}, _system, _on_own_saved)
@@ -1389,27 +1648,267 @@ func _copy_markdown(id: String) -> void:
 	App.toast(tr("Copied “%s” as Markdown.") % e["name"], "success")
 
 
-## True when the Enemies area (enemies/, wave 5) is part of this build.
-static func enemies_available() -> bool:
-	return ResourceLoader.exists("res://enemies/bestiary_panel.gd")   # enemiestab (wave 9): the bestiary panel (people → Enemies)
-
-
+## "Copy as own enemy" (formerly "Add to library as enemy"): the monster as an own enemy (a library creature with its
+## pictures and environments; an earlier copy is reused), shown here at once.
 func _add_to_library(id: String) -> void:
-	var e := Compendium.get_entry(id)
-	if e.is_empty():
+	var row := Compendium.get_row(id)
+	if row.is_empty():
 		return
-	var lib := get_node_or_null("/root/Library")
-	if lib == null or not lib.has_method("create_item"):
-		App.toast(tr("The library is not available."), "error")
+	var res := CompEnemies.copy_monster(id)
+	var item: Dictionary = res.get("item", {})
+	if item.is_empty():
+		App.toast(tr("“%s” could not be added to the library.") % str(row["name"]), "error")
 		return
-	var item: Variant = Compendium.add_to_library(id)
-	if item is Dictionary and not (item as Dictionary).is_empty():
-		_lib_items[id] = str((item as Dictionary).get("id", ""))
-		App.toast(tr("“%s” is now in the library as an enemy.") % e["name"], "success")
-		if id == _selected_id:
-			_show_entry(id)
+	_lib_items[id] = str(item["id"])
+	if bool(res.get("created", false)):
+		App.toast(tr("“%s” is now a custom enemy you can edit.") % str(item["name"]), "success")
+	_select_id(CompEnemies.PREFIX + str(item["id"]))
+
+# ================================================================ own enemies (bestiary merge, December 2026)
+
+## An own enemy (row "lib:<item id>"): its stat block (or the stat block editor), pictures, environments and groups, and
+## the bestiary's actions.
+func _show_enemy(ref: String) -> void:
+	var rec := EnemyDB.record(ref)
+	_entry = {"id": ref, "type": "monster", "name": str(rec.get("name", "")), "own_enemy": true} if not rec.is_empty() else {}
+	_entry_sig = _entry_signature(ref)
+	_detail.visible = not rec.is_empty()
+	_detail_empty.visible = rec.is_empty()
+	UI.clear(_stat_head)
+	if rec.is_empty():
+		_editing_ref = ""
+		_stat_head.visible = false
+		_art_bar.show_entry("")
+		_show_on_tokens("")
+		return
+	var editing := _editing_ref == ref
+	_fav_btn.visible = true
+	_art_bar.show_entry(ref, _world)
+	_title.text = str(rec["name"])
+	_title.tooltip_text = _title.text
+	var sub := PackedStringArray([Compendium.type_label("monster"), tr("Custom enemy")])
+	if str(rec["source_name"]) != I18n.t("My enemies"):
+		sub.append(str(rec["source_name"]))      # an enemy of another library collection
+	_subtitle.text = " · ".join(sub)
+	_subtitle.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	_update_fav_button()
+	UI.clear(_actions)
+	if editing:
+		_actions.add_child(UI.primary(tr("Done"), "check", _finish_edit))
+		_actions.add_child(UI.muted(tr("Changes are saved automatically.")))
 	else:
-		App.toast(tr("“%s” could not be added to the library.") % e["name"], "error")
+		_actions.add_child(UI.primary(tr("Edit"), "pencil", func() -> void: _edit_enemy(ref)))
+		_actions.add_child(UI.button(tr("Duplicate"), "copy", func() -> void: _duplicate_enemy(ref)))
+		_actions.add_child(UI.button(tr("Add to scene …"), "plus", func() -> void: add_to_scene(ref)))
+		_actions.add_child(CompEnemyUi.groups_menu(self, ref, _groups_changed))
+		_add_tv_button(ref)
+		_actions.add_child(UI.button(tr("Delete"), "trash-2", func() -> void: delete_enemy(ref), "Danger"))
+	_used_box.visible = false
+	_text.visible = false
+	_text.text = ""
+	_src_line.visible = false
+	_attribution.visible = false
+	_stat_head.visible = true
+	if editing:
+		_form = EnemyForm.new()
+		_form.name = "EnemyForm"
+		_form.load_doc(EnemyDB.creature_doc(ref))
+		_form.changed_doc.connect(func() -> void: _save_timer.start())
+		_form_ref = ref
+		_stat_head.add_child(_form)
+	else:
+		_fill_enemy_box(ref)
+		var sb := CompEnemyUi.stat_block(ref, _term_opts({}))
+		if sb != null:
+			sb.link_clicked.connect(_on_meta_clicked)
+			TermLinker.attach_all(sb.text_labels(), self)
+			_stat_head.add_child(sb)
+	_detail_scroll.scroll_vertical = 0
+	_show_on_tokens("")
+
+
+## Environments and groups of a monster or own enemy above its stat block; a compendium monster's environments are chosen
+## here (an own enemy's in its stat block editor).
+func _fill_enemy_box(id: String) -> void:
+	var ref := CompEnemies.ref_of(id)
+	var rec := EnemyDB.record(ref)
+	if rec.is_empty():
+		return
+	_fill_enemy_chips(ref)
+	if not CompEnemies.is_ref(id):
+		_enemy_box.add_child(CompEnemyUi.env_editor(ref, rec, func() -> void: _enemy_extras_changed(ref)))
+	_enemy_box.visible = true
+
+
+func _fill_enemy_chips(ref: String) -> void:
+	UI.clear(_enemy_chips)
+	var ch := CompEnemyUi.chips(ref, EnemyDB.record(ref))
+	if ch != null:
+		_enemy_chips.add_child(ch)
+	_enemy_chips.visible = ch != null
+
+
+## A compendium monster's environments changed: its chips, and the list when it is filtered by environment.
+func _enemy_extras_changed(ref: String) -> void:
+	if CompEnemies.ref_of(_selected_id) == ref:
+		_fill_enemy_chips(ref)
+	if _type == "monster" and not str(_f("env")).is_empty():
+		_refresh_list()
+
+
+## Enemy groups changed (a group made, renamed, deleted, an enemy put in or taken out).
+func _groups_changed() -> void:
+	if _type == "monster":
+		_rebuild_filters()
+	if _editing_ref.is_empty() and not _selected_id.is_empty():
+		_entry = {}
+		_show_entry(_selected_id)
+	if _type == "monster" and not str(_f("group")).is_empty():
+		_refresh_list()
+
+
+## A library creature changed, came or went: the list (and the type pills when the number of own enemies changed).
+func _on_library_changed() -> void:
+	CompEnemies.invalidate()
+	if CompEnemies.count() != _own_enemies:
+		_struct_dirty = true
+	_list_dirty = true
+	_refresh_if_needed.call_deferred()
+
+
+## "+ Own entry" of the Monster area / {new_enemy: true}: a new own enemy, shown with its stat block editor open.
+## Returns its library item ({} when the library refused).
+func new_enemy() -> Dictionary:
+	_flush_form()
+	var it := EnemyDB.create_custom(I18n.t("New enemy"))
+	if not it.is_empty():
+		_after_create(str(it["id"]))
+	return it
+
+
+func _after_create(item_id: String) -> void:
+	CompEnemies.invalidate()
+	_editing_ref = CompEnemies.PREFIX + item_id
+	_select_id(_editing_ref)
+
+
+## Opens the stat block editor of an own enemy.
+func _edit_enemy(ref: String) -> void:
+	if EnemyDB.ref_src(ref) != "mine" or EnemyDB.record(ref).is_empty():
+		return
+	_flush_form()
+	_editing_ref = ref
+	if _selected_id == ref:
+		_entry = {}
+		_show_entry(ref)
+	else:
+		_select_id(ref)
+
+
+## "Done": the editor closes, the stat block shows the changes.
+func _finish_edit() -> void:
+	_flush_form()
+	_editing_ref = ""
+	_entry = {}
+	_show_entry(_selected_id)
+
+
+## "Duplicate": a copy of the own enemy, shown with its stat block editor open.
+func _duplicate_enemy(ref: String) -> void:
+	_flush_form()
+	var it := EnemyDB.duplicate_custom(ref)
+	if it.is_empty():
+		App.toast(tr("The stat block is not in the local compendium cache. Sync the source in the compendium."), "error")
+		return
+	App.toast(tr("“%s” is now a custom enemy you can edit.") % str(it["name"]), "success")
+	_after_create(str(it["id"]))
+
+
+## "Delete" of an own enemy (asks first; ask = false: at once). Scenes that use it keep their encounter entries.
+func delete_enemy(ref: String, ask: bool = true) -> void:
+	var r := EnemyDB.record(ref)
+	if r.is_empty() or str(r["src"]) != "mine":
+		return
+	var go := func() -> void:
+		_save_timer.stop()
+		if _form_ref == ref:
+			_form = null                      # nothing of it is saved any more
+			_form_ref = ""
+		if _editing_ref == ref:
+			_editing_ref = ""
+		EnemyDB.delete_custom(str(r["id"]))
+		Compendium.set_favorite(ref, false)
+		CompEnemies.invalidate()
+		if _selected_id == ref:
+			_entry = {}
+			_show_entry("")
+		_struct_dirty = true
+		_list_dirty = true
+		_refresh_if_needed()
+		App.toast(tr("Enemy deleted"), "info")
+	if not ask:
+		go.call()
+		return
+	UI.confirm(self, tr("Delete enemy"), tr("Delete “%s”? Scenes that use it keep their encounter entries.") % str(r["name"]), go, tr("Delete"))
+
+
+## "Add to scene …" of a monster ("cmp:<id>") or an own enemy ("lib:<id>").
+func add_to_scene(ref: String) -> void:
+	CompEnemyUi.add_to_scene(self, ref)
+
+
+## Drag data of a list row: a monster or an own enemy drags as {type: "dmc_enemy", ref, …} (EnemyDB.drag_data) onto a
+## scene's encounter, Play's map or the scene editor; other entries do not drag. null = none.
+func drag_data_for(id: String) -> Variant:
+	var ref := ""
+	if CompEnemies.is_ref(id):
+		ref = id
+	elif str(Compendium.get_row(id).get("type", "")) == "monster":
+		ref = CompEnemies.ref_of(id)
+	var rec := EnemyDB.record(ref) if not ref.is_empty() else {}
+	return EnemyDB.drag_data(rec) if not rec.is_empty() else null
+
+
+func _get_drag(at: Vector2) -> Variant:
+	var it := _tree.get_item_at_position(at)
+	if it == null:
+		return null
+	var data: Variant = drag_data_for(str(it.get_metadata(0)))
+	if data != null:
+		_tree.set_drag_preview(UI.panel(UI.hbox([UI.icon_rect("skull", 16, AppTheme.ACCENT), UI.label(str((data as Dictionary)["name"]))], 6), "Toast"))
+	return data
+
+
+## Saves the stat block editor now (to the enemy it edits).
+func _flush_form() -> void:
+	if _save_timer != null:
+		_save_timer.stop()
+	if _form == null or not is_instance_valid(_form) or _form_ref.is_empty():
+		return
+	var id := EnemyDB.ref_id(_form_ref)
+	if not Library.has_item(id):
+		return
+	var doc := _form.get_doc()
+	var disk := Library.load_doc(id)
+	# the pictures belong to the picture row next to the editor (it saves them at once): the form's copy may be old
+	for k: String in ["portrait_asset", "token_asset", "token_crop"]:
+		if disk.has(k):
+			doc[k] = disk[k]
+		else:
+			doc.erase(k)
+	if JSON.stringify(disk) == JSON.stringify(doc):
+		return
+	EnemyDB.save_custom(id, doc)
+
+
+## The stat block editor shown ("" = none): the own enemy it edits (tests, drivers).
+func editing_ref() -> String:
+	return _form_ref if _form != null and is_instance_valid(_form) else ""
+
+
+## Saves a pending stat block edit now (tests, drivers).
+func flush() -> void:
+	_flush_form()
 
 # ================================================================ sync bar
 

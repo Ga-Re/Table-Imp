@@ -68,12 +68,13 @@ static func page(character_id: String, role: String, id: String) -> Dictionary:
 	var k := Wiki.kind(wid, Wiki.kind_of(n))
 	var out := {"id": id, "title": str(n["title"]), "kind": Wiki.kind_of(n), "kind_label": Wiki.kind_label(wid, Wiki.kind_of(n)), "icon": _icon(str(k[2])), "state": st}
 	if st != "known":
+		out["rumour"] = Wiki.rumour(cid, id)     # wiki merge: what the players heard
 		return out
 	out["pic"] = not picture_path(character_id, role, id).is_empty()
 	out["rev"] = str(n.get("mtime", 0))
 	out["fields"] = fields(n, wid)
 	out["links"] = links(n, cid)
-	out["text"] = text(Wiki.strip_gm(str(n.get("body", ""))), cid, wid)
+	out["text"] = text(Wiki.players_md(cid, n), cid, wid)       # without held back sections and tabs
 	return out
 
 
@@ -86,7 +87,7 @@ static func fields(n: Dictionary, wid: String) -> Array:
 	var out: Array = []
 	for f: Array in k[5]:
 		var key := str(f[0])
-		var value := str(Wiki.field(n, key)).strip_edges()
+		var value := WikiMigrate.format_number(Wiki.field(n, key), key) if str(f[2]) == "number" else str(Wiki.field(n, key)).strip_edges()
 		if value.is_empty() or hidden.has(key):
 			continue
 		if key == "status" and kind_key in ["quest", "questline"]:
@@ -126,6 +127,13 @@ static func text(md: String, cid: String, wid: String) -> String:
 		_link_rx = RegEx.new()
 		_link_rx.compile("\\[\\[([^\\]|#]+)(?:#[^\\]|]*)?(?:\\|([^\\]]+))?\\]\\]")
 	var s := _img_rx.sub(md.replace(LINK_OPEN, "[").replace(LINK_CLOSE, "]"), "", true)
+	if s.contains("(dmc:"):                           # wiki merge: typed links of pages become [[Title|Name]] first
+		var found := TypeLinks.find_all(s)
+		for i in range(found.size() - 1, -1, -1):
+			var l: Dictionary = found[i]
+			var p := Notes.get_note(str(l["id"]))
+			var plain := "[[%s|%s]]" % [str(p["title"]), str(l["name"])] if not p.is_empty() and Wiki.is_page(p) else str(l["name"])
+			s = s.substr(0, int(l["start"])) + plain + s.substr(int(l["end"]))
 	var out := ""
 	var pos := 0
 	for m: RegExMatch in _link_rx.search_all(s):

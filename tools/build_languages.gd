@@ -7,6 +7,8 @@ extends Node
 ##   official-packages/index.json              its "language" entries (download URL, size, sha256, version, app_version, build);
 ##                                             the other entries (designs, icons, compendium packages) stay as they are
 ## Run it before a release; the packages are pushed with the release.
+## Only the keys (core/i18n_keys.json, e.g. after new strings; the release files stay as they are):
+##   LANG_KEYS_ONLY=1 tools/godot.sh -s res://tools/test.gd -- res://tools/build_languages.gd
 
 const RAW := "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/"
 
@@ -32,6 +34,9 @@ func run() -> void:
 	for m: Variant in keys:
 		(keys[m] as Array).sort()
 	Store.write_json(ProjectSettings.globalize_path(LanguagePacks.KEYS_PATH), keys)
+	if OS.get_environment("LANG_KEYS_ONLY") == "1":
+		print("LANG keys only: %d modules" % keys.size())
+		return
 	var index_path := ProjectSettings.globalize_path("res://official-packages/index.json")
 	var index: Variant = Store.read_json(index_path, {})
 	if not (index is Dictionary):

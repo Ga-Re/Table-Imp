@@ -285,11 +285,13 @@ static func edit(owner: Node, a: Dictionary, done: Callable) -> void:
 		"handout":
 			var shown := UI.muted(label(a) if not (str(a["asset_id"]) + str(a["note_id"])).is_empty() else I18n.t("Nothing chosen yet."), true)
 			form.add_child(shown)
-			form.add_child(UI.flow([UI.button(I18n.t("Picture …"), "image", func() -> void: AssetPicker.pick(owner, {"kind": ["image", "handout"]}, func(it: Dictionary) -> void:
-				if not it.is_empty():
+			var chosen := func(it: Dictionary) -> void:
+				if not it.is_empty() and is_instance_valid(shown):
 					a["asset_id"] = str(it["id"])
 					a["note_id"] = ""
-					shown.text = str(it["name"]))),
+					shown.text = str(it["name"])
+			var filter := {"kind": ["image", "handout"]}
+			form.add_child(UI.flow([AssetPicker.drop_on(UI.button(I18n.t("Picture …"), "image", func() -> void: AssetPicker.pick(owner, filter, chosen)), filter, chosen),
 				UI.button(I18n.t("Note …"), "notebook-pen", func() -> void: NpcPicker.pick_note(owner, func(nid: String) -> void:
 					a["note_id"] = nid
 					a["asset_id"] = ""

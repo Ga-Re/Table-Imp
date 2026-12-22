@@ -85,7 +85,7 @@ func _fill_characters() -> void:
 		cid = str(UI.option_value(_campaign_pick))
 	var chars := RemoteApi.active_characters(cid)
 	if chars.is_empty():
-		_chars_box.add_child(UI.empty_state("users", tr("No characters"), tr("Add characters to the campaign under Players & characters.")))
+		_chars_box.add_child(UI.empty_state("users", tr("No characters"), tr("Add characters on the campaign's Party tab.")))
 		return
 	var flow := HFlowContainer.new()
 	flow.add_theme_constant_override("h_separation", UI.s(10))

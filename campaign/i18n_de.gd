@@ -93,7 +93,6 @@ const DATA := {
 	"Campaign": "Kampagne",
 	"Sessions": "Sessions",
 	"Party": "Gruppe",
-	"Manage players & characters": "Spieler & Charaktere verwalten",
 	"Description": "Beschreibung",
 	"Notes": "Notizen",
 	"Open all": "Alle öffnen",
@@ -112,7 +111,6 @@ const DATA := {
 	"%d scene": "%d Szene",
 	"%d scenes": "%d Szenen",
 	"Open session": "Session öffnen",
-	"No players or characters yet. Set up your group under “Players & characters”, then assign them to the campaign here.": "Noch keine Spieler oder Charaktere angelegt. Lege deine Spielrunde unter „Spieler & Charaktere“ an und weise sie dann hier der Kampagne zu.",
 	"Set up your group": "Spielrunde anlegen",
 	"Players": "Spieler",
 	"%s · Lv %d": "%s · St. %d",
@@ -124,7 +122,7 @@ const DATA := {
 	"%d characters · avg. level %s": "%d Charaktere · Ø Stufe %s",
 	"Open character": "Charakter öffnen",
 	"No notes for this campaign yet. Keep lore, NPCs, places and ideas here.": "Noch keine Notizen zu dieser Kampagne. Halte hier Weltwissen, NSCs, Orte und Ideen fest.",
-	"… show %d more in Notes": "… und %d weitere in den Notizen anzeigen",
+	"… show %d more in the wiki": "… und %d weitere im Wiki anzeigen",
 	"Note title": "Titel der Notiz",
 	# session page
 	"Go to the campaign": "Zur Kampagne",
@@ -284,7 +282,6 @@ const DATA := {
 	"Roll on one of your random encounter tables": "Auf einer deiner Begegnungstabellen würfeln",
 	"Undo": "Rückgängig",
 	"Undo the last change to the creature list": "Letzte Änderung an der Gegnerliste rückgängig machen",
-	"Tip: drag enemies from Players & characters → Enemies onto this card.": "Tipp: Gegner aus Spieler & Charaktere → Gegner auf diese Karte ziehen.",   # enemiestab-fix (wave 9)
 	"%d creature added to the encounter.": "%d Gegner zur Begegnung hinzugefügt.",
 	"%d creatures added to the encounter.": "%d Gegner zur Begegnung hinzugefügt.",
 	"Manage encounter tables …": "Begegnungstabellen verwalten …",
@@ -632,4 +629,13 @@ const DATA := {
 	"Blur the picture (a mood only; off: the sharp picture)": "Bild weichzeichnen (nur als Stimmung; aus: das scharfe Bild)",
 	"Colour": "Farbe",
 	"The colour of this campaign's tile on the start screen: its frame and glow under the pointer, its chips and its button.": "Die Farbe der Kachel dieser Kampagne auf dem Startbildschirm: Rahmen und Schein unter dem Mauszeiger, Marken und Knopf.",
+	# people view removal, bestiary in the compendium, players on the start screen (December 2026)
+	"Manage players": "Spieler verwalten",
+	"All players of every world and campaign, on the start screen": "Alle Spieler aller Welten und Kampagnen, auf dem Startbildschirm",
+	"Party page in the wiki": "Gruppenseite im Wiki",
+	"The page of this campaign's party in the wiki": "Die Seite der Gruppe dieser Kampagne im Wiki",
+	"No players or characters yet. Add the players of your group: they join this campaign, and their characters get pages in the wiki.": "Noch keine Spieler oder Charaktere. Füge die Spieler deiner Runde hinzu: Sie spielen in dieser Kampagne mit, und ihre Charaktere bekommen Seiten im Wiki.",
+	"New player – joins this campaign": "Neuer Spieler – spielt in dieser Kampagne mit",
+	"The campaign needs a world for its party page.": "Für die Gruppenseite braucht die Kampagne eine Welt.",
+	"Tip: drag monsters from the compendium onto this card.": "Tipp: Zieh Monster aus dem Kompendium auf diese Karte.",
 }

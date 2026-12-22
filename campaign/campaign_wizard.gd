@@ -154,6 +154,7 @@ func _page_basics() -> Control:
 	_pitch = UI.text_edit("", tr("What is it about? One or two sentences."), 96)
 	_pitch.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
 	_cover_box = UI.vbox([], 6)
+	AssetPicker.drop_on(_cover_box, {"kind": "image"}, _set_cover)
 	_fill_cover()
 	var worlds: Array = [[tr("New world (named after the campaign)"), ""]]
 	for w: Dictionary in Wiki.worlds():
@@ -182,6 +183,7 @@ func _page_basics() -> Control:
 	form.add_child(_copy_row)
 	_fill_copy()
 	_world_row = UI.hbox([], 8)
+	AssetPicker.drop_on(_world_row, {"kind": "map"}, _set_world)
 	_fill_world()
 	form.add_child(UI.form_row(tr("World map"), _world_row, 96))
 	form.size_flags_horizontal = Control.SIZE_EXPAND_FILL

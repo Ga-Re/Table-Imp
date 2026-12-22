@@ -158,7 +158,7 @@ func fill() -> void:
 	var recs := filtered()
 	_hits.text = I18n.tf("%d hits", [recs.size()])
 	if recs.is_empty():
-		var n := UI.muted(I18n.t("No hits – loosen the filters.") if not records().is_empty() else I18n.t("The bestiary is empty: enable a compendium source or make your own enemies in the bestiary."), true)
+		var n := UI.muted(I18n.t("No hits – loosen the filters.") if not records().is_empty() else I18n.t("Nothing to choose yet: enable a compendium source or make your own enemies in the compendium (Monsters)."), true)
 		n.theme_type_variation = "Small"
 		_list.add_child(n)
 		return

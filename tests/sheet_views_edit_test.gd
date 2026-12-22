@@ -5,7 +5,8 @@ extends Node
 ## live switch of "sheet_view_edit", the issues bar (migration report, "Use the rule value", "Values never entered",
 ## restore of the backup, missing rules package → helper switch disabled + install offer, a blank character → "Choose the
 ## first level"), the toolbar (helper switch with the "keep as offset" question, undo / redo, rest menu, print, view menu)
-## and the people view additions (deviation badge, row menu with "Print / PDF …").
+## and what the people view added (its list is gone with the wiki merge: print from the toolbar, "New character" in the
+## player form).
 ## Real 5E 2024 and 2014 rules packages are installed into the scratch workspace; the package index is faked offline.
 ## Run: DMC_WORKSPACE=<fresh folder> tools/godot.sh -s res://tools/test.gd -- res://tests/sheet_views_edit_test.gd
 
@@ -502,21 +503,25 @@ func test_blank() -> void:
 	await done(h)
 
 
+## The people view is gone (wiki merge): the deviation badge and the row menu went with its list. The sheet itself (on the
+## character's wiki page) prints from its toolbar and lists the deviations in its issues bar; "New character" (with the
+## assistant / empty) lives in the player form (player window).
 func test_people_view() -> void:
 	var id := legacy("legacy_brom")
-	var pv := load("res://people/people_view.gd") as GDScript
-	var before := int(pv.call("deviation_count", Campaigns.get_character(id)))
-	eq(before, 0, "no badge before the sheet exists")
-	var s := SheetSession.open(id)
-	var n := int(pv.call("deviation_count", s.doc))
-	check(n > 0 or not s.strict(), "deviation badge counts the imported values (%d)" % n)
-	var view: Control = pv.new()
-	add_child(view)
+	var h := host()
+	h.call("edit", id)
 	await frames()
-	var items: Array = view.call("character_menu", id)
-	var labels: Array = items.map(func(it: Variant) -> String: return str((it as Array)[0]))
-	check("Print / PDF …" in labels, "row menu has 'Print / PDF …' (%s)" % str(labels))
-	var nc: Array = view.call("new_character_items")
+	var tb: SheetToolbar = h.call("toolbar")
+	check(tb != null and not buttons(tb, "Print / PDF …").is_empty(), "the sheet's toolbar has 'Print / PDF …'")
+	check(bar_of(h) != null, "the sheet has its issues bar (deviations of the imported values)")
+	var p := Model.player("Sheet Player")
+	Campaigns.save_player(p)
+	var pp: Control = (load("res://people/player_panel.gd") as GDScript).new()
+	add_child(pp)
+	pp.call("edit", str(p["id"]))
+	await frames()
+	var nc: Array = pp.call("quick_create_items")
 	eq(nc.size(), 2, "'New character': with the assistant / empty")
-	view.queue_free()
-	await frames()
+	pp.queue_free()
+	Campaigns.delete_player(str(p["id"]))
+	await done(h)

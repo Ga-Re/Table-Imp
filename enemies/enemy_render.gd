@@ -2,7 +2,7 @@ class_name EnemyRender
 extends RefCounted
 ## BBCode stat block of a Model.creature() document (custom enemies), in the same look as the
 ## compendium's monster stat block (value tiles, ability row, fact lines, sections). Compendium
-## monsters are rendered with the compendium's own renderer (see bestiary_panel.gd).
+## monsters are rendered with the compendium's own renderer (see compendium/compendium_view.gd).
 ## Descriptions are Markdown. Pure static.
 
 const KIND_HEADINGS := [["action", "Actions"], ["bonus", "Bonus actions"], ["reaction", "Reactions"], ["legendary", "Legendary actions"]]

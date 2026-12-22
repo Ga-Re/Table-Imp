@@ -1,9 +1,10 @@
 # enemies/ — bestiary, random encounters, encounter tables
 
-i18n module `enemies`. Since wave 9 (enemiestab) there is **no sidebar view** any more: the bestiary is the
-**"Enemies" tab of the people view** (`BestiaryPanel`, created the first time the tab is opened), the random
-encounter generator and the encounter tables are the **"Encounters" tab of Generators** (`gen/gen_encounters.gd`).
-The GM's bestiary in one place:
+i18n module `enemies`. There is **no view of its own** any more: since the bestiary merge (December 2026) the
+bestiary is the **Monster area of the Compendium** (`compendium/compendium_view.gd` with `compendium/comp_enemies.gd`
+and `comp_enemy_ui.gd`: own enemies listed with the compendium monsters, environments, enemy groups, "Add to scene …",
+the stat block editor), the random encounter generator and the encounter tables are the **"Encounters" tab of
+Generators** (`gen/gen_encounters.gd`). This folder keeps the data and the embeddable controls:
 **custom enemies** (library items of kind `creature`, `Model.creature()` documents) and **compendium
 monsters** (`Compendium.search("", ["monster"])`), plus the random encounter generator (SRD 5.2 rules)
 and user-maintained random encounter tables.
@@ -12,18 +13,21 @@ and user-maintained random encounter tables.
 
 | call | opens |
 |---|---|
-| `App.navigate("people", {tab = "enemies", item_id | creature_id})` | Bestiary, custom enemy (library creature) selected |
-| `App.navigate("people", {tab = "enemies", entry_id | compendium_id})` | Bestiary, compendium monster selected |
-| `App.navigate("people", {tab = "enemies", ref})` | Bestiary, `"lib:…"` / `"cmp:…"` ref selected |
-| `App.navigate("people", {tab = "enemies", group_id})` | Bestiary filtered to an enemy group |
+| `App.navigate("compendium", {type = "monster"})` | Compendium → Monsters (own enemies among them; "+ Own entry" makes one) |
+| `App.navigate("compendium", {type = "monster", item_id \| creature_id})` | the own enemy (library creature) selected |
+| `App.navigate("compendium", {type = "monster", entry_id \| compendium_id})` | the compendium monster selected |
+| `App.navigate("compendium", {type = "monster", ref})` | a `"lib:…"` / `"cmp:…"` ref selected |
+| `App.navigate("compendium", {type = "monster", group_id})` | Monsters filtered to an enemy group |
+| `App.navigate("compendium", {type = "monster", new_enemy = true})` | a new own enemy, its stat block editor open |
+| `App.navigate("compendium", {type = "monster", search})` | Monsters with a search |
 | `App.navigate("generators", {section = "encounter", campaign_id, scene_id, party_level, party_size, group_id})` | Generators → Encounters → Random encounter |
 | `App.navigate("generators", {section = "tables", table_id})` | Generators → Encounters → Encounter tables |
 
-**Compatibility route:** the retired id `"enemies"` still works — `Views.get_def("enemies")` returns a hidden def
-(`Views.ROUTES`) whose script `enemies/enemies_route.gd` forwards at once through `Views.resolve("enemies", args)`:
-`{generator}` → generators/encounter, `{tables}` / `{table_id}` → generators/tables, everything else (`item_id`,
-`entry_id`, `ref`, `creature_id`, `compendium_id`, `group_id`) → people/enemies. A saved `last_view` of `"enemies"`
-therefore opens the people view's Enemies tab (and is rewritten to `"people"`). New code should use the new targets.
+**Compatibility:** the retired ids `"enemies"` and `"people"` (with `{tab = "enemies", …}` or an enemy id) still work:
+`Views.resolve()` forwards them before a view is made — `{generator}` → generators/encounter, `{tables}` /
+`{table_id}` → generators/tables, everything else (`item_id`, `entry_id`, `ref`, `creature_id`, `compendium_id`,
+`group_id`, `new_enemy`, `search`) → compendium `{type = "monster", …}`. A saved `last_view` of `"enemies"` opens the
+compendium. `BestiaryPanel` and `enemies/enemies_route.gd` are deleted. New code should use the targets above.
 
 ## Enemy references
 
@@ -149,11 +153,10 @@ text (Markdown), enemies: [{ref, name, qty: "1d4+1"}]}`.
 
 ### Embeddable controls
 
-* `BestiaryPanel` (Control, wave 9): `open(args)`, `show_ref(ref)`, `new_enemy() -> Dictionary`, `selected_ref()`,
-  `shown_refs() -> Array[String]`, `set_search(text)`, `add_to_scene(ref)` (scene picker), `add_to_scene_doc(ref, scene)
-  -> Dictionary`, `add_to_enemy_group(ref, name) -> Dictionary`, `flush()`, `refresh_if_dirty()`,
-  `var campaign_source: Callable` (-> campaign id preselected in "Add to scene …"), static `ref_from_args(args) -> String`.
-  Settings key `enemies_view` (sort, filters, split) kept from the old view.
+* The bestiary's list and detail live in the Compendium (`CompendiumView`): `open(args)` (the navigation args above),
+  `new_enemy() -> Dictionary`, `show_group(group_id)`, `shown_ids()`, `selected_id()`, `add_to_scene(ref)`,
+  `delete_enemy(ref, ask)`, `editing_ref()`, `flush()`; data helpers in `CompEnemies` / `CompEnemyUi` (see
+  compendium/README.md).
 * `EncounterPanel` (HBoxContainer): `setup(opts)`, `generate()`, `entries() -> Array[Dictionary]`,
   `show_groups(groups)`, `party_levels()`, `campaign_id()`, `set_group(id)`, `save_note(campaign) -> Dictionary` (wave 9),
   `var result`, `var show_scene_actions`, `var note_campaign: Callable` (shows "Save as note"),

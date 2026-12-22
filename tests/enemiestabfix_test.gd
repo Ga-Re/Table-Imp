@@ -1,8 +1,8 @@
 extends Node
 ## enemiestab-fix (wave 9): regression tests for the review findings of docs/reports/fix-input/w9-enemiestab.md
-##   1. no user-visible text points to the removed "Enemies view" any more (EN + DE)
-##   2. a plain navigate("people") from another view ("Set up your group", "Manage players & characters", the
-##      dashboard's character count) does not land on the bestiary
+##   1. no user-visible text points to the removed "Enemies view" any more (EN + DE); bestiary merge (December 2026): the
+##      Compendium and enemies/ no longer point to the people view's Enemies tab either
+##   2. (removed with the bestiary merge: the people view's tab mechanics — the bestiary is the Compendium's Monster area)
 ##   3. a saved last_view "enemies" whose old "enemies_view.tab" was Random encounter / Encounter tables opens
 ##      Generators → Encounters (once), not the bestiary — old settings file format as fixture
 ##   tools/godot.sh -s res://tools/test.gd -- res://tests/enemiestabfix_test.gd
@@ -22,9 +22,8 @@ func run() -> void:
 	I18n.setup("en")
 	get_tree().root.theme = AppTheme.build()
 	_t_texts()
-	await _t_people_plain_open()
+	_t_no_people_links()
 	_t_legacy_args()
-	await _t_shell_plain_people()
 	await _t_shell_legacy_tab(1.0, "encounter")
 	await _t_shell_legacy_tab(2.0, "tables")
 	await _t_shell_legacy_tab(0.0, "")
@@ -33,10 +32,10 @@ func run() -> void:
 
 # ---------------------------------------------------------------- 1. texts
 
+## (bestiary merge: the Compendium's "Show this monster in the bestiary …" is gone; the scene card's drag tip names the
+## Compendium once campaign/scene_detail.gd is switched — neither is checked here any more)
 const NEW_TEXTS := {
-	"Tip: drag enemies from Players & characters → Enemies onto this card.": "Tipp: Gegner aus Spieler & Charaktere → Gegner auf diese Karte ziehen.",
 	"This table has no rows to roll on. Add rows in Generators → Encounters → Encounter tables.": "Diese Tabelle hat keine Zeilen zum Würfeln. Lege Zeilen unter Generatoren → Begegnungen → Begegnungstabellen an.",
-	"Show this monster in the bestiary (Players & characters → Enemies)": "Dieses Monster im Bestiarium zeigen (Spieler & Charaktere → Gegner)",
 }
 const STALE := ["Enemies view", "Enemies area", "in Enemies → Encounter", "Ansicht „Gegner“", "Bereich Gegner", "unter Gegner → Begegnungstabellen"]
 const SCAN_DIRS := ["res://campaign", "res://compendium", "res://people", "res://enemies", "res://gen", "res://app"]
@@ -68,53 +67,20 @@ func _t_texts() -> void:
 						hits.append("%s:%d %s" % [dir.path_join(f), i + 1, s])
 	check(hits.is_empty(), "no user-visible text names the removed Enemies view: %s" % [hits])
 
-# ---------------------------------------------------------------- 2. plain people navigation
 
-func _people() -> Control:
-	var host := Control.new()
-	host.size = Vector2(1100, 680)
-	add_child(host)
-	var view: Control = (load("res://people/people_view.gd") as GDScript).new()
-	host.add_child(view)
-	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	return view
-
-
-## What app/main.gd does when another view is shown and then the people view again.
-func _leave_and_return(view: Control, args: Dictionary) -> void:
-	view.visible = false
-	view.visible = true
-	view.call("open", args)
-
-
-func _t_people_plain_open() -> void:
-	var view := _people()
-	await get_tree().process_frame
-	view.call("open", {})
-	check(str(view.get("_tab")) == "players", "first plain open shows Players")
-	view.call("open", {"tab": "enemies"})
-	check(str(view.get("_tab")) == "enemies", "explicit {tab = enemies} opens the bestiary")
-	view.call("open", {})
-	check(str(view.get("_tab")) == "enemies", "plain open while the view is showing (sidebar click on the active entry) keeps the tab")
-	_leave_and_return(view, {})
-	check(str(view.get("_tab")) == "players", "plain navigate(people) from another view leaves the bestiary: %s" % view.get("_tab"))
-	view.call("open", {"tab": "party"})
-	view.call("open", {"tab": "enemies"})
-	_leave_and_return(view, {})
-	check(str(view.get("_tab")) == "party", "... for the last people tab (party): %s" % view.get("_tab"))
-	(view.get("_tabs") as AppTabs).select("enemies", true)
-	check(str(view.get("_tab")) == "enemies", "the Enemies tab button still works")
-	_leave_and_return(view, {"tab": "enemies"})
-	check(str(view.get("_tab")) == "enemies", "explicit {tab = enemies} from another view still lands on the bestiary")
-	_leave_and_return(view, {"ref": "cmp:srd:owlbear"})
-	check(str(view.get("_tab")) == "enemies", "an enemy ref from another view still lands on the bestiary")
-	_leave_and_return(view, {"tab": "characters"})
-	check(str(view.get("_tab")) == "characters", "explicit tab from another view wins")
-	view.call("open", {"tab": "npcs"})
-	_leave_and_return(view, {})
-	check(str(view.get("_tab")) == "npcs", "plain navigate keeps a people tab as it was")
-	view.get_parent().queue_free()
-	await get_tree().process_frame
+## Bestiary merge (December 2026): monsters and own enemies live in the Compendium; nothing in compendium/ or enemies/ sends
+## the GM to the (removed) people view's Enemies tab or names it.
+func _t_no_people_links() -> void:
+	var hits: Array = []
+	for dir: String in ["res://compendium", "res://enemies"]:
+		for f: String in DirAccess.get_files_at(dir):
+			if not f.ends_with(".gd") or f.begins_with("i18n_"):
+				continue
+			var text := FileAccess.get_file_as_string(dir.path_join(f))
+			for s: String in ["\"tab\": \"enemies\"", "Players & characters → Enemies", "in the bestiary"]:
+				if text.contains(s):
+					hits.append("%s: %s" % [f, s])
+	check(hits.is_empty(), "no link or text to the people view's Enemies tab in compendium/ and enemies/: %s" % [hits])
 
 # ---------------------------------------------------------------- 3. legacy last_view migration
 
@@ -143,6 +109,7 @@ func _t_legacy_args() -> void:
 	check(Views.resolve("enemies", Views.legacy_args("enemies", {}))["view"] == "generators", "route target for old tab 2 = generators")
 	App.set_setting("enemies_view", {"sort": "cr"})
 	check(Views.legacy_args("enemies", {}) == {}, "no tab key -> bestiary")
+	check(Views.resolve("enemies", Views.legacy_args("enemies", {}))["view"] == "compendium", "route target without an old tab key = the compendium's monsters")
 
 # ---------------------------------------------------------------- app shell
 
@@ -160,42 +127,15 @@ func _free_main(main: Control) -> void:
 	await get_tree().process_frame
 
 
-func _t_shell_plain_people() -> void:
-	App.set_setting("last_view", "dashboard")
-	App.set_setting("enemies_view", {"sort": "name"})
-	var main := await _main()
-	var views: Dictionary = main.get("_views")
-	App.navigate("people", {"tab": "enemies"})
-	await get_tree().process_frame
-	var ppl: Control = views.get("people")
-	check(ppl != null and str(ppl.get("_tab")) == "enemies", "shell: people/enemies shown")
-	# reviewer's scenario: campaign page → "Set up your group" (App.navigate("people") without args)
-	App.navigate("campaigns", {})
-	await get_tree().process_frame
-	App.navigate("people")
-	await get_tree().process_frame
-	check(str(main.get("_current")) == "people" and str(ppl.get("_tab")) != "enemies", "shell: plain navigate(people) from the campaign page does not show the bestiary: %s" % ppl.get("_tab"))
-	# dashboard character count, same call
-	App.navigate("people", {"tab": "enemies"})
-	App.navigate("dashboard", {})
-	App.navigate("people")
-	await get_tree().process_frame
-	check(str(ppl.get("_tab")) != "enemies", "shell: plain navigate(people) from the dashboard does not show the bestiary")
-	# old links still reach the bestiary
-	App.navigate("dashboard", {})
-	App.navigate("enemies", {"entry_id": "srd:owlbear"})
-	await get_tree().process_frame
-	check(str(main.get("_current")) == "people" and str(ppl.get("_tab")) == "enemies", "shell: old enemies link still opens the bestiary")
-	await _free_main(main)
-
-
 func _t_shell_legacy_tab(tab: float, section: String) -> void:
+	App.set_setting("start_screen", false)           # the start screen (Dec 2026) would open first
 	_old_settings(tab)
 	var main := await _main()
 	var views: Dictionary = main.get("_views")
 	var cur := str(main.get("_current"))
 	if section.is_empty():
-		check(cur == "people" and str((views.get("people") as Control).get("_tab")) == "enemies", "shell: old tab %d -> people/enemies (%s)" % [int(tab), cur])
+		var comp: Control = views.get("compendium")
+		check(cur == "compendium" and comp != null and not views.has("people") and not views.has("enemies"), "shell: old tab %d -> the compendium (%s)" % [int(tab), cur])
 	else:
 		var gv: Control = views.get("generators")
 		var enc: GenEncounters = gv.call("encounters") if gv != null else null

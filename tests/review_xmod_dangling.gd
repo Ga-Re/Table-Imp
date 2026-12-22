@@ -101,12 +101,13 @@ func run() -> void:
 	await _frames(5)
 	Play.save_now()
 	Play.stop()
-	var ppl := _view("res://people/people_view.gd")
-	ppl.call("open", {"character_id": ch["id"]})
+	# the people view is gone (wiki merge): the character's and the party's wiki pages
+	var wv := _view("res://wiki/wiki_view.gd")
+	wv.call("open", Views.resolve("people", {"character_id": ch["id"]})["args"])
 	await _frames(5)
-	ppl.call("open", {"tab": "party", "campaign_id": c["id"]})
+	wv.call("open", Views.resolve("people", {"tab": "party", "campaign_id": c["id"]})["args"])
 	await _frames(5)
-	note("people opened")
+	note("character and party pages opened")
 
 	# ---- delete the map itself
 	Library.delete_item(map_item["id"])
@@ -125,6 +126,6 @@ func run() -> void:
 	ae.call("open", {"asset_id": comp_item["id"]})
 	await _frames(5)
 	note("done")
-	for v in [cv, ed, pv, ppl, lv, ae]:
+	for v in [cv, ed, pv, wv, lv, ae]:
 		v.queue_free()
 	await _frames(3)

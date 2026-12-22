@@ -266,7 +266,7 @@ func _fill_place() -> void:
 
 func _build_map(box: VBoxContainer) -> void:
 	_map_box = UI.vbox([], 10)
-	box.add_child(CampaignUi.card(tr("Map"), _map_box, [], "map"))
+	box.add_child(AssetPicker.drop_on(CampaignUi.card(tr("Map"), _map_box, [], "map"), {"kind": "map"}, _on_map_picked))
 	_map_rows()
 
 
@@ -492,7 +492,11 @@ func _build_handouts(box: VBoxContainer) -> void:
 		UI.button(tr("Import file"), "upload", _import_handouts),
 		UI.button(tr("Text handout"), "file-plus", _add_text_handout),
 	], 8)
-	box.add_child(CampaignUi.card(tr("Handouts"), UI.vbox([_handout_box, _handout_add], 10), [], "image"))
+	box.add_child(FileDrop.on(CampaignUi.card(tr("Handouts"), UI.vbox([_handout_box, _handout_add], 10), [], "image"), func(files: PackedStringArray) -> bool:
+		var pics := PackedStringArray(Array(files).filter(func(f: String) -> bool: return AssetPicker.accepts({"kind": "handout"}, f)))
+		if not pics.is_empty():
+			_on_handout_files(pics)
+		return not pics.is_empty()))
 	_handout_rows()
 
 
@@ -704,7 +708,7 @@ func _build_encounter(box: VBoxContainer) -> void:
 	], 8)
 	_enc_undo_btn = UI.button(tr("Undo"), "undo-2", undo_encounter, "Flat", tr("Undo the last change to the creature list"))
 	_enc_undo_btn.disabled = true
-	var hint := UI.muted(tr("Tip: drag enemies from Players & characters → Enemies onto this card."), true)   # enemiestab-fix (wave 9)
+	var hint := UI.muted(tr("Tip: drag monsters from the compendium onto this card."), true)   # bestiary merge (Dec 2026)
 	var card := CampaignUi.card(tr("Encounter"), UI.vbox([_enc_box, _enc_add, hint], 10), [_enc_undo_btn], "swords")
 	_enemy_drop_target(card)
 	box.add_child(card)
@@ -935,7 +939,7 @@ func roll_table(table_id: String) -> AcceptDialog:
 		App.toast(tr("Added from “%s”: %s") % [table.get("name", ""), CampaignTableRoll.summary(result)], "success"))
 
 
-## Accepts enemies dragged from the bestiary (people → Enemies, {type: "dmc_enemy"}) and library creatures.
+## Accepts enemies dragged from the compendium's monsters ({type: "dmc_enemy"}) and library creatures.
 func _enemy_drop_target(c: Control) -> void:
 	c.mouse_filter = Control.MOUSE_FILTER_PASS
 	c.set_drag_forwarding(Callable(), func(_at: Vector2, data: Variant) -> bool: return can_drop_enemy(data),

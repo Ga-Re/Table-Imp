@@ -85,13 +85,14 @@ func _test_play_tab() -> void:
 
 
 func _test_notes_sync_panel() -> void:
-	var v: Control = (load("res://notes/notes_view.gd") as GDScript).new()
+	var v: Control = (load("res://wiki/wiki_view.gd") as GDScript).new()       # the notes view is gone (wiki merge)
 	add_child(v)
 	await get_tree().process_frame
 	var before := _windows()
 	v.call("open", {"panel": "sync"})
 	await get_tree().process_frame
-	check(_windows() > before, "notes open({panel:sync}) opens the sync panel")
+	await get_tree().process_frame
+	check(_windows() > before, "wiki open({panel:sync}) opens the sync panel")
 	for c in get_tree().root.find_children("*", "Window", true, false):
 		if c != get_tree().root:
 			c.queue_free()

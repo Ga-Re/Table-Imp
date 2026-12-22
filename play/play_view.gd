@@ -1229,8 +1229,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	var e := event as InputEventKey
 	if e == null or e.echo and not e.keycode in [KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN]:
 		return
-	if e.pressed and UI.is_cmd_key(e, KEY_K, false, false, false):   # wiki stage 4: quick search
-		open_wiki_search()
+	if e.pressed and UI.is_cmd_key(e, KEY_K, false, false, false):   # wiki merge: ⌘K searches everything; entries open as cards
+		WikiQuick.toggle(self, self)
 		accept_event()
 		return
 	if e.keycode == KEY_W and e.pressed and not e.echo and not _typing() and not e.meta_pressed and not e.ctrl_pressed and not e.alt_pressed \
@@ -1944,6 +1944,8 @@ func _wire_map_drop(on: bool) -> void:
 
 
 func _can_drop_on_map(_pos: Vector2, data: Variant) -> bool:
+	if WikiDrop.play_accepts(data):          # wiki merge: entries and creatures from the wiki list / ⌘K
+		return true
 	if not Play.has_map() or not (data is Dictionary) or str((data as Dictionary).get("type", "")) != "library_item":
 		return false
 	for id: Variant in (data as Dictionary).get("ids", [(data as Dictionary).get("id", "")]):
@@ -1955,6 +1957,11 @@ func _can_drop_on_map(_pos: Vector2, data: Variant) -> bool:
 func _drop_on_map(pos: Vector2, data: Variant) -> void:
 	var v := Play.get_view()
 	var p := v.screen_to_map(pos)
+	if WikiDrop.play_accepts(data):
+		WikiDrop.play_drop(data, p)
+		tools.redraw()
+		v.grab_focus()
+		return
 	var ids: Array = (data as Dictionary).get("ids", [])
 	if ids.is_empty():
 		ids = [(data as Dictionary).get("id", "")]

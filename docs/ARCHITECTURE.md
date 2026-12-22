@@ -21,12 +21,12 @@ map/                     map engine: MapView, walls/vision/fog/lights/sounds/tok
 editor/                  map editor view (tools, inspector, undo)
 asset_editor/            composite asset editor view
 campaign/                campaign → session → scene management view
-people/                  players & characters view
-notes/  sync/            notes view + NotesSync autoload and providers
+people/                  NPC store + form, character sheet host, player form + PlayerWindow (the people view is gone: wiki merge)
+notes/  sync/            NotesOps / NoteImages helpers (the notes view is gone: notes are wiki entries) + NotesSync autoload and providers
 market/                  marketplace view, source adapters, Downloads autoload
 compendium/              Compendium autoload, source manifests/presets, compendium view
 play/                    Play autoload, play (GM control) view, player display window
-enemies/                 bestiary (people view tab "Enemies") + random encounter generator (Generators → Encounters) (wave 5, moved wave 9)
+enemies/                 enemy data (EnemyDB), enemy form, random encounter generator (Generators → Encounters); the bestiary is the compendium's Monster area
 dice/  journal/  gen/    dice roller · session log (SessionLog autoload) · random generators view (wave 7)
 calendar/  remote/       campaign calendar + weather · tablet remote / player phones (Remote autoload) (wave 7)
 rules/                   rules engine of the character sheet (RuleSet, RuleSets, CharCalc, CharBuild, …) – see §6o
@@ -189,9 +189,19 @@ While a video is visible and playing, continuous redraw is required (`App.set_co
 app/main.gd). While false, `App.workspace` is a throw-away placeholder: do not generate content
 there. `DMC_FIRST_RUN=1` forces this state for screenshots. With `DMC_WORKSPACE` set (tests) it is true.
 
+**App start.** One window all the time: `project.godot` opens it frameless and see-through, so only the app icon is seen;
+`StartWindow` (app/start_window.gd) turns it into the normal window once the first view is complete
+(`is_first_picture_ready()`, at most 1 s) and fades the shell in. Runs with `-s` and headless runs get the normal window at once.
+Heavy work belongs off the main thread: `Store.spawn` / `WorkerThreadPool` for files, pictures and layouts, shaders for effects.
+
+**Files from the Finder.** A picture field takes files too: `AssetPicker.drop_on(field, filter, cb)` beside its
+`AssetPicker.pick(…)` (imports the file, `cb.call(item)`), anything else `FileDrop.on(control, take)`. The control under
+the pointer decides, then the shown view (`handle_files_dropped`), then the Library. Dialogs listen by themselves.
+
 **Folding.** Anything that expands/collapses must animate: `UI.fold(title, content, expanded)` (section
 with chevron header), `UI.collapsible(content, expanded, vertical)` → `Collapsible` (`.expanded = bool`),
-`UI.slide(control, show, extent_px, axis)` for docks sized by custom_minimum_size. No bare
+`UI.slide(control, show, extent_px, axis)` for docks sized by custom_minimum_size, `AppSidePane` for a side panel that
+folds to a narrow bar and slides out over the content while the pointer is on it. No bare
 `visible = not visible` for panels/sections/side panes. Tweens need no `set_continuous`.
 
 **Note folders.** Real sub-directories of a notes root: `Notes.list_folders(cid)`, `create_folder`,
@@ -203,9 +213,9 @@ signal `folders_changed(cid)`. `Notes.type_label(type)` gives the translated typ
 
 ## 6f. Wave 5 contracts (binding for all wave-5 agents)
 
-**New module `enemies/`** (i18n module "enemies"; wave 9: no sidebar view any more — the bestiary is the people view tab
-`enemies`, random encounters + encounter tables are Generators → Encounters; the id `enemies` survives only as the
-compatibility route in `Views.ROUTES`, see §6j):
+**New module `enemies/`** (i18n module "enemies"; wave 9: no sidebar view any more; since the bestiary merge (December 2026)
+the bestiary is the compendium's Monster area (`CompEnemies`, `CompEnemyUi`), random encounters + encounter tables are
+Generators → Encounters; the id `enemies` survives only as a retired id in `Views.ROUTES`, see §6j):
 the DM's bestiary — library creatures (kind "creature") + compendium monsters in one place, custom enemy
 editor, and the RANDOM ENCOUNTER generator. Public API other modules call (documented in enemies/README.md):
 `EncounterGen` (static, headless-safe) and `EncounterDialog.open(owner: Node, opts: Dictionary, on_done: Callable)`
@@ -358,7 +368,7 @@ create a calendar file (`peek_state`, `read_state`); 24-hour days on purpose.
 per campaign and side, `campaigns/<cid>/journal.json`) — the journal watches Play itself, never call `hp_event` from
 Play. Lifecycle `start / pause(reason) / resume / end`; same game night resumes silently.
 
-**People / generators** (`people/`, `gen/`): `NpcStore` (`<workspace>/people/npcs/<id>.json`, people tab "NPCs",
+**People / generators** (`people/`, `gen/`): `NpcStore` (`<workspace>/people/npcs/<id>.json`; since the wiki merge an NPC is a wiki page,
 two-sided note link via frontmatter `dmc_npc`; the notes editor shows a banner "This note belongs to the NPC …" with
 "Open NPC"). "Save as NPC" / "Add to scene" create entities. Character sheet: `save_proficiencies`, Exhaustion level
 (`"Exhaustion N"` in `conditions`), death saves (`death_saves {success, fail}`, shared with the phones, cleared by
@@ -461,13 +471,22 @@ frames_gm, frames_locked, layer_gm}` — the map file is never written. An image
 (`scene_item: true`). Eye in Play = "do the players see it" for this scene only (`MapView.set_frames_gm`); lock, attach /
 ride, undo (⌘Z), per level, live reload kept, items on deleted levels dropped. Old state files load unchanged.
 
-**Enemies tab** (`people/`, `enemies/bestiary_panel.gd` `BestiaryPanel`, `gen/gen_encounters.gd` `GenEncounters`): people
-tabs Players | Characters | Party | NPCs | Enemies (Spieler | Charaktere | Gruppe | NSC | Gegner); the Enemies tab is the
-bestiary only (lazy). Generators gained the tab "Encounters" (random encounter + encounter tables, "Save as note"). The
-sidebar entry "Enemies" is gone; `Views.ROUTES` / `Views.resolve()` / `Views.legacy_args()` map every old
-`App.navigate("enemies", …)` and a saved `last_view` (incl. the old bestiary tab index) to `people {tab: "enemies", …}` or
-`generators {section: "encounter" | "tables", …}`. Plain `navigate("people")` from another view leaves the bestiary for the
-last people tab; campaign page and dashboard links pass explicit tabs.
+**Enemies tab** (wave 9; `gen/gen_encounters.gd` `GenEncounters`): the bestiary was a tab of the people view until December
+2026; now it is the compendium's Monster area (bestiary merge) and the people view is gone (wiki merge). Generators gained
+the tab "Encounters" (random encounter + encounter tables, "Save as note"). The sidebar entry "Enemies" is gone.
+**Retired ids** (`Views.ROUTES`, "route" true): "enemies", "notes", "people". `app/main.gd` forwards them through
+`Views.resolve(id, Views.legacy_args(id, args))` before a view is made, so no view is ever made for them and `last_view` never
+keeps one. `resolve()` never returns a retired id:
+  - `enemies` {generator, …} / {tables, table_id} → `generators {section: "encounter" | "tables", …}`; any other → `compendium
+    {type: "monster", ref | item_id | creature_id | entry_id | compendium_id | group_id | new_enemy | search}` (a saved
+    `last_view` "enemies" with the old tab index 1 / 2 → Generators, once).
+  - `notes` {note_id} → `wiki {page_id}`.
+  - `people` {character_id} / {npc_id} → `wiki {page_id}` (page made when missing: `PlayerWindow.character_page`,
+    `NpcStore.ensure_page`); {player_id} / {tab: "players"} → `dashboard {tab: "players"[, player_id]}`; {tab: "party",
+    campaign_id} → the campaign's party page (`WikiMerge.party_page` / `make_party`); {tab: "enemies", …} or an enemy id →
+    compendium monsters; anything else → `wiki` ({campaign_id}).
+  New code navigates to the real targets (`wiki {character_id | npc_id}` — the wiki makes a missing page —, `dashboard
+  {tab: "players"}`, `compendium {type: "monster", ref}`), never to a retired id.
 
 ## 6k. Wave 10 (asset + layer system)
 
@@ -960,7 +979,7 @@ Plan and decisions: `docs/PLAN-campaigns-market.md`; reports: `docs/reports/camp
   "<world folder>/<kind folder>" with frontmatter `dmc_world`, `dmc_kind`, field keys and relation lists of `[[Title]]`; only the
   naming side stores a relation, `reverse()` computes the other. Renaming a page rewrites the links of its world. What the players
   know: `<ws>/campaigns/<cid>/wiki.json` (`known/set_known`, unknown · rumour · known). `> [!gm]` callouts are only for the GM
-  (`strip_gm()` for players; RichEditor tints them). `WikiPagePanel` is the wiki part of the notes editor; `WikiMigrate` (stage 2,
+  (`strip_gm()` for players; RichEditor tints them). `WikiPagePanel` holds the colours, labels and symbols of the knowledge states (its panel went with the notes view); `WikiMigrate` (stage 2,
   not wired) turns NPCs into pages.
 * **Worlds above campaigns (December 2026):** every campaign plays in a world (`campaign.world_id`, made with the campaign,
   `Campaigns.create_campaign(name, world_id)`). The world holds currency and units (`CampaignSettings.WORLD_SECTIONS` →
@@ -983,17 +1002,32 @@ Plan and decisions: `docs/PLAN-campaigns-market.md`; reports: `docs/reports/camp
   Journeys: the calendar holds the arrival at once, `AtlasWalk.shown_time()` counts the clock up while the party walks.
   **Wiki view (stage 3):** sidebar entry "wiki" (`wiki/wiki_view.gd`, args `{world_id | page_id[, edit] | campaign_id | view}`):
   tree by kind (places nested by `parent_title`), back / forward, `WikiHome` (recently changed, open quests, recently discovered
-  from `Wiki.known_when`), `WikiReader` (text in parts via `WikiText.segments`, other pages' names linked for showing only via
-  `WikiText.autolink`, info box: picture (`Wiki.image_path`, frontmatter "image"; NPC portrait; place: crop of the world map
-  around its marker), fields, connections both ways, "Mentioned in" from `WikiText.mentions`), `WikiEditor` (edit in place:
-  title, tags, picture, `WikiPagePanel` with `in_wiki`, `MarkdownEditor`). View switch "players of a campaign": unknown pages
+  from `Wiki.known_when`), since the wiki merge (December 2026, docs/PLAN-wiki-merge.md) one `WikiPage` reads AND edits an
+  entry by its template (tabs, profile box with pictures `WikiImages`, sections `WikiSections`, computed `WikiComputed`,
+  "Mentioned in" / "Planned in" / "Appears in" from `WikiText.mentions`); the list is `WikiList` (its filter: `WikiFilter` = the
+  choices in `prefs`, several per group, `WikiFilterPanel` = the chips; `prefs.view`: the tree, or `WikiBrowser` = folders to
+  click through as icons, rows or columns, made from the tree's rows) in an `AppSidePane`, beside it `WikiGallery`,
+  the print view `WikiPrint`, ⌘K `WikiQuick` everywhere. View switch "players of a campaign": unknown pages
   greyed, GM parts, unknown connections and notes hidden. New pages made by the GM use `Wiki.new_page` (world templates
   `world.templates`, built-in `Wiki.TEMPLATES`; NPC → `NpcStore.create`). Pages stay in the notes ("Open in wiki").
+  **People in the wiki (wiki merge, December 2026):** the views "Notes" and "Players & characters" are gone. An NPC page
+  embeds `people/npc_panel.gd`, a pc page `people/character_sheet.gd` (`WikiPage`; the wiki view hands the sheet the
+  changes of its character through `sync()` and does not rebuild the page for them, the sheet's "Duplicate" is
+  `Wiki.duplicate_entry` through `CharacterSheet.duplicate_override`); the party page's section "party" is the
+  party table `wiki/wiki_party.gd` `WikiParty` (embedded by `WikiPage._party()`, replaces `people/party_panel.gd`). A "player/<id>"
+  value (pc template field "Player") is a chip that opens `PlayerWindow`; a players source offers "+ New player" in
+  `WikiSelect`. Players are global: the start screen's tab "Players" (`DashboardView`, args `{tab: "players"[, player_id]}`)
+  and `PlayerWindow.open(owner, player_id)` (people/player_window.gd: campaigns, `player_panel.gd`). Monsters and own enemies
+  live in the compendium (`compendium/comp_enemies.gd`, `comp_enemy_ui.gd`).
+  **Views of the start screen (December 2026):** `StartViews` (app/start/start_views.gd) keeps view per tab (large, small,
+  list, poster), order, pinned entries, groups by world and the place of the tiles (`half` | `strip` | `side`) in app
+  settings; `StartRow` lays the tiles out ("line", "flow", "list"), `StartCard` is a tile (tilt towards the pointer:
+  `start_tilt.gdshader` over a canvas group), `StartLine` a row of the list. Settings → Start screen.
   **Wiki in Play (stage 4):** dock tab "wiki" (`PlayWikiPanel`: `scene_pages()` = scene place, the place around it, NPCs with
   tokens, pages the scene text / handouts name; open quests; search), floating cards over the map (`WikiCardHost` in the
-  Play view, `WikiCard`: compact `WikiReader` with `known_cid`, NPC actions, note to the log, "Show on the TV" =
-  `WikiCard.handout_of()` without GM parts + known), ⌘K (`PlayWikiQuick`: world pages + `Compendium.search` of the campaign's
-  system, `cmp/` links as cards), "Wiki card" in the token menu. `WikiCard.show_page/show_link` fall back to the wiki view /
+  Play view, `WikiCard`: compact `WikiPage` with the running campaign, NPC actions, note to the log, "Show on the TV" =
+  `WikiCard.handout_of()` without GM parts and held back sections + known), ⌘K (`WikiQuick`, in Play entries open as cards;
+  the older `PlayWikiQuick` stays for the dock's search), "Wiki card" in the token menu. `WikiCard.show_page/show_link` fall back to the wiki view /
   link window outside Play. Automatic discovery `WikiDiscover` (watched from Play's `_ready`): scene at a place, handout shown,
   NPC action (`NpcActions.run`), NPC token seen (`MapView.token_seen_by_players`, checked every second by `PlayDiscoveryBar`
   while the TV is open) only PROPOSE; the GM answers Yes / No in `PlayDiscoveryBar`; "No" is not asked again during the scene.
@@ -1015,7 +1049,7 @@ Plan and decisions: `docs/PLAN-campaigns-market.md`; reports: `docs/reports/camp
   point into this workspace stay behind), `Packages` (`build`, `inspect` → entries with `existing`, `install` (monsters first;
   existing = skip unless `copy`), `installed()` in `<ws>/packages/installed.json`), `PkgBuildDialog`, `PkgImportDialog`,
   `PkgPage` (Marketplace tab "My packages"). Provenance key `package` = {id, entry, title, version} (library: source.package).
-  A dropped .timp opens the import preview (app/main.gd). "Export as package …" in bestiary, NPC panel, character sheet,
+  A dropped .timp opens the import preview (app/main.gd). "Export as package …" in the compendium's monsters (own enemies), NPC panel, character sheet,
   roll / encounter tables.
   **Stage 7 (`PkgWorld`):** areas world (settings, calendar, kinds, templates; needs its pages, NPCs, world_maps), pages (fields,
   relations, body with pictures as `dmcpkg:media/…`, page picture), world_maps (the world atlas file, ids renewed, place
@@ -1032,6 +1066,8 @@ Plan and decisions: `docs/PLAN-campaigns-market.md`; reports: `docs/reports/camp
   (`PkgAreas.update_entry`, ids stay), "both" = yours stays + `import_copy` ("… (version x)"), deleted ones only when ticked.
   `PkgImportDialog.open` turns into `PkgUpdateDialog` for an installed package in another version. Built packages
   (`built.json`): "Build a new version …" keeps the id, `next_version()`, manifest `changes` ("What's new").
+* **Windows that fill a screen** (player display, control picture) are never `borderless`: macOS hides a borderless window covering its
+  screen when the app loses the focus. They get their fullscreen mode before `show()`. Check: `tests/tv_focus_drive.gd` (needs two displays).
 * **Player display menu:** `PlayTvMenu` (split button in Play) and `PlayCalibrationQuick` (10 × 10 cm test square, measured edge).
 * **Units / money / house rules:** show distances of a campaign with `CampaignUnits.text() / feet()`, prices with
   `CampaignMoney.text()` (generators: `GenEngine.price() / gold()`), rest lengths with `CampaignRules.rest_minutes()`.
@@ -1084,7 +1120,7 @@ projection keys; read them freely.
 
 The only runtime path lookups across the rule (`load()` guarded by `ResourceLoader.exists`, graceful fallback): the widget /
 view factories of `sheets/ui/` load the widget and view scripts; `SheetSession` / `SheetService` call `SheetMigrate.ensure`;
-`people_view.gd`, `player_panel.gd` and the toolbar open `WizardCreate` / `WizardLevel`.
+`player_panel.gd` and the toolbar open `WizardCreate` / `WizardLevel`.
 
 **Entry points for other modules**
 * `SheetSession.open(id)` – the one live session of a character (migrates on first open, derives, debounced save with

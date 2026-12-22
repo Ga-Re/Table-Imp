@@ -21,6 +21,7 @@ func run() -> void:
 	await Library.wait_idle()
 	I18n.setup("en")
 	App.set_setting("developer_mode", false)
+	get_tree().root.size = Vector2i(1440, 900)      # a small window stacks the preview above the design list
 	main = (load("res://app/main.tscn") as PackedScene).instantiate()
 	get_tree().root.add_child(main)
 	await _frames(5)

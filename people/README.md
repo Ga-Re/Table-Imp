@@ -1,12 +1,16 @@
-# people/ — characters, NPCs, players, party table, token pictures
+# people/ — characters, NPCs, players, token pictures
+
+There is no people view any more (wiki merge, December 2026): characters and NPCs are wiki pages (`wiki/wiki_page.gd`
+embeds the sheet and the NPC form), the party table is the party page's `wiki/wiki_party.gd` (`WikiParty`), players are
+the start screen's tab "Players" with `PlayerWindow`, the bestiary is the compendium's Monster area. Old links
+(`App.navigate("people", …)`) are forwarded by `Views.resolve` (see `app/views.gd`).
 
 | File | What |
 |---|---|
-| `people_view.gd` | The People view (tabs: players, characters, party, NPCs, enemies = the bestiary from `enemies/`) |
-| `party_panel.gd` | "Party": who plays whom, and the party table (AC, HP, passive perception, darkvision, speed, spell save DC, languages, conditions) |
-| `character_sheet.gd` | The character sheet window (sheet widgets live in `sheets/`) |
-| `npc_panel.gd` / `npc_picker.gd` / `npc_store.gd` | NPC detail panel, picker, and `NpcStore` (NPC documents) |
-| `player_panel.gd` | Players |
+| `character_sheet.gd` | The character sheet host on a pc page (sheet widgets live in `sheets/`) |
+| `npc_panel.gd` / `npc_picker.gd` / `npc_store.gd` | NPC form (on an NPC page), picker, and `NpcStore` (NPC documents; `ensure_page(id)` = the NPC's page, made when missing) |
+| `player_panel.gd` | The player form (name, contact, colour, notes, characters, delete) |
+| `player_window.gd` | `PlayerWindow`: the window of one player (campaigns + the player form); `open(owner, player_id)`, `character_page(id)` |
 | `people_util.gd` | `PeopleUtil`: shared helpers (condition labels incl. exhaustion levels, chips, units) |
 | `token_art.gd` | `TokenArt`: the picture a placed token shows, resolved from its source (see below) |
 | `i18n_de.gd` | German strings |
@@ -42,11 +46,10 @@ Optional token keys (never written with a default value):
 - Package imports settle `art_src` after remapping (`PkgWorld.settle_token_art`): a token keeps following only when
   its source here gives exactly that picture; otherwise the shipped picture becomes its own.
 - UI: the NPC panel and the character sheet's identity block show the resolved token under the portrait, with
-  "Crop from portrait …" while there is no token picture; the bestiary's Artwork menu has "Crop token from portrait …".
-  "Remove background …" (`BlendDialog`) is next to the NPC token well and in the bestiary's Artwork menu.
+  "Crop from portrait …" while there is no token picture; the compendium's picture bar of a monster has the token crop.
+  "Remove background …" (`BlendDialog`) is next to the NPC token well and on the compendium's portrait and token wells.
 
 ## Conditions in the party table
 
-The party table labels each character's conditions with the world of the shown campaign (with "all characters": the
-world of the character's own campaign; `"-"` = global only), so a world's own condition reads by its name even when
-no scene of that world runs. See `conditions/README.md`.
+The party table (`WikiParty`) labels each character's conditions with the world of its campaign, so a world's own
+condition reads by its name even when no scene of that world runs. See `conditions/README.md`.
