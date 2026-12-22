@@ -711,8 +711,8 @@ func _mark(session_id: String, immediate: bool = false) -> void:
 	log_changed.emit(session_id)
 	if immediate:
 		flush()
-	elif is_inside_tree() and _save_timer != null:
-		_save_timer.start()
+	elif is_inside_tree() and _save_timer != null and _save_timer.is_stopped():
+		_save_timer.start()   # not restarted by later changes: dense events must not postpone the save
 
 
 ## Write all pending logs now.

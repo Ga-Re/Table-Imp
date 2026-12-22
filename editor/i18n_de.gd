@@ -1448,4 +1448,7 @@ const DATA := {
 	"The picture first gets one map file (or uses the one that already shows it); the scene is set up on top of it.": "Das Bild bekommt zuerst eine Kartendatei (oder nutzt die, die es schon zeigt); die Szene wird darauf eingerichtet.",
 	# people view removal, bestiary in the compendium, players on the start screen (December 2026)
 	"No player characters yet (add them on the campaign's Party tab). Until then a party marker reveals the fog.": "Noch keine Spielercharaktere (lege sie im Tab „Gruppe“ der Kampagne an). Bis dahin deckt ein Partymarker den Nebel auf.",
+	"The map could not be saved.": "Die Karte konnte nicht gespeichert werden.",
+	"This scene's changes to the map cannot be read. If you continue, the scene starts again from the plain map. The old file is kept beside it.": "Die Änderungen dieser Szene an der Karte sind nicht lesbar. Wenn du fortfährst, beginnt die Szene wieder mit der unveränderten Karte. Die alte Datei bleibt daneben erhalten.",
+	"Continue without them": "Ohne sie fortfahren",
 }

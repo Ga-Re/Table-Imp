@@ -24,10 +24,12 @@ const POS_EPS := 0.0005                 # position change below this (share of t
 
 var provider: LegendKeeperProvider
 var state_dir := ""
+var stopping: Callable                  # -> bool: the workspace changed; Atlas and Wiki show another one now, so nothing may follow
 var res: Dictionary = {}                # SyncEngine result to add counts / log / warnings to
 var _note_rid: Dictionary = {}          # note id -> resource id (engine state)
 var _rid_note: Dictionary = {}
 var _st: Dictionary = {}
+var _unsaved := ""                      # campaign whose places were changed by pins and are not saved yet
 
 
 static func z_of(w: int, h: int) -> int:
@@ -92,8 +94,13 @@ func run(worlds: Array) -> void:
 		for m: Dictionary in Atlas.world_maps(wid):
 			live[str(m["id"])] = true
 			await _sync_map(wid, w, m)
+			if _stop():
+				provider._save_state()
+				return
 	# maps deleted in Table Imp: their pages are deleted in LegendKeeper (soft)
 	for map_id: String in _st.keys():
+		if _stop():
+			break
 		var e: Dictionary = _st[map_id]
 		if live.has(map_id) or not worlds.has(str(e.get("wid", ""))):
 			continue
@@ -103,6 +110,10 @@ func run(worlds: Array) -> void:
 			_st.erase(map_id)
 			_log(I18n.t("✕ map page deleted in the target: %s") % str(e.get("name", map_id)))
 	provider._save_state()
+
+
+func _stop() -> bool:
+	return stopping.is_valid() and bool(stopping.call())
 
 
 func _load_engine_state() -> void:
@@ -241,6 +252,8 @@ func _sync_pins(wid: String, map_id: String, e: Dictionary) -> void:
 	if not lr["ok"]:
 		_warn(str(lr["error"]))
 		return
+	if _stop():
+		return
 	var feats := {}
 	var list: Variant = lr["data"].get("data", lr["data"]) if lr["data"] is Dictionary else lr["data"]
 	if list is Array:
@@ -254,12 +267,13 @@ func _sync_pins(wid: String, map_id: String, e: Dictionary) -> void:
 	var pins: Dictionary = e.get("pins", {})
 	e["pins"] = pins
 	var cid := _campaign_of(wid)
-	var changed_places := false
 	var by_feature := {}
 	for pid: String in pins:
 		by_feature[str(pins[pid].get("f", ""))] = pid
 	# ---- tracked pins
 	for pid: String in pins.keys():
+		if _stop():
+			return
 		var t: Dictionary = pins[pid]
 		var fid := str(t.get("f", ""))
 		var b: Dictionary = t.get("b", {})
@@ -271,6 +285,7 @@ func _sync_pins(wid: String, map_id: String, e: Dictionary) -> void:
 		if has_l and not has_r:
 			var want := _want(places[pid])
 			if not _same(want, b):
+				_save_places()
 				var cr: Dictionary = await provider._call(HTTPClient.METHOD_POST, base, _feature_body(want, e, true))      # changed here: back
 				if cr["ok"]:
 					pins[pid] = {"f": str(cr["data"].get("id", "")), "b": want}
@@ -282,6 +297,7 @@ func _sync_pins(wid: String, map_id: String, e: Dictionary) -> void:
 			_log(I18n.t("✕ place taken off the map (pin deleted in the target): %s") % str(places[pid].get("name", "")))
 			continue
 		if not has_l:
+			_save_places()
 			var del: Dictionary = await provider._call(HTTPClient.METHOD_DELETE, "%s/%s" % [base, fid])
 			if del["ok"] or int(del["code"]) == 404:
 				pins.erase(pid)
@@ -292,6 +308,7 @@ func _sync_pins(wid: String, map_id: String, e: Dictionary) -> void:
 		var rc := not _same(have, b)
 		if lc:
 			if not _same(want2, have):
+				_save_places()
 				var pr: Dictionary = await provider._call(HTTPClient.METHOD_PATCH, "%s/%s" % [base, fid], _feature_body(want2, e))
 				if not pr["ok"]:
 					_warn(str(pr["error"]))
@@ -301,13 +318,16 @@ func _sync_pins(wid: String, map_id: String, e: Dictionary) -> void:
 			t["b"] = want2
 		elif rc and not cid.is_empty():
 			if _apply(cid, wid, pid, have, want2):
-				changed_places = true
+				_unsaved = cid
 			t["b"] = _want(Atlas.get_place(cid, pid))      # what both sides agree on now (lossy symbols included)
 	# ---- new places here
 	for pid: String in places:
+		if _stop():
+			return
 		if pins.has(pid):
 			continue
 		var want3 := _want(places[pid])
+		_save_places()
 		var cr2: Dictionary = await provider._call(HTTPClient.METHOD_POST, base, _feature_body(want3, e, true))
 		if cr2["ok"] and cr2["data"] is Dictionary:
 			pins[pid] = {"f": str(cr2["data"].get("id", "")), "b": want3}
@@ -315,21 +335,31 @@ func _sync_pins(wid: String, map_id: String, e: Dictionary) -> void:
 			_warn(str(cr2["error"]))
 	# ---- new pins there
 	for fid: String in feats:
+		if _stop():
+			return
 		if by_feature.has(fid) or cid.is_empty():
 			continue
 		var have2 := _have(feats[fid], e)
 		var p := _new_place(cid, wid, map_id, have2)
 		if p.is_empty():
 			continue
-		changed_places = true
+		_unsaved = cid
 		var agreed := _want(p)
 		pins[str(p["id"])] = {"f": fid, "b": agreed}
 		if not _same(agreed, have2):
 			# the pin takes what the place has now (colour, linked page …) so both sides agree
+			_save_places()
 			await provider._call(HTTPClient.METHOD_PATCH, "%s/%s" % [base, fid], _feature_body(agreed, e))
 		_log(I18n.t("↓ new place from a pin: %s") % str(p["name"]))
-	if changed_places:
-		Atlas.save(cid)
+	_save_places()
+
+
+## Pins that were taken over are saved together, as one undo step – and before every request: the workspace may change while
+## it runs.
+func _save_places() -> void:
+	if not _unsaved.is_empty():
+		Atlas.save(_unsaved, "lk-sync")
+	_unsaved = ""
 
 
 ## A campaign of the world: place changes go through the Atlas layer ("" = the world has no campaign: pins only sent).

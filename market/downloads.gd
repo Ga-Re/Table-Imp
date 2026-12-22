@@ -127,6 +127,7 @@ class _Control:
 	var _total := -1
 	var _phase := ""
 	var _info := ""
+	var _result: Dictionary = {}
 
 	func request_stop(reason: String) -> void:
 		_mutex.lock()
@@ -150,6 +151,18 @@ class _Control:
 		_phase = phase
 		_info = info
 		_mutex.unlock()
+
+	func set_result(result: Dictionary) -> void:
+		_mutex.lock()
+		_result = result
+		_mutex.unlock()
+
+	## What the engine returned ({} = still running).
+	func result() -> Dictionary:
+		_mutex.lock()
+		var r := _result
+		_mutex.unlock()
+		return r
 
 	func snapshot() -> Dictionary:
 		_mutex.lock()
@@ -453,6 +466,7 @@ func cancel(id: String) -> void:
 	if _running.has(id):
 		(_running[id]["ctl"] as _Control).request_stop("cancel")
 		return
+	_stop_unpacker(id)
 	if job["state"] != "browser":
 		MarketDlEngine._discard(str(job["dest"]))
 	job["bytes"] = 0
@@ -528,6 +542,7 @@ func remove(id: String) -> void:
 		job["remove_when_done"] = true
 		(_running[id]["ctl"] as _Control).request_stop("cancel")
 		return
+	_stop_unpacker(id)
 	if not (str(job["state"]) in FINAL_STATES):
 		MarketDlEngine._discard(str(job["dest"]))
 	_drop_jobs({id: true})
@@ -555,7 +570,7 @@ func reveal(id: String) -> void:
 	var p := str(job["dest"])
 	if not FileAccess.file_exists(p):
 		p = MarketDlEngine.part_path(p) if FileAccess.file_exists(MarketDlEngine.part_path(p)) else p.get_base_dir()
-	OS.shell_show_in_file_manager(p)
+	UI.reveal(p)
 
 
 func default_dir() -> String:
@@ -806,6 +821,7 @@ func remove_group(group_id: String) -> void:
 			else:
 				_detach(j, group_id)   # a shared file stays for its own package
 			continue
+		_stop_unpacker(id)
 		if not (str(j["state"]) in FINAL_STATES):
 			MarketDlEngine._discard(str(j["dest"]))
 		drop[id] = true
@@ -1060,6 +1076,11 @@ func _pump() -> void:
 	for job in _jobs.duplicate():
 		if job["state"] != "queued":
 			continue
+		if bool(job.get("fetched", false)):
+			job.erase("fetched")
+			if FileAccess.file_exists(str(job["dest"])):
+				_complete(job)        # it was finished while the app closed: only the import is missing
+				continue
 		if is_browser_only_url(str(job["url"])):
 			_to_browser(job)      # the host refused another file of the queue: no new request
 			continue
@@ -1107,18 +1128,19 @@ func _start(job: Dictionary) -> void:
 	env["stop"] = ctl.stop_reason
 	env["progress"] = ctl.set_progress
 	env["phase"] = ctl.set_phase
-	thread.start(_thread_main.bind(id, spec, env))
+	thread.start(_thread_main.bind(id, spec, env, ctl))
 
 
-func _thread_main(id: String, spec: Dictionary, env: Dictionary) -> void:
-	var result := MarketDlEngine.run(spec, env)
-	_on_thread_done.call_deferred(id, result)
+func _thread_main(id: String, spec: Dictionary, env: Dictionary, ctl: _Control) -> void:
+	ctl.set_result(MarketDlEngine.run(spec, env))     # kept there: _stop_all_threads() reads it when this call comes too late
+	_on_thread_done.call_deferred(id, ctl)
 
 
-func _on_thread_done(id: String, result: Dictionary) -> void:
-	if not _running.has(id):
+func _on_thread_done(id: String, ctl: _Control) -> void:
+	if not _running.has(id) or _running[id]["ctl"] != ctl:
 		return
 	var entry: Dictionary = _running[id]
+	var result := ctl.result()
 	(entry["thread"] as Thread).wait_to_finish()
 	_running.erase(id)
 	var job := get_job(id)
@@ -1208,7 +1230,7 @@ func unpack_rules(job: Dictionary) -> Dictionary:
 
 ## 7z / RAR archives have to be unpacked before the app can look inside (LibArchive, seconds to minutes): that happens on
 ## a thread, then _complete() goes on. The importer uses the same unpacked folder.
-var _unpackers: Dictionary = {}          # job id -> Thread
+var _unpackers: Dictionary = {}          # job id -> {thread: Thread, ctl: _Control}
 
 
 func _needs_unpacking(job: Dictionary) -> bool:
@@ -1225,15 +1247,21 @@ func _unpack(job: Dictionary) -> void:
 	var path := str(job["dest"])
 	var base := App.cache_dir("import_tmp")
 	var t := Thread.new()
-	_unpackers[id] = t
+	var ctl := _Control.new()
+	_unpackers[id] = {"thread": t, "ctl": ctl}
 	t.start(func() -> void:
-		var err := LibArchive.unpack(path, base, func() -> bool: return _quitting or str(job["state"]) != "importing")
+		var err := LibArchive.unpack(path, base, func() -> bool: return not ctl.stop_reason().is_empty())
 		_unpacked.call_deferred(id, err))
+
+
+func _stop_unpacker(id: String) -> void:
+	if _unpackers.has(id):
+		(_unpackers[id]["ctl"] as _Control).request_stop("cancel")
 
 
 func _unpacked(id: String, err: String) -> void:
 	if _unpackers.has(id):
-		(_unpackers[id] as Thread).wait_to_finish()
+		(_unpackers[id]["thread"] as Thread).wait_to_finish()
 		_unpackers.erase(id)
 	var job := get_job(id)
 	if job.is_empty() or _quitting or job["state"] != "importing":
@@ -1540,12 +1568,16 @@ func _tick() -> void:
 
 # ================================================================ persistence
 
+var _loaded_path := ""               # queue file the current jobs came from
+
+
 func _queue_path() -> String:
 	return App.ws("market", "downloads.json")
 
 
 func _load() -> void:
 	flush_installed()
+	_loaded_path = _queue_path()
 	_jobs.clear()
 	_reindex()
 	var inst: Variant = Store.read_json(App.ws("market", "installed.json"), {})
@@ -1614,6 +1646,8 @@ func _normalize_job(r: Dictionary) -> Dictionary:
 		"also": r.get("also", []) if r.get("also") is Array else [],
 		"import_pending": bool(r.get("import_pending", false)),
 	}
+	if bool(r.get("fetched", false)):
+		job["fetched"] = true
 	# older queues stored the whole file list of album packages on every job
 	if ((job["package"] as Dictionary).get("download_urls", []) as Array).size() > 1:
 		job["package"] = _light_package(job["package"])
@@ -1631,7 +1665,8 @@ func _save_soon() -> void:
 	_save_now.call_deferred()
 
 
-func _save_now() -> void:
+## path: "" = the queue file of the open workspace.
+func _save_now(path: String = "") -> void:
 	_save_pending = false
 	var list: Array = []
 	for j in _jobs:
@@ -1639,24 +1674,29 @@ func _save_now() -> void:
 		for k in ["speed", "eta", "info", "remove_when_done", "probe"]:
 			c.erase(k)
 		list.append(c)
-	Store.write_json(_queue_path(), {"version": 1, "jobs": list, "browser_hosts": _browser_hosts, "browser_probes": _probes})
+	Store.write_json(path if not path.is_empty() else _queue_path(), {"version": 1, "jobs": list, "browser_hosts": _browser_hosts, "browser_probes": _probes})
 
 
 func _on_workspace_changed() -> void:
-	_stop_all_threads()
+	if _stop_all_threads() and FileAccess.file_exists(_loaded_path):
+		_save_now(_loaded_path)      # a file was finished just now: the previous workspace must know
 	flush_installed()        # the pending write keeps the path of the previous workspace
 	_load()
 	jobs_changed.emit()
 	_pump()
 
 
-## Ask every worker to stop (keeping partial files) and wait for the threads.
-func _stop_all_threads() -> void:
-	for id: String in _unpackers:            # they stop by themselves: _quitting is set
-		(_unpackers[id] as Thread).wait_to_finish()
-	_unpackers.clear()
+## Ask every worker to stop (keeping partial files) and wait for the threads. -> true when one of them had just finished its
+## file: the job is marked "fetched" and _pump() goes on with the import the next time.
+func _stop_all_threads() -> bool:
+	var finished := false
+	for id: String in _unpackers:
+		_stop_unpacker(id)
 	for id in _running:
 		(_running[id]["ctl"] as _Control).request_stop("pause")
+	for id: String in _unpackers:
+		(_unpackers[id]["thread"] as Thread).wait_to_finish()
+	_unpackers.clear()
 	for id in _running.keys():
 		var entry: Dictionary = _running[id]
 		(entry["thread"] as Thread).wait_to_finish()
@@ -1665,12 +1705,20 @@ func _stop_all_threads() -> void:
 			var snap: Dictionary = (entry["ctl"] as _Control).snapshot()
 			job["bytes"] = int(snap["bytes"])
 			job["state"] = "queued"
+			var result := (entry["ctl"] as _Control).result()
+			if str(result.get("state", "")) == "done":
+				job["total"] = int(result.get("total", job["total"]))
+				job["sha256_actual"] = str(result.get("sha256", ""))
+				_adopt_server_filename(job, str(result.get("suggested_filename", "")))
+				job["fetched"] = true
+				finished = true
 		if not job.is_empty():
 			job.erase("probe")
 	_running.clear()
 	_probing.clear()
 	if _timer != null:
 		_timer.stop()
+	return finished
 
 
 # ================================================================ browser downloads

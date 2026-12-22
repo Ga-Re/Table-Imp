@@ -700,7 +700,7 @@ func menu_items(meta: Dictionary) -> Array:
 
 
 func _reveal(path: String) -> void:
-	OS.shell_show_in_file_manager(path)
+	UI.reveal(path)
 
 
 func _reopen_session(session: Dictionary) -> void:

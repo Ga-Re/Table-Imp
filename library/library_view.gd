@@ -458,7 +458,7 @@ func _collection_menu(id: String) -> void:
 				if c["id"] == id:
 					current = str(c["name"])
 			UI.prompt(self, tr("Rename collection"), tr("Name"), current, func(name: String) -> void: Library.rename_collection(id, name))],
-		[tr("Show in Finder"), "folder-open", func() -> void: OS.shell_show_in_file_manager(Library.collection_dir(id))],
+		[tr("Show in Finder"), "folder-open", func() -> void: UI.reveal(Library.collection_dir(id))],
 	]
 	if id != "local":
 		items.append(null)

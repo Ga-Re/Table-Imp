@@ -58,27 +58,46 @@ static func path(scene_dir: String) -> String:
 	return "" if scene_dir.is_empty() else scene_dir.path_join(FILE)
 
 
-## The overlay of a scene folder ({} when there is none or it cannot be read).
+## The overlay of a scene folder ({} when there is none or it cannot be read: unreadable()).
 static func load_file(scene_dir: String) -> Dictionary:
 	var p := path(scene_dir)
-	if p.is_empty() or not FileAccess.file_exists(p):
+	if p.is_empty():
 		return {}
 	var d: Variant = Store.read_json(p, {})
 	return d if d is Dictionary else {}
 
 
-## Write the overlay (an empty one removes the file). Returns true on success.
-static func save_file(scene_dir: String, ov: Dictionary) -> bool:
+## The scene folder has an overlay, but the last load_file() could not read it (empty, damaged, no access).
+static func unreadable(scene_dir: String) -> bool:
 	var p := path(scene_dir)
-	if p.is_empty():
+	return not p.is_empty() and Store.read_failed(p) and FileAccess.file_exists(p)
+
+
+## Rename an unreadable overlay (it stays beside the new one), so the scene can start without it. Returns success.
+static func set_aside(scene_dir: String) -> bool:
+	var p := path(scene_dir)
+	var to := p + ".unreadable-" + Time.get_datetime_string_from_system().replace(":", "").replace("-", "")
+	if FileAccess.file_exists(to) or DirAccess.rename_absolute(p, to) != OK:
+		return false
+	Store.forget_pending(p)
+	load_file(scene_dir)   # no file any more: the read error is forgotten
+	return true
+
+
+## Write the overlay (an empty one removes the file). Returns true on success. An overlay that could not be read is never
+## replaced or removed (false; see set_aside). retry: a failed write is kept and tried again (Store.write_bytes) – leave
+## it off where a failure is reported or taken back.
+static func save_file(scene_dir: String, ov: Dictionary, retry: bool = false) -> bool:
+	var p := path(scene_dir)
+	if p.is_empty() or unreadable(scene_dir):
 		return false
 	if is_empty(ov):
+		Store.forget_pending(p)
 		if FileAccess.file_exists(p):
 			return DirAccess.remove_absolute(p) == OK
 		return true
 	Store.ensure_dir(scene_dir)
-	Store.write_json(p, ov, false)
-	return FileAccess.file_exists(p)
+	return Store.write_json(p, ov, false, retry)
 
 
 ## The map a scene shows: `base_raw` (the map file's document; not changed) normalized, plus the scene's overlay FOR
@@ -169,7 +188,8 @@ static func _move_overlay_files(from: String, to: String) -> void:
 	Store.ensure_dir(to)
 	for f in DirAccess.get_files_at(from):
 		if is_overlay_file(f):
-			DirAccess.rename_absolute(from.path_join(f), to.path_join(f))
+			if DirAccess.rename_absolute(from.path_join(f), to.path_join(f)) == OK:
+				Store.move_pending(from.path_join(f), to.path_join(f))
 
 
 ## True when the overlay changes nothing (no file needed).

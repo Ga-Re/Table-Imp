@@ -223,6 +223,7 @@ static func remove(id: String) -> bool:
 	if not _meta.has(id):
 		return false
 	var path := str((_meta[id] as Dictionary)["path"])
+	Store.forget_pending(path)
 	var ok := DirAccess.remove_absolute(path) == OK or not FileAccess.file_exists(path)
 	_drop(id)
 	_meta.erase(id)

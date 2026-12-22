@@ -12,8 +12,8 @@ const SCENE_STATUS := [["Planned", "planned"], ["Active", "active"], ["Played", 
 const SCENE_KINDS := [["Exploration", "exploration"], ["Combat", "combat"], ["Social##scene kind", "social"], ["Travel", "travel"], ["Other", "other"]]
 const KIND_ICONS := {"exploration": "compass", "combat": "swords", "social": "message-square", "travel": "route", "other": "shapes"}
 const SYSTEMS := [["D&D 5e (2024)", "dnd5e-2024"], ["D&D 5e (2014)", "dnd5e-2014"], ["Pathfinder 2e", "pf2e"], ["Other system", "other"]]
-## Files in a scene folder that hold live play state and are not copied when duplicating.
-const RUNTIME_FILES := ["scene.json", "state.json", "fog.png"]
+## Files in a scene folder that hold live play state and are not copied when duplicating (see _is_runtime()).
+const RUNTIME_FILES := ["scene.json", "state.json", "state.json" + Store.LAST_GOOD, "fog.png"]
 ## English source strings, index = Time weekday (0 = Sunday); translated at display.
 const WEEKDAYS := ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
 
@@ -226,12 +226,17 @@ static func _clone_scene(scene: Dictionary, campaign_id: String, session_id: Str
 	var dst_dir := Campaigns.scene_dir(copy)
 	for path in Store.walk(src_dir):
 		var rel := path.trim_prefix(src_dir).trim_prefix("/")
-		if RUNTIME_FILES.has(rel):
+		if _is_runtime(rel):
 			continue
 		Store.copy_file(path, dst_dir.path_join(rel))
 	for dir in SceneMigration.overlay_dirs(dst_dir):
 		_remap_overlay_tokens(dir, ids, note_map)
 	return copy
+
+
+## The scene record, live play state (also the explored fog of the other levels, fog.<level>.png) or a kept damaged file.
+static func _is_runtime(rel: String) -> bool:
+	return RUNTIME_FILES.has(rel) or rel.begins_with("fog.") or rel.contains(".corrupt-")
 
 
 ## Scene editor (F1) for a copied scene record: groups, start points and triggers get new ids (added to `ids`: old →
@@ -276,7 +281,7 @@ static func _remap_overlay_tokens(dir: String, ids: Dictionary, notes: Dictionar
 				pin["note_id"] = notes[nid]
 				n += 1
 	if n > 0:
-		MapOverlay.save_file(dir, ov)
+		MapOverlay.save_file(dir, ov, true)
 
 
 ## Duplicate a scene. Same session (default): the copy is placed right after the original.
@@ -389,7 +394,8 @@ static func move_scene(scene: Dictionary, target_session_id: String, index: int 
 		return false
 	var old_sid := str(scene["session_id"])
 	if old_sid != target_session_id:
-		Campaigns.move_scene(scene, target_session_id)
+		if not Campaigns.move_scene(scene, target_session_id):
+			return false
 		for e in Notes.notes_for_scene(str(scene["id"])):
 			var full := Notes.get_note(str(e["id"]))
 			if not full.is_empty():

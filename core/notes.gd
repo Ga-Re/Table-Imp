@@ -16,6 +16,8 @@ extends Node
 ## `folder` is derived from the file location (never stored in frontmatter), so folders made in
 ## Finder/Obsidian show up after rescan(). Folder names are user data (not translated).
 ## `list_*` return light entries WITHOUT "body"; use get_note(id) for the full note.
+## Entries and notes of a file that is empty now (cut off, or a sync is still writing it) have `blank` = true: what they say
+## is not the text of the note, so nothing may be taken over from it.
 ## `extra` carries unknown frontmatter keys so external tools' properties survive round trips.
 
 signal changed(note_id: String)
@@ -31,6 +33,7 @@ const TYPE_LABELS := {
 const _KNOWN := ["dmc_id", "dmc_type", "dmc_campaign", "dmc_session", "dmc_scene", "title", "tags", "dmc_player_visible"]
 
 var _index: Dictionary = {}              # id -> light entry
+var _unread := PackedStringArray()       # note files the last rescan() could not read
 
 
 func _ready() -> void:
@@ -39,8 +42,14 @@ func _ready() -> void:
 	rescan()
 
 
-## Re-read all note files from disk (after sync or external edits).
+## Re-read all note files from disk (after sync or external edits). A file that cannot be read keeps the entry it had and is
+## never written; an empty file is listed but not written.
 func rescan() -> void:
+	var before := {}                     # path -> entry
+	for e: Dictionary in _index.values():
+		before[str(e["path"])] = e
+	var unread := PackedStringArray()
+	var kept: Array[Dictionary] = []
 	_index.clear()
 	_name_mutex.lock()
 	_name_cache.clear()
@@ -50,9 +59,19 @@ func rescan() -> void:
 	for cid in Store.list_dirs(App.ws("campaigns")):
 		roots.append(App.ws("campaigns", cid, "notes"))
 	for root in roots:
-		for path in Store.walk(root, PackedStringArray(["md"])):
-			var entry := _read_entry(path, false)
-			if entry.is_empty():
+		var paths := Store.walk(root, PackedStringArray(["md"]))
+		paths.append_array(Store.pending_new_files(root))        # new notes that could not be saved yet stay listed
+		for path in paths:
+			var r := Store.read_text_checked(path)
+			if not bool(r["ok"]):
+				if int(r["error"]) != ERR_FILE_NOT_FOUND:
+					unread.append(path)
+					if before.has(path):
+						kept.append(before[path])
+				continue
+			var entry := _entry_of(path, str(r["text"]), false, before.get(path, {}))
+			if str(r["text"]).strip_edges().is_empty():
+				kept.append(entry)
 				continue
 			var id := str(entry["id"])
 			if _index.has(id) and str(_index[id]["path"]) != path:
@@ -76,8 +95,24 @@ func rescan() -> void:
 					_index[id] = entry
 					entry = fresh
 			_index[str(entry["id"])] = entry
+	for entry in kept:                   # after the others: a note that was moved here keeps its id in the new file
+		if _index.has(str(entry["id"])):
+			if unread.has(str(entry["path"])):
+				continue
+			entry["id"] = Store.new_id()
+		_index[str(entry["id"])] = entry
+	for path in unread:
+		if not _unread.has(path):
+			App.toast(I18n.t("%d note files could not be read. They stay as they are.") % unread.size(), "warning")
+			break
+	_unread = unread
 	_warm_names(roots)
 	changed.emit("")
+
+
+## Note files (absolute paths) the last rescan() found but could not read, e.g. cloud files that are not on this Mac.
+func unreadable_files() -> PackedStringArray:
+	return _unread
 
 
 ## notesimg-fix: builds the picture-name maps of the notes roots on a worker thread, so the first lookup of a
@@ -98,9 +133,12 @@ func _warm_names(roots: Array[String]) -> void:
 
 ## Gives the note file at `path` a new dmc_id (rewrites its frontmatter) and returns its light entry.
 func _reassign_id(path: String) -> Dictionary:
-	var n := parse(FileAccess.get_file_as_string(path), path.get_file().get_basename())
+	var r := Store.read_text_checked(path)
+	if not bool(r["ok"]) or str(r["text"]).strip_edges().is_empty():
+		return {}                        # never write back what was not read
+	var n := parse(str(r["text"]), path.get_file().get_basename())
 	n["id"] = Store.new_id()
-	if not Store.write_text(path, compose(n)):
+	if not Store.write_text(path, compose(n), false):
 		return {}
 	push_warning("Notes: %s shared its dmc_id with another file and got the new id %s" % [path, n["id"]])
 	return _read_entry(path, false)
@@ -135,11 +173,11 @@ func has_note(id: String) -> bool:
 	return _index.has(id)
 
 
-## Full note including "body" (read fresh from disk). {} if unknown.
+## Full note including "body" (read fresh from disk). {} if unknown or if the file cannot be read now (its entry stays).
 func get_note(id: String) -> Dictionary:
 	if not _index.has(id):
 		return {}
-	var n := _read_entry(_index[id]["path"], true)
+	var n := _read_entry(_index[id]["path"], true, _index[id])
 	if n.is_empty():
 		return {}
 	_index[id] = _light(n)
@@ -215,16 +253,20 @@ func has_broken_image_links(body: String, path: String) -> bool:
 	return false
 
 
-## Writes frontmatter + body to note.path (creates the file if needed).
-func save_note(n: Dictionary) -> void:
+## Writes frontmatter + body to note.path (creates the file if needed). -> true when it is on disk. false: not saved yet –
+## Store tells the user and tries again by itself; get_note() already gives the new text.
+func save_note(n: Dictionary) -> bool:
 	if str(n.get("path", "")).is_empty():
 		n["path"] = folder_path(str(n.get("campaign", "")), clean_folder(str(n.get("folder", "")))).path_join("%s-%s.md" % [Store.slugify(n["title"]), str(n["id"]).right(6)])
 	Store.ensure_dir(str(n["path"]).get_base_dir())
-	Store.write_text(n["path"], compose(n))
-	n["mtime"] = FileAccess.get_modified_time(n["path"])
+	var ok := Store.write_text(n["path"], compose(n))
+	if ok:
+		n["mtime"] = FileAccess.get_modified_time(n["path"])
 	n["folder"] = _folder_of(n["path"], str(n.get("campaign", "")))
+	n.erase("blank")
 	_index[n["id"]] = _light(n)
 	changed.emit(n["id"])
+	return ok
 
 
 func delete_note(id: String) -> void:
@@ -295,6 +337,7 @@ func rename_folder(campaign_id: String, folder: String, new_folder: String) -> S
 	Store.ensure_dir(b.get_base_dir())
 	if DirAccess.rename_absolute(a, b) != OK:
 		return ""
+	Store.move_pending(a, b)
 	for id in _index:
 		var e: Dictionary = _index[id]
 		if str(e["campaign"]) == campaign_id and (str(e["folder"]) == from or str(e["folder"]).begins_with(from + "/")):
@@ -347,6 +390,7 @@ func move_note(id: String, folder: String) -> bool:
 	var target := dir.path_join(old_path.get_file())
 	if FileAccess.file_exists(target) or DirAccess.rename_absolute(old_path, target) != OK:
 		return false
+	Store.move_pending(old_path, target)
 	e["path"] = target
 	e["folder"] = f
 	_rewrite_file_links(target, old_path.get_base_dir(), dir)       # notesimg: image links follow the note
@@ -376,9 +420,10 @@ func move_note_root(id: String, campaign_id: String, folder: String) -> bool:
 	n["campaign"] = campaign_id
 	n["folder"] = f
 	n["path"] = target
+	n.erase("blank")
 	n["session"] = ""                     # sessions and scenes belong to the old campaign
 	n["scene"] = ""
-	if not Store.write_text(target, compose(n)):
+	if not Store.write_text(target, compose(n), false):          # no retry: the note stays at its old place
 		return false
 	n["mtime"] = FileAccess.get_modified_time(target)
 	_index[id] = _light(n)
@@ -1043,9 +1088,8 @@ static func rewrite_links(markdown: String, old_dir: String, new_dir: String, mo
 
 ## Rewrites the image links inside the note file at `path` (see rewrite_links). -> true when the file changed.
 func _rewrite_file_links(path: String, old_dir: String, new_dir: String, moved_from: String = "", moved_to: String = "") -> bool:
-	if not FileAccess.file_exists(path):
-		return false
-	var text := FileAccess.get_file_as_string(path)
+	var r := Store.read_text_checked(path)
+	var text := str(r["text"])                 # "" when it cannot be read: nothing is written
 	if not text.contains("!["):
 		return false
 	var fixed := rewrite_links(text, old_dir, new_dir, moved_from, moved_to)
@@ -1237,21 +1281,34 @@ func _dir_for(campaign_id: String) -> String:
 	return App.ws("campaigns", campaign_id, "notes")
 
 
-func _read_entry(path: String, with_body: bool) -> Dictionary:
-	if not FileAccess.file_exists(path):
+## known: the entry the index has for this file.
+func _read_entry(path: String, with_body: bool, known: Dictionary = {}) -> Dictionary:
+	var r := Store.read_text_checked(path)
+	if not bool(r["ok"]):
 		return {}
-	var n := parse(FileAccess.get_file_as_string(path), path.get_file().get_basename())
+	return _entry_of(path, str(r["text"]), with_body, known)
+
+
+## Entry of a note file that was read. An empty file keeps what `known` says about it and is not written: it may be cut off or
+## still be written by a sync.
+func _entry_of(path: String, text: String, with_body: bool, known: Dictionary) -> Dictionary:
+	var empty := text.strip_edges().is_empty()
+	var n := known.duplicate(true) if empty and not known.is_empty() else parse(text, path.get_file().get_basename())
+	n["body"] = str(n.get("body", ""))
 	n["path"] = path
-	n["mtime"] = FileAccess.get_modified_time(path)
+	if empty:
+		n["blank"] = true
+	n["mtime"] = FileAccess.get_modified_time(path) if FileAccess.file_exists(path) else 0
 	if str(n["id"]).is_empty():
-		# foreign file dropped into the notes folder: adopt it
 		n["id"] = Store.new_id()
 		var parts := path.replace("\\", "/").split("/")
 		var ci := parts.find("campaigns")
 		if n["campaign"] == "" and ci >= 0 and ci + 2 < parts.size() and parts[ci + 2] == "notes":
 			n["campaign"] = parts[ci + 1]
-		Store.write_text(path, compose(n))
-		n["mtime"] = FileAccess.get_modified_time(path)
+		if not empty:
+			# foreign file dropped into the notes folder: adopt it
+			Store.write_text(path, compose(n), false)
+			n["mtime"] = FileAccess.get_modified_time(path)
 	n["folder"] = _folder_of(path, str(n["campaign"]))
 	return n if with_body else _light(n)
 

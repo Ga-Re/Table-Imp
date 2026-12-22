@@ -21,25 +21,15 @@ const FOLDERS := ["monsters", "npcs", "characters", "roll_tables", "encounter_ta
 
 ## Write a package. files: {relative path: PackedByteArray | String}. -> "" or an English error.
 static func write(path: String, manifest: Dictionary, files: Dictionary) -> String:
-	var zp := ZIPPacker.new()
-	if zp.open(path) != OK:
-		return "The file could not be written."
-	var err := _put(zp, "manifest.json", JSON.stringify(manifest, "\t").to_utf8_buffer())
-	for rel: String in files:
-		if not err.is_empty():
-			break
-		var v: Variant = files[rel]
-		var bytes: PackedByteArray = v if v is PackedByteArray else str(v).to_utf8_buffer()
-		err = _put(zp, rel, bytes)
-	zp.close()
-	return err
-
-
-static func _put(zp: ZIPPacker, rel: String, bytes: PackedByteArray) -> String:
-	if zp.start_file(rel) != OK or zp.write_file(bytes) != OK:
-		return "The file could not be written."
-	zp.close_file()
-	return ""
+	var zp := SafeZip.new()
+	if zp.open(path) == OK:
+		zp.add_bytes("manifest.json", JSON.stringify(manifest, "\t").to_utf8_buffer())
+		for rel: String in files:
+			var v: Variant = files[rel]
+			var bytes: PackedByteArray = v if v is PackedByteArray else str(v).to_utf8_buffer()
+			if zp.add_bytes(rel, bytes) != OK:
+				break
+	return "" if zp.finish() == OK else "The file could not be written."
 
 
 ## Read a package: {ok, error (English), manifest, files: {rel: PackedByteArray}} – only safe, known paths.

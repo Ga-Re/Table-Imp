@@ -102,16 +102,17 @@ static func stamp(look: String) -> int:
 ## Pack a design folder to pass it on. "" or an error text.
 static func pack(look: String, target: String) -> String:
 	var from := path_of(look)
-	var zip := ZIPPacker.new()
-	if from.is_empty() or zip.open(target) != OK:
+	if from.is_empty():
 		return I18n.t("The file could not be saved.")
-	for f in DirAccess.get_files_at(from):
-		if f.get_extension().to_lower() in KEEP:
-			zip.start_file(from.get_file().path_join(f))
-			zip.write_file(FileAccess.get_file_as_bytes(from.path_join(f)))
-			zip.close_file()
-	zip.close()
-	return ""
+	var zip := SafeZip.new()
+	if zip.open(target) == OK:
+		for f in DirAccess.get_files_at(from):
+			if f.get_extension().to_lower() in KEEP:
+				var err := zip.add_file(from.get_file().path_join(f), from.path_join(f))
+				if err != OK:
+					zip.error = err            # a design without one of its files is no use: nothing is written
+					break
+	return "" if zip.finish() == OK else I18n.t("The file could not be saved.")
 
 
 ## Install a packed design (the folder with the design.json in it, anywhere in the archive). {id, name} or {error}.

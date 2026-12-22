@@ -18,6 +18,7 @@ extends RefCounted
 const USER_AGENT: String = preload("res://core/http.gd").USER_AGENT
 const MONTHS := {"jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6, "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12}
 const MAX_BODY := 64 * 1024 * 1024
+const QUIT_MS := 4000                    # what the running requests get when the app quits (quitting waits for them)
 
 var scheme := "https"
 var host := ""
@@ -45,6 +46,7 @@ var _tcp: StreamPeerTCP
 var _tls: StreamPeerTLS
 var _peer: StreamPeer
 var _url_error := ""
+var _quit_at := 0                        # when this client saw that the app quits
 var _resent := false                     # the last _send() had to send its request a second time
 
 
@@ -455,7 +457,7 @@ func _connect() -> String:
 		var st := _tcp.get_status()
 		if st == StreamPeerTCP.STATUS_CONNECTED:
 			break
-		if st == StreamPeerTCP.STATUS_ERROR or st == StreamPeerTCP.STATUS_NONE or Time.get_ticks_msec() > deadline:
+		if st == StreamPeerTCP.STATUS_ERROR or st == StreamPeerTCP.STATUS_NONE or _late(deadline):
 			close()
 			return I18n.t("Server not reachable: %s") % host
 		OS.delay_msec(2)
@@ -475,7 +477,7 @@ func _connect() -> String:
 		if ts == StreamPeerTLS.STATUS_ERROR_HOSTNAME_MISMATCH:
 			close()
 			return I18n.t("The certificate of %s does not match the server name.") % host
-		if ts == StreamPeerTLS.STATUS_ERROR or ts == StreamPeerTLS.STATUS_DISCONNECTED or Time.get_ticks_msec() > deadline:
+		if ts == StreamPeerTLS.STATUS_ERROR or ts == StreamPeerTLS.STATUS_DISCONNECTED or _late(deadline):
 			close()
 			if trusted_pem.strip_edges().is_empty():
 				return I18n.t("Secure connection to %s failed – the certificate is not trusted. For a self-signed certificate, choose it under “Self-signed certificate” in the target settings.") % host
@@ -508,6 +510,16 @@ func _open() -> bool:
 	return _tcp != null and _tcp.get_status() == StreamPeerTCP.STATUS_CONNECTED
 
 
+## True when `deadline` has passed; when the app quits all requests together have QUIT_MS left.
+func _late(deadline: int) -> bool:
+	var now := Time.get_ticks_msec()
+	if Store.quitting():
+		if _quit_at == 0:
+			_quit_at = now
+		return now > mini(deadline, _quit_at + QUIT_MS)
+	return now > deadline
+
+
 ## Reads more bytes into buf. false = connection closed or timed out (nothing appended).
 func _fill(buf: PackedByteArray, deadline: int) -> bool:
 	while true:
@@ -521,7 +533,7 @@ func _fill(buf: PackedByteArray, deadline: int) -> bool:
 				return false
 			buf.append_array(r[1])
 			return true
-		if not _open() or Time.get_ticks_msec() > deadline:
+		if not _open() or _late(deadline):
 			return false
 		OS.delay_msec(1)
 	return false

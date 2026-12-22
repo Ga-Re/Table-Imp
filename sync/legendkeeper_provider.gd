@@ -752,6 +752,8 @@ func write(remote_id: String, path: String, markdown: String, meta: Dictionary =
 		res = cr["data"]
 		rid = str(res.get("id", ""))
 		_add_listed(res, str(parent["id"]))
+		if meta.has("on_id") and not rid.is_empty():
+			(meta["on_id"] as Callable).call(rid)
 	else:
 		var gr := await _call(HTTPClient.METHOD_GET, "/resources/%s" % rid)
 		if not gr["ok"]:

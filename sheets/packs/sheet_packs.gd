@@ -126,6 +126,7 @@ static func install_json(path: String) -> Dictionary:
 static func remove(id: String) -> bool:
 	if not is_installed(id):
 		return false
+	Store.forget_pending(path_of(id))
 	var ok := DirAccess.remove_absolute(path_of(id)) == OK
 	_drop_old_previews(id, "")
 	SheetTemplates.refresh()

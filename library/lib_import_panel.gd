@@ -47,7 +47,7 @@ var _place_check: CheckBox
 var _extra_check: CheckBox
 var _videos: OptionButton             # "map" | "anim" for every listed video (null when there is none)
 var _job := {"cancel": false}
-var _tasks: Array = []                # worker tasks: one per batch of files (more can be dropped onto the preview)
+var _scans: Array = []                # one {done} per batch of files a worker reads (more can be dropped onto the preview)
 ## wave 11 (fitlibrary): alignment records made in the preview, per file (ORIGINAL picture px) → opts.per_path[path].align
 var aligns: Dictionary = {}
 const ALIGN_BUTTON := 7
@@ -482,17 +482,21 @@ func result() -> Dictionary:
 func _start_scan(which: PackedStringArray) -> void:
 	if which.is_empty():
 		return
-	var job := _job
-	var list := which.duplicate()
-	var oid := get_instance_id()
-	_tasks.append(WorkerThreadPool.add_task(func() -> void: _scan(list, job, oid), false, "Import preview"))
+	var mark := {"done": false}
+	_scans.append(mark)
+	Store.spawn(LibImportPanel._scan_job.bind(which.duplicate(), _job, get_instance_id(), mark), "Import preview")
+
+
+static func _scan_job(list: PackedStringArray, job: Dictionary, oid: int, mark: Dictionary) -> void:
+	_scan(list, job, oid)
+	mark["done"] = true
 
 
 static func _scan(list: PackedStringArray, job: Dictionary, oid: int) -> void:
 	var batch: Array = []
 	var last := Time.get_ticks_msec()
 	for p in list:
-		if bool(job.get("cancel", false)):
+		if bool(job.get("cancel", false)) or Store.quitting():
 			return
 		var info := {"path": p}
 		if VideoTools.is_video(p):
@@ -590,24 +594,23 @@ func _refresh_sizes() -> void:
 
 
 func scan_done() -> bool:
-	return _tasks.all(func(t: int) -> bool: return WorkerThreadPool.is_task_completed(t))
+	return _scans.all(func(m: Dictionary) -> bool: return m["done"])
 
 
 func _exit_tree() -> void:
 	_stop_scan()
 
 
-## assets-fix: also when the panel is freed without ever entering the tree (the worker task is always joined).
+## assets-fix: also when the panel is freed without ever entering the tree (the worker stops then).
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE:
 		_stop_scan()
 
 
+## Never waits for the picture being decoded: the worker only knows this panel's id, Store joins it later (not MapTasks:
+## the editor waits for those when it saves).
 func _stop_scan() -> void:
 	_job["cancel"] = true
-	for t: int in _tasks:
-		WorkerThreadPool.wait_for_task_completion(t)
-	_tasks.clear()
 
 # ---------------------------------------------------------------- dialog
 

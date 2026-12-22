@@ -487,7 +487,7 @@ static func _from_folder(n: Dictionary) -> Array:
 ## the sheet with no player, in the same campaigns). True when something was made.
 static func ensure_people(id: String) -> bool:
 	var n := Notes.get_note(id)
-	if n.is_empty() or not Wiki.is_page(n):
+	if n.is_empty() or n.has("blank") or not Wiki.is_page(n):
 		return false
 	var kind := Wiki.kind_of(n)
 	if kind in ["npc", "enemy"]:

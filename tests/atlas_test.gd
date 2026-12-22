@@ -192,7 +192,9 @@ func test_panel(cid: String, sc: Dictionary) -> void:
 	var name: LineEdit = panel._side.find_children("*", "LineEdit", true, false)[0]
 	name.text = "Tower"
 	name.text_changed.emit("Tower")
-	check(is_instance_valid(name) and not name.is_queued_for_deletion() and str(Atlas.get_place(cid, str(q["id"]))["name"]) == "Tower", "side panel: typing does not rebuild the field")
+	check(str(Atlas.get_place(cid, str(q["id"]))["name"]) != "Tower", "side panel: a name that is being typed is not saved yet")
+	name.text_submitted.emit("Tower")
+	check(is_instance_valid(name) and not name.is_queued_for_deletion() and str(Atlas.get_place(cid, str(q["id"]))["name"]) == "Tower", "side panel: Enter saves the name and does not rebuild the field")
 	Atlas.get_place(cid, str(q["id"]))["npc_ids"] = ["gone"]
 	Atlas.get_place(cid, str(q["id"]))["note_ids"] = ["gone"]
 	Atlas.save(cid)

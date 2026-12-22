@@ -323,12 +323,10 @@ static func relative_path(path: String) -> String:
 	return path.substr(root.length()) if path.begins_with(root) else path
 
 
+## False: not on disk yet (Store keeps the mask, tells the user and tries again).
 func save_png(path: String) -> bool:
 	var img := get_image()
-	if img == null:
-		return false
-	Store.ensure_dir(path.get_base_dir())
-	return img.save_png(path) == OK
+	return img != null and MapTasks.save_png(img, path, true)
 
 
 ## Save on a worker thread (autosave). `done` is called with (ok: bool) on the main thread.
@@ -338,12 +336,11 @@ func save_png_async(path: String, done: Callable = Callable()) -> void:
 		if done.is_valid():
 			done.call(false)
 		return
-	Store.ensure_dir(path.get_base_dir())
-	MapTasks.spawn(_save_task.bind(img, path, done), "MapMaskLayer save")
+	MapTasks.spawn(_save_task.bind(img, path, MapTasks.png_ticket(path), done), "MapMaskLayer save")
 
 
-static func _save_task(img: Image, path: String, done: Callable) -> void:
-	var ok := img.save_png(path) == OK
+static func _save_task(img: Image, path: String, ticket: int, done: Callable) -> void:
+	var ok := MapTasks.write_png(img, path, ticket, true)
 	if done.is_valid():
 		done.call_deferred(ok)
 

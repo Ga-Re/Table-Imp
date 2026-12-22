@@ -413,6 +413,8 @@ func _adopt_setup(map_id: String) -> void:
 	var ed := EdScenes.map_editor_for(map_id)
 	if ed != null and (ed.dirty or ed.fog_dirty):
 		ed.save_sync()
+		if ed.dirty or ed.fog_dirty:
+			return   # not saved: the map keeps its tokens for now (handed over when the scene is opened)
 	var r := SceneMigration.adopt_map_for_new_scene(doc)
 	changed(true)   # a start point at the party marker may have been added to the record
 	if int(r.get("tokens", 0)) + int(r.get("regions", 0)) > 0:

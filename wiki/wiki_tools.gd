@@ -124,7 +124,7 @@ static func open_in_obsidian(id: String) -> void:
 		return
 	if not NotesSync.in_obsidian_vault(path):
 		App.toast(I18n.t("The sync folder is not an Obsidian vault – showing the file in Finder."))
-		OS.shell_show_in_file_manager(path)
+		UI.reveal(path)
 		return
 	OS.shell_open(NotesSync.obsidian_uri(path))
 

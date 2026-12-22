@@ -151,20 +151,39 @@ static func _with_page(doc: Dictionary) -> Dictionary:
 		return doc
 	var n: Dictionary = _notes().call("get_note", pid)
 	if n.is_empty():
-		doc["page_id"] = ""
+		if not bool(_notes().call("has_note", pid)):       # there, but cannot be read now: it stays the NPC's page
+			doc["page_id"] = ""
+		return doc
+	if n.has("blank"):                        # an empty file says nothing about the NPC
 		return doc
 	doc.merge(WikiNpc.read(n), true)
 	return doc
 
 
-## A page was edited outside (notes view, page view, Obsidian …): its NPC follows.
+## A page was edited outside (notes view, page view, Obsidian …): its NPC follows. "" = the notes were read again (sync,
+## external edits): every NPC follows its page.
 static func _on_note(note_id: String) -> void:
-	if _writing:
+	if _writing or dir_path() != _loaded_dir:
+		return
+	if note_id.is_empty():
+		var hit := PackedStringArray()
+		for id: String in _cache:
+			var doc: Dictionary = _cache[id]
+			var pid := str(doc.get("page_id", ""))
+			var n: Dictionary = _notes().call("get_note", pid) if not pid.is_empty() else {}
+			if n.is_empty() or n.has("blank"):
+				continue
+			var now := WikiNpc.read(n)
+			if now.keys().any(func(k: String) -> bool: return doc.get(k) != now[k]):
+				doc.merge(now, true)
+				hit.append(id)
+		if not hit.is_empty():
+			bus().changed.emit(hit[0] if hit.size() == 1 else "")
 		return
 	for id: String in _cache:
 		if str((_cache[id] as Dictionary).get("page_id", "")) == note_id:
 			var n: Dictionary = _notes().call("get_note", note_id)
-			if not n.is_empty():
+			if not n.is_empty() and not n.has("blank"):
 				(_cache[id] as Dictionary).merge(WikiNpc.read(n), true)
 				bus().changed.emit(id)
 			return
@@ -191,8 +210,8 @@ static func _page_for(doc: Dictionary) -> Dictionary:
 	var pid := str(doc.get("page_id", ""))
 	if not pid.is_empty():
 		var n: Dictionary = notes.call("get_note", pid)
-		if not n.is_empty():
-			return n
+		if not n.is_empty() or bool(notes.call("has_note", pid)):
+			return n                         # {}: it cannot be read now, no second page for it
 	var wid := world_for(doc)
 	if wid.is_empty():
 		return {}
@@ -216,7 +235,7 @@ static func ensure_page(id: String) -> String:
 		return ""
 	var pid := str(doc.get("page_id", ""))
 	var notes := _notes()
-	if notes != null and not pid.is_empty() and not (notes.call("get_note", pid) as Dictionary).is_empty():
+	if notes != null and not pid.is_empty() and bool(notes.call("has_note", pid)):
 		return pid
 	return str(save(doc).get("page_id", ""))
 
@@ -249,13 +268,26 @@ static func get_npc(id: String) -> Dictionary:
 	return (_cache[id] as Dictionary).duplicate(true) if _cache.has(id) else {}
 
 
+## Values that are still the ones of the store are not written to the page: what changed there meanwhile stays.
 static func save(doc: Dictionary) -> Dictionary:
 	_ensure()
 	normalize(doc)
 	doc["updated"] = Store.now_iso()
 	var file := doc
 	var page := _page_for(doc)
+	if page.has("blank") and _no_page_values(doc):
+		page = {}                                # the texts are neither in the file nor here: it is left as it is
+		file = {}
+		for k: String in OWN:
+			file[k] = doc[k]
 	if not page.is_empty():
+		var was: Dictionary = _cache.get(str(doc["id"]), {})
+		if str(was.get("page_id", "")) == str(page["id"]) and not page.has("blank"):
+			was = normalize(was.duplicate(true))
+			var now := WikiNpc.read(page)
+			for k: String in now:
+				if doc[k] == was[k]:
+					doc[k] = now[k]
 		_writing = true
 		WikiNpc.write(page, doc)
 		page["extra"]["dmc_npc"] = str(doc["id"])
@@ -274,6 +306,12 @@ static func save(doc: Dictionary) -> Dictionary:
 		(_files[str(doc["id"])] as Array).append(str(doc["id"]) + ".json")
 	bus().changed.emit(str(doc["id"]))
 	return doc
+
+
+## The document has nothing but the name of what its page keeps (it was loaded while the page file was empty).
+static func _no_page_values(doc: Dictionary) -> bool:
+	var none := WikiNpc.read({})
+	return none.keys().all(func(k: String) -> bool: return k == "name" or doc.get(k) == none[k])
 
 
 ## New saved NPC. fields: any blank() keys.

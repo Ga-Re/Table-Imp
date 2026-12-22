@@ -42,12 +42,16 @@ other modules. If you need a foundation change, work around it and say so in you
 | File | What |
 |---|---|
 | `core/store.gd` `Store` | JSON/text atomic IO, dirs, `new_id()`, `slugify`, `trash`, converters `v2/arr/points/color/color_str/i/f` |
+| – reading | `Store.read_text_checked(path)` → `{ok, text, error}`: never write a file back when `ok` is false. `Store.read_failed(path)` after `read_json` = the file exists but is empty, damaged or unreadable |
+| – writing | `write_json` / `write_text` / `write_bytes` / `write_guarded` → bool. With `retry` (default on for JSON and text) a failed write of a workspace file is kept, shown as one notice and tried again; pass `false` where the caller reports the failure or takes it back. `forget_pending` / `move_pending` before a direct delete / after a direct rename |
+| – tasks | `Store.spawn(job)`, `await Store.run_async(job)`: joined on quit. Long jobs check `Store.quitting()` between files. `MapTasks` (map/) only for map work: the editor joins it when it saves. PNG masks and fog: `MapTasks.save_png` / `write_png` (atomic, newest wins) |
+| `core/safe_zip.gd` `SafeZip` | every ZIP the app writes: checked, then renamed over the target; always call `finish()` |
 | `core/models.gd` `Model` | **Schema source of truth**: factories for every document (campaign, session, scene, handout, encounter_entry, player, character, library_item, map, grid, map_image, map_object, wall, light, sound, token, region, drawing, map_note, composite, component, creature), constants (wall presets, sense levels, door states), `Model.fill()` |
 | `core/app.gd` `App` (autoload) | `workspace`, `App.ws(...)`, `cache_dir()`, `get_setting/set_setting`, `navigate(view, args)`, `toast(text, kind)`, `set_continuous(key, on)`, `is_headless()` |
 | `core/http.gd` `Http` (autoload) | `await Http.fetch(url, opts)`, `Http.json(res)`, `Http.text(res)`, `await Http.get_json(url)` — polite per-host delay |
 | `core/campaigns.gd` `Campaigns` (autoload) | CRUD + cache for campaigns / sessions / scenes / players / characters, `changed(kind, id)` |
-| `core/notes.gd` `Notes` (autoload) | Markdown notes with frontmatter (`dmc_id`…), `list_notes`, `get_note`, `create_note`, `save_note`, `delete_note`, `parse`, `compose`, `rescan` |
-| `ui/ui.gd` `UI` | factories: labels, buttons, inputs, layout, `header`, `empty_state`, `form_row`, dialogs (`confirm`, `prompt`, `dialog`, `alert`, `pick_file`, `context_menu`), `icon(name)`; wave 8: `option_set_items(o, items, selected)` (refill an OptionButton in place), `cmd_pressed(e)`, `is_cmd_key(e, key, shift, alt)`, `is_duplicate_key(e)` — every Cmd shortcut tests EXACT modifiers (⌘D ≠ ⌘⇧D) |
+| `core/notes.gd` `Notes` (autoload) | Markdown notes with frontmatter (`dmc_id`…), `list_notes`, `get_note`, `create_note`, `save_note`, `delete_note`, `parse`, `compose`, `rescan`. `save_note` → bool; `get_note` → {} for an unreadable file; `blank` = true on a note whose file is empty now (take nothing over from it); `unreadable_files()` |
+| `ui/ui.gd` `UI` | factories: labels, buttons, inputs, layout, `header`, `empty_state`, `form_row`, dialogs (`confirm`, `prompt`, `dialog`, `alert`, `pick_file`, `context_menu`), `icon(name)`; wave 8: `option_set_items(o, items, selected)` (refill an OptionButton in place), `cmd_pressed(e)`, `is_cmd_key(e, key, shift, alt)`, `is_duplicate_key(e)`, `reveal(path)` (show in Finder; not `OS.shell_show_in_file_manager`) — every Cmd shortcut tests EXACT modifiers (⌘D ≠ ⌘⇧D) |
 | `ui/theme.gd` `AppTheme` | colors (`AppTheme.ACCENT`, `SURFACE2`, …), `AppTheme.sb()` styleboxes, type variations; real bold/italic theme fonts (`AppTheme.styled/is_bold/is_italic`, wave 8) |
 | `ui/markdown.gd` `Markdown` | `Markdown.to_bbcode(md)`, `Markdown.summary(md)` |
 | `ui/markdown_editor.gd` `MarkdownEditor` | reusable editor + preview control |
@@ -374,6 +378,9 @@ two-sided note link via frontmatter `dmc_npc`; the notes editor shows a banner "
 (`"Exhaustion N"` in `conditions`), death saves (`death_saves {success, fail}`, shared with the phones, cleared by
 healing). German magic item names are this app's own wording (`gen/data/srd_magic_items.json` `de`); `GenLoot` /
 "Roll loot" after an encounter; Recent results persisted (`gen/recent.json`).
+
+**Notes sync state**: `cache/sync/<target>/state.json` plus `journal.jsonl` (entries of a run that is going on or was cut off) –
+read both with `SyncEngine.read_state(dir)`. An empty or unreadable note file is left alone on both sides.
 
 **Notes sync** (`sync/`): typed `<sup>`/`<sub>` literals survive Notion (word joiner marker); Notion person mentions are
 resolved (`@Name`, or the lossless `[@Name](notion-user:<id>)` — treat `notion-user:` links as non-openable); case-only

@@ -325,15 +325,7 @@ static func escape_html(s: String) -> String:
 ## blocking frames. Already on a worker thread (blocking providers) or without a scene tree: runs it directly.
 ## Always call with await.
 static func off_main(fn: Callable) -> Variant:
-	var tree := Engine.get_main_loop() as SceneTree
-	if tree == null or OS.get_thread_caller_id() != OS.get_main_thread_id():
-		return fn.call()
-	var holder := {}
-	var task := WorkerThreadPool.add_task(func() -> void: holder["r"] = fn.call())
-	while not WorkerThreadPool.is_task_completed(task):
-		await tree.process_frame
-	WorkerThreadPool.wait_for_task_completion(task)
-	return holder.get("r")
+	return await Store.run_async(fn, "sync pictures")
 
 
 ## {bytes, hash, size} of a local file (call through off_main).
@@ -582,8 +574,10 @@ func prewarm() -> void:
 	var hashes: Variant = await off_main(func() -> Array:
 		var out: Array = []
 		for j: Dictionary in jobs:
-			out.append(hash_file(str(j["abs"])))
+			out.append(hash_file(str(j["abs"])) if not Store.quitting() else "")
 		return out)
+	if Store.quitting():
+		return
 	for i in jobs.size():
 		var j: Dictionary = jobs[i]
 		_hash_cache[str(j["key"])] = {"size": int(j["size"]), "mtime": int(j["mtime"]), "hash": str((hashes as Array)[i])}
@@ -663,6 +657,9 @@ func upload(pending: Array, note_id: String, title: String, note_path: String) -
 			continue                                    # sent meanwhile (same picture twice in one note)
 		if blocked(key):
 			continue                                    # a lasting problem whose cause did not change
+		if Store.quitting():
+			res["transient"] = true                     # the note is sent again in the next run
+			break
 		var rd: Dictionary = await off_main(func() -> Dictionary: return read_hashed(abs))      # read + SHA-256 off the main thread
 		var bytes: PackedByteArray = rd["bytes"]
 		var name := abs.get_file()
@@ -897,6 +894,9 @@ func to_local(theirs: String, note_id: String, title: String, note_path: String,
 		else:
 			if root.is_empty():
 				continue
+			if Store.quitting():
+				out["retry"] = true
+				continue
 			var g: Dictionary = await provider.get_attachment(rref)
 			if not g.get("ok", false):
 				if not bool(g.get("missing", false)):
@@ -1058,6 +1058,8 @@ func refresh_from_remote() -> void:
 		return
 	var listing: Dictionary = remote_files
 	for ref: String in files.keys():
+		if Store.quitting():
+			return
 		var e: Dictionary = files[ref]
 		if not listing.has(ref):
 			if _remote_lower.has(ref.to_lower()):

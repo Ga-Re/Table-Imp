@@ -198,6 +198,8 @@ static func fork(scene: Dictionary, name: String) -> Dictionary:
 	var sdir := Campaigns.scene_dir(scene)
 	var c := MapOverlay.compose(raw, sdir, mid)
 	var od := str(c.get("dir", ""))
+	if MapOverlay.unreadable(od):
+		return {}   # the fork would leave the scene's changes out and remove them
 	var ov: Dictionary = c.get("overlay", {})
 	var doc: Dictionary = c["doc"]
 	var title := name.strip_edges()
@@ -210,6 +212,7 @@ static func fork(scene: Dictionary, name: String) -> Dictionary:
 		return {}
 	var nid := str(it["id"])
 	var dst_base := Library.doc_path(nid).get_basename()
+	var ok := true
 	# the painted masks of every level → own copies next to the new document (sharing would let painting one change both)
 	for e: Dictionary in Library.map_mask_entries(doc):
 		var st: Dictionary = e["st"]
@@ -219,16 +222,20 @@ static func fork(scene: Dictionary, name: String) -> Dictionary:
 				st["file"] = ""
 			continue
 		var to := MapLevels.level_file(dst_base + "." + str(e["key"]) + ".png", str(e["level"]))
-		st["file"] = MapMaskLayer.relative_path(to) if Store.copy_file(from, to) else ""
+		ok = Store.copy_file(from, to) and ok
+		st["file"] = MapMaskLayer.relative_path(to)
 	# the initial fog of every level: the scene's own (prep fog) or the map file's
 	var fog_src := Library.doc_path(mid).get_basename() + ".fog.png"
 	if not od.is_empty() and not str(ov.get("prep_fog", "")).is_empty() and not MapLevels.level_files(od.path_join(MapOverlay.PREP_FOG)).is_empty():
 		fog_src = od.path_join(MapOverlay.PREP_FOG)
 	for f in MapLevels.level_files(fog_src):
 		var tail := f.get_file().trim_prefix(fog_src.get_file().get_basename())
-		Store.copy_file(f, dst_base + ".fog" + tail)
-	Library.save_doc(nid, doc)
+		ok = Store.copy_file(f, dst_base + ".fog" + tail) and ok
+	ok = Library.save_doc(nid, doc) and ok
 	Library.flush()
+	if not ok:
+		Library.delete_item(nid)   # incomplete: the scene keeps its map file and its changes
+		return {}
 	# the overlay belonged to the old map file: its changes are part of the new file now
 	if not od.is_empty():
 		_remove_overlay(od)
@@ -269,6 +276,8 @@ static func editor_flush(scene_id: String) -> Dictionary:
 		ed.save_now(true)
 	if bool(ed.get("_saving")):
 		return {"ed": ed, "refused": I18n.t("The scene editor is still saving this scene – try again in a moment.")}
+	if ed.dirty or ed.fog_dirty:
+		return {"ed": ed, "refused": I18n.t("The scene's changes could not be saved.")}
 	return {"ed": ed, "refused": ""}
 
 

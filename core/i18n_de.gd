@@ -49,6 +49,17 @@ const DATA := {
 	# wave 5
 	"New table": "Neue Tabelle",
 	"Damaged file kept as backup: %s": "Beschädigte Datei als Sicherung aufbewahrt: %s",
+	"%d files could not be read. Damaged files are kept as a copy.": "%d Dateien konnten nicht gelesen werden. Beschädigte Dateien bleiben als Kopie erhalten.",
+	"The file “%s” could not be read.": "Die Datei „%s“ konnte nicht gelesen werden.",
+	"%d note files could not be read. They stay as they are.": "%d Notizdateien konnten nicht gelesen werden. Sie bleiben unverändert.",
+	# failed writes
+	"Changes cannot be saved right now. Is the disk full or disconnected? They are tried again every few seconds – keep the app open until then.": "Änderungen können gerade nicht gespeichert werden. Ist die Festplatte voll oder nicht verbunden? Es wird alle paar Sekunden erneut versucht – lass die App so lange offen.",
+	"All changes are saved.": "Alle Änderungen sind gespeichert.",
+	"%d files of the previous workspace could not be saved.": "%d Dateien des vorherigen Arbeitsordners konnten nicht gespeichert werden.",
+	"“%s” was changed on disk in the meantime. Your version is kept as “%s”.": "„%s“ wurde inzwischen auf der Festplatte geändert. Deine Fassung liegt als „%s“ daneben.",
+	"The scene could not be moved.": "Die Szene konnte nicht verschoben werden.",
+	"The file or folder does not exist (any more).": "Die Datei oder der Ordner existiert nicht (mehr).",
+	"The old file is kept. “Continue without it” saves the player list again from now on.": "Die alte Datei bleibt erhalten. „Ohne Sicherung weiter“ speichert die Spielerliste ab jetzt wieder.",
 	# index guard (package 1)
 	"The player list could not be read; it is not saved until you decide.": "Die Spielerliste konnte nicht gelesen werden; sie wird nicht gespeichert, bis du entscheidest.",
 	"Restore backup": "Sicherung wiederherstellen",

@@ -276,7 +276,7 @@ func _page_target() -> void:
 	_body.add_child(box)
 	var show := UI.button(tr("Show folder in Finder"), "folder-open", func() -> void:
 		if DirAccess.dir_exists_absolute(_path):
-			OS.shell_show_in_file_manager(_path)
+			UI.reveal(_path)
 		else:
 			App.toast(tr("Folder not reachable: %s") % _path, "warning"))
 	show.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -487,7 +487,7 @@ func _page_done() -> void:
 	var sync := UI.primary(tr("Sync now"), "refresh-cw", func() -> void:
 		NotesSync.sync_now(id)
 		_close())
-	var show := UI.button(tr("Show folder in Finder"), "folder-open", func() -> void: OS.shell_show_in_file_manager(_path if DirAccess.dir_exists_absolute(_path) else _vault))
+	var show := UI.button(tr("Show folder in Finder"), "folder-open", func() -> void: UI.reveal(_path if DirAccess.dir_exists_absolute(_path) else _vault))
 	var done := UI.button(tr("Done"), "", _close, "Flat")
 	var row := UI.hbox([done, show, sync], 8)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER

@@ -131,8 +131,18 @@ function applyHello(m) {
 }
 
 // ------------------------------------------------------------------ WebSocket
+// No answer will come any more: everything that waits for one is told, so nothing stays on "Loading …".
+function dropWaiting() {
+  const media = S.mediaWait; const cmds = S.pending;
+  S.mediaWait = {}; S.pending = {};
+  for (const id in media) media[id](null);
+  let lost = false;
+  for (const id in cmds) { clearTimeout(cmds[id].timer); if (cmds[id].lost) cmds[id].lost(); else lost = true; }
+  if (lost) toast(t("Not connected."), true);
+}
 function connect() {
   clearTimeout(S.retryTimer);
+  dropWaiting();   // the old socket's onclose no longer counts once S.ws is another one
   if (S.ws) { try { S.ws.close(); } catch (e) { /* ignore */ } }
   const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
   ws.binaryType = "arraybuffer";
@@ -146,8 +156,7 @@ function connect() {
   ws.onclose = (ev) => {
     if (S.ws !== ws) return;
     S.wsOk = false;
-    for (const id in S.mediaWait) { S.mediaWait[id](null); }
-    S.mediaWait = {};
+    dropWaiting();
     if (ev.code === 4001 || ev.code === 4003) { localStorage.removeItem("dmc_token"); S.fatal = "invalid"; render(); return; }
     if (!S.everOk && !S.offline) { S.offline = true; render(); } else renderTop();
     S.retry = Math.min(S.retry + 1, 6);
@@ -183,8 +192,8 @@ function onMessage(m) {
       break;
     }
     case "ack": {
-      const cb = S.pending[m.id]; delete S.pending[m.id];
-      if (cb) cb(m);
+      const p = S.pending[m.id]; delete S.pending[m.id];
+      if (p) { clearTimeout(p.timer); p.cb(m); }
       else if (!m.ok) toast(t("That did not work.") + (m.error ? " (" + m.error + ")" : ""), true);
       break;
     }
@@ -198,10 +207,13 @@ function onMessage(m) {
   }
 }
 
-function send(cmd, args, cb) {
-  if (!S.ws || S.ws.readyState !== 1) { toast(t("Not connected."), true); return; }
+// cb(answer) runs once when the app answers. lost() is for content the page loads by itself: it runs instead of cb when no
+// answer will come (not connected, connection dropped, no answer within 10 s, e.g. a command over the rate limit) and must
+// not render – the next state message does. After the 10 s the page is drawn again here, so the content is asked for again.
+function send(cmd, args, cb, lost) {
+  if (!S.ws || S.ws.readyState !== 1) { if (lost) lost(); else toast(t("Not connected."), true); return; }
   const id = ++S.seq;
-  if (cb) S.pending[id] = cb;
+  if (cb) S.pending[id] = { cb, lost, timer: setTimeout(() => { delete S.pending[id]; if (lost) { lost(); render(); } }, 10000) };
   S.ws.send(JSON.stringify({ type: "cmd", id, cmd, args: args || {} }));
 }
 
@@ -754,7 +766,7 @@ function playerSheet(c) {
       if (SH.loading === key) SH.loading = "";
       SH.key = key; SH.data = m.ok && m.sheet ? m.sheet : null; SH.view = m.view === "full" ? "full" : "compact";
       render();
-    });
+    }, () => { if (SH.loading === key) SH.loading = ""; });
   }
   const box = h("div", { class: "sheet" }, h("div", { class: "h" }, t("Character sheet")));
   const sh = SH.data && SH.data.id === c.id ? SH.data : null;
@@ -1088,7 +1100,8 @@ function wikiPage(light) {
   if (!c || c.state !== light.state || c.rev !== light.rev) {
     if (!WK.loading || WK.loading !== id) {
       WK.loading = id;
-      send("wiki.page", { id }, (m) => { WK.loading = ""; WK.cache[id] = m.ok ? Object.assign(m.page, { state: light.state, rev: light.rev }) : { missing: true, state: light.state, rev: light.rev }; render(); });
+      send("wiki.page", { id }, (m) => { WK.loading = ""; WK.cache[id] = m.ok ? Object.assign(m.page, { state: light.state, rev: light.rev }) : { missing: true, state: light.state, rev: light.rev }; render(); },
+        () => { if (WK.loading === id) WK.loading = ""; });
     }
     if (!c) return [back, h("div", { class: "empty" }, t("Loading …"))];
   }

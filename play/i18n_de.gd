@@ -1015,6 +1015,8 @@ const DATA := {
 	"During play": "Im Spiel",
 	"Setup##display": "Einrichtung",
 	"Pause##display": "Pause",
+	"The saved game of the scene “%s” was damaged. The last good state (%s) is used. The damaged file is kept.": "Der Spielstand der Szene „%s“ war beschädigt. Der letzte gute Stand (%s) wird benutzt. Die beschädigte Datei bleibt erhalten.",
+	"The saved game of the scene “%s” was damaged and there is no earlier state. The scene starts fresh. The damaged file and the explored fog are kept in the scene's folder.": "Der Spielstand der Szene „%s“ war beschädigt und es gibt keinen früheren Stand. Die Szene beginnt neu. Die beschädigte Datei und der erkundete Nebel bleiben im Ordner der Szene erhalten.",
 	"Black (B)##display": "Schwarz (B)",
 	"Freeze (F)##display": "Einfrieren (F)",
 	"Show the players' codes": "Spieler-Codes einblenden",

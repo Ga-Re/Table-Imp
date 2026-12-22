@@ -14,6 +14,7 @@ var _pts := PackedVector2Array()
 var _cur := Vector2.ZERO
 var _invert := false
 var _state := PackedByteArray()   # PNG of the mask after the last operation (undo "before")
+var _state_level := ""            # the level _state belongs to
 var _busy := false
 var _form: EdForm
 var _warned := false
@@ -43,7 +44,12 @@ func activate() -> void:
 
 
 func _capture_state() -> void:
-	_state = await _snapshot()
+	var d := doc()
+	var lid := MapLevels.active_id(d)
+	_state_level = lid
+	var png := await _snapshot()
+	if is_same(d, doc()) and lid == MapLevels.active_id(d):
+		_state = png
 
 
 func _snapshot() -> PackedByteArray:
@@ -75,10 +81,12 @@ func _committed(action: String) -> void:
 		return
 	_busy = true
 	var before := _state
+	var d := doc()
+	var lid := MapLevels.active_id(d)
 	var after := await _snapshot()
 	_busy = false
-	if after.is_empty():
-		return
+	if after.is_empty() or not is_same(d, doc()) or lid != MapLevels.active_id(d):
+		return   # another level (or map) is shown by now: `after` is not this level's fog
 	_state = after
 	if not before.is_empty():
 		ed.hist.add_custom(action, _restore.bind(after), _restore.bind(before))
@@ -246,6 +254,9 @@ func draw(ci: MapDrawNode) -> void:
 
 
 func on_doc_changed() -> void:
+	if MapLevels.active_id(doc()) != _state_level:   # undo must never bring back another level's fog
+		_state = PackedByteArray()
+		_capture_state.call_deferred()
 	if _form != null and is_instance_valid(_form):
 		_form.refresh()
 

@@ -77,6 +77,8 @@ const TEXTURE_TOOLS := {"path": "path", "wall": "path", "pattern": "floor", "ter
 ## Tools that take a clicked library asset themselves while they are active.
 const ASSET_TOOLS := ["scatter", "trace", "terrain", "cave", "path", "floor", "roof", "building"]
 const AUTOSAVE_SEC := 2.0
+const AUTOSAVE_MAX_SEC := 25.0    # at the latest so long after the first unsaved change, between two gestures
+const AUTOSAVE_RETRY_SEC := 10.0  # after a failed save
 const DOCK_W := 360.0             # default width of the side panel (DockResizer, setting "editor_dock_w")
 const RAIL_CANVAS_MIN := 480.0    # the labelled rail folds to an icon strip when the canvas would get less
 const SEL_DRAW_MAX := 400
@@ -130,6 +132,9 @@ var _group_last: Dictionary = {}      # group id -> last used tool id
 var _opt_fold: Collapsible
 var _opt_tool := ""
 var paint_dirty := {"terrain": false, "cave": false}   # painted layers need saving
+var paint_failed := false             # the last _save_painted() could not write a mask
+var _unsaved_since := 0               # ticks (ms) of the first change after the last save (0 = none)
+var _save_error_told := false         # scene mode: the user knows that saving fails
 var _dock: Control                    # AppTabPages here; the scene editor's own right panel (SePanel)
 var _opt_box: VBoxContainer
 var _opt_title: Label
@@ -209,7 +214,7 @@ func _ready() -> void:
 	_autosave = Timer.new()
 	_autosave.one_shot = true
 	_autosave.wait_time = AUTOSAVE_SEC
-	_autosave.timeout.connect(func() -> void: save_now(true))
+	_autosave.timeout.connect(_on_autosave)
 	add_child(_autosave)
 	hist.changed.connect(_on_hist_changed)
 	hist.applied.connect(_on_hist_applied)
@@ -917,6 +922,8 @@ func open_scene(sid: String) -> bool:
 		App.toast(str(p["error"]), "warning")
 		return false
 	_finish_current()
+	if scene.active() and scene.scene_id() == sid:
+		MapTasks.join_all()   # the masks just saved are read again
 	scene.clear()
 	if _orphan_banner != null:
 		_orphan_banner.visible = false
@@ -983,6 +990,8 @@ func open_map(id: String) -> bool:
 		close_map()
 		return false
 	_finish_current()
+	if id == map_id:
+		MapTasks.join_all()   # the masks just saved are read again
 	scene.clear()   # wave 12 (overlay): the map file itself (the scene's changes were saved into the scene)
 	var d := Library.load_doc(id)
 	if d.is_empty():
@@ -1015,6 +1024,9 @@ func load_doc(d: Dictionary, id: String = "") -> void:
 	dirty = false
 	fog_dirty = false
 	paint_dirty = {"terrain": false, "cave": false}
+	_autosave.stop()
+	_unsaved_since = 0
+	_save_error_told = false
 	levels.paint_dirty_by_level = {}
 	levels.apply_view_settings()
 	var layers: Array = doc["layers"]
@@ -1122,13 +1134,40 @@ func _finish_current() -> void:
 func mark_dirty() -> void:
 	dirty = true
 	_update_save_label()
-	_autosave.start()
+	_queue_autosave()
 
 
 func mark_fog_dirty() -> void:
 	fog_dirty = true
 	_update_save_label()
-	_autosave.start()
+	_queue_autosave()
+
+
+## Autosave AUTOSAVE_SEC after the last change, but at the latest AUTOSAVE_MAX_SEC after the first unsaved one.
+func _queue_autosave() -> void:
+	var now := Time.get_ticks_msec()
+	if _unsaved_since == 0:
+		_unsaved_since = now
+	var left := AUTOSAVE_MAX_SEC - (now - _unsaved_since) / 1000.0
+	if left <= 0.0 and not _autosave.is_stopped():
+		return
+	_autosave.start(clampf(left, 0.3, AUTOSAVE_SEC))
+
+
+## Never in the middle of a drag or a brush stroke (fog and paint strokes do not open the history).
+func _on_autosave() -> void:
+	if hist.is_open() or (is_visible_in_tree() and Input.get_mouse_button_mask() != 0):
+		_autosave.start(0.3)
+		return
+	save_now(true)
+
+
+## After every save. ok = false: something is still unsaved – it is tried again (Store shows the notice).
+func _after_save(ok: bool) -> void:
+	_unsaved_since = 0
+	if not ok:
+		_autosave.start(AUTOSAVE_RETRY_SEC)
+	_update_save_label()
 
 
 ## Write the document (and the initial fog mask) into the library. quiet = no toast.
@@ -1145,7 +1184,7 @@ func save_now(quiet: bool = false) -> void:
 		_update_save_label()
 		return
 	if hist.is_open():
-		_autosave.start()      # mid-drag: try again when the gesture is finished
+		_autosave.start(AUTOSAVE_SEC)      # mid-drag: try again when the gesture is finished
 		return
 	var recreate := not Library.has_item(map_id)
 	if recreate and quiet:
@@ -1154,31 +1193,41 @@ func save_now(quiet: bool = false) -> void:
 		_update_save_label()
 		return
 	_saving = true
+	var d := doc
+	var ok := true
 	if recreate:
-		Library.create_item("map", str(doc.get("name", tr("Map"))), {"id": map_id, "doc": doc})
+		if Library.create_item("map", str(doc.get("name", tr("Map"))), {"id": map_id, "doc": doc}).is_empty():
+			_saving = false
+			App.toast(tr("The map could not be saved."), "error")
+			return
 		_orphaned = false
 		_banner.visible = false
 		_doc_file = Library.doc_path(map_id)
 		if _save_painted():
-			Library.save_doc(map_id, doc)
+			ok = Library.save_doc(map_id, doc)
 	else:
 		_save_painted()
-		Library.save_doc(map_id, doc)
+		ok = Library.save_doc(map_id, doc)
 		var item := Library.get_item(map_id)
 		if not item.is_empty() and str(item.get("name", "")) != str(doc.get("name", "")) and not str(doc.get("name", "")).is_empty():
 			item["name"] = str(doc.get("name", ""))
 			Library.save_item(item)
-	dirty = false
+	ok = ok and not paint_failed
+	dirty = not ok
 	if fog_dirty:
 		fog_dirty = false
 		var fp := EdOps.fog_path(map_id)
 		if not fp.is_empty() and not App.is_headless():
 			if view.fog.is_pending():
 				await view.fog.flushed
-			if not doc.is_empty() and EdOps.fog_path(map_id) == fp:
-				_write_fog_png()
+			if not doc.is_empty() and EdOps.fog_path(map_id) == fp and not _write_fog_png():
+				fog_dirty = true
+				ok = false
 	_saving = false
-	_update_save_label()
+	if is_same(d, doc):
+		_after_save(ok)
+	if not ok:
+		return
 	saved.emit()
 	if not quiet:
 		App.toast(tr("Map saved."), "success")
@@ -1191,30 +1240,38 @@ func _save_scene(quiet: bool) -> void:
 		_leave_gone_scene()   # overlay-fix: deleted meanwhile — never re-create its folder
 		return
 	if hist.is_open():
-		_autosave.start()      # mid-drag: try again when the gesture is finished
+		_autosave.start(AUTOSAVE_SEC)      # mid-drag: try again when the gesture is finished
 		return
 	_saving = true
 	_save_painted()
 	var sid := scene.scene_id()
 	var d := doc
 	var ok := scene.write()   # first: a switch to another document during the fog flush below cannot lose it
-	dirty = false
+	ok = ok and not paint_failed
+	dirty = not ok
 	if fog_dirty:
 		fog_dirty = false
 		if not App.is_headless():
 			if view.fog.is_pending():
 				await view.fog.flushed
 			if scene.active() and scene.scene_id() == sid and is_same(d, doc):
-				_write_fog_png()
-				ok = scene.write() and ok   # the overlay names the scene's initial fog now
+				if not _write_fog_png():
+					fog_dirty = true
+					ok = false
+				if not scene.write():   # the overlay names the scene's initial fog now
+					dirty = true
+					ok = false
 	_saving = false
-	_update_save_label()
+	if is_same(d, doc):
+		_after_save(ok)
 	if ok:
+		_save_error_told = false
 		scene_saved.emit(sid)
 		saved.emit()
 		if not quiet:
 			App.toast(tr("Saved in the scene – the map file is unchanged."), "success")
-	else:
+	elif not quiet or not _save_error_told:   # once, not with every new try
+		_save_error_told = true
 		App.toast(tr("The scene's changes could not be saved."), "error")
 
 
@@ -1279,8 +1336,10 @@ func mark_paint_dirty(key: String) -> void:
 
 
 ## Write the terrain splat / cave mask PNGs (they are not part of the JSON) and store their paths
-## in the document. Returns true if a path in the document changed or a file was written.
+## in the document. Returns true if a path in the document changed or a file was written. What could not be written stays
+## marked as unsaved (paint_failed; a save in the background reports in _on_paint_saved).
 func _save_painted(async_ok: bool = true) -> bool:
+	paint_failed = false
 	var any := levels.save_hidden_painted()   # wave 7: unsaved paint of the levels that are not shown
 	for key: String in ["terrain", "cave"]:
 		var layer: MapMaskLayer = view.terrain if key == "terrain" else view.cave
@@ -1290,13 +1349,25 @@ func _save_painted(async_ok: bool = true) -> bool:
 			continue
 		if not bool(paint_dirty[key]) and not str(st.get("file", "")).is_empty():
 			continue
-		if key == "terrain":
-			view.terrain_save(path, async_ok and not App.is_headless())
-		else:
-			view.cave_save(path, async_ok and not App.is_headless())
+		var background := async_ok and not App.is_headless()
+		var done := _on_paint_saved.bind(key, MapLevels.active_id(doc), doc)
 		paint_dirty[key] = false
+		if not (view.terrain_save(path, background, done) if key == "terrain" else view.cave_save(path, background, done)):
+			paint_dirty[key] = true
+			paint_failed = true
 		any = true
 	return any
+
+
+func _on_paint_saved(ok: bool, key: String, level_id: String, d: Dictionary) -> void:
+	if ok or not is_same(d, doc) or not MapLevels.has(doc, level_id):
+		return
+	if level_id == MapLevels.active_id(doc):
+		paint_dirty[key] = true
+	else:
+		(levels.paint_dirty_by_level.get_or_add(level_id, {"terrain": false, "cave": false}) as Dictionary)[key] = true
+	dirty = true
+	_after_save(false)
 
 
 func _update_save_label() -> void:
@@ -1406,8 +1477,10 @@ func _notification(what: int) -> void:
 
 ## Synchronous save for quitting: a running gesture is committed, painted terrain / cave masks and
 ## the initial fog are written right away (no worker, no await), then the JSON. Nothing of the last
-## seconds before quitting is lost (review finding: brush strokes within the autosave window).
+## seconds before quitting is lost (review finding: brush strokes within the autosave window). What cannot be written
+## stays marked as unsaved: a caller that changes the files afterwards checks dirty / fog_dirty again.
 func save_sync() -> void:
+	MapTasks.join_all()   # masks that are still being written: nothing reads an old file, no older image comes last
 	if is_instance_valid(view) and not doc.is_empty() and scene.active():
 		_save_scene_sync()
 		return
@@ -1424,12 +1497,10 @@ func save_sync() -> void:
 		return
 	_autosave.stop()
 	_save_painted(false)
-	if fog_dirty and not App.is_headless() and not view.fog.is_pending():
-		_write_fog_png()
-	fog_dirty = false
-	Library.save_doc(map_id, doc)
+	fog_dirty = fog_dirty and not App.is_headless() and not view.fog.is_pending() and not _write_fog_png()
+	dirty = not Library.save_doc(map_id, doc) or paint_failed
 	Library.flush()
-	dirty = false
+	_after_save(not dirty and not fog_dirty)
 
 
 ## wave 12 (overlay): save_sync of scene mode — overlay, painted masks and fog into the scene folder, no worker.
@@ -1445,29 +1516,22 @@ func _save_scene_sync() -> void:
 		return
 	_autosave.stop()
 	_save_painted(false)
-	if fog_dirty and not App.is_headless() and not view.fog.is_pending():
-		_write_fog_png()
-	fog_dirty = false
-	scene.write()
-	dirty = false
+	fog_dirty = fog_dirty and not App.is_headless() and not view.fog.is_pending() and not _write_fog_png()
+	dirty = not scene.write() or paint_failed
+	_after_save(not dirty and not fog_dirty)
 
 
-func _write_fog_png() -> void:
+## False: a file could not be written.
+func _write_fog_png() -> bool:
 	var fp := fog_file()
 	if fp.is_empty():
-		return
-	if scene.active():
-		scene.ensure_fog_copy()   # wave 12 (overlay): copy on write — the untouched levels keep the map's fog
+		return true
+	if scene.active() and not scene.ensure_fog_copy():   # wave 12 (overlay): copy on write — the untouched levels keep the map's fog
+		return false
 	# only the manually revealed part is the map's initial fog: what start tokens or
 	# test-dragged tokens explored in the editor is stripped. wave 7: one file per level.
-	levels.write_hidden_fog(fp)
-	fp = MapLevels.level_file(fp, MapLevels.active_id(doc))
-	var img := EdOps.strip_explored(view.fog.get_explored_image())
-	if img == null or img.is_empty() or EdOps.manual_fraction(img) <= 0.0:
-		if FileAccess.file_exists(fp):
-			DirAccess.remove_absolute(fp)
-	else:
-		img.save_png(fp)
+	var hidden_ok := levels.write_hidden_fog(fp)
+	return EdOps.write_start_fog(view.fog.get_explored_image(), MapLevels.level_file(fp, MapLevels.active_id(doc))) and hidden_ok
 
 
 ## The workspace folder was switched (settings): the open map belongs to the OLD workspace. Its
@@ -1482,21 +1546,23 @@ func _on_workspace_changed() -> void:
 	if hist.is_open():
 		hist.commit()
 	_autosave.stop()
+	MapTasks.join_all()
+	var ok := true
 	if scene.active():
 		# wave 12 (overlay): the scene folder belongs to the old workspace (absolute paths) — the overlay goes there
 		_save_painted(false)
-		scene.write()
+		ok = scene.write() and not paint_failed
 		scene.clear()
 	elif not _doc_file.is_empty() and DirAccess.dir_exists_absolute(_doc_file.get_base_dir()):
 		for key: String in ["terrain", "cave"]:
 			var layer: MapMaskLayer = view.terrain if key == "terrain" else view.cave
 			if bool(paint_dirty[key]) and layer.is_configured() and bool((doc.get(key, {}) as Dictionary).get("enabled", false)):
-				if key == "terrain":
-					view.terrain_save(MapLevels.level_file(_doc_file.get_basename() + ".terrain.png", MapLevels.active_id(doc)), false)
-				else:
-					view.cave_save(MapLevels.level_file(_doc_file.get_basename() + ".cave.png", MapLevels.active_id(doc)), false)
+				var file := MapLevels.level_file("%s.%s.png" % [_doc_file.get_basename(), key], MapLevels.active_id(doc))
+				ok = (view.terrain_save(file) if key == "terrain" else view.cave_save(file)) and ok
 		if dirty or bool(paint_dirty["terrain"]) or bool(paint_dirty["cave"]):
-			Store.write_json(_doc_file, doc, false)
+			ok = Store.write_json(_doc_file, doc, false) and ok
+	if not ok:
+		App.toast(tr("The map could not be saved."), "error")
 	dirty = false
 	fog_dirty = false
 	paint_dirty = {"terrain": false, "cave": false}

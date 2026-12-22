@@ -103,12 +103,10 @@ func read(remote_id: String) -> Dictionary:
 	var p := root.path_join(_resolve(remote_id))
 	if not FileAccess.file_exists(p):
 		return fail(I18n.t("File is missing: %s") % remote_id)
-	var fa := FileAccess.open(p, FileAccess.READ)
-	if fa == null:
+	var r := Store.read_text_checked(p)
+	if not r["ok"]:
 		return fail(I18n.t("File is not readable: %s") % remote_id)
-	var text := fa.get_as_text()
-	fa.close()
-	return {"ok": true, "error": "", "markdown": text, "mtime": FileAccess.get_modified_time(p)}
+	return {"ok": true, "error": "", "markdown": str(r["text"]), "mtime": FileAccess.get_modified_time(p)}
 
 
 func write(remote_id: String, path: String, markdown: String, _meta: Dictionary = {}) -> Dictionary:
@@ -382,22 +380,26 @@ static func remove_empty_tree(dir: String) -> bool:
 	return DirAccess.remove_absolute(dir) == OK
 
 
-## Write via hidden temp file + rename so other apps never see a half-written note.
+## Write via hidden temp file + rename so other apps never see a half-written note. false: the file is as it was before
+## (the disk is full, the drive or cloud folder fails …).
 static func atomic_write(path: String, text: String) -> bool:
 	Store.ensure_dir(path.get_base_dir())
 	var tmp := path.get_base_dir().path_join(".dmc-%d-%s.tmp" % [randi() % 1000000, path.get_file().md5_text().substr(0, 8)])
 	var fa := FileAccess.open(tmp, FileAccess.WRITE)
 	if fa == null:
 		return false
-	fa.store_string(text)
+	var bytes := text.to_utf8_buffer()
+	var ok := fa.store_buffer(bytes)
+	fa.flush()
+	ok = ok and fa.get_error() == OK
 	fa.close()
-	if DirAccess.rename_absolute(tmp, path) != OK:
-		if FileAccess.file_exists(path):
-			DirAccess.remove_absolute(path)
-		if DirAccess.rename_absolute(tmp, path) != OK:
-			DirAccess.remove_absolute(tmp)
-			return false
-	return true
+	if ok:
+		var back := FileAccess.open(tmp, FileAccess.READ)       # a full disk may only show here
+		ok = back != null and back.get_length() == bytes.size()
+	if not ok:
+		DirAccess.remove_absolute(tmp)
+		return false
+	return Store._replace(tmp, path)
 
 
 func _prune_empty_dirs(dir: String) -> void:

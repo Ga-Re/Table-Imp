@@ -106,7 +106,16 @@ var _save_timer: Timer
 var _fog_timer: Timer
 var _handout_timer: Timer
 var _watch_timer: Timer
+## Autosave of state.json: SAVE_DELAY s after the last change, SAVE_MAX s after the first one at the latest; after a failed
+## write SAVE_RETRY s later.
+const SAVE_DELAY := 1.5
+const SAVE_MAX := 5.0
+const SAVE_RETRY := 10.0
+## state.json.lastgood (the state to go back to when state.json is damaged) is written at most this often.
+const GOOD_EVERY_MS := 20000
 var _dirty := false
+var _dirty_since := 0        # ms ticks of the first change that is not saved yet
+var _good_ms := -GOOD_EVERY_MS   # ms ticks when state.json.lastgood was written last
 var _fog_dirty := false
 var _dirty_chars: Dictionary = {}
 var _handout: Dictionary = {}    # {handout, seconds} currently shown ({} = none)
@@ -122,6 +131,7 @@ var _map_id := ""                # map id the live map was loaded from ("" = non
 var _saved_st: Dictionary = {}   # state.json as read at the last scene load (carried over while the map is missing)
 var _map_token_ids: Dictionary = {}   # ids of tokens the library map had (merge of tokens added later in the editor)
 var _loading := false
+var _restored := false           # the last load used state.json.lastgood because state.json was damaged
 var _fog_saving := 0             # async fog saves in flight
 # playgap (wave 8): live reload of the running map when the editor saves it
 ## The play view sets this: true while a drag / stroke / measuring runs — a live reload waits until it ends.
@@ -191,7 +201,7 @@ func _ready() -> void:
 	_holder.visible = false
 	_holder.size = Vector2(1280, 720)
 	add_child(_holder)
-	_save_timer = _timer(1.5, _autosave)
+	_save_timer = _timer(SAVE_DELAY, _autosave)
 	_fog_timer = _timer(4.0, _autosave_fog)
 	_handout_timer = _timer(1.0, _on_handout_timeout)
 	_watch_timer = _timer(2.0, _watch_window)
@@ -302,6 +312,9 @@ func stop() -> void:
 		return
 	_close_scene()
 	_running = false
+	_save_timer.stop()     # a state that could not be written is kept and tried again by Store
+	_dirty = false
+	_fog_dirty = false
 	_scene = {}
 	_map = {}
 	_map_id = ""
@@ -354,8 +367,10 @@ func reset_scene() -> void:
 	_fog_dirty = false
 	flow.begin_load()   # scene editor P7: clearing the initiative below is no "combat ends" of the scene's flow
 	var dir: String = Campaigns.scene_dir(_scene)
-	if FileAccess.file_exists(dir.path_join("state.json")):
-		DirAccess.remove_absolute(dir.path_join("state.json"))
+	for f: String in ["state.json", "state.json" + Store.LAST_GOOD]:
+		Store.forget_pending(dir.path_join(f))
+		if FileAccess.file_exists(dir.path_join(f)):
+			DirAccess.remove_absolute(dir.path_join(f))
 	PlayLevels.remove_fog_files(fog_path())   # levels-fix: fog.png + the explored fog of every other level
 	initiative.clear()
 	clear_all_handouts()
@@ -542,7 +557,8 @@ func adopt_map_file(new_id: String) -> void:
 	if st is Dictionary and str((st as Dictionary).get("map_id", "")) == old:
 		(st as Dictionary)["map_id"] = new_id
 		(st as Dictionary).erase("picture_hold")
-		Store.write_json(sp, st)
+		_good_ms = -GOOD_EVERY_MS   # the last good copy follows to the new map file too
+		_write_state(st)
 	_loading = true   # our own scene save must not reload as a first start (_on_campaigns_changed)
 	_scene["map_id"] = new_id
 	Campaigns.save_scene(_scene)
@@ -656,21 +672,16 @@ func _load_scene(use_saved: bool) -> void:
 	_map_id = map_id
 	# fitlibrary-fix: a picture scene held on an older alignment (saved with this map) is wrapped with its hold
 	picture_hold = {}
-	if use_saved:
-		var raw0: Variant = Store.read_json(state_path(), {})
-		if raw0 is Dictionary and str((raw0 as Dictionary).get("map_id", "")) == map_id and (raw0 as Dictionary).get("picture_hold") is Dictionary:
-			picture_hold = ((raw0 as Dictionary)["picture_hold"] as Dictionary).duplicate(true)
+	_restored = false
+	var st: Dictionary = _read_state() if use_saved else {}
+	if str(st.get("map_id", "")) == map_id and st.get("picture_hold") is Dictionary:
+		picture_hold = (st["picture_hold"] as Dictionary).duplicate(true)
 	_map = _compose_running(map_id)   # scene (wave 12): map file + the scene's overlay (else as before)
 	var shown_it := _shown_picture_item()
 	_hold_base = LibAlignUpdate.hold_of(shown_it) if not shown_it.is_empty() else {}
 	_lib_json = map_signature(map_id, _map, overlay_dir) if not _map.is_empty() else ""   # playgap: base of a live reload
 	_lib_doc = _map.duplicate(true)
 	_loaded_ms = Time.get_ticks_msec()
-	var st: Dictionary = {}
-	if use_saved:
-		var raw: Variant = Store.read_json(state_path(), {})
-		if raw is Dictionary:
-			st = raw
 	_saved_st = st
 	var same_map := str(st.get("map_id", "")) == map_id
 	# a state without a "map" section was written while the map could not be resolved: first start
@@ -763,13 +774,60 @@ func _load_scene(use_saved: bool) -> void:
 		window.clear_dice()   # playint: a roll of the previous scene does not linger on the TV
 	_dirty = false
 	_fog_dirty = false
-	if first_start and not unresolved:
+	if first_start:
+		_good_ms = -GOOD_EVERY_MS   # an older copy belongs to another map or run: the first save replaces it
+	if (first_start and not unresolved) or _restored:
 		mark_dirty()
 	_loading = false
 	# scene editor P7: the flow's fired state (state.json "flow"); a first start fires "the scene starts"
 	var flow_st: Dictionary = st.get("flow", {}) if same_map and st.get("flow") is Dictionary else {}
 	flow.end_load(flow_st, first_start and not unresolved)
 	tokens_changed.emit()
+
+
+## The saved state of the active scene ({} = first start). A state.json that exists but cannot be read is NO first start:
+## the last good copy is used instead; without one the scene starts fresh and its explored fog is moved aside, not deleted.
+func _read_state() -> Dictionary:
+	var p := state_path()
+	var good := p + Store.LAST_GOOD
+	var raw: Variant = Store.read_json(p)
+	if raw is Dictionary:
+		# the copy at the load is older than the first save of this run: a power loss during that save cannot hit both
+		var text := Store.read_text(p)
+		if not (raw as Dictionary).is_empty() and not text.is_empty() and text != Store.read_text(good) and Store.write_text(good, text, false):
+			_good_ms = Time.get_ticks_msec()
+		return raw
+	if not FileAccess.file_exists(p):
+		return {}
+	if not Store.read_failed(p):
+		_set_aside(p)   # readable JSON that is no state (Store keeps a copy of everything it cannot read)
+	var title := str(_scene.get("title", ""))
+	var last: Variant = Store.read_json(good)
+	if last is Dictionary and str((last as Dictionary).get("map_id", "")) == _map_id and (_map_id.is_empty() or (last as Dictionary).get("map") is Dictionary):
+		_restored = true
+		var at := str((last as Dictionary).get("saved", "")).replace("T", " ")
+		_state_notice(func() -> String: return I18n.t("The saved game of the scene “%s” was damaged. The last good state (%s) is used. The damaged file is kept.") % [title, at])
+		return last
+	for f in MapLevels.level_files(fog_path()):
+		_set_aside(f)
+	_state_notice(func() -> String: return I18n.t("The saved game of the scene “%s” was damaged and there is no earlier state. The scene starts fresh. The damaged file and the explored fog are kept in the scene's folder.") % title)
+	return {}
+
+
+func _state_notice(text: Callable) -> void:
+	var id := "play:state:" + str(_scene.get("id", ""))
+	App.notice(id, text, func() -> String: return I18n.t("OK"), func() -> void: App.clear_notice(id))
+
+
+## Renames a file of the scene's folder to `<file>.corrupt-<time>`: Play does not use it any more, but it is not lost.
+static func _set_aside(path: String) -> void:
+	var stamp := Time.get_datetime_string_from_system(false, false).replace(":", "").replace("-", "").replace("T", "-")
+	var to := "%s.corrupt-%s" % [path, stamp]
+	var n := 1
+	while FileAccess.file_exists(to):
+		n += 1
+		to = "%s.corrupt-%s-%d" % [path, stamp, n]
+	DirAccess.rename_absolute(path, to)
 
 
 ## Tokens added to the library map after the scene's first start (not in the saved state and not
@@ -852,15 +910,38 @@ func export_state() -> Dictionary:
 func save_now() -> void:
 	if not _running or _scene.is_empty():
 		return
-	_save_timer.stop()
-	Store.write_json(state_path(), export_state())
-	_dirty = false
-	for id: String in _dirty_chars:
-		var ch: Dictionary = Campaigns.get_character(id)
-		if not ch.is_empty():
-			Campaigns.save_character(ch)
-	_dirty_chars.clear()
+	_save_state()
 	_save_fog(false)
+
+
+## state.json + changed character sheets. What could not be written stays dirty and is tried again (the notice comes from
+## Store, which keeps the content too).
+func _save_state() -> void:
+	_save_timer.stop()
+	var ok := _write_state(export_state())
+	if ok:
+		_dirty = false
+	for id: String in _dirty_chars.keys():
+		var ch: Dictionary = Campaigns.get_character(id)
+		if ch.is_empty() or Campaigns.save_character(ch):
+			_dirty_chars.erase(id)
+		else:
+			ok = false
+	if not ok:
+		if not _dirty:
+			_dirty = true
+			_dirty_since = Time.get_ticks_msec()
+		if _save_timer.is_inside_tree():
+			_save_timer.start(SAVE_RETRY)
+
+
+func _write_state(st: Dictionary) -> bool:
+	var text := JSON.stringify(st, "\t", false)
+	if not Store.write_text(state_path(), text):
+		return false
+	if Time.get_ticks_msec() - _good_ms >= GOOD_EVERY_MS and Store.write_text(state_path() + Store.LAST_GOOD, text, false):
+		_good_ms = Time.get_ticks_msec()
+	return true
 
 
 ## Write fog.png. Autosave encodes the PNG on a worker (review-perf P5: only the GPU readback stays
@@ -894,13 +975,16 @@ func pending_fog_saves() -> int:
 	return _fog_saving
 
 
-## Something of the runtime state changed → debounced autosave.
+## Something of the runtime state changed → debounced autosave (steady changes postpone it up to SAVE_MAX only).
 func mark_dirty() -> void:
 	if not _running:
 		return
-	_dirty = true
-	if _save_timer.is_inside_tree():
-		_save_timer.start()
+	var now := Time.get_ticks_msec()
+	if not _dirty:
+		_dirty = true
+		_dirty_since = now
+	if _save_timer.is_inside_tree() and (_save_timer.is_stopped() or now - _dirty_since < (SAVE_MAX - SAVE_DELAY) * 1000.0):
+		_save_timer.start(SAVE_DELAY)
 
 
 func mark_fog_dirty() -> void:
@@ -918,13 +1002,7 @@ func has_unsaved_changes() -> bool:
 
 func _autosave() -> void:
 	if _dirty and _running:
-		Store.write_json(state_path(), export_state())
-		_dirty = false
-		for id: String in _dirty_chars:
-			var ch: Dictionary = Campaigns.get_character(id)
-			if not ch.is_empty():
-				Campaigns.save_character(ch)
-		_dirty_chars.clear()
+		_save_state()
 
 
 func _autosave_fog() -> void:

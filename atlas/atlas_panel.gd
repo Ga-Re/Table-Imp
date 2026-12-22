@@ -30,6 +30,7 @@ var _own := false                        # this panel writes: the fields in the 
 var _put: Dictionary = {}                # {data, title}: waits for a click on the map (mode "place")
 var _arrival := ""                       # message for the end of the walk
 var _over: Control                       # the full-window view (null = in the tab)
+var _typed: Dictionary = {}              # {id, name}: the name being typed for a place, not saved yet (commit_name)
 
 
 func setup(p_cid: String) -> void:
@@ -99,7 +100,9 @@ func setup(p_cid: String) -> void:
 		if is_visible_in_tree():
 			refresh()
 		else:
+			commit_name()
 			set_big(false))
+	App.workspace_leaving.connect(commit_name)
 	_show_card(bool(App.get_setting("atlas_card", true)))
 	var first := str(App.get_setting("atlas_map_" + cid, ""))
 	if Atlas.get_map(cid, first).is_empty() and not Atlas.maps(cid).is_empty():
@@ -108,7 +111,13 @@ func setup(p_cid: String) -> void:
 	show_map(first)
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		commit_name()
+
+
 func _exit_tree() -> void:
+	commit_name()
 	if _over != null:
 		_over.queue_free()                   # the page was closed from the big view
 		_over = null
@@ -237,11 +246,13 @@ func _shape_drawn(kind: String, points: PackedVector2Array) -> void:
 
 
 func undo() -> void:
+	commit_name()
 	_arrival = ""
 	Atlas.undo(cid)
 
 
 func redo() -> void:
+	commit_name()
 	Atlas.redo(cid)
 
 # ================================================================ refresh
@@ -562,6 +573,7 @@ static func present(p_cid: String, map_id: String, section: Rect2 = Rect2()) -> 
 func _fill_side() -> void:
 	if _side == null:
 		return
+	commit_name()                            # its field goes away
 	UI.clear(_side)
 	tray.map_id = canvas.map_id
 	var p := Atlas.get_place(cid, canvas.selected)
@@ -606,14 +618,29 @@ func save_quiet(tag: String = "") -> void:
 	_own = false
 
 
+## Saves the name typed for a place. It renames its wiki page and the links to it in other pages, so it is only saved when
+## the field is left (Enter, another place, undo, closing …), never half typed.
+func commit_name() -> void:
+	if _typed.is_empty():
+		return
+	var t := _typed
+	_typed = {}
+	var p := Atlas.get_place(cid, str(t["id"]))        # by id: after undo the old dictionaries are dead
+	var name := str(t["name"]).strip_edges()
+	if p.is_empty() or name.is_empty() or name == str(p["name"]):
+		return
+	p["name"] = name
+	save_quiet()
+
+
 func _fill_place(p: Dictionary) -> void:
 	var id := str(p["id"])
 	_side.add_child(UI.hbox([UI.icon_button("chevron-left", tr("All places"), func() -> void:
 		canvas.selected = ""
 		_fill_side()), UI.label(tr("PLACE"), "Small"), UI.spacer(), UI.icon_button("trash-2", tr("Delete place …"), _delete_place.bind(id), 15)], 6))
-	var name := UI.line_edit(tr("Name"), str(p["name"]), func(t: String) -> void:
-		p["name"] = t
-		save_quiet("name"))
+	var name := UI.line_edit(tr("Name"), str(p["name"]), func(t: String) -> void: _typed = {"id": id, "name": t})
+	name.text_submitted.connect(func(_t: String) -> void: commit_name())
+	name.focus_exited.connect(commit_name)
 	_side.add_child(name)
 	var icons := UI.flow([], 2)
 	for ic: String in Atlas.ICONS:

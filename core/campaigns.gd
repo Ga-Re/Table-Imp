@@ -9,6 +9,8 @@ extends Node
 ##   people/characters/<id>.json
 ##
 ## Documents are Dictionaries created by Model.*; mutate them and call save_*().
+## save_*() return true when the file is on disk. false: it is not saved yet – Store tells the user and tries again by itself;
+## do not show a success message.
 ## Returned dictionaries are the cached instances (shared) — duplicate(true) before speculative edits.
 
 ## kind: "campaign" | "session" | "scene" | "player" | "character"; id may be "" for bulk changes.
@@ -95,11 +97,12 @@ func create_campaign(name: String, world_id: String = "") -> Dictionary:
 	return c
 
 
-func save_campaign(c: Dictionary) -> void:
+func save_campaign(c: Dictionary) -> bool:
 	c["updated"] = Store.now_iso()
 	_campaigns[c["id"]] = c
-	Store.write_json(App.ws("campaigns", c["id"], "campaign.json"), c)
+	var ok := Store.write_json(App.ws("campaigns", c["id"], "campaign.json"), c)
 	changed.emit("campaign", c["id"])
+	return ok
 
 
 func delete_campaign(id: String) -> void:
@@ -156,11 +159,12 @@ func create_session(campaign_id: String, title: String = "") -> Dictionary:
 	return s
 
 
-func save_session(s: Dictionary) -> void:
+func save_session(s: Dictionary) -> bool:
 	s["updated"] = Store.now_iso()
 	_load_sessions(s["campaign_id"])[s["id"]] = s
-	Store.write_json(session_dir(s["campaign_id"], s["id"]).path_join("session.json"), s)
+	var ok := Store.write_json(session_dir(s["campaign_id"], s["id"]).path_join("session.json"), s)
 	changed.emit("session", s["id"])
+	return ok
 
 
 func delete_session(campaign_id: String, session_id: String) -> void:
@@ -224,11 +228,12 @@ func create_scene(campaign_id: String, session_id: String, title: String = I18n.
 	return sc
 
 
-func save_scene(sc: Dictionary) -> void:
+func save_scene(sc: Dictionary) -> bool:
 	sc["updated"] = Store.now_iso()
 	_load_scenes(sc["campaign_id"], sc["session_id"])[sc["id"]] = sc
-	Store.write_json(scene_dir(sc).path_join("scene.json"), sc)
+	var ok := Store.write_json(scene_dir(sc).path_join("scene.json"), sc)
 	changed.emit("scene", sc["id"])
+	return ok
 
 
 func delete_scene(sc: Dictionary) -> void:
@@ -237,21 +242,26 @@ func delete_scene(sc: Dictionary) -> void:
 	changed.emit("scene", sc["id"])
 
 
-## Move a scene to another session (same campaign) keeping its folder contents.
-func move_scene(sc: Dictionary, new_session_id: String) -> void:
+## Move a scene to another session (same campaign) keeping its folder contents. false (with a message): the folder could not
+## be moved, the scene stays where it is.
+func move_scene(sc: Dictionary, new_session_id: String) -> bool:
 	if sc["session_id"] == new_session_id:
-		return
+		return true
 	var old_dir := scene_dir(sc)
-	_load_scenes(sc["campaign_id"], sc["session_id"]).erase(sc["id"])
-	sc["session_id"] = new_session_id
 	var order := 0
 	for other in list_scenes(sc["campaign_id"], new_session_id):
 		order = maxi(order, Store.i(other["order"]) + 1)
-	sc["order"] = order
-	var new_dir := scene_dir(sc)
+	var new_dir := session_dir(sc["campaign_id"], new_session_id).path_join("scenes").path_join(sc["id"])
 	Store.ensure_dir(new_dir.get_base_dir())
-	DirAccess.rename_absolute(old_dir, new_dir)
+	if DirAccess.rename_absolute(old_dir, new_dir) != OK:
+		App.toast(I18n.t("The scene could not be moved."), "error")
+		return false
+	Store.move_pending(old_dir, new_dir)
+	_load_scenes(sc["campaign_id"], sc["session_id"]).erase(sc["id"])
+	sc["session_id"] = new_session_id
+	sc["order"] = order
 	save_scene(sc)
+	return true
 
 # ================================================================ players
 
@@ -267,10 +277,11 @@ func get_player(id: String) -> Dictionary:
 	return _players.get(id, {})
 
 
-func save_player(p: Dictionary) -> void:
+func save_player(p: Dictionary) -> bool:
 	_players[p["id"]] = p
-	_write_players()
+	var ok := _write_players()
 	changed.emit("player", p["id"])
+	return ok
 
 
 func delete_player(id: String) -> void:
@@ -286,11 +297,11 @@ func delete_player(id: String) -> void:
 	changed.emit("player", id)
 
 
-func _write_players() -> void:
+func _write_players() -> bool:
 	if _players_broken:
 		_toast_read_only()              # the file could not be read: nothing is written until the user decides
-		return
-	Store.write_json_guarded(App.ws("people", "players.json"), _players.values())
+		return false
+	return Store.write_json_guarded(App.ws("people", "players.json"), _players.values())
 
 
 ## The player list could not be read (e.g. cut off by a cloud sync).
@@ -320,7 +331,11 @@ func _offer_restore_players() -> void:
 ## why: an English source text (translated when shown, so the notice follows the app language).
 func _offer_continue_players(why: String) -> void:
 	var kept := Store.corrupt_backup(App.ws("people", "players.json")).get_file()
-	App.notice("broken:players", func() -> String: return I18n.t(why) + " " + I18n.t("The damaged file is kept as “%s”. “Continue without it” saves the player list again from now on.") % kept, func() -> String: return I18n.t("Continue without it"), func() -> void:
+	var text := func() -> String:
+		if kept.is_empty():                 # it cannot be opened: Store moves it aside before the list is saved again
+			return I18n.t(why) + " " + I18n.t("The old file is kept. “Continue without it” saves the player list again from now on.")
+		return I18n.t(why) + " " + I18n.t("The damaged file is kept as “%s”. “Continue without it” saves the player list again from now on.") % kept
+	App.notice("broken:players", text, func() -> String: return I18n.t("Continue without it"), func() -> void:
 		_players_broken = false
 		App.clear_notice("broken:players")
 		_write_players()
@@ -357,11 +372,12 @@ func characters_of_campaign(campaign_id: String) -> Array[Dictionary]:
 	return out
 
 
-func save_character(c: Dictionary) -> void:
+func save_character(c: Dictionary) -> bool:
 	c["updated"] = Store.now_iso()
 	_characters[c["id"]] = c
-	Store.write_json(App.ws("people", "characters", c["id"] + ".json"), c)
+	var ok := Store.write_json(App.ws("people", "characters", c["id"] + ".json"), c)
 	changed.emit("character", c["id"])
+	return ok
 
 
 func delete_character(id: String) -> void:

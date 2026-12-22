@@ -318,17 +318,21 @@ func save_hidden_painted() -> bool:
 				continue
 			var img := ed.view.level_painted_image(lid, key)
 			var ok := false
-			Store.ensure_dir(path.get_base_dir())
 			if img != null:
 				var out := img.duplicate() as Image
 				if key == "cave":
 					out.convert(Image.FORMAT_L8)
-				ok = out.save_png(path) == OK
+				ok = MapTasks.save_png(out, path, true)
 				if ok:
 					ed.view.mark_level_painted_saved(lid, key)
+				else:
+					ed.paint_failed = true   # stays unsaved
 			else:
 				var src := MapMaskLayer.resolve_path(str(st.get("file", "")))
-				ok = not src.is_empty() and FileAccess.file_exists(src) and (src == path or Store.copy_file(src, path))
+				if not src.is_empty() and FileAccess.file_exists(src):
+					ok = src == path or Store.copy_file(src, path)
+					if not ok:
+						ed.paint_failed = true
 			if ok:
 				st["file"] = MapMaskLayer.relative_path(path)
 				flags[key] = false
@@ -344,19 +348,16 @@ func has_hidden_paint() -> bool:
 	return false
 
 
-## Initial fog of the levels that are not shown (only manual reveals, like the active level's).
-func write_hidden_fog(fp: String) -> void:
+## Initial fog of the levels that are not shown (only manual reveals, like the active level's). False: a file could not
+## be written.
+func write_hidden_fog(fp: String) -> bool:
 	if fp.is_empty():
-		return
+		return true
+	var all := true
 	var imgs := ed.view.level_fog_images()
 	for lid: String in imgs:
-		var path := MapLevels.level_file(fp, lid)
-		var img := EdOps.strip_explored(imgs[lid])
-		if img == null or img.is_empty() or EdOps.manual_fraction(img) <= 0.0:
-			if FileAccess.file_exists(path):
-				DirAccess.remove_absolute(path)
-		else:
-			img.save_png(path)
+		all = EdOps.write_start_fog(imgs[lid], MapLevels.level_file(fp, lid)) and all
+	return all
 
 # ================================================================ UI: level bar on the map (top right)
 

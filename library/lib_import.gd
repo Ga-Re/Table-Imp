@@ -112,6 +112,8 @@ class Ctx extends RefCounted:
 	var sync := false                  # true: collect everything, caller registers afterwards
 	var batch_items: Array = []
 	var batch_cols: Array = []
+	var _handed: Array = []            # flushed [items, cols] the library has not entered yet
+	var _lock := Mutex.new()           # guards the batch and _handed (take() runs on the main thread)
 	var item_ids: Array = []
 	var col_ids: Array = []
 	var dupe_ids: Array = []
@@ -127,23 +129,49 @@ class Ctx extends RefCounted:
 	var _last_progress := 0
 
 	func emit(item: Dictionary) -> void:
+		_lock.lock()
 		batch_items.append(item)
+		_lock.unlock()
 		item_ids.append(item["id"])
 		imported += 1
 		if not sync and (batch_items.size() >= 60 or Time.get_ticks_msec() - _last_flush > 700):
 			flush()
 
 	func add_collection(meta: Dictionary) -> void:
+		_lock.lock()
 		batch_cols.append(meta)
+		_lock.unlock()
 		col_ids.append(meta["id"])
 
 	func flush() -> void:
-		if sync or (batch_items.is_empty() and batch_cols.is_empty()):
+		if sync:
 			return
-		_last_flush = Time.get_ticks_msec()
-		lib.call_deferred("_job_batch", gen, batch_items, batch_cols)
+		_lock.lock()
+		var any := not batch_items.is_empty() or not batch_cols.is_empty()
+		if any:
+			_handed.append([batch_items, batch_cols])
+			batch_items = []
+			batch_cols = []
+		_lock.unlock()
+		if any:
+			_last_flush = Time.get_ticks_msec()
+			lib.call_deferred("_job_take", self)
+
+	## Everything copied but not entered in the library yet: [items, cols]. Each item is handed out once.
+	func take() -> Array:
+		_lock.lock()
+		var items: Array = []
+		var cols: Array = []
+		for b: Array in _handed:
+			items.append_array(b[0])
+			cols.append_array(b[1])
+		items.append_array(batch_items)
+		cols.append_array(batch_cols)
+		_handed = []
 		batch_items = []
 		batch_cols = []
+		_lock.unlock()
+		return [items, cols]
 
 	func step(label: String = "") -> void:
 		done += 1
@@ -1839,7 +1867,7 @@ static func import_uvtt(ctx: Ctx, path: String, tags: Array = [], col: String = 
 		"walls": (doc["walls"] as Array).size(), "lights": (doc["lights"] as Array).size(), "hash": file_hash,
 		"image_assets": Array(ctx.lib.call("map_background_assets", doc)),   # wave 12 (KEY library, N6)
 	}
-	if not Store.write_json(ctx.root.path_join(target).path_join("docs").path_join(str(map_item["id"]) + ".json"), doc, false):
+	if not Store.write_json(ctx.root.path_join(target).path_join("docs").path_join(str(map_item["id"]) + ".json"), doc, false, false):
 		ctx.lib.call("_release_hash", file_hash)
 		ctx.error(T("%s: the map cannot be saved") % fname)
 		ctx.step(fname)

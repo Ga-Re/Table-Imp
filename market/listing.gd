@@ -106,15 +106,9 @@ const PARSE_BG_BYTES := 64 * 1024
 static func parse_text(source: Dictionary, text: String, ctx: Dictionary) -> Dictionary:
 	if text.length() < PARSE_BG_BYTES:
 		return MarketAdapters.parse(source, text, ctx)
-	var box := {"r": {}}
 	var src := source.duplicate(true)
 	var c := ctx.duplicate(true)
-	var task := WorkerThreadPool.add_task(func() -> void: box["r"] = MarketAdapters.parse(src, text, c))
-	var tree := Engine.get_main_loop() as SceneTree
-	while not WorkerThreadPool.is_task_completed(task):
-		await tree.process_frame
-	WorkerThreadPool.wait_for_task_completion(task)
-	return box["r"]
+	return await Store.run_async(func() -> Dictionary: return MarketAdapters.parse(src, text, c), "Market catalogue")
 
 
 static func _fetch_pages(source: Dictionary, page: int, opts: Dictionary, out: Dictionary) -> Dictionary:

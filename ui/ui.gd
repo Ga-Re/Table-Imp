@@ -20,6 +20,25 @@ static func s(px: float) -> int:
 static func sv(x: float, y: float) -> Vector2:
 	return Vector2(round(x * scale), round(y * scale))
 
+## Show a file or folder in Finder / Explorer. macOS: a file is selected in its folder, a folder is opened – through the `open`
+## program, because the native call blocks the whole app while Finder does not answer. -> false (with a toast) when `path`
+## does not exist.
+static func reveal(path: String) -> bool:
+	var p := ProjectSettings.globalize_path(path) if not path.is_empty() else ""
+	if p.is_empty() or not (FileAccess.file_exists(p) or DirAccess.dir_exists_absolute(p)):
+		App.toast(I18n.t("The file or folder does not exist (any more)."), "warning")
+		return false
+	if OS.get_name() == "macOS":
+		return OS.create_process("/usr/bin/open", reveal_args(p)) > 0
+	return OS.shell_show_in_file_manager(p) == OK
+
+
+## Arguments of the `open` program (macOS). An .app folder is selected, not started.
+static func reveal_args(p: String) -> PackedStringArray:
+	if DirAccess.dir_exists_absolute(p) and p.get_extension().to_lower() != "app":
+		return PackedStringArray([p])
+	return PackedStringArray(["-R", p])
+
 # ================================================================ icons
 
 ## Lucide icon as texture (white by default; cached). size in logical px. See ui/icon_data.gd for names.

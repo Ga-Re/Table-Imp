@@ -10,6 +10,8 @@ extends RefCounted
 ##       from this map").
 ##   (b) every scene overlay (also parked ones) goes through SceneRules.filter_overlay: old scene changes of walls,
 ##       terrain, item positions … are discarded; states, the scene's own items, environment and fog stay.
+## A backup, an overlay or its write that fails stops the move of that map: overlays written so far get their old content
+## back, the map file keeps its tokens / areas (`failed` in the reports) and the next start or opening tries again.
 ## Backup: <workspace>/backups/scene-editor-<YYYYMMDD-HHMM>/ mirrors the workspace paths of every map file, overlay and
 ## scene record it changes (made only when something changes).
 ##
@@ -57,9 +59,11 @@ static func run_once() -> Dictionary:
 				run_once(), CONNECT_ONE_SHOT)
 		return {}
 	var r := run()
-	if int(r.get("unresolved", 0)) == 0:
+	if int(r.get("unresolved", 0)) + int(r.get("failed", 0)) == 0:
 		map[key] = Store.now_iso()
 		App.set_setting(SETTING, map)
+	if int(r["maps_failed"]) > 0:
+		App.toast(I18n.t("%d maps could not hand their tokens and areas to their scenes, because a file could not be read or written. The maps keep them for now.") % int(r["maps_failed"]), "error")
 	if int(r["maps"]) > 0:
 		App.toast(I18n.t("Tokens and areas of %d maps now belong to the scenes that use them (scene editor). A backup is in “%s”.") % [int(r["maps"]), str(r["backup"]).get_file()], "info")
 	elif int(r["overlays"]) > 0:
@@ -69,14 +73,16 @@ static func run_once() -> Dictionary:
 
 ## Both steps over the whole workspace now. {maps (migrated map files), scenes (overlays that got a start setup),
 ## overlays (overlays filtered), start_points (made from party markers), skipped (overlays left as they are, see
-## below), unresolved (overlays whose map sits in an unreadable library collection), backup (folder, "" = nothing
+## below), unresolved (overlays whose map sits in an unreadable library collection), maps_failed (maps left as they are,
+## see above), failed (maps_failed + overlays that could not be backed up or written), backup (folder, "" = nothing
 ## changed)}. Step (b) leaves an overlay unfiltered when its map is no library map (an unreadable collection, a deleted
 ## map) and when it belongs to a map no scene uses now (PARKED for it) that still holds tokens / free areas: its changes
 ## of those are needed when the scene goes back to that map (migrate_map composes with them and filters then).
 static func run() -> Dictionary:
-	var out := {"maps": 0, "scenes": 0, "overlays": 0, "start_points": 0, "skipped": 0, "unresolved": 0, "backup": ""}
+	var out := {"maps": 0, "scenes": 0, "overlays": 0, "start_points": 0, "skipped": 0, "unresolved": 0, "maps_failed": 0, "failed": 0, "backup": ""}
 	var bk := {"dir": ""}
 	var by_map := {}
+	var failed := {}   # map ids
 	for sc in all_scenes():
 		var mid := str(sc.get("map_id", ""))
 		if not mid.is_empty():
@@ -87,6 +93,9 @@ static func run() -> Dictionary:
 			out["maps"] = int(out["maps"]) + 1
 			out["scenes"] = int(out["scenes"]) + int(r["scenes"])
 			out["start_points"] = int(out["start_points"]) + int(r["start_points"])
+		elif r.has("failed"):
+			failed[mid] = true
+	out["maps_failed"] = failed.size()
 	var broken := not Library.broken_collections().is_empty()
 	var setup := {}   # map id -> map file still has scene content (read once)
 	for sc in all_scenes():
@@ -101,6 +110,9 @@ static func run() -> Dictionary:
 				if broken:
 					out["unresolved"] = int(out["unresolved"]) + 1
 				continue
+			if failed.has(mid):
+				out["skipped"] = int(out["skipped"]) + 1   # its token changes still belong to the map file's tokens
+				continue
 			if not by_map.has(mid):
 				if not setup.has(mid):
 					setup[mid] = map_has_setup(Library.load_doc(mid))
@@ -109,6 +121,7 @@ static func run() -> Dictionary:
 					continue
 			if filter_dir(dir, bk):
 				out["overlays"] = int(out["overlays"]) + 1
+	out["failed"] = failed.size() + int(bk.get("failed", 0))
 	out["backup"] = str(bk["dir"])
 	return out
 
@@ -145,8 +158,9 @@ static func filter_dir(dir: String, bk: Dictionary) -> bool:
 	var f := SceneRules.filter_overlay(ov)
 	if int((f["dropped"] as Dictionary)["total"]) == 0:
 		return false
-	backup_file(MapOverlay.path(dir), bk)
-	MapOverlay.save_file(dir, f["overlay"])
+	if not backup_file(MapOverlay.path(dir), bk) or not MapOverlay.save_file(dir, f["overlay"]):
+		bk["failed"] = int(bk.get("failed", 0)) + 1
+		return false
 	return true
 
 
@@ -203,7 +217,8 @@ static func _holders(doc: Dictionary) -> Array[Dictionary]:
 ## (a) for one map file: when it has tokens / regions and at least one scene uses it (the workspace's scenes plus
 ## `extra_scenes`, e.g. a scene being created), they become every such scene's start setup and leave the map file.
 ## bk = {dir} of the backup folder (made on the first copy; "" = make one). Returns {tokens, regions (moved from the map
-## file), scenes (overlays written), start_points}.
+## file), scenes (overlays written), start_points, failed (only when a file could not be read, backed up or written: the map
+## file keeps everything)}.
 static func migrate_map(map_id: String, extra_scenes: Array = [], bk: Dictionary = {}) -> Dictionary:
 	var out := {"tokens": 0, "regions": 0, "scenes": 0, "start_points": 0}
 	if map_id.is_empty() or str(Library.get_item(map_id).get("kind", "")) != "map":
@@ -225,7 +240,8 @@ static func migrate_map(map_id: String, extra_scenes: Array = [], bk: Dictionary
 	if not bk.has("dir"):
 		bk["dir"] = ""
 	var map_file := Library.doc_path(map_id)
-	backup_file(map_file, bk)
+	if not backup_file(map_file, bk):
+		return _failed(map_file)
 	# items without an id cannot be referred to by an overlay: stamp them (saved with the map file below)
 	MapOverlay.stamp_ids(raw)
 	# 1. every scene (and every overlay parked for this map) gets the composed tokens / regions as its own
@@ -236,13 +252,18 @@ static func migrate_map(map_id: String, extra_scenes: Array = [], bk: Dictionary
 			continue
 		# as the editor does: another map's overlay in the scene folder goes aside, a parked one of this map comes back
 		var bid := MapOverlay.base_of(sdir)
+		if MapOverlay.unreadable(sdir):
+			return _failed(MapOverlay.path(sdir))
 		var pd0 := MapOverlay.park_dir(sdir, map_id)
 		var parks := not bid.is_empty() and bid != map_id
 		var restores := FileAccess.file_exists(MapOverlay.path(pd0)) and (parks or not FileAccess.file_exists(MapOverlay.path(sdir)))
 		if parks or restores:
 			for f in _overlay_files(sdir) + _overlay_files(pd0):
-				backup_file(f, bk)
+				if not backup_file(f, bk):
+					return _failed(f)
 			MapOverlay.park(sdir, map_id)
+			if not MapOverlay.base_of(sdir) in ["", map_id]:
+				return _failed(MapOverlay.path(sdir))   # the other map's overlay could not be moved aside
 		dirs.append({"dir": sdir, "scene": sc})
 	for sc in all_scenes():
 		if seen.has(str(sc.get("id", ""))):
@@ -251,10 +272,13 @@ static func migrate_map(map_id: String, extra_scenes: Array = [], bk: Dictionary
 		if FileAccess.file_exists(MapOverlay.path(pd)):
 			dirs.append({"dir": pd, "scene": {}})
 	var moved := _moved_ids(raw)
+	var written: Array = []   # [folder, overlay before]
 	for e: Dictionary in dirs:
 		var dir := str(e["dir"])
 		# a folder migrated before from this map: its setup is complete in `add` — those base items are left out
 		var mark := setup_mark(MapOverlay.load_file(dir), map_id)
+		if MapOverlay.unreadable(dir):
+			return _failed(MapOverlay.path(dir), written)
 		var src := _without(raw, mark) if not mark.is_empty() else raw
 		var c := MapOverlay.compose(src, dir, "")   # the folder's own overlay (parked ones are for this map too)
 		var ov: Dictionary = (c["overlay"] as Dictionary).duplicate(true)
@@ -303,8 +327,9 @@ static func migrate_map(map_id: String, extra_scenes: Array = [], bk: Dictionary
 		ov = SceneRules.filter_overlay(ov)["overlay"]
 		ov[SETUP_KEY] = {"map": map_id,
 			"tokens": _union(mark.get("tokens", []), moved["tokens"]), "regions": _union(mark.get("regions", []), moved["regions"])}
-		backup_file(MapOverlay.path(dir), bk)
-		MapOverlay.save_file(dir, ov)
+		if not backup_file(MapOverlay.path(dir), bk) or not MapOverlay.save_file(dir, ov):
+			return _failed(MapOverlay.path(dir), written)
+		written.append([dir, c["overlay"]])
 		out["scenes"] = int(out["scenes"]) + 1
 		# ★1 at the party marker when the scene has no start point yet
 		var sc: Dictionary = e["scene"]
@@ -312,7 +337,9 @@ static func migrate_map(map_id: String, extra_scenes: Array = [], bk: Dictionary
 			var rec := Campaigns.find_scene(str(sc.get("id", "")))
 			var saved := not rec.is_empty()
 			if saved:
-				backup_file(Campaigns.scene_dir(rec).path_join("scene.json"), bk)
+				var rec_file := Campaigns.scene_dir(rec).path_join("scene.json")
+				if not backup_file(rec_file, bk):
+					return _failed(rec_file, written)
 			else:
 				rec = sc   # a scene being created (not saved yet): the caller saves it
 			if not (rec.get("start_points") is Array):
@@ -346,6 +373,14 @@ static func migrate_map(map_id: String, extra_scenes: Array = [], bk: Dictionary
 			ov2["base_sig"] = sig
 			MapOverlay.save_file(str(e["dir"]), ov2)
 	return out
+
+
+## migrate_map() stops before the map file is changed: the overlays written so far get their old content back.
+static func _failed(file: String, written: Array = []) -> Dictionary:
+	push_warning("SceneMigration: stopped, cannot read, back up or write %s" % file)
+	for w: Array in written:
+		MapOverlay.save_file(str(w[0]), w[1])
+	return {"tokens": 0, "regions": 0, "scenes": 0, "start_points": 0, "failed": true}
 
 
 ## The SETUP_KEY marker of an overlay for `map_id` ({} = none, or one of another map).
@@ -401,6 +436,8 @@ static func adopt_map_for_new_scene(scene: Dictionary) -> Dictionary:
 	var bk := {"dir": ""}
 	var r := migrate_map(str(scene.get("map_id", "")), [scene], bk)
 	r["backup"] = str(bk["dir"])
+	if r.has("failed"):
+		App.toast(I18n.t("The map “%s” could not hand its tokens and areas to its scenes, because a file could not be read or written. The map keeps them for now.") % str(Library.get_item(str(scene.get("map_id", ""))).get("name", "")), "error")
 	return r
 
 
@@ -443,6 +480,8 @@ static func ensure_scene(scene: Dictionary, quiet: bool = false) -> Dictionary:
 	var ed := EdScenes.map_editor_for(mid)
 	if ed != null and (ed.dirty or ed.fog_dirty):
 		ed.save_sync()
+		if ed.dirty or ed.fog_dirty:
+			return {}   # not saved: its next save would bring the tokens back into the map file
 		if not scene_needs_migration(scene):
 			return {}
 	var r := adopt_map_for_new_scene(scene)
@@ -473,19 +512,21 @@ static func backup_dir(bk: Dictionary) -> String:
 
 
 ## Copy `file` into the backup once (the path below the workspace is kept; other paths go to "other/"). No-op for a
-## missing file or one already copied in this run.
-static func backup_file(file: String, bk: Dictionary) -> void:
+## missing file or one already copied in this run. False: there is no complete copy – the file must not be changed.
+static func backup_file(file: String, bk: Dictionary) -> bool:
 	if file.is_empty() or not FileAccess.file_exists(file):
-		return
+		return true
 	var done: Dictionary = bk.get_or_add("files", {})
 	if done.has(file):
-		return
+		return true
 	var root := App.ws().trim_suffix("/") + "/"
 	var rel := file.trim_prefix(root) if file.begins_with(root) else "other".path_join(file.get_file())
 	var dest := backup_dir(bk).path_join(rel)
 	Store.ensure_dir(dest.get_base_dir())
-	Store.copy_file(file, dest)
+	if not Store.copy_file(file, dest) or FileAccess.get_md5(file) != FileAccess.get_md5(dest):
+		return false
 	done[file] = true
+	return true
 
 
 static func _overlay_files(dir: String) -> Array[String]:

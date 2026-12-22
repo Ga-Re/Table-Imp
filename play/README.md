@@ -22,6 +22,9 @@ items are wrapped into a map on the fly; no map = "Theater of the Mind"), restor
 `Campaigns.scene_dir(scene)/state.json` + `fog.png`, auto-places PC tokens on first start, marks scene
 `active` / session `running`, navigates to `play`. Changes call `Play.mark_dirty()` /
 `Play.mark_fog_dirty()` (debounced autosave); `stop()`, scene switches and app quit save immediately.
+Steady changes postpone the autosave by 5 s at most; a failed write stays dirty and is tried again. `state.json.lastgood` is a
+copy of the state (at the load, then every 20 s at most): an existing `state.json` that cannot be read is no first start — the
+copy is used, or without one the scene starts fresh and the fog files are renamed to `….corrupt-<time>`, not deleted.
 
 The player window is never opened automatically and never in headless mode
 (`open_player_window()` / `open_player_preview(size)` return early under `App.is_headless()`).

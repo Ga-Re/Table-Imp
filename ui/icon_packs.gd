@@ -165,7 +165,7 @@ static func install_data(data: Dictionary, origin: String = "file") -> Dictionar
 		return {"ok": false, "id": "", "name": "", "error": "The icon package holds no usable icons."}
 	var out := {"id": id, "name": data.get("name", id), "author": str(data.get("author", "")), "license": str(data.get("license", "")),
 		"source": str(data.get("source", "")), "origin": "official" if origin == "official" else "file", "license_text": str(data.get("license_text", "")).left(20000), "version": str(data.get("version", "")), "style": data.get("style", {}) if data.get("style") is Dictionary else {}, "icons": icons}
-	if not Store.write_json(path_of(id), out):
+	if not Store.write_json(path_of(id), out, true, false):
 		return {"ok": false, "id": "", "name": "", "error": "The file could not be written."}
 	if _data_id == id:
 		_data_id = "-"                     # read again

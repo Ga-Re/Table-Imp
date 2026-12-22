@@ -19,6 +19,10 @@ extends RefCounted
 ## its directory is moved into the matching local folder. When both sides moved, local wins.
 ## Empty folders are mirrored for providers that implement list_dirs/make_dir/remove_dir.
 ##   base/<id>.md       last synced text (remote form) for diff3
+##   journal.jsonl      the entries that changed since state.json was written, one line each: {id, e: entry or null}.
+##                      state.json itself is only written at the start and the end of a run, so without the journal a run
+##                      that is cut off (quit, crash) forgets which remote notes it made and the next one doubles them
+##                      (Notion, Joplin). read_state() puts both together; not used by batched providers.
 ##
 ## FORM VERSION: a provider may implement form_version() / repair_form(form) / repair_note(title, body)
 ## (Notion). When the version stored in state.json differs, the tracked notes are repaired ONCE before the
@@ -48,6 +52,7 @@ extends RefCounted
 const KNOWN_KEYS := ["dmc_id", "dmc_type", "dmc_campaign", "dmc_session", "dmc_scene", "title", "tags", "dmc_player_visible"]
 const TRASH_DAYS := 30
 const LOCAL_TRASH := ".trash"
+const JOURNAL := "journal.jsonl"
 
 ## SyncProvider (untyped on purpose: its methods may or may not be coroutines)
 var provider
@@ -62,6 +67,10 @@ var force := false
 var default_campaign := ""
 ## Notes roots ("" = global notes, campaign ids) whose EMPTY folders are mirrored too.
 var folder_scopes: Array = []
+## Some local note files could not be read and are missing in `locals`: a note that is not there is not taken for deleted.
+var locals_incomplete := false
+## Stop after the current note (set by NotesSync; quitting the app does the same). The state is saved.
+var cancelled := false
 
 ## Wiki merge (plan §6.1): a thread-safe snapshot of the wiki entries for the link conversion, from wiki_links_snapshot():
 ## {pages: {id: {title, kind, world, campaign}}}. Typed links [Name](dmc:<type>/<id>) go out as [[Title|Name]] and come
@@ -77,6 +86,7 @@ var _now := 0
 var _form := 0
 var _batched := false
 var _pre: Dictionary = {}                # id -> state entry before its first staged remote change (null = none)
+var _remote_unread := false              # an unknown remote note could not be read: it may be a tracked one that was renamed
 var _undo_files: Dictionary = {}         # state file path -> text before the first staged change (null = missing)
 var _att: SyncAttach = null              # pictures (null: the provider syncs text only)
 
@@ -139,13 +149,9 @@ static func compose_note(n: Dictionary) -> String:
 	return Frontmatter.compose(meta, str(n.get("body", "")))
 
 
+## "" also when the file cannot be read: use Store.read_text_checked() where the text is sent or written back.
 static func read_file(path: String) -> String:
-	var fa := FileAccess.open(path, FileAccess.READ)
-	if fa == null:
-		return ""
-	var t := fa.get_as_text()
-	fa.close()
-	return t
+	return str(Store.read_text_checked(path)["text"])
 
 
 ## Mass-delete guard: more than 20 % of the tracked notes missing on one side (or that side empty).
@@ -311,7 +317,8 @@ func run() -> Dictionary:
 	_res = new_result()
 	_now = int(Time.get_unix_time_from_system())
 	_caps = provider.capabilities()
-	_load_state()
+	if not _load_state():
+		return _abort(I18n.t("The sync state of this target cannot be read. Nothing was synced."), false)
 	if provider.has_method("set_state_dir"):
 		provider.set_state_dir(state_dir)          # e.g. Notion caches person names per target there
 	_purge_local_trash()
@@ -359,11 +366,14 @@ func run() -> Dictionary:
 		for e: Dictionary in unknown:
 			if e.get("placeholder", false):
 				continue
+			if _stopping():
+				break
 			var nid := ""
 			if _caps.get("frontmatter", false):
 				var r: Dictionary = await provider.read(str(e["remote_id"]))
 				if not r.get("ok", false):
 					_problem(r, str(e.get("path", "")))
+					_remote_unread = true
 					continue
 				e["_text"] = str(r.get("markdown", ""))
 				if int(r.get("mtime", 0)) > 0:
@@ -399,6 +409,9 @@ func run() -> Dictionary:
 					e["_fresh"] = true          # duplicated file: same dmc_id twice -> gets its own id
 				r_of[Store.new_id()] = e
 
+	if _stopping():
+		return _stopped()          # the picture of both sides may be incomplete: nothing is decided on it
+
 	# ---- mass-delete guard
 	var tracked := _notes.size()
 	var miss_r := 0
@@ -415,6 +428,11 @@ func run() -> Dictionary:
 			return _abort(I18n.t("Safety stop: %d of %d synced notes are missing locally. Nothing was deleted in the target.") % [miss_l, tracked], true)
 
 	# ---- per note
+	if _att != null and _att.first_run:
+		for id in _notes:
+			_notes[id]["att_migrate"] = true       # the index is written before the last note was looked at
+	if not _batched:
+		_save_state()              # the journal starts empty and builds on a complete state.json
 	var ids := {}
 	for id in locals:
 		ids[id] = true
@@ -426,11 +444,17 @@ func run() -> Dictionary:
 		var re: Variant = r_of.get(id)
 		if re is Dictionary and (re as Dictionary).get("placeholder", false):
 			continue
+		if _stopping():
+			break
+		var before := (_notes.get(id, {}) as Dictionary).hash()
 		await _sync_one(id, locals.get(id), re)
+		if not _batched and (_notes.get(id, {}) as Dictionary).hash() != before:
+			_journal(id)
 	var folders_before: Dictionary = _folders.duplicate(true)
-	await _mirror_folders()
-	if _att != null:
-		await _att.refresh_from_remote()
+	if not _stopping():
+		await _mirror_folders()
+		if _att != null:
+			await _att.refresh_from_remote()
 	if _batched:
 		var c: Dictionary = await provider.commit_changes()
 		if not c.get("ok", false):
@@ -440,7 +464,23 @@ func run() -> Dictionary:
 	_finish_att()
 	_finish_provider()
 	_save_state()
+	if provider.has_method("keep_decor"):
+		provider.keep_decor()
+	_res["stopped"] = _stopping()
 	_res["ok"] = (_res["errors"] as Array).is_empty()
+	return _res
+
+
+## The app quits or the workspace changes: finish the current note only.
+func _stopping() -> bool:
+	return cancelled or Store.quitting()
+
+
+## Stopped before the first note was handled.
+func _stopped() -> Dictionary:
+	_save_state()
+	_finish_provider()
+	_res["stopped"] = true
 	return _res
 
 
@@ -539,10 +579,20 @@ func _sync_one(id: String, loc_v: Variant, re_v: Variant) -> void:
 		if has_s:
 			_forget(id)
 		return
+	if has_l and not _readable(loc_v, has_s):
+		return
+	if not has_l and locals_incomplete and (has_s or str((re_v as Dictionary).get("_nid", "")) == id):
+		var note := I18n.t("Some note files cannot be read. Notes that are missing here were therefore not deleted in the target.")
+		if not (_res["warnings"] as Array).has(note):
+			_res["warnings"].append(note)
+			_log("! " + note)
+		return
 	if has_l and not has_r:
 		var loc: Dictionary = loc_v
 		if not has_s:
 			await _push(id, loc)
+			return
+		if two_way and _remote_unread:
 			return
 		var st: Dictionary = _notes[id]
 		if not two_way or _local_hash(loc, st) != str(st.get("base_hash", "")) or st.has("conflict"):
@@ -638,7 +688,9 @@ func _sync_one(id: String, loc_v: Variant, re_v: Variant) -> void:
 			_clear_conflict(id, s)
 	elif rc and not lc:
 		var rt4 := await _remote_text(re)
-		if rt4["ok"] and await _pull(id, loc2, s, re, rt4["text"]):
+		if rt4["ok"] and _emptied(rt4["text"]):
+			_conflict(id, s, loc2, rt4["text"])
+		elif rt4["ok"] and await _pull(id, loc2, s, re, rt4["text"]):
 			_clear_conflict(id, s)
 	else:
 		var rt5 := await _remote_text(re)
@@ -652,15 +704,18 @@ func _sync_one(id: String, loc_v: Variant, re_v: Variant) -> void:
 			_clear_conflict(id, s)
 			_log(I18n.t("= changed identically on both sides: %s") % loc2["title"])
 			return
-		var base_path := state_dir.path_join("base").path_join(id + ".md")
-		if re.get("_rr_same", false) and FileAccess.file_exists(base_path):
+		if _emptied(theirs):
+			_conflict(id, s, loc2, theirs)
+			return
+		var base := Store.read_text_checked(state_dir.path_join("base").path_join(id + ".md"))
+		if re.get("_rr_same", false) and base["ok"]:
 			# only the rendering of the unchanged remote changed (provider re-read, e.g. person names now known)
-			var mw := SyncDiff3.merge_words(read_file(base_path), mine, norm(theirs))
+			var mw := SyncDiff3.merge_words(str(base["text"]), mine, norm(theirs))
 			if mw["clean"] and await _rebase_push(id, loc2, s, re, theirs, mw["text"]):
 				_clear_conflict(id, s)
 				return
-		if not lossy and not str(s.get("base_hash", "")).is_empty() and FileAccess.file_exists(base_path):
-			var m := SyncDiff3.merge(read_file(base_path), mine, norm(theirs))
+		if not lossy and not str(s.get("base_hash", "")).is_empty() and base["ok"]:
+			var m := SyncDiff3.merge(str(base["text"]), mine, norm(theirs))
 			if m["clean"] and await _apply_merge(id, loc2, s, m["text"]):
 				_clear_conflict(id, s)
 				_res["merged"] += 1
@@ -669,6 +724,26 @@ func _sync_one(id: String, loc_v: Variant, re_v: Variant) -> void:
 			if m["clean"]:
 				return
 		_conflict(id, s, loc2, theirs)
+
+## False (with a problem line) when the local note cannot be read or its file is empty: a note of ours always has its
+## frontmatter, so an empty file was cut off. Such a text is never sent, merged or taken as the base.
+func _readable(loc: Dictionary, tracked: bool) -> bool:
+	var r := Store.read_text_checked(str(loc["path"]))
+	if not r["ok"]:
+		_problem({"error": I18n.t("The note file cannot be read. It is left alone on both sides.")}, str(loc["title"]))
+		return false
+	if str(r["text"]).strip_edges().is_empty():
+		if tracked:
+			_problem({"error": I18n.t("The note file is empty. It is left alone on both sides.")}, str(loc["title"]))
+		return false
+	loc["_raw"] = str(r["text"])
+	return true
+
+
+## A synced file that is suddenly empty in the target (it lost its frontmatter too) is no edit to take over silently: it
+## becomes a conflict.
+func _emptied(theirs: String) -> bool:
+	return bool(_caps.get("frontmatter", false)) and theirs.strip_edges().is_empty()
 
 # ================================================================ operations
 
@@ -699,6 +774,9 @@ func _push(id: String, loc: Dictionary, quiet: bool = false) -> bool:
 			if mv.get("stop", false):
 				return false                       # notesgap-fix: the note is not at its path now (the next run restores it)
 	var meta := {"id": id, "title": loc["title"]}
+	if rid.is_empty() and not _batched:
+		# a provider that needs further requests after creating the page tells its id at once
+		meta["on_id"] = func(new_id: String) -> void: _created(id, st, new_id, path, canon, str(loc["title"]))
 	if _att != null:
 		meta["att"] = loc.get("_att_map", {})
 	var w: Dictionary = await provider.write(rid, path, form, meta)
@@ -734,6 +812,8 @@ func _push(id: String, loc: Dictionary, quiet: bool = false) -> bool:
 	var rmtime := int(w.get("mtime", 0))
 	var rev := str(w.get("rev", ""))
 	if _caps.get("lossy", false):
+		if rid.is_empty() and not _batched:
+			_created(id, st, str(st["remote_id"]), str(st["remote_path"]), canon, str(loc["title"]))
 		var rb: Dictionary = await provider.read(str(st["remote_id"]))
 		if rb.get("ok", false):
 			rhash = hash_text(str(rb.get("markdown", "")))
@@ -744,6 +824,19 @@ func _push(id: String, loc: Dictionary, quiet: bool = false) -> bool:
 		_res["pushed"] += 1
 		_log("↑ %s" % loc["title"])
 	return true
+
+
+## A new remote note exists but is not finished yet (its fields, pictures, the reading back follow). When the run is cut off
+## here, the next one finds the note by its id; without a base, differing texts become a conflict instead of a second note.
+func _created(id: String, st: Dictionary, rid: String, path: String, canon: String, title: String) -> void:
+	st["remote_id"] = rid
+	st["remote_path"] = path
+	st["canon"] = canon
+	st["title"] = title
+	st["base_hash"] = ""
+	st["rbase_hash"] = ""
+	_notes[id] = st
+	_journal(id)
 
 
 func _pull(id: String, loc: Dictionary, st: Dictionary, re: Dictionary, theirs: String) -> bool:
@@ -805,6 +898,7 @@ func _adopt(id: String, re: Dictionary) -> bool:
 		_res["errors"].append(I18n.t("%s: local file is not writable.") % n["title"])
 		return false
 	var loc := {"id": id, "path": path, "title": n["title"], "type": n["type"], "campaign": n["campaign"], "session": n["session"], "scene": n["scene"], "folder": folder}
+	loc["_raw"] = new_text
 	locals[id] = loc
 	st["canon"] = _canon(loc)
 	_notes[id] = st
@@ -927,7 +1021,14 @@ func _set_base(id: String, st: Dictionary, loc: Dictionary, form: String, rhash:
 		st["imgs"] = true
 	else:
 		st.erase("imgs")
-	FolderProvider.atomic_write(state_dir.path_join("base").path_join(id + ".md"), form)
+	_write_base(id, form)
+
+
+## A base that does not fit the state would merge wrongly: without one, both changed sides become a conflict.
+func _write_base(id: String, form: String) -> void:
+	var p := state_dir.path_join("base").path_join(id + ".md")
+	if not FolderProvider.atomic_write(p, form):
+		DirAccess.remove_absolute(p)
 
 # ================================================================ note folders
 
@@ -996,7 +1097,7 @@ func _move_local(loc: Dictionary, folder: String) -> bool:
 		var fixed := SyncAttach.NotesScript.rewrite_links(text, cur_dir, dir)
 		if fixed != text and FolderProvider.atomic_write(target, fixed):
 			loc.erase("_form")
-			loc.erase("_raw")
+			loc["_raw"] = fixed
 	loc["path"] = target
 	loc["folder"] = folder
 	return true
@@ -1134,7 +1235,8 @@ func _mirror_folders() -> void:
 func _local_form(loc: Dictionary) -> String:
 	if loc.has("_form"):
 		return loc["_form"]
-	var raw := read_file(str(loc["path"]))
+	var r := Store.read_text_checked(str(loc["path"]))
+	var raw := str(r["text"]) if r["ok"] else str(loc.get("_raw", ""))       # _readable() has read it before
 	loc["_raw"] = raw
 	var form := remote_form(links_out(raw, wiki_links), _caps.get("frontmatter", false), str(loc.get("title", "")))
 	if _att != null and SyncAttach.has_pictures(form):
@@ -1202,7 +1304,7 @@ func _migrate_pictures(id: String, loc: Dictionary, st: Dictionary, re: Dictiona
 			st["l_mtime"] = FileAccess.get_modified_time(path)
 			st["l_checked"] = _now
 			st["imgs"] = true
-			FolderProvider.atomic_write(state_dir.path_join("base").path_join(id + ".md"), form)
+			_write_base(id, form)
 	_log(I18n.t("✓ picture links repaired: %s") % loc["title"])
 
 
@@ -1262,7 +1364,8 @@ func _remote_hash(re: Dictionary, st: Dictionary, id: String = "") -> Dictionary
 		var tok := str(provider.reread_token())
 		if str(st.get("rr", "")) != tok:
 			var bp := state_dir.path_join("base").path_join(id + ".md")
-			if FileAccess.file_exists(bp) and bool(provider.reread_base(read_file(bp), str(st.get("rr", "")))):
+			var base := Store.read_text_checked(bp)
+			if base["ok"] and bool(provider.reread_base(str(base["text"]), str(st.get("rr", "")))):
 				# remote not edited since its last read (its edit time is older than that read): the fresh text can
 				# only differ by its rendering, so a local edit is merged word by word instead of a conflict (_sync_one)
 				var mt := int(re.get("mtime", 0))
@@ -1354,19 +1457,21 @@ func _migrate_forms() -> void:
 	var stamp := Time.get_date_string_from_system()
 	for id: String in _notes.keys():
 		var st: Dictionary = _notes[id]
-		var base_path := state_dir.path_join("base").path_join(id + ".md")
-		if FileAccess.file_exists(base_path) and not str(st.get("base_hash", "")).is_empty():
-			var nb: String = provider.repair_form(read_file(base_path))
-			FolderProvider.atomic_write(base_path, nb)
+		var base := Store.read_text_checked(state_dir.path_join("base").path_join(id + ".md"))
+		if base["ok"] and not str(st.get("base_hash", "")).is_empty():
+			var nb: String = provider.repair_form(str(base["text"]))
+			_write_base(id, nb)
 			st["base_hash"] = hash_text(nb)
 			st["rbase_hash"] = hash_text(nb)          # the remote, read with the new converter
 			st["r_hash"] = ""
 			st["r_mtime"] = -1
 			st["l_hash"] = ""
 		var loc: Variant = locals.get(id)
-		if not (loc is Dictionary) or not FileAccess.file_exists(str(loc["path"])):
+		if not (loc is Dictionary):
 			continue
 		var raw := read_file(str(loc["path"]))
+		if raw.strip_edges().is_empty():
+			continue                                  # gone, not readable or cut off: never written back
 		var n := parse_note(raw, str(loc.get("title", "")))
 		var r: Dictionary = provider.repair_note(str(n["title"]), str(n["body"]))
 		if not r.get("changed", false):
@@ -1445,20 +1550,67 @@ func _purge_local_trash() -> void:
 			DirAccess.remove_absolute(dir.path_join(fn))
 
 
-func _load_state() -> void:
-	_notes = {}
-	_folders = {}
-	var data: Variant = Store.read_json(state_dir.path_join("state.json"), {})
-	_form = 0
-	if data is Dictionary and (data as Dictionary).get("notes") is Dictionary:
-		_notes = data["notes"]
-		if (data as Dictionary).get("folders") is Dictionary:
-			_folders = data["folders"]
-		_form = int((data as Dictionary).get("form", 0))
-	for id in _notes.keys():
-		if not (_notes[id] is Dictionary):
-			_notes.erase(id)
+## The stored state of a target: state.json with the journal of a run that was cut off put on top of it.
+## -> {version, notes, folders, form} (notes / folders always dictionaries)
+static func read_state(dir: String) -> Dictionary:
+	var data: Variant = Store.read_json(dir.path_join("state.json"), {})
+	var out: Dictionary = data if data is Dictionary else {}
+	for k: String in ["notes", "folders"]:
+		if not (out.get(k) is Dictionary):
+			out[k] = {}
+	var notes: Dictionary = out["notes"]
+	for line in read_file(dir.path_join(JOURNAL)).split("\n", false):
+		var j := JSON.new()
+		if j.parse(line) != OK or not (j.data is Dictionary):
+			continue                             # the last line of a crash
+		var id := str(j.data.get("id", ""))
+		if j.data.get("e") is Dictionary:
+			notes[id] = j.data["e"]
+		else:
+			notes.erase(id)
+	for id: String in notes.keys():
+		if not (notes[id] is Dictionary):
+			notes.erase(id)
+	return out
+
+
+## Writes state.json; the journal is part of it then.
+static func write_state(dir: String, data: Dictionary) -> bool:
+	if not Store.write_json(dir.path_join("state.json"), data):
+		return false
+	var p := dir.path_join(JOURNAL)
+	if FileAccess.file_exists(p):
+		DirAccess.remove_absolute(p)
+	return true
+
+
+## False when the state exists but cannot be opened: without it every note would count as new.
+func _load_state() -> bool:
+	for f: String in ["state.json", JOURNAL]:
+		var r := Store.read_text_checked(state_dir.path_join(f))
+		if not r["ok"] and int(r["error"]) != ERR_FILE_NOT_FOUND:
+			return false
+	var data := read_state(state_dir)
+	_notes = data["notes"]
+	_folders = data["folders"]
+	_form = int(data.get("form", 0))
+	return true
 
 
 func _save_state() -> void:
-	Store.write_json(state_dir.path_join("state.json"), {"version": 2, "notes": _notes, "folders": _folders, "form": _form})
+	write_state(state_dir, {"version": 2, "notes": _notes, "folders": _folders, "form": _form})
+
+
+## Remember the entry of one note right away (its base file is written before).
+func _journal(id: String) -> void:
+	var e: Variant = _notes.get(id)
+	if _att != null and e is Dictionary and bool((e as Dictionary).get("imgs", false)):
+		_att.save_index()                        # the picture references in the note's base come from it
+	var p := state_dir.path_join(JOURNAL)
+	var fa := FileAccess.open(p, FileAccess.READ_WRITE if FileAccess.file_exists(p) else FileAccess.WRITE)
+	if fa == null:
+		push_warning("SyncEngine: cannot write %s (%s)" % [p, error_string(FileAccess.get_open_error())])
+		return
+	fa.seek_end()
+	fa.store_line(JSON.stringify({"id": id, "e": e}))
+	fa.close()

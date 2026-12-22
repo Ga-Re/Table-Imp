@@ -75,7 +75,7 @@ func get_image(asset_id: String, max_px: int, cb: Callable) -> void:
 	if _hit(key, cb):
 		return
 	var gen := _gen
-	WorkerThreadPool.add_task(_image_task.bind(key, path, max_px, gen, blend), false, "Remote image")
+	Store.spawn(_image_task.bind(key, path, max_px, gen, blend), "Remote image")
 
 
 func _image_task(key: String, path: String, max_px: int, gen: int, blend: Dictionary = {}) -> void:
@@ -101,7 +101,7 @@ func get_file_image(path: String, max_px: int, cb: Callable) -> void:
 	if _hit(key, cb):
 		return
 	var gen := _gen
-	WorkerThreadPool.add_task(_file_task.bind(key, path, max_px, gen), false, "Remote note picture")
+	Store.spawn(_file_task.bind(key, path, max_px, gen), "Remote note picture")
 
 
 func _file_task(key: String, path: String, max_px: int, gen: int) -> void:

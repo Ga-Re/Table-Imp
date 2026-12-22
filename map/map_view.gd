@@ -1679,22 +1679,23 @@ func update_cave() -> void:
 
 ## Write the terrain splat as PNG and remember it in doc.terrain.file (workspace-relative).
 ## Call when saving the map; `path` e.g. "<map doc basename>.terrain.png". Returns false if there
-## is nothing to save (terrain disabled). async_save = true encodes on a worker thread.
-func terrain_save(path: String, async_save: bool = false) -> bool:
-	return _save_layer(terrain, _doc.get("terrain", {}), path, async_save)
+## is nothing to save (terrain disabled) or it could not be written. async_save = true encodes on a worker thread;
+## `done(ok)` then tells the result on the main thread.
+func terrain_save(path: String, async_save: bool = false, done: Callable = Callable()) -> bool:
+	return _save_layer(terrain, _doc.get("terrain", {}), path, async_save, done)
 
 
 ## Same for the cave mask ("<map doc basename>.cave.png").
-func cave_save(path: String, async_save: bool = false) -> bool:
-	return _save_layer(cave, _doc.get("cave", {}), path, async_save)
+func cave_save(path: String, async_save: bool = false, done: Callable = Callable()) -> bool:
+	return _save_layer(cave, _doc.get("cave", {}), path, async_save, done)
 
 
-func _save_layer(layer: MapMaskLayer, settings: Dictionary, path: String, async_save: bool) -> bool:
+func _save_layer(layer: MapMaskLayer, settings: Dictionary, path: String, async_save: bool, done: Callable) -> bool:
 	if not layer.is_configured() or path.is_empty():
 		return false
 	settings["file"] = MapMaskLayer.relative_path(path)
 	if async_save:
-		layer.save_png_async(path)
+		layer.save_png_async(path, done)
 		return true
 	return layer.save_png(path)
 
@@ -2559,7 +2560,8 @@ func fog_save(path: String, async_save: bool = false, done: Callable = Callable(
 			jobs.append([(snap["img"] as Image).duplicate(), MapLevels.level_file(path, lid)])
 	if jobs.is_empty():
 		return false
-	Store.ensure_dir(path.get_base_dir())
+	for j: Array in jobs:
+		j.append(MapTasks.png_ticket(str(j[1])))
 	if async_save:
 		MapTasks.spawn(_save_fog_jobs.bind(jobs, done), "MapView level fog save")
 		return true
@@ -2571,7 +2573,7 @@ static func _save_fog_jobs(jobs: Array, done: Callable) -> bool:
 	for j: Array in jobs:
 		var im: Image = j[0]
 		im.convert(Image.FORMAT_RGB8)
-		ok = im.save_png(str(j[1])) == OK and ok
+		ok = MapTasks.write_png(im, str(j[1]), int(j[2])) and ok
 	if done.is_valid():
 		done.call_deferred(ok)
 	return ok

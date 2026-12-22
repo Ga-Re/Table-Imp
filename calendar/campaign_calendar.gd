@@ -148,7 +148,7 @@ static func _mark_broken(cid: String, mtime: int) -> void:
 			safe = true
 		else:
 			backup = "%s.corrupt-%s" % [p, Time.get_datetime_string_from_system(false, false).replace(":", "").replace("-", "").replace("T", "-")]
-			safe = Store.write_text(backup, txt)
+			safe = Store.write_text(backup, txt, false)
 			if not safe:
 				backup = ""
 	bus().broken[cid] = {"backup": backup, "safe": safe, "mtime": mtime}
@@ -265,23 +265,26 @@ static func has_calendar(cid: String) -> bool:
 	return not cid.is_empty() and (bus().cache.has(cid) or FileAccess.file_exists(path(cid)))
 
 
-static func save(cid: String, notify: bool = true) -> void:
+## -> false when the file could not be written (Store tells the GM and tries again; the change stays in memory).
+static func save(cid: String, notify: bool = true) -> bool:
 	if cid.is_empty():
-		return
+		return false
 	if not bus().cache.has(cid):
 		if notify and bus().virtual.has(cid) and bus().broken.has(cid):
 			# damaged file that cannot be replaced safely: the change lives in memory only (the page says so)
 			bus().bump(cid)
 			bus().changed.emit(cid)
 			_emit_live_changes(cid)
-		return
+		return false
+	var ok := false
 	if DirAccess.dir_exists_absolute(App.ws("campaigns", cid)):
-		Store.write_json(path(cid), bus().cache[cid])
+		ok = Store.write_json(path(cid), bus().cache[cid])
 	_share(cid)
 	bus().bump(cid)
 	if notify:
 		bus().changed.emit(cid)
 		_emit_live_changes(cid)
+	return ok
 
 
 # ---------------------------------------------------------------- the world's calendar (December 2026)

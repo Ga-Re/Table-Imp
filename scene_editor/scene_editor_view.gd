@@ -459,7 +459,8 @@ func open_scene(sid: String) -> bool:
 	if not sc.is_empty() and SceneMigration.on_open_enabled() and SceneMigration.scene_needs_migration(sc):
 		if scene.active() and not doc.is_empty() and (dirty or fog_dirty or _record_dirty()):
 			save_sync()
-		SceneMigration.on_open(sc)
+		if not dirty and not fog_dirty:   # still unsaved: the migration would be overwritten, it runs the next time
+			SceneMigration.on_open(sc)
 	return super.open_scene(sid)
 
 
@@ -1443,11 +1444,11 @@ func select(items: Array, additive: bool = false) -> void:
 
 ## The prep fog is not written while the test run runs (its reveals are simulated); the skipped write is marked
 ## unsaved again when the run ends.
-func _write_fog_png() -> void:
+func _write_fog_png() -> bool:
 	if is_test_running():
 		dry_run.skip_fog_write()
-		return
-	super._write_fog_png()
+		return true
+	return super._write_fog_png()
 
 
 ## The GM fog tint also shows with the test figure and in the test run (their fog is the view's forced vision fog).

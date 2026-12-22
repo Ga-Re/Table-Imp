@@ -551,9 +551,11 @@ static func _apply_map(m: Dictionary, item: Dictionary, old_item: Dictionary, st
 	var fog_ids: Array = levels_of(doc).map(func(lv: Dictionary) -> String: return str(lv["id"]))
 	var fog_moves := not fog_t.is_empty() or old_size.distance_to(new_size) > 0.5
 	if base_changed:
-		Library.save_doc(mid, doc)
-		stats["maps"] = int(stats["maps"]) + 1
-		stats["snapped"] = int(stats["snapped"]) + int(res.get("snapped", 0))
+		if Library.save_doc(mid, doc):
+			stats["maps"] = int(stats["maps"]) + 1
+			stats["snapped"] = int(stats["snapped"]) + int(res.get("snapped", 0))
+		else:                             # kept and tried again by Store: the scenes below follow all the same
+			_not_saved(stats, name)
 		# fitlibrary-fix: the map's own explored fog (map editor) follows its background picture, per level
 		if fog_moves:
 			var base := Library.doc_path(mid).get_basename() + ".fog.png"
@@ -594,12 +596,20 @@ static func _apply_map(m: Dictionary, item: Dictionary, old_item: Dictionary, st
 				(st as Dictionary)["fog_size"] = [new_size.x, new_size.y]
 				write = true
 		if write:
-			Store.write_json(path, st)
-			stats["snapped"] = int(stats["snapped"]) + n
+			if Store.write_json(path, st):
+				stats["snapped"] = int(stats["snapped"]) + n
+			else:
+				_not_saved(stats, str(sc.get("title", "")))
 	if ed != null and is_instance_valid(ed):
 		(ed as MapEditorView).open_map(mid)
 
 # ================================================================ wave 12 (KEY scene, e): scenes with own changes
+
+## A file could not be written (yet): named in the result instead of counted as updated.
+static func _not_saved(stats: Dictionary, name: String) -> void:
+	if stats.has("skipped"):
+		(stats["skipped"] as Array).append("“%s” (%s)" % [name, I18n.t("it could not be saved")])
+
 
 ## The folder of a scene's overlay on `map_id` ("" = the scene shows the map file unchanged).
 static func scene_overlay_dir(sc: Dictionary, map_id: String) -> String:
@@ -647,6 +657,14 @@ static func update_scene_overlay(sc: Dictionary, map_id: String, old_raw: Dictio
 		"base_sig": MapOverlay.file_sig(Library.doc_path(map_id)), "prep_fog": str(ov.get("prep_fog", ""))})
 	if not MapOverlay.same(nov, ov):
 		out["written"] = MapOverlay.save_file(od, nov)
+		if not out["written"] and not MapOverlay.same(nov, MapOverlay.load_file(od)):
+			# not kept for another try either: the scene stays as it was, its fog and tokens too
+			out["skipped"] = I18n.t("it could not be saved")
+			out["fog_t"] = {}
+			out["grids"] = {}
+			if sed != null and is_instance_valid(sed):
+				sed.open_scene(str(sc.get("id", "")))
+			return out
 	if not str(ov.get("prep_fog", "")).is_empty() and not (out["fog_t"] as Dictionary).is_empty():
 		var ids: Array = levels_of(composed).map(func(lv: Dictionary) -> String: return str(lv["id"]))
 		_resample_level_fogs(od.path_join(MapOverlay.PREP_FOG), ids, out["fog_t"], old_size, Store.v2(new_raw.get("size", [0, 0])))
@@ -875,7 +893,8 @@ static func migrate_scene_files(scene: Dictionary, pic_id: String, old_doc: Dict
 			(stats["skipped"] as Array).append(I18n.t("“%s” (its explored fog could not follow)") % str(scene.get("title", "")))
 	elif st.has("fog_size"):
 		st["fog_size"] = [new_size.x, new_size.y]
-	Store.write_json(path, st)
+	if not Store.write_json(path, st):
+		_not_saved(stats, str(scene.get("title", "")))
 	if stats.has("snapped"):
 		stats["snapped"] = int(stats["snapped"]) + int(res.get("snapped", 0))
 	return true
@@ -979,4 +998,4 @@ static func resample_fog(path: String, t: Transform2D, src_cover: Vector2, dst_s
 	var out := Image.create(ow, oh, false, Image.FORMAT_RGB8)
 	out.fill(Color.BLACK)
 	out.blit_rect(src, Rect2i(0, 0, tw, th), Vector2i(roundi(r1.position.x * ratio.x), roundi(r1.position.y * ratio.y)))
-	return out.save_png(path) == OK
+	return MapTasks.save_png(out, path)

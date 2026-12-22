@@ -438,7 +438,7 @@ static func apply(incoming: Dictionary, fresh: Dictionary, new_ids: Array, cfg: 
 	# ---- NPC pages without an NPC of their own: made from the template, or the copy of another NPC's page
 	for id: String in new_ids:
 		var n := Notes.get_note(id)
-		if n.is_empty() or not Wiki.is_page(n) or Wiki.kind_of(n) != "npc":
+		if n.is_empty() or n.has("blank") or not Wiki.is_page(n) or Wiki.kind_of(n) != "npc":
 			continue
 		var owner := NpcStore.get_npc(str(Wiki.field(n, "dmc_npc")))
 		if not owner.is_empty() and str(owner.get("page_id", "")) == id:
@@ -473,6 +473,10 @@ static func apply(incoming: Dictionary, fresh: Dictionary, new_ids: Array, cfg: 
 		var npc := NpcStore.get_npc(str(Wiki.field(n, "dmc_npc"))) if not n.is_empty() else {}
 		if npc.is_empty():
 			continue
+		if str(npc.get("page_id", "")) in ["", id]:
+			npc["page_id"] = id
+			if not n.has("blank"):
+				npc.merge(WikiNpc.read(n), true)         # the texts as the sync just brought them, not as the NPC was loaded
 		var got: Dictionary = incoming[id]
 		var dirty := false
 		if got.has("statblock"):

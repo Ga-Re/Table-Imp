@@ -97,25 +97,24 @@ static func shift_state(from_finder: bool, cb: Callable) -> void:
 	if Input.is_key_pressed(KEY_SHIFT) or not from_finder or App.is_headless() or OS.get_name() != "macOS" or not FileAccess.file_exists("/usr/bin/osascript"):
 		cb.call(Input.is_key_pressed(KEY_SHIFT))
 		return
-	var box := {"out": []}
-	var task := WorkerThreadPool.add_task(func() -> void:
+	var box := {"out": [], "done": false}
+	Store.spawn(func() -> void:
 		var out: Array = []
 		OS.execute("/usr/bin/osascript", ["-l", "JavaScript", "-e", "ObjC.import('AppKit'); $.NSEvent.modifierFlags"], out, true)
-		box["out"] = out, false, "Modifier probe")
-	_wait_task(task, box, cb, 0)
+		box["out"] = out
+		box["done"] = true, "Modifier probe")
+	_wait_probe(box, cb, 0)
 
 
-static func _wait_task(task: int, box: Dictionary, cb: Callable, tries: int) -> void:
-	if WorkerThreadPool.is_task_completed(task) or tries > 60:
-		if WorkerThreadPool.is_task_completed(task):
-			WorkerThreadPool.wait_for_task_completion(task)
+static func _wait_probe(box: Dictionary, cb: Callable, tries: int) -> void:
+	if box["done"] or tries > 60:
 		var txt := ""
 		for o: Variant in box.get("out", []):
 			txt += str(o)
 		var flags := txt.strip_edges().to_int() if txt.strip_edges().is_valid_int() else 0
 		cb.call((flags & SHIFT_FLAG) != 0)
 		return
-	(Engine.get_main_loop() as SceneTree).create_timer(0.02).timeout.connect(func() -> void: _wait_task(task, box, cb, tries + 1))
+	(Engine.get_main_loop() as SceneTree).create_timer(0.02).timeout.connect(func() -> void: _wait_probe(box, cb, tries + 1))
 
 
 ## The importable files of a Finder drop / picked paths (folders walked, sorted). Returns
@@ -164,19 +163,9 @@ static func collect_async(paths: PackedStringArray, cb: Callable) -> void:
 	if not has_dir:
 		cb.call(collect_files(paths))
 		return
-	var box := {"res": {}}
-	var list := paths.duplicate()
-	var task := WorkerThreadPool.add_task(func() -> void: box["res"] = collect_files(list), false, "Folder walk")
-	_wait_walk(task, box, cb)
-
-
-static func _wait_walk(task: int, box: Dictionary, cb: Callable) -> void:
-	if WorkerThreadPool.is_task_completed(task):
-		WorkerThreadPool.wait_for_task_completion(task)
-		if cb.is_valid():
-			cb.call(box["res"])
-		return
-	(Engine.get_main_loop() as SceneTree).create_timer(0.02).timeout.connect(func() -> void: _wait_walk(task, box, cb))
+	var res: Variant = await Store.run_async(collect_files.bind(paths.duplicate()), "Folder walk")
+	if cb.is_valid():
+		cb.call(res)
 
 
 ## A non-picture file the library imports (sound, zip, Dungeondraft pack, Universal VTT map).

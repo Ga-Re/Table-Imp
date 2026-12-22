@@ -8,6 +8,7 @@ extends Node
 ##   compendium/state.json                        license acknowledgments, favorites
 ##   compendium/cache/<id>/raw/<collection>.json  raw downloaded items (pages merged)
 ##   compendium/cache/<id>/entries/<type>.<n>.json normalized entries, 200 per bucket {id: entry}
+##                                                (<n> goes on after a rebuild, the index names the buckets in use)
 ##   compendium/cache/<id>/index.json             compact search index (loaded at startup)
 ##   compendium/cache/<id>/meta.json              {fetched_at, count, counts, lang, http (etag/last-modified), errors}
 ##
@@ -801,7 +802,7 @@ func add_source(manifest: Dictionary) -> Dictionary:
 		m["enabled"] = true
 	if not m.has("version"):
 		m["version"] = 1
-	if not Store.write_json(_sources_dir().path_join(id + ".json"), m):
+	if not Store.write_json(_sources_dir().path_join(id + ".json"), m, true, false):
 		return {"ok": false, "id": id, "error": tr("The manifest could not be saved.")}
 	_manifests[id] = m
 	if not _meta.has(id):
@@ -842,6 +843,7 @@ func remove_source(id: String) -> void:
 		if path.begins_with(_cache_dir(id)):
 			_buckets.erase(path)
 			_bucket_order.erase(path)
+	Store.forget_pending(_sources_dir().path_join(id + ".json"))
 	DirAccess.remove_absolute(_sources_dir().path_join(id + ".json"))
 	Store.remove_recursive(_cache_dir(id))
 	for sid: String in restore:
@@ -1146,7 +1148,7 @@ func _run_sync(src: Dictionary, opts: Dictionary) -> Dictionary:
 		if bool(r.get("not_modified", false)):
 			continue
 		var items: Array = r["items"]
-		var wrote: bool = await _in_thread(func() -> bool: return Store.write_text(raw_path, JSON.stringify(items)))
+		var wrote: bool = await _in_thread(func() -> bool: return Store.write_text(raw_path, JSON.stringify(items), false))
 		if not wrote:
 			errors.append(tr("%s: the cache could not be written.") % label)
 			continue
@@ -1189,7 +1191,20 @@ func _install_result(id: String, dir: String, res: Dictionary, extra: Dictionary
 			_buckets.erase(path)
 			_bucket_order.erase(path)
 	_load_index(id)
+	_drop_old_buckets(id, dir)
 	_rebuild()
+
+
+## Bucket files of the previous cache go only now: the index on disk and the one in memory no longer name them.
+func _drop_old_buckets(id: String, dir: String) -> void:
+	var used := {}
+	for row: Dictionary in _src_rows.get(id, []):
+		used["%s.%d.json" % [row["type"], int(row["_b"])]] = true
+	if used.is_empty():
+		return
+	for fn in Store.list_files(dir.path_join("entries"), "json"):
+		if not used.has(fn):
+			DirAccess.remove_absolute(dir.path_join("entries").path_join(fn))
 
 
 func _is_local(url: String) -> bool:
@@ -1198,12 +1213,7 @@ func _is_local(url: String) -> bool:
 
 
 func _in_thread(c: Callable) -> Variant:
-	var box: Array = [null]
-	var tid := WorkerThreadPool.add_task(func() -> void: box[0] = c.call())
-	while not WorkerThreadPool.is_task_completed(tid):
-		await get_tree().process_frame
-	WorkerThreadPool.wait_for_task_completion(tid)
-	return box[0]
+	return await Store.run_async(c, "Compendium")
 
 
 ## One HTTP request with retry + exponential backoff on 429 / 5xx / network errors.
@@ -1462,7 +1472,7 @@ static func _normalize_source(src: Dictionary, dir: String, fetched_at: int, can
 		if not by_type.has(type):
 			by_type[type] = []
 		for item: Variant in raw:
-			if cancel[0]:
+			if cancel[0] or Store.quitting():
 				return {"ok": false, "error": I18n.t("Cancelled."), "count": 0, "counts": {}}
 			if not Map.passes(item, col):
 				continue
@@ -1486,14 +1496,19 @@ static func _normalize_source(src: Dictionary, dir: String, fetched_at: int, can
 
 
 ## Worker thread: normalized entries by type -> entries buckets + index.json (rows sorted by name; an English
-## name_en that differs from the name goes into the row as well). Removes buckets of an older cache.
-## Returns {ok, error, count, counts}.
+## name_en that differs from the name goes into the row as well). The buckets of the cache in use are not touched: the new
+## ones get numbers that are free, and index.json, written last, switches over. So index and entries always belong together,
+## also after a crash in between. _install_result() removes the old buckets. Returns {ok, error, count, counts}.
 static func _write_cache(source_id: String, dir: String, by_type: Dictionary) -> Dictionary:
 	var rows: Array = []
 	var counts := {}
-	var written := {}
+	var written := PackedStringArray()
 	var prefix_len := source_id.length() + 1
 	var entries_dir := dir.path_join("entries")
+	var next := {}                            # type -> first free bucket number
+	for fn in Store.list_files(entries_dir, "json"):
+		var type_of := fn.get_slice(".", 0)
+		next[type_of] = maxi(int(next.get(type_of, 0)), fn.get_slice(".", 1).to_int() + 1)
 	for type: String in by_type:
 		var list: Array = by_type[type]
 		if list.is_empty():
@@ -1501,7 +1516,7 @@ static func _write_cache(source_id: String, dir: String, by_type: Dictionary) ->
 		list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a["name"]).naturalnocasecmp_to(str(b["name"])) < 0)
 		counts[type] = list.size()
 		var bucket := {}
-		var bi := 0
+		var bi := int(next.get(type, 0))
 		for i in list.size():
 			var e: Dictionary = list[i]
 			var id2 := str(e["id"])
@@ -1514,17 +1529,22 @@ static func _write_cache(source_id: String, dir: String, by_type: Dictionary) ->
 			e.erase("num")
 			if bucket.size() >= BUCKET_SIZE or i == list.size() - 1:
 				var fn := "%s.%d.json" % [type, bi]
-				if not Store.write_text(entries_dir.path_join(fn), JSON.stringify(bucket)):
+				written.append(entries_dir.path_join(fn))
+				if Store.quitting() or not Store.write_text(entries_dir.path_join(fn), JSON.stringify(bucket), false):
+					_remove_files(written)
 					return {"ok": false, "error": I18n.t("The cache could not be written."), "count": 0, "counts": {}}
-				written[fn] = true
 				bucket = {}
 				bi += 1
-	if not Store.write_text(dir.path_join("index.json"), JSON.stringify({"v": SCHEMA_VERSION, "source": source_id, "rows": rows})):
+	if not Store.write_text(dir.path_join("index.json"), JSON.stringify({"v": SCHEMA_VERSION, "source": source_id, "rows": rows}), false):
+		_remove_files(written)
 		return {"ok": false, "error": I18n.t("The index could not be written."), "count": 0, "counts": {}}
-	for fn in Store.list_files(entries_dir, "json"):
-		if not written.has(fn):
-			DirAccess.remove_absolute(entries_dir.path_join(fn))
 	return {"ok": true, "error": "", "count": rows.size(), "counts": counts}
+
+
+static func _remove_files(paths: PackedStringArray) -> void:
+	for p in paths:
+		if FileAccess.file_exists(p):
+			DirAccess.remove_absolute(p)
 
 # ================================================================ own entries
 
@@ -1731,7 +1751,7 @@ func install_package(path: String, origin: String = "file") -> Dictionary:
 	var res: Dictionary = await _in_thread(_write_cache.bind(id, dir, by_type))
 	if not bool(res["ok"]):
 		return _pkg_fail(PACKAGE_ERRORS[7], id)
-	if not Store.write_json(_sources_dir().path_join(id + ".json"), man):
+	if not Store.write_json(_sources_dir().path_join(id + ".json"), man, true, false):
 		return _pkg_fail(PACKAGE_ERRORS[7], id)
 	_manifests[id] = man
 	_status.erase(id)

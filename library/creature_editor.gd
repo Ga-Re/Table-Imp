@@ -243,8 +243,10 @@ static func open(owner: Node, item_id: String, on_saved: Callable = Callable()) 
 				env_out.append(e[0])
 		env_out.append_array(extra_envs)
 		doc["environments"] = env_out
-		Library.save_doc(item_id, doc)
+		var saved := Library.save_doc(item_id, doc)     # a failed write is shown and tried again by the app
 		var live := Library.get_item(item_id)
+		if live.is_empty():
+			App.toast(I18n.t("The library entry is gone."), "warning")
 		if not live.is_empty():
 			var touched := false
 			if str(live["name"]) != name:
@@ -260,7 +262,7 @@ static func open(owner: Node, item_id: String, on_saved: Callable = Callable()) 
 					touched = true
 			if touched:
 				Library.save_item(live)
-		if on_saved.is_valid():
+		if saved and on_saved.is_valid():
 			on_saved.call(item_id)
 	UI.dialog(owner, I18n.t("Edit creature"), scroll, save, I18n.t("Save"), 740, 640)
 	(f["name"] as LineEdit).grab_focus.call_deferred()

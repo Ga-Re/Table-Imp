@@ -13,6 +13,7 @@ extends Control
 ## AssetDoc (pure logic: templates, validation, units, proximity math).
 
 const AUTOSAVE_SEC := 1.5
+const AUTOSAVE_RETRY_SEC := 10.0   # after a failed save
 const SETTINGS_KEY := "asset_editor"
 ## [English source label, library filter, English source hint] — label and hint are translated at display.
 const PALETTES := [
@@ -188,24 +189,27 @@ func save() -> void:
 	if session == null or _item_id.is_empty() or not session.dirty:
 		return
 	if canvas.is_dragging():
-		_autosave.start()
+		_autosave.start(AUTOSAVE_SEC)
 		return
 	var item := Library.get_item(_item_id)
 	if item.is_empty():
 		return
 	var doc := session.snapshot()
-	Library.save_doc(_item_id, doc)
+	var ok := Library.save_doc(_item_id, doc)
 	if str(item.get("name", "")) != str(doc.get("name", "")):
 		item["name"] = str(doc["name"])
 		Library.save_item(item)
-	session.mark_saved()
+	if ok:
+		session.mark_saved()
+	else:
+		_autosave.start(AUTOSAVE_RETRY_SEC)   # still unsaved (Store shows the notice)
 	_update_save_state()
 
 
 func _on_session_changed(_structural: bool, _ids: PackedStringArray) -> void:
 	_update_switch_bar()
 	if session.dirty and not session.is_dragging():
-		_autosave.start()
+		_autosave.start(AUTOSAVE_SEC)
 	if not _name.has_focus():
 		_name.text = str(session.doc.get("name", ""))
 

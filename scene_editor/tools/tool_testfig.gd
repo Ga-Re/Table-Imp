@@ -412,7 +412,9 @@ func _fill_readouts() -> void:
 	var vt := I18n.t("Sees no figure") if vis.is_empty() else (I18n.t("Sees 1 figure") if vis.size() == 1 else I18n.tf("Sees %d figures", [vis.size()]))
 	if bool(r.get("busy", false)):
 		vt = I18n.t("Sight is being computed …")
-		_queue_readouts()
+		# in the next frame: a deferred call would run in the same one again and again, and the sight never gets ready
+		if ed.is_inside_tree() and not ed.get_tree().process_frame.is_connected(_queue_readouts):
+			ed.get_tree().process_frame.connect(_queue_readouts, CONNECT_ONE_SHOT)
 	var vr := row(_readout_box, "eye", vt, ", ".join(names), [], COL_PC)
 	vr.name = "VisibleFigures"
 	vr.set_meta("count", vis.size())

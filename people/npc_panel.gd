@@ -6,9 +6,14 @@ extends ScrollContainer
 signal npc_requested(id: String)
 
 const SAVE_DELAY := 0.6
+## Titles of wiki pages (the NPC's own, its place, its faction): saved when the field is left, never half typed – saving
+## renames the page with the links to it, or makes a page for the place.
+const TITLES := ["name", "location", "faction"]
 
 var _id := ""
 var _doc: Dictionary = {}
+var _base: Dictionary = {}               # _doc as last read or saved: what differs was edited here
+var _typed: Dictionary = {}              # key of TITLES -> text of a field that still has the focus
 var _dirty := false
 var _saving := false
 var _stale := false
@@ -35,12 +40,23 @@ func _init() -> void:
 	_timer = Timer.new()
 	_timer.one_shot = true
 	_timer.wait_time = SAVE_DELAY
-	_timer.timeout.connect(flush)
+	_timer.timeout.connect(_save)
 	add_child(_timer)
+	App.workspace_leaving.connect(flush)
+	NpcStore.bus().changed.connect(sync)
 	_stale_timer = Timer.new()
 	_stale_timer.wait_time = 0.5
 	_stale_timer.timeout.connect(_check_stale)
 	add_child(_stale_timer)
+
+
+func _exit_tree() -> void:
+	flush()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		flush()
 
 
 func current_id() -> String:
@@ -52,6 +68,9 @@ func edit(id: String) -> void:
 	flush()
 	_doc = NpcStore.get_npc(id)
 	_id = id if not _doc.is_empty() else ""
+	if not _doc.is_empty():
+		NpcStore.normalize(_doc)
+	_base = _doc.duplicate(true)
 	_stale = false
 	_stale_timer.stop()
 	_rebuild()
@@ -64,26 +83,39 @@ func clear() -> void:
 	_stale = false
 	_id = ""
 	_doc = {}
+	_base = {}
+	_typed.clear()
 	_notes = null
 	UI.clear(_body)
 
 
-## Write pending changes now.
+## Write pending changes now, also a name that is still being typed.
 func flush() -> void:
 	if _notes != null and is_instance_valid(_notes):
 		_notes.flush()
+	for key: String in _typed.keys():
+		if str(_doc.get(key, "")) != str(_typed[key]):
+			_put(key, _typed[key])
+	_typed.clear()
+	_save()
+
+
+func _save() -> void:
 	_timer.stop()
 	if not _dirty:
 		return
 	_dirty = false
-	if _id.is_empty() or NpcStore.get_npc(_id).is_empty():
+	var now := NpcStore.get_npc(_id) if not _id.is_empty() else {}
+	if now.is_empty():
 		return
+	_take(now)
 	_saving = true
-	_doc = NpcStore.save(_doc).duplicate(true)
+	NpcStore.save(_doc)                      # the same dictionary goes on: the fields and the actions card write into it
+	_base = _doc.duplicate(true)
 	_saving = false
 
 
-## Called by the view for NpcStore.bus().changed.
+## NpcStore.bus().changed.
 func sync(changed_id: String) -> void:
 	if _id.is_empty() or _saving or (not changed_id.is_empty() and changed_id != _id):
 		return
@@ -91,12 +123,23 @@ func sync(changed_id: String) -> void:
 	if fresh.is_empty():
 		clear()
 		return
-	_doc = fresh
+	if _notes != null and is_instance_valid(_notes):
+		_notes.flush()
+	_take(fresh)
 	if PeopleUtil.has_focus_inside(self):
 		_stale = true
 		_stale_timer.start()
 	else:
 		_rebuild()
+
+
+## The values of the store; what was edited here and is not saved yet stays.
+func _take(fresh: Dictionary) -> void:
+	NpcStore.normalize(fresh)
+	for k: Variant in fresh:
+		if _doc.get(k) == _base.get(k) and _doc.get(k) != fresh[k]:
+			_doc[k] = fresh[k]
+	_base = fresh.duplicate(true)
 
 
 ## Campaign list changed (names / new campaigns).
@@ -121,10 +164,12 @@ func _check_stale() -> void:
 
 func _touch() -> void:
 	_dirty = true
-	_timer.start()
+	if _timer.is_inside_tree():
+		_timer.start()
 
 
 func _put(key: String, value: Variant) -> void:
+	_typed.erase(key)
 	_doc[key] = value
 	_touch()
 
@@ -164,7 +209,16 @@ func _field(title: String, control: Control, min_w: float = 130.0, expand: bool 
 
 
 func _text(key: String, placeholder: String = "") -> LineEdit:
-	var e := UI.line_edit(placeholder, str(_doc.get(key, "")), func(t: String) -> void: _put(key, t))
+	var e := UI.line_edit(placeholder, str(_doc.get(key, "")))
+	if TITLES.has(key):
+		e.text_changed.connect(func(t: String) -> void: _typed[key] = t)
+		e.text_submitted.connect(func(_t: String) -> void: flush())
+		e.focus_exited.connect(func() -> void:
+			if _typed.has(key):
+				flush())
+	else:
+		e.text_changed.connect(func(t: String) -> void: _put(key, t))
+	e.name = "Npc_" + key
 	e.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	return e
 

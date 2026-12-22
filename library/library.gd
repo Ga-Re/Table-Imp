@@ -98,6 +98,7 @@ var _jobs: Array = []                  # queued background jobs
 var _mask_ref_cache: Dictionary = {}    # mapgap-fix: map doc path -> {t: mtime, refs: PNG files it names} (_doc_mask_refs)
 var _file_re: RegEx
 var _job_active := false
+var _job_ctx: LibImport.Ctx = null     # of the running job
 var _job_started := 0
 var _job_last_toast := 0
 var _last_result: Dictionary = {}
@@ -200,6 +201,11 @@ func _exit_tree() -> void:
 	_quitting = true
 	flush()
 	_join_tasks(true)
+	if _job_ctx != null:               # files the stopped import copied last: their deferred hand-over no longer runs
+		_take_rest(_job_ctx)
+		_drop_empty_collections(_job_ctx.col_ids)
+		_job_ctx = null
+	flush()
 
 
 ## All worker tasks go through here so they can be joined before the autoload is freed
@@ -247,7 +253,11 @@ func _offer_restore(col: String) -> void:
 ## why: an English source text (translated when shown, so the notice follows the app language).
 func _offer_continue(col: String, why: String) -> void:
 	var kept := Store.corrupt_backup(_index_path(col)).get_file()
-	App.notice("broken:library:" + col, func() -> String: return "%s: %s %s" % [_col_title(col), I18n.t(why), I18n.t("The damaged file is kept as “%s”. “Continue without it” starts this collection again empty.") % kept], func() -> String: return I18n.t("Continue without it"), func() -> void:
+	App.notice("broken:library:" + col, func() -> String:
+		# no copy when the file cannot even be opened: Store moves it aside before the collection is saved again
+		var file := I18n.t("The old file is kept. “Continue without it” starts this collection again empty.") if kept.is_empty() \
+			else I18n.t("The damaged file is kept as “%s”. “Continue without it” starts this collection again empty.") % kept
+		return "%s: %s %s" % [_col_title(col), I18n.t(why), file], func() -> String: return I18n.t("Continue without it"), func() -> void:
 		var i := _broken.find(col)
 		if i >= 0:
 			_broken.remove_at(i)
@@ -284,8 +294,13 @@ func wait_idle() -> void:
 
 func _reload() -> void:
 	if _loaded:
+		if _job_ctx != null:           # a running import stops at the next file; what it copied so far belongs to the old workspace
+			_take_rest(_job_ctx)
 		flush()
+	_root = App.ws("library", "collections")      # before _gen: the stopped import compares it (_register_late)
 	_gen += 1
+	_job_ctx = null
+	_job_active = false                # the old job no longer reports back (_job_done checks the generation)
 	_loaded = false
 	_items.clear(); _cols.clear(); _by_col.clear(); _by_kind.clear(); _by_tag.clear()
 	_idx.clear(); _search.clear(); _sortkey.clear(); _dirty.clear()
@@ -305,7 +320,6 @@ func _reload() -> void:
 	_hashes.clear()
 	_reserved.clear()
 	_mutex.unlock()
-	_root = App.ws("library", "collections")
 	Store.ensure_dir(_root)
 	_spawn(_load_thread.bind(_gen, _root), true, "Library index")
 
@@ -1574,6 +1588,7 @@ func _start_next_job() -> void:
 	_job_started = Time.get_ticks_msec()
 	_job_last_toast = _job_started
 	var ctx := _make_ctx(job.get("opts", {}), false)
+	_job_ctx = ctx
 	_spawn(_job_thread.bind(job, ctx), false, "Library import")
 
 
@@ -1585,11 +1600,56 @@ func _job_thread(job: Dictionary, ctx: LibImport.Ctx) -> void:
 			if ctx.cancelled():
 				break
 			LibImport.import_path(ctx, p)
+	if ctx.gen != _gen:
+		var rest := ctx.take()
+		_register_late(ctx.root, rest[0], rest[1])
+		return
 	ctx.flush()
 	call_deferred("_job_done", ctx.gen, job, ctx.result())
 
 
-func _job_batch(gen: int, items: Array, cols: Array) -> void:
+## Deferred by LibImport.Ctx.flush(): enter what the import copied since the last time.
+func _job_take(ctx: LibImport.Ctx) -> void:
+	var b := ctx.take()
+	if ctx.gen == _gen:
+		_job_batch(ctx.gen, b[0], b[1])
+	elif not (b[0] as Array).is_empty():
+		_spawn(_register_late.bind(ctx.root, b[0], b[1]), false, "Library late items")
+
+
+## The app quits or leaves the workspace: enter the last files of the running import, without starting tasks for them.
+func _take_rest(ctx: LibImport.Ctx) -> void:
+	var b := ctx.take()
+	_job_batch(ctx.gen, b[0], b[1], true)
+
+
+## Worker: the last files of an import whose workspace was left meanwhile go into that workspace's collection files.
+func _register_late(root: String, items: Array, cols: Array) -> void:
+	if items.is_empty() or root == _root:      # the workspace is open again: its index is written from memory only
+		return
+	var by := {}
+	for it: Dictionary in items:
+		(by.get_or_add(str(it["collection"]), []) as Array).append(it)
+	_save_mutex.lock()
+	for col: String in by:
+		var path := root.path_join(col).path_join("collection.json")
+		var data: Variant = Store.read_json_guarded(path)
+		if Store.read_failed(path):
+			continue
+		if not (data is Dictionary):
+			data = {"id": col, "name": _col_title(col), "created": Store.now_iso(), "source": {}}
+			for meta: Dictionary in cols:
+				if str(meta["id"]) == col:
+					data = meta.duplicate()
+		var list: Array = data["items"] if data.get("items") is Array else []
+		list.append_array(by[col])
+		data["items"] = list
+		Store.write_json_guarded(path, data, list.size() <= 400, false)
+	_save_mutex.unlock()
+
+
+## quiet: only enter them, no follow-up work (quitting / leaving the workspace).
+func _job_batch(gen: int, items: Array, cols: Array, quiet: bool = false) -> void:
 	if gen != _gen:
 		return
 	for meta: Dictionary in cols:
@@ -1605,6 +1665,8 @@ func _job_batch(gen: int, items: Array, cols: Array) -> void:
 			_cols[it["collection"]] = {"id": it["collection"], "name": cname, "created": Store.now_iso(), "source": {}}
 		_index_add(it)
 		_mark_dirty(str(it["collection"]))
+		if quiet or _quitting:
+			continue
 		# mapgap (wave 8): new map pictures get their grid detected on a worker (never blocks the import)
 		if str(it["collection"]) != "starter" and _wants_grid_detection(it):
 			request_grid_detection(str(it["id"]))
@@ -1652,6 +1714,7 @@ func _job_done(gen: int, job: Dictionary, result: Dictionary) -> void:
 	if gen != _gen:
 		return
 	_job_active = false
+	_job_ctx = null
 	var starter := str(job["kind"]) == "starter"
 	if starter:
 		Store.write_json(App.ws("library", "library.json"), {"starter_version": STARTER_VERSION})
@@ -1877,11 +1940,12 @@ func load_doc(id: String) -> Dictionary:
 	return doc
 
 
-func save_doc(id: String, doc: Dictionary) -> void:
+## -> false when there is no such entry or the file could not be written yet (kept and tried again, see Store.write_bytes).
+func save_doc(id: String, doc: Dictionary) -> bool:
 	var it := get_item(id)
 	if it.is_empty():
-		return
-	Store.write_json(_doc_path(it), doc, str(it["kind"]) != "map")
+		return false
+	var ok := Store.write_json(_doc_path(it), doc, str(it["kind"]) != "map")
 	_mask_ref_cache.erase(_doc_path(it))   # mapgap-fix: its mask references may have changed
 	_meta_from_doc(it, doc)
 	it["updated"] = Store.now_iso()
@@ -1890,6 +1954,7 @@ func save_doc(id: String, doc: Dictionary) -> void:
 	if str(it["kind"]) == "map":
 		_queue_map_thumb(id)
 	item_changed.emit(id)
+	return ok
 
 
 ## Keep the index entry in sync with the facts thumbnails / lists need from the doc.
@@ -3563,20 +3628,20 @@ static func format_duration(sec: float) -> String:
 	return "%d:%02d" % [s / 60, s % 60]
 
 
-## Show the item's file (or doc) in Finder.
 ## Open a link from library content: the one app-wide check (UI.open_link – web, mail, obsidian; never file://, app
 ## schemes, javascript: …). Returns true if it was opened.
 func open_url(url: String) -> bool:
 	return UI.open_link(url)
 
 
+## Show the item's file (or doc) in Finder.
 func reveal(id: String) -> void:
 	var p := file_path(id)
 	if p.is_empty():
 		p = doc_path(id)
 	if not p.is_empty() and FileAccess.file_exists(p):
-		OS.shell_show_in_file_manager(p)
+		UI.reveal(p)
 	else:
 		var it := get_item(id)
 		if not it.is_empty():
-			OS.shell_show_in_file_manager(_root.path_join(str(it["collection"])))
+			UI.reveal(_root.path_join(str(it["collection"])))

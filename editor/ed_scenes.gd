@@ -84,6 +84,9 @@ func create(campaign_id: String, session_id: String, title: String) -> Dictionar
 		return {}
 	if ed.dirty or ed.fog_dirty:
 		ed.save_sync()   # the scene composes the map file from disk
+		if ed.dirty or ed.fog_dirty:
+			App.toast(I18n.t("The map could not be saved."), "error")
+			return {}
 	var sid := session_id
 	if sid == NEW_SESSION or Campaigns.get_session(campaign_id, sid).is_empty():
 		sid = str(Campaigns.create_session(campaign_id).get("id", ""))

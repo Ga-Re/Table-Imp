@@ -37,7 +37,8 @@ func read(_remote_id: String) -> Dictionary:
 	return fail(I18n.t("Not supported."))
 
 
-## remote_id "" = create at `path`. meta: {id, title}. -> {ok, error, remote_id, path, mtime}
+## remote_id "" = create at `path`. meta: {id, title, on_id?: Callable(remote id)}: a provider that sends more requests after
+## creating the note calls on_id as soon as it knows the id. -> {ok, error, remote_id, path, mtime}
 func write(_remote_id: String, _path: String, _markdown: String, _meta: Dictionary = {}) -> Dictionary:
 	return fail(I18n.t("Not supported."))
 

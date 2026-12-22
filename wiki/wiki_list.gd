@@ -1100,7 +1100,7 @@ func menu_items(meta: String) -> Array:
 					WikiLook.set_folder(wid, cat, rel, icon, color)
 					refresh_soon())])
 			items.append([I18n.t("Show in Finder"), "folder-open", func() -> void:
-				OS.shell_show_in_file_manager(WikiFolders.path_for_finder(wid, cat, rel, cid, scope()))])
+				UI.reveal(WikiFolders.path_for_finder(wid, cat, rel, cid, scope()))])
 			if not locked:
 				items.append([I18n.t("Delete folder …"), "trash-2", func() -> void: _confirm_delete_folder(cat, rel)])
 			items.append(null)
@@ -1121,7 +1121,7 @@ func menu_items(meta: String) -> Array:
 		var cat := _move_category(meta, ids)
 		if gm and not cat.is_empty():
 			items.append([I18n.t("Move to folder …"), "folder", func() -> void: _move_dialog(ids, cat)])
-		items.append([I18n.t("Show in Finder"), "folder-open", func() -> void: OS.shell_show_in_file_manager(str(Notes.get_note(meta).get("path", "")))])
+		items.append([I18n.t("Show in Finder"), "folder-open", func() -> void: UI.reveal(str(Notes.get_note(meta).get("path", "")))])
 	return items
 
 

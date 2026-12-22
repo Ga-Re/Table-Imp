@@ -141,7 +141,7 @@ static func backup(doc: Dictionary) -> String:
 	if FileAccess.file_exists(path):
 		return path
 	Store.ensure_dir(path.get_base_dir())
-	return path if Store.write_json(path, doc) else ""
+	return path if Store.write_json(path, doc, true, false) else ""
 
 
 static func backup_path(character_id: String) -> String:

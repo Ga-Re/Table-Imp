@@ -40,6 +40,8 @@ func save_selection(prefab_name: String) -> String:
 	if MapPrefab.item_count(pf) == 0:
 		return ""
 	var pid := MapPrefab.save(pf)
+	if pid.is_empty():
+		return ""
 	_entries = MapPrefab.list()
 	set_current(pid)
 	_fill_list()

@@ -527,7 +527,7 @@ func _export() -> void:
 	var md := SessionLog.export_markdown(campaign_id, session_id)
 	UI.pick_file(self, func(path: String) -> void:
 		var p := path if path.get_extension().to_lower() == "md" else path + ".md"
-		if Store.write_text(p, md):
+		if Store.write_text(p, md, false):
 			App.toast(tr("Exported to %s") % p.get_file(), "success")
 		else:
 			App.toast(tr("Could not write %s") % p, "error"),

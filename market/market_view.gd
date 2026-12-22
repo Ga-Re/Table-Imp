@@ -756,7 +756,7 @@ func _source_menu(sid: String) -> void:
 	var items: Array = [[tr("Refresh"), "refresh-cw", func() -> void: _load(sid, true)]]
 	if not from_repo:
 		items.push_front([tr("Edit …"), "pencil", func() -> void: _edit_source(sid)])
-		items.append([tr("Show file"), "file-text", func() -> void: OS.shell_show_in_file_manager(MarketSources.file_path(sid))])
+		items.append([tr("Show file"), "file-text", func() -> void: UI.reveal(MarketSources.file_path(sid))])
 	var home := str(src.get("homepage", ""))
 	if home.is_empty() and str(src.get("url", "")).begins_with("http") and str(src.get("type", "")) in ["manual", "html_opengraph"]:
 		home = str(src["url"])

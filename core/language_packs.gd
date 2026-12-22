@@ -93,7 +93,7 @@ static func install_data(data: Dictionary, origin: String = "file") -> String:
 	var out := {"lang": lang, "name": str(data.get("name", NAMES.get(lang, lang))).left(60), "version": str(data.get("version", "")),
 		"app_version": str(data.get("app_version", "")), "origin": "official" if origin == "official" else "file",
 		"build": str(data.get("build", "")).left(64), "modules": clean}
-	if not Store.write_json(dir().path_join(lang + ".json"), out):
+	if not Store.write_json(dir().path_join(lang + ".json"), out, true, false):
 		return "The file could not be written."
 	_reload(lang)
 	return ""

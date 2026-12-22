@@ -208,7 +208,7 @@ func _general(body: VBoxContainer) -> void:
 		UI.muted(tr("All campaigns, maps, assets and notes are stored as ordinary files (JSON, Markdown, images, audio) in this folder. You can place it in iCloud Drive, Dropbox or similar, or include it in your backups."), true),
 		ws_row,
 		UI.flow([
-			UI.button(tr("Show in Finder"), "external-link", func() -> void: OS.shell_show_in_file_manager(App.workspace)),
+			UI.button(tr("Show in Finder"), "external-link", func() -> void: UI.reveal(App.workspace)),
 			UI.button(tr("Change folder …"), "folder-open", _change_workspace),
 			_backup_btn,
 		], 8),
@@ -809,7 +809,7 @@ func _developer_card() -> Control:
 		UI.muted(tr("It also notes reactions that take longer than 0.15 seconds in a file on this computer (no texts, no titles)."), true),
 		UI.button(tr("Show the log of slow reactions"), "folder-open", func() -> void:
 			if FileAccess.file_exists(SlowLog.path()):
-				OS.shell_show_in_file_manager(SlowLog.path())
+				UI.reveal(SlowLog.path())
 			else:
 				App.toast(tr("No slow reactions noted yet."))),
 	], 8), [], "wrench")
@@ -950,10 +950,22 @@ func _refresh_licenses() -> void:
 		_licenses_rt.text = Markdown.to_bbcode(_licenses())
 
 
+## A running sync writes into the open workspace: the folder stays until it is done.
+func _workspace_busy() -> bool:
+	if NotesSync.is_syncing():
+		App.toast(tr("A sync is running. Please change the workspace folder when it is finished."), "warning")
+		return true
+	return false
+
+
 func _change_workspace() -> void:
+	if _workspace_busy():
+		return
 	UI.pick_file(self, func(path: String) -> void:
 		if not Store.probe_writable(path):
 			App.toast(tr("This folder is not writable. Please choose another location."), "error")
+			return
+		if _workspace_busy():              # one may have started while the dialog was open
 			return
 		App.set_workspace(path)
 		App.toast(tr("Workspace folder changed."), "success"), "dir", [], tr("Choose workspace folder"))
@@ -1007,38 +1019,34 @@ func _start_backup(target: String) -> void:
 	Store.spawn(_zip_workspace.bind(src, target, self), "workspace backup")
 
 
-## Worker thread: zips every file of the workspace except cache/ and temp files.
+## Worker thread: zips every file of the workspace except cache/ and temp files. Quitting stops it; an older backup of
+## that name stays until the new one is complete (SafeZip).
 static func _zip_workspace(src: String, target: String, view: Object) -> void:
-	var files := Store.walk(src)
-	var zip := ZIPPacker.new()
-	var err := zip.open(target)
-	var count := 0
-	if err == OK:
+	var zip := SafeZip.new()
+	zip.stop_on_quit = true
+	if zip.open(target) == OK:
 		var cache := src.path_join("cache") + "/"
-		for f in files:
+		for f in Store.walk(src):
 			if f.begins_with(cache) or f.ends_with(".tmp"):
 				continue
-			var fa := FileAccess.open(f, FileAccess.READ)
-			if fa == null:
-				continue
-			err = zip.start_file(f.trim_prefix(src).trim_prefix("/"))
-			if err != OK:
+			zip.add_file(f.trim_prefix(src).trim_prefix("/"), f)
+			if zip.error != OK:
 				break
-			while fa.get_position() < fa.get_length():
-				zip.write_file(fa.get_buffer(4 * 1024 * 1024))
-			fa.close()
-			zip.close_file()
-			count += 1
-		zip.close()
+	var err := zip.finish()
 	if is_instance_valid(view):
-		view.call_deferred("_backup_done", target, err, count)
+		view.call_deferred("_backup_done", target, err, zip.count, zip.skipped)
 
 
-func _backup_done(target: String, err: int, count: int) -> void:
+func _backup_done(target: String, err: int, count: int, skipped: PackedStringArray = PackedStringArray()) -> void:
 	_backup_btn.disabled = false
 	if err != OK:
 		_backup_state.text = tr("Backup failed: %s") % error_string(err)
 		App.toast(_backup_state.text, "error")
+		return
+	if not skipped.is_empty():
+		var names := ", ".join(skipped.slice(0, 5)) + (" …" if skipped.size() > 5 else "")
+		_backup_state.text = tr("Backup saved, but incomplete: %s (%d files). %d files could not be read: %s") % [target, count, skipped.size(), names]
+		App.toast(tr("The backup is incomplete: %d files could not be read.") % skipped.size(), "warning")
 		return
 	_backup_state.text = tr("Backup saved: %s (%d files)") % [target, count]
 	App.toast(tr("Backup saved."), "success")

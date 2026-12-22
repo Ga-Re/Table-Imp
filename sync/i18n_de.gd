@@ -614,6 +614,13 @@ const DATA := {
 	"What “Save” does in the vault with the choices as they are now.": "Was „Speichern“ mit der jetzigen Auswahl im Vault tut.",
 	"The vault's settings folder (.obsidian) is missing – is the drive connected?": "Der Einstellungsordner des Vaults (.obsidian) fehlt – ist das Laufwerk verbunden?",
 	"Target": "Ziel",
+	# unreadable files, stopping (December 2026)
+	"The note file cannot be read. It is left alone on both sides.": "Die Notizdatei ist nicht lesbar. Sie bleibt auf beiden Seiten, wie sie ist.",
+	"The note file is empty. It is left alone on both sides.": "Die Notizdatei ist leer. Sie bleibt auf beiden Seiten, wie sie ist.",
+	"Some note files cannot be read. Notes that are missing here were therefore not deleted in the target.": "Einige Notizdateien sind nicht lesbar. Notizen, die hier fehlen, wurden deshalb im Ziel nicht gelöscht.",
+	"The sync state of this target cannot be read. Nothing was synced.": "Der Sync-Stand dieses Ziels ist nicht lesbar. Es wurde nichts abgeglichen.",
+	"A sync is running. Change the workspace when it has finished.": "Gerade läuft ein Sync. Wechsle den Arbeitsordner, wenn er fertig ist.",
+	"The sync was stopped because the workspace was changed.": "Der Sync wurde beendet, weil du den Arbeitsordner gewechselt hast.",
 	# wiki merge E7–E10 (December 2026)
 	"First sync after the wiki merge: every entry was sent once more – with its template and fields, links as [[Title]]. That is expected; afterwards only changes travel.": "Erster Sync nach der Wiki-Zusammenführung: Jeder Eintrag wurde noch einmal gesendet – mit Vorlage und Feldern, Links als [[Titel]]. Das ist so gewollt; danach wandern nur Änderungen.",
 	"+ %d entries got their own NPC or character sheet": "+ %d Einträge haben einen eigenen NSC oder Charakterbogen bekommen",

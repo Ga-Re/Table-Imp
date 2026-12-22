@@ -132,15 +132,15 @@ static func _transform(kind: String, d: Dictionary, factor: float, rot: float) -
 
 # ================================================================ storage
 
-## Save a prefab into the workspace. Returns its id (existing `id` in the prefab is reused).
+## Save a prefab into the workspace. Returns its id (existing `id` in the prefab is reused), "" when it could not be
+## written yet (Store tells the user and tries again).
 static func save(prefab: Dictionary) -> String:
 	var id := str(prefab.get("id", ""))
 	if id.is_empty():
 		id = Store.new_id()
 		prefab["id"] = id
 	Store.ensure_dir(_dir())
-	Store.write_json(_dir().path_join(id + ".json"), prefab, false)
-	return id
+	return id if Store.write_json(_dir().path_join(id + ".json"), prefab, false) else ""
 
 
 static func load_prefab(id: String) -> Dictionary:

@@ -45,6 +45,45 @@ static func join_all() -> void:
 	_tasks.clear()
 
 
+# ================================================================ PNG files (painted masks, fog)
+
+static var _png_lock := Mutex.new()          # guards _png_newest
+static var _png_write := Mutex.new()         # one PNG file is written at a time
+static var _png_newest: Dictionary = {}      # path -> ticket of the newest save
+static var _png_count := 0
+
+
+## Announces a save of `path`; call it (main thread) when the image is taken. Only the newest ticket of a path is written,
+## so a slow older save never replaces a newer one.
+static func png_ticket(path: String) -> int:
+	_png_lock.lock()
+	_png_count += 1
+	var n := _png_count
+	_png_newest[path] = n
+	_png_lock.unlock()
+	return n
+
+
+## Encodes `img` and writes it atomically (the old file stays when it fails). Works on any thread. True also when a newer
+## save of the path has taken over. retry: a failed write is kept and tried again (Store.write_bytes).
+static func write_png(img: Image, path: String, ticket: int, retry: bool = false) -> bool:
+	var bytes := img.save_png_to_buffer()
+	if bytes.is_empty():
+		return false
+	_png_write.lock()
+	_png_lock.lock()
+	var newest := int(_png_newest.get(path, 0)) == ticket
+	_png_lock.unlock()
+	var ok := not newest or Store.write_bytes(path, bytes, retry)
+	_png_write.unlock()
+	return ok
+
+
+## write_png() right now, on this thread.
+static func save_png(img: Image, path: String, retry: bool = false) -> bool:
+	return write_png(img, path, png_ticket(path), retry)
+
+
 ## Number of tracked tasks that were not joined yet.
 static func pending() -> int:
 	return _tasks.size()

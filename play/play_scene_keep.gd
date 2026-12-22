@@ -383,9 +383,18 @@ static func keep() -> bool:
 	return true
 
 
-## Write the overlay of `entry` and clear what it moved from the play state (keep / redo).
+## Write an overlay. False = nothing was changed: a failed write is not tried again later either, because the play state
+## still holds the same items.
+static func _write_overlay(dir: String, ov: Dictionary) -> bool:
+	if MapOverlay.save_file(dir, ov):
+		return true
+	Store.forget_pending(MapOverlay.path(dir))
+	return false
+
+
+## Write the overlay of `entry` and clear what it moved from the play state (keep / redo) – only after a real success.
 static func _forward(entry: Dictionary) -> bool:
-	if not MapOverlay.save_file(str(entry["dir"]), entry["after"]):
+	if not _write_overlay(str(entry["dir"]), entry["after"]):
 		return false
 	var pi: PlayItems = Play.items
 	# the live tokens made from pictures are map tokens now
@@ -437,7 +446,9 @@ static func undo_step(entry: Dictionary) -> bool:
 		if not flags.has(pid):
 			placed.append(p)
 	snap["placed"] = placed
-	if not MapOverlay.save_file(str(entry["dir"]), entry["before"]):
+	if not _write_overlay(str(entry["dir"]), entry["before"]):
+		App.toast(I18n.t("The scene's changes could not be saved."), "error")
+		entry["retry"] = true   # nothing changed: the step stays
 		return false
 	Play.reload_kept()
 	Play.items.restore(snap)
@@ -459,6 +470,9 @@ static func redo_step(entry: Dictionary) -> bool:
 	var ok := _forward(entry)
 	if ok:
 		SceneMapOps.editor_reopen(fl["ed"], _scene_id())
+	else:
+		App.toast(I18n.t("The scene's changes could not be saved."), "error")
+		entry["retry"] = true
 	return ok
 
 

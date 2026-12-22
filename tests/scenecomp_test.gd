@@ -296,8 +296,14 @@ func _test_e() -> void:
 	var ov := MapOverlay.load_file(sdir)
 	ov["rasters"] = {"terrain:main": "map_terrain.png"}
 	MapOverlay.save_file(sdir, ov)
+	var play_files: Array[String] = ["state.json.lastgood", "state.json.corrupt-20261222-101010", "fog.png.corrupt-20261222-101010", "fog.up.png"]
+	for f in play_files:
+		Store.write_text(sdir.path_join(f), "x")
 	var cp := CampaignOps.duplicate_scene(Campaigns.find_scene(str(sa["id"])))
 	var cdir := Campaigns.scene_dir(cp)
+	for f in play_files:
+		check(not FileAccess.file_exists(cdir.path_join(f)), "(E) not copied: " + f)
+		DirAccess.remove_absolute(sdir.path_join(f))
 	check(FileAccess.file_exists(MapOverlay.path(cdir)), "(E) the copy has map_overlay.json")
 	eq(MapOverlay.load_file(cdir), MapOverlay.load_file(sdir), "(E) …with the same changes")
 	check(FileAccess.file_exists(cdir.path_join("map_terrain.png")) and FileAccess.file_exists(cdir.path_join(MapOverlay.PREP_FOG)), "(E) rasters + prep fog copied")
@@ -482,7 +488,7 @@ func _test_i() -> void:
 	Play.save_now()
 	var files := Array(DirAccess.get_files_at(sdir))
 	files.sort()
-	eq(files, ["scene.json", "state.json"], "(I) nothing but the play state is written")
+	eq(files, ["scene.json", "state.json", "state.json.lastgood"], "(I) nothing but the play state is written")
 
 # ================================================================ J
 

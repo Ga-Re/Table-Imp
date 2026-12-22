@@ -41,14 +41,18 @@ var compact := false
 var _ctx: WikiSource.Ctx
 var _timer: Timer
 var _dirty := false
+var _refill := false                     # the page changed outside: the editors hold old text until _refill_now()
 var _loading := false
 var _title_edit: LineEdit
+var _title_was := ""                     # the title field's text as filled or saved (a changed one waits until the field is left)
 var _summary_edit: LineEdit
 var _tags_edit: LineEdit
 var _field_edits: Dictionary = {}        # field key -> Control (LineEdit / SpinBox / OptionButton) for plain fields
 var _values: Dictionary = {}             # select field key -> refs (edit mode)
+var _values_was: Dictionary = {}         # the same as filled or saved
 var _texts: Dictionary = {}              # section key | "own:<name>" -> MarkdownEditor
 var _lists: Dictionary = {}              # section key -> Array (checklist / wares / relations rows being edited)
+var _lists_was: Dictionary = {}          # the same as filled or saved
 var _sheet: Control
 var _todo: Array = []                     # [WeakRef TextureRect, page id, func when there is a picture]: tiles still without their picture
 var _body_box: VBoxContainer
@@ -66,6 +70,17 @@ func _init() -> void:
 		save_now()
 		_from_timer = false)
 	add_child(_timer)
+	App.workspace_leaving.connect(flush)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and editing:
+		flush()
+
+
+func _exit_tree() -> void:
+	if editing:
+		flush()
 
 
 ## Show a page. view: players' campaign ("" = GM); current: the current campaign; edit: edit mode.
@@ -75,6 +90,11 @@ func show_page(n: Dictionary, view: String, current: String, edit: bool = false)
 		tab = ""
 	elif editing and not edit:
 		flush()
+	elif editing:                               # built anew: what is not saved yet goes first
+		for k: String in _texts:
+			(_texts[k] as MarkdownEditor).flush()
+		if _dirty or _title_changed():
+			save_now()
 	note = Notes.get_note(str(n.get("id", ""))) if not n.is_empty() else {}
 	players = view
 	cid = current if not current.is_empty() else view
@@ -87,10 +107,13 @@ func _clear() -> void:
 		if c != _timer:
 			remove_child(c)
 			c.queue_free()
+	_refill = false
 	_field_edits.clear()
 	_values.clear()
+	_values_was.clear()
 	_texts.clear()
 	_lists.clear()
+	_lists_was.clear()
 	_sheet = null
 	_todo.clear()
 	_title_edit = null
@@ -361,13 +384,17 @@ func _titles() -> Control:
 		_title_edit.name = "TitleEdit"
 		_title_edit.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		_title_edit.add_theme_font_size_override("font_size", UI.s(22))
-		_title_edit.text_changed.connect(func(_x: String) -> void: _mark())
+		# a new title renames the links in the other pages: saved when the field is left (or by flush), never half typed
+		_title_was = _title_edit.text
 		_title_edit.text_submitted.connect(func(_x: String) -> void: save_now())
+		_title_edit.focus_exited.connect(func() -> void:
+			if not _loading and _title_changed():
+				save_now())
 		_summary_edit = UI.line_edit(_t("Short description (one line, shows in lists and cards)"), str(Wiki.field(note, "summary")))
 		_summary_edit.name = "SummaryEdit"
 		_summary_edit.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		_summary_edit.text_changed.connect(func(_x: String) -> void: _mark())
-		_tags_edit = UI.line_edit(_t("Tags, separated by commas"), ", ".join(PackedStringArray((note.get("tags", []) as Array).map(func(t: Variant) -> String: return str(t)))))
+		_tags_edit = UI.line_edit(_t("Tags, separated by commas"), _tags_text(note))
 		_tags_edit.name = "TagsEdit"
 		_tags_edit.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		_tags_edit.text_changed.connect(func(_x: String) -> void: _mark())
@@ -477,6 +504,7 @@ func _rebuild_tab() -> void:
 		c.queue_free()
 	_texts.clear()
 	_lists.clear()
+	_lists_was.clear()
 	_sheet = null
 	_todo.clear()
 	_fill_tab()
@@ -777,6 +805,7 @@ func _checklist(s: String) -> Control:
 	if editing:
 		var rows: Array = items.duplicate(true)
 		_lists[s] = rows
+		_lists_was[s] = items.duplicate(true)
 		var box := UI.vbox([], 4)
 		var redraw := func(self_ref: Callable) -> void:
 			UI.clear(box)
@@ -830,6 +859,7 @@ func _wares(s: String) -> Control:
 	if editing:
 		var list: Array = rows.duplicate(true)
 		_lists[s] = list
+		_lists_was[s] = rows.duplicate(true)
 		var box := UI.vbox([], 4)
 		var redraw := func(self_ref: Callable) -> void:
 			UI.clear(box)
@@ -887,6 +917,7 @@ func _relations() -> Control:
 	if editing:
 		var rows: Array = own.duplicate(true)
 		_lists["relations"] = rows
+		_lists_was["relations"] = own.duplicate(true)
 		var box := UI.vbox([], 4)
 		var kinds: Array = WikiRelations.OFFERED.map(func(k: String) -> Array: return [WikiRelations.label(k), k])
 		var target_field := {"key": "_rel", "label": "", "type": "select", "multi": false, "max": 0, "add_option": true, "create": true,
@@ -1446,6 +1477,7 @@ func _field_input(f: Dictionary) -> Control:
 		"select":
 			var refs := WikiSource.read(_ctx, note, f)
 			_values[key] = refs
+			_values_was[key] = refs.duplicate()
 			_ctx.values[key] = refs
 			var sel := WikiSelect.new().setup(_ctx, f, refs)
 			sel.name = "Field_" + key
@@ -1633,7 +1665,8 @@ func _mark() -> void:
 	if _loading or note.is_empty() or not editing:
 		return
 	_dirty = true
-	_timer.start()
+	if _timer.is_inside_tree():
+		_timer.start()
 
 
 ## Remember the texts of the tab before another tab is shown (its editors go away).
@@ -1651,12 +1684,23 @@ func _collect_texts() -> void:
 func flush() -> void:
 	if _sheet != null and is_instance_valid(_sheet):
 		_sheet.call("flush")
-	if not editing or note.is_empty():
+	if not editing or note.is_empty() or _refill:
 		return
 	for k: String in _texts:
 		(_texts[k] as MarkdownEditor).flush()
-	if _dirty or _texts_changed() or _numbers_changed():
+	if _unsaved():
 		save_now()
+
+
+func _unsaved() -> bool:
+	return _dirty or _texts_changed() or _numbers_changed() or _title_changed()
+
+
+func _title_changed() -> bool:
+	if _title_edit == null or not is_instance_valid(_title_edit):
+		return false
+	var t := _title_edit.text.strip_edges()
+	return not t.is_empty() and t != _title_was.strip_edges()
 
 
 ## A number field holds text the timer left for later (the GM was still in the field).
@@ -1670,30 +1714,47 @@ func _numbers_changed() -> bool:
 
 func _texts_changed() -> bool:
 	for k: String in _texts:
-		var cur := (_texts[k] as MarkdownEditor).text.strip_edges()
-		var was := WikiSections.tab_text(note, k.substr(OWN.length())).strip_edges() if k.begins_with(OWN) \
-			else WikiSections.get_text(str(note.get("body", "")), k, tpl).strip_edges()
-		if cur != was:
+		if (_texts[k] as MarkdownEditor).text.strip_edges() != _text_in(note, k):
 			return true
 	return false
 
 
+## The text of a section or own tab (key of _texts) in a note.
+func _text_in(n: Dictionary, k: String) -> String:
+	return WikiSections.tab_text(n, k.substr(OWN.length())).strip_edges() if k.begins_with(OWN) \
+		else WikiSections.get_text(str(n.get("body", "")), k, tpl).strip_edges()
+
+
+## Saves what the editors hold. When the file changed since they were filled (a sync, another part of the app), only what
+## the GM edited here is written, the rest stays as it is in the file; where both sides changed the same thing the GM's
+## version stays and the other one is kept as an entry of its own.
 func save_now() -> void:
 	_timer.stop()
-	if note.is_empty() or not Notes.has_note(str(note["id"])) or not editing:
+	if note.is_empty() or not Notes.has_note(str(note["id"])) or not editing or _refill:
 		return
-	_dirty = false
 	var n := Notes.get_note(str(note["id"]))
-	if _title_edit != null:
+	if n.is_empty():                            # there, but cannot be read now
+		if _from_timer:
+			_dirty = true
+			return
+		n = note.duplicate(true)                # leaving: Store keeps the unreadable file beside the new one
+	elif n.has("blank"):                        # the file was cut off to nothing: the editors have the whole page
+		n = note.duplicate(true)
+	var edited := _unsaved()
+	_dirty = false
+	var outside := _changed_outside(n)
+	var theirs := n.duplicate(true) if outside else {}
+	var clash := false
+	if _title_changed() and not (_from_timer and _title_edit.has_focus()):
 		var t := _title_edit.text.strip_edges()
-		if t.is_empty():
-			t = str(n["title"])
 		if t != str(n["title"]):
-			t = Wiki.unique_title(wid, t, str(n["id"]))
-		n["title"] = t
+			clash = outside and str(n["title"]) != str(note["title"])
+			n["title"] = Wiki.unique_title(wid, t, str(n["id"]))
+		_title_was = _title_edit.text
 	if _summary_edit != null:
-		Wiki.set_field(n, "summary", _summary_edit.text.strip_edges(), false)
-	if _tags_edit != null:
+		clash = _put_field(n, "summary", _summary_edit.text.strip_edges(), outside) or clash
+	if _tags_edit != null and not (outside and _tags_edit.text == _tags_text(note)):
+		clash = clash or outside and _tags_text(n) != _tags_text(note)
 		var tags: Array = []
 		for part in _tags_edit.text.split(",", false):
 			var tag := part.strip_edges().trim_prefix("#").strip_edges()
@@ -1707,18 +1768,37 @@ func save_now() -> void:
 			numbers.append(key)
 			continue
 		var v: Variant = UI.option_value(c as OptionButton) if c is OptionButton else (c as LineEdit).text.strip_edges()
-		Wiki.set_field(n, key, v, false)
+		clash = _put_field(n, key, v, outside) or clash
 	for key: String in numbers:                 # after the text fields: a number field may add to its note field
+		if outside and Wiki.field(n, key) != Wiki.field(note, key):
+			var le := _field_edits[key] as LineEdit
+			clash = clash or le.text.strip_edges() != str(le.get_meta(SHOWN, "")).strip_edges()
 		_save_number(n, key, _field_edits[key] as LineEdit)
 	var others: Array = []
 	_ctx.page = n
 	for key: String in _values:
 		var f := WikiTpl.find_field(tpl, key)
-		if not f.is_empty():
-			others.append_array(WikiSource.write(_ctx, n, f, _values[key]))
+		if f.is_empty() or outside and _values[key] == _values_was.get(key):
+			continue
+		if outside:
+			var stored := str(f["rel"]) if not str(f.get("rel", "")).is_empty() and not bool(f.get("reverse", false)) else key
+			clash = clash or Wiki.field(n, stored) != Wiki.field(note, stored)
+		others.append_array(WikiSource.write(_ctx, n, f, _values[key]))
+		_values_was[key] = (_values[key] as Array).duplicate()
 	var body := str(n.get("body", ""))
 	for k: String in _texts:
 		var text := (_texts[k] as MarkdownEditor).text
+		if outside:
+			var was := _text_in(note, k)
+			var other := _text_in(theirs, k)
+			if text.strip_edges() == was or text.strip_edges() == other:
+				continue
+			if other != was:
+				var m := SyncDiff3.merge(was, text.strip_edges(), other)
+				if bool(m["clean"]):
+					text = str(m["text"])
+				else:
+					clash = true
 		if k.begins_with(OWN):
 			n["body"] = body
 			WikiSections.set_tab(n, k.substr(OWN.length()), text)
@@ -1726,6 +1806,11 @@ func save_now() -> void:
 		else:
 			body = WikiSections.set_text(body, k, text, tpl)
 	for k: String in _lists:
+		if outside:
+			if _lists[k] == _lists_was.get(k):
+				continue
+			clash = clash or (WikiRelations.of_page(theirs) != WikiRelations.of_page(note) if k == "relations" else _text_in(theirs, k) != _text_in(note, k))
+		_lists_was[k] = (_lists[k] as Array).duplicate(true)
 		if k == "relations":
 			n["body"] = body
 			WikiRelations.set_on_page(n, (_lists[k] as Array).filter(func(r: Dictionary) -> bool:
@@ -1738,12 +1823,105 @@ func save_now() -> void:
 				return not str(r.get("item", "")).strip_edges().is_empty()))
 		body = WikiSections.set_text(body, k, md, tpl)
 	n["body"] = body
+	if clash:                                   # first: it must be safe before the file is written
+		var kept := _keep_other(theirs)
+		App.toast(_t("“%s” was changed elsewhere in the same place. Your version stays, the other one is kept as “%s”.") % [n["title"], kept], "warning")
+	elif outside and edited:
+		App.toast(_t("“%s” was changed elsewhere in the meantime. Both changes are in the entry now.") % n["title"], "info")
 	NotesOps.save(n)
 	for o: Dictionary in others:
 		Notes.save_note(o)
-	note = Notes.get_note(str(n["id"]))
+	var saved_note := Notes.get_note(str(n["id"]))
+	note = saved_note if not saved_note.is_empty() else n
 	_ctx.page = note
+	if outside:
+		_refill = true
+		_refill_now.call_deferred()
 	saved.emit()
+
+
+## A field into the note n (not saved). outside: only when it was edited here. -> true when both sides changed it.
+func _put_field(n: Dictionary, key: String, v: Variant, outside: bool) -> bool:
+	if outside and str(v) == str(Wiki.field(note, key)).strip_edges():
+		return false
+	var both := outside and str(Wiki.field(n, key)) != str(Wiki.field(note, key)) and str(Wiki.field(n, key)) != str(v)
+	Wiki.set_field(n, key, v, false)
+	return both
+
+
+func _tags_text(n: Dictionary) -> String:
+	return ", ".join(PackedStringArray((n.get("tags", []) as Array).map(func(t: Variant) -> String: return str(t))))
+
+
+## The file of the page is not the one the editors were filled from.
+func _changed_outside(n: Dictionary) -> bool:
+	return Notes.compose(n) != Notes.compose(note)
+
+
+## The other version of the page as an entry of its own (like "keep both" of the sync). -> its title
+func _keep_other(theirs: Dictionary) -> String:
+	var title := Wiki.unique_title(wid, I18n.t("%s (conflict %s)") % [theirs["title"], Store.today()])
+	var c := Notes.create_note(str(theirs["campaign"]), title, {"type": theirs["type"], "session": theirs["session"], "scene": theirs["scene"],
+		"tags": (theirs["tags"] as Array).duplicate(), "player_visible": theirs["player_visible"], "folder": theirs["folder"], "body": theirs["body"], "from_path": theirs["path"]})
+	var extra := (theirs["extra"] as Dictionary).duplicate(true)
+	for k: String in ["dmc_npc", TypeLinks.CHARACTER_KEY, "marker"]:        # one page per NPC, sheet and place
+		extra.erase(k)
+	c["extra"] = extra
+	Notes.save_note(c)
+	return title
+
+
+## The wiki view while the page is edited: a change from outside comes into the editors, edits that wait are kept.
+func follow_outside() -> void:
+	if not editing or note.is_empty() or _refill:
+		return
+	var n := Notes.get_note(str(note["id"]))
+	if n.is_empty() or n.has("blank") or not _changed_outside(n):
+		return
+	for k: String in _texts:
+		(_texts[k] as MarkdownEditor).flush()
+	if _dirty or _texts_changed() or _numbers_changed() or _title_changed() and not _title_edit.has_focus():
+		_from_timer = true                      # a title or number that is still being typed waits
+		save_now()
+		_from_timer = false
+	else:
+		note = n
+		_refill = true
+		_refill_now()
+
+
+## Builds the page anew from `note`; the field with the focus gets it back, with what is still being typed in it.
+func _refill_now() -> void:
+	if not _refill or note.is_empty():
+		return
+	var focus := get_viewport().gui_get_focus_owner() if is_inside_tree() else null
+	var field := ""
+	var typed := ""
+	var caret := 0
+	var section := ""
+	if focus is LineEdit and is_ancestor_of(focus):
+		field = str(focus.name)
+		caret = (focus as LineEdit).caret_column
+		if focus == _title_edit and _title_changed() or focus.has_meta(SHOWN) and (focus as LineEdit).text != str(focus.get_meta(SHOWN)):
+			typed = (focus as LineEdit).text
+	for k: String in _texts:
+		if focus != null and (_texts[k] as Control).is_ancestor_of(focus):
+			section = k
+	var scroll := get_parent()
+	while scroll != null and not scroll is ScrollContainer:
+		scroll = scroll.get_parent()
+	var at := (scroll as ScrollContainer).scroll_vertical if scroll != null else 0
+	_build()
+	var le := find_child(field, true, false) as LineEdit if not field.is_empty() else null
+	if le != null:
+		if not typed.is_empty():
+			le.text = typed
+		le.grab_focus()
+		le.caret_column = caret
+	elif _texts.has(section):
+		(_texts[section] as MarkdownEditor).focus_editor()
+	if scroll != null:
+		scroll.set_deferred("scroll_vertical", at)
 
 
 ## A number field into the note n (not saved), by WikiMigrate.typed_number: a number ("12.000", "12 000") is stored as a

@@ -705,6 +705,8 @@ func write(remote_id: String, path: String, markdown: String, meta: Dictionary =
 		var id := str(r["data"].get("id", "")) if r["data"] is Dictionary else ""
 		if id.is_empty():
 			return fail(I18n.t("Notion did not return a page ID."))
+		if meta.has("on_id"):
+			(meta["on_id"] as Callable).call(id)
 		if not title.is_empty() and page_title(r["data"]) != title:
 			# make sure the page is not left untitled (the bug behind "Unbenannt" notes)
 			await _call(req_title(id, title))

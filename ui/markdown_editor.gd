@@ -802,7 +802,7 @@ func _image_menu(bi: int) -> Array:
 	if not path.is_empty():
 		items.append([tr("Show on TV"), "tv", func() -> void: NoteImages.show_on_tv(self, path, caption, _note)])
 		items.append(null)
-		items.append([tr("Show in Finder"), "folder-open", func() -> void: OS.shell_show_in_file_manager(path)])
+		items.append([tr("Show in Finder"), "folder-open", func() -> void: UI.reveal(path)])
 		items.append([tr("Copy"), "copy", func() -> void: NoteImages.copy_image(path, _rich.image_markdown(bi))])
 	else:
 		items.append([tr("Copy"), "copy", func() -> void: DisplayServer.clipboard_set(_rich.image_markdown(bi))])

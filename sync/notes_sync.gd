@@ -33,7 +33,6 @@ signal targets_changed
 signal conflicts_changed
 ## The set of new (unseen) inbox notes changed.
 signal inbox_changed
-signal _job_done(key: int)
 
 ## `title` and `text` are English source strings: translate them where they are shown
 ## (provider_title() / provider_text()).
@@ -76,7 +75,8 @@ const LOG_MAX := 400
 
 var _targets: Array[Dictionary] = []
 var _syncing := false
-var _job_seq := 0
+var _engine: SyncEngine = null           # of the running target
+var _left := false                       # the workspace changed during the running sync: it stops
 var _last_auto := 0
 var _log: PackedStringArray = PackedStringArray()
 var _conflicts: Array[Dictionary] = []
@@ -95,6 +95,7 @@ func _ready() -> void:
 	_resolve_timer.wait_time = 0.8
 	_resolve_timer.timeout.connect(_sync_resolved)
 	add_child(_resolve_timer)
+	App.workspace_leaving.connect(_on_workspace_leaving)
 	App.workspace_changed.connect(_reload)
 	Notes.changed.connect(_on_note_changed)
 	_reload()
@@ -280,6 +281,26 @@ func is_syncing() -> bool:
 	return _syncing
 
 
+## For everything that changes the workspace folder: true (with a message) while a sync runs, then do not change it.
+func blocks_workspace_change() -> bool:
+	if _syncing:
+		App.toast(tr("A sync is running. Change the workspace when it has finished."), "warning")
+	return _syncing
+
+
+## The workspace changes anyway: the running sync finishes its current note, saves its state (in the old workspace) and ends.
+func _on_workspace_leaving() -> void:
+	if not _syncing:
+		return
+	_left = true
+	if _engine != null:
+		_engine.cancelled = true
+
+
+func _stopping() -> bool:
+	return _left or Store.quitting()
+
+
 ## Run all enabled targets (or one, even if disabled). Non-blocking; emits sync_finished.
 func sync_now(target_id: String = "") -> void:
 	_start(target_id, false, false)
@@ -299,6 +320,8 @@ func enabled_count() -> int:
 
 
 func _start(target_id: String, force: bool, auto: bool) -> void:
+	if Store.quitting():
+		return
 	if _syncing:
 		if not auto:
 			App.toast(tr("A sync is already running."))
@@ -321,6 +344,7 @@ func _start(target_id: String, force: bool, auto: bool) -> void:
 			sync_finished.emit(empty)
 		return
 	_syncing = true
+	_left = false
 	sync_started.emit()          # views flush pending edits synchronously here
 	_run(list, force, auto)
 
@@ -328,9 +352,14 @@ func _start(target_id: String, force: bool, auto: bool) -> void:
 func _run(list: Array[Dictionary], force: bool, auto: bool) -> void:
 	var total := SyncEngine.new_result()
 	total["targets"] = {}
+	if not Notes.unreadable_files().is_empty():
+		Notes.rescan()                               # perhaps they can be read by now
 	var layout_data := layout_snapshot()
 	for t in list:
 		var res := await _run_target(t, force, layout_data)
+		if _stopping():
+			_end_stopped(total)
+			return
 		total["targets"][t["id"]] = res
 		for k in ["pushed", "pulled", "merged", "conflicts", "deleted", "adopted", "renamed", "moved", "img_sent", "img_received"]:
 			total[k] = int(total[k]) + int(res.get(k, 0))
@@ -369,6 +398,17 @@ func _run(list: Array[Dictionary], force: bool, auto: bool) -> void:
 	_announce(total, auto)
 
 
+## The run was cut short. Everything after the notes belongs to the workspace it was started in, so none of it is done.
+func _end_stopped(total: Dictionary) -> void:
+	_syncing = false
+	if Store.quitting():
+		return
+	total["ok"] = false
+	total["errors"].append(tr("The sync was stopped because the workspace was changed."))
+	App.toast(str(total["errors"][-1]), "warning")
+	sync_finished.emit(total)
+
+
 func _run_target(t: Dictionary, force: bool, layout_data: Dictionary) -> Dictionary:
 	var provider := make_provider(t)
 	if provider == null:
@@ -385,6 +425,7 @@ func _run_target(t: Dictionary, force: bool, layout_data: Dictionary) -> Diction
 	engine.default_campaign = str(t.get("campaign", ""))
 	engine.folder_scopes = _folder_scopes(t, layout_data)
 	engine.locals = _scoped_locals(t)
+	engine.locals_incomplete = _unlisted_notes(engine.locals, _read_state(str(t["id"])))
 	engine.wiki_links = SyncEngine.wiki_links_snapshot()      # wiki merge: typed links ↔ [[links]] in the target
 	var obsidian := provider as ObsidianProvider
 	if obsidian != null:
@@ -396,10 +437,14 @@ func _run_target(t: Dictionary, force: bool, layout_data: Dictionary) -> Diction
 		ObsidianVault.refresh(t.get("config", {}), ObsidianVault.worlds_for(str(t.get("campaign", ""))), obsidian.pages)
 		obsidian.decor_state_path = state_dir(str(t["id"])).path_join("obsidian.json")
 	var res: Variant
+	_engine = engine
 	if provider.capabilities().get("threaded", false):
 		res = await _in_thread(func() -> Variant: return engine.call("run"))
 	else:
 		res = await engine.run()
+	_engine = null
+	if _stopping():
+		return res if res is Dictionary else SyncEngine.new_result()
 	if res is Dictionary and provider is LegendKeeperProvider and bool((t.get("config", {}) as Dictionary).get("maps", true)) \
 			and not bool(res.get("guard", false)) and (provider as LegendKeeperProvider).listed():
 		# second step: the world maps with their places as pins (needs the pages the notes step just made)
@@ -407,9 +452,12 @@ func _run_target(t: Dictionary, force: bool, layout_data: Dictionary) -> Diction
 		lm.provider = provider
 		lm.state_dir = state_dir(str(t["id"]))
 		lm.res = res
+		lm.stopping = _stopping
 		await lm.run(LkMaps.worlds_for(t))
-	if res is Dictionary and obsidian != null and not bool(res.get("guard", false)):
+	if res is Dictionary and obsidian != null and not bool(res.get("guard", false)) and not _stopping():
 		await _obsidian_after(t, obsidian, res)
+	if _stopping():
+		return res if res is Dictionary else SyncEngine.new_result()
 	if res is Dictionary and not bool(res.get("guard", false)):
 		# wiki merge: what came in joins the wiki; copies of people pages get their own NPC / sheet (all targets)
 		var new_ids: Array = []
@@ -437,6 +485,8 @@ func _obsidian_after(t: Dictionary, provider: ObsidianProvider, res: Dictionary)
 	await _in_thread(func() -> Variant:
 		provider.refresh(state)
 		return true)
+	if _stopping():
+		return
 	var new_ids: Array = []
 	for nn: Variant in res.get("new_notes", []):
 		if nn is Dictionary:
@@ -479,20 +529,9 @@ func _folder_scopes(t: Dictionary, layout_data: Dictionary) -> Array:
 	return out
 
 
-## Run a blocking callable on the worker pool without blocking the UI.
+## Run a blocking callable on the worker pool without blocking the UI (it must not use nodes: they may be gone on quit).
 func _in_thread(fn: Callable) -> Variant:
-	_job_seq += 1
-	var key := _job_seq
-	var holder := {}
-	var task := WorkerThreadPool.add_task(func() -> void:
-		holder["r"] = fn.call()
-		_job_done.emit.call_deferred(key))
-	while true:
-		var done: int = await _job_done
-		if done == key:
-			break
-	WorkerThreadPool.wait_for_task_completion(task)
-	return holder.get("r")
+	return await Store.run_async(fn, "notes sync")
 
 
 ## Snapshot of Campaigns for SyncLayout (thread-safe plain data).
@@ -531,6 +570,33 @@ func _scoped_locals(t: Dictionary) -> Dictionary:
 			out[e["id"]] = {"id": e["id"], "path": e["path"], "title": e["title"], "type": e["type"],
 				"campaign": e["campaign"], "session": e["session"], "scene": e["scene"], "folder": str(e.get("folder", ""))}
 	return out
+
+
+## True when note files exist of which it is unknown which notes they are: unreadable and not in the index, or empty and not
+## seen with text since the app started. An empty file whose name tells the note (<slug>-<id6>.md, or the title) joins
+## `locals`, so the engine reports it. tracked: the notes of the sync state.
+func _unlisted_notes(locals: Dictionary, tracked: Dictionary) -> bool:
+	var missing := tracked.keys().filter(func(id: String) -> bool: return not locals.has(id))
+	if missing.is_empty():
+		return false
+	var known := {}
+	var unclear := false
+	for e in Notes.list_notes("*"):
+		known[str(e["path"])] = true
+		if not e.has("blank") or tracked.has(e["id"]):
+			continue
+		var base := str(e["path"]).get_file().get_basename()
+		var ids := missing.filter(func(id: String) -> bool: return base.ends_with("-" + id.right(6)) or base == str((tracked[id] as Dictionary).get("title", "")))
+		if ids.size() != 1:
+			unclear = true
+			continue
+		locals.erase(e["id"])
+		locals[ids[0]] = {"id": ids[0], "path": e["path"], "title": e["title"], "type": e["type"],
+			"campaign": e["campaign"], "session": e["session"], "scene": e["scene"], "folder": str(e.get("folder", ""))}
+	for p in Notes.unreadable_files():
+		if not known.has(p):
+			unclear = true
+	return unclear
 
 
 ## "2 sent, 1 received" … or "Everything up to date".
@@ -616,7 +682,10 @@ func conflict_texts(target_id: String, note_id: String) -> Dictionary:
 	var provider := make_provider(t)
 	var frontmatter: bool = provider != null and provider.capabilities().get("frontmatter", false)
 	var entry: Dictionary = Notes.get_note(note_id)
-	var mine := SyncEngine.remote_form(Store.read_text(str(entry.get("path", ""))), frontmatter, str(entry.get("title", "")))
+	var file := Store.read_text_checked(str(entry.get("path", "")))
+	if not file["ok"]:
+		return {}
+	var mine := SyncEngine.remote_form(str(file["text"]), frontmatter, str(entry.get("title", "")))
 	# syncimg: pictures in the target's form, so only real differences show (known pictures, no transfer)
 	if SyncAttach.supports(provider) and SyncAttach.has_pictures(mine):
 		var lay := SyncLayout.new(layout_snapshot())
@@ -633,9 +702,8 @@ func resolve_conflict(target_id: String, note_id: String, choice: String) -> boo
 	if _syncing:
 		await sync_finished
 	var t := get_target(target_id)
-	var path := state_dir(target_id).path_join("state.json")
-	var data: Variant = Store.read_json(path, {})
-	if t.is_empty() or not (data is Dictionary) or not (data.get("notes") is Dictionary) or not (data["notes"].get(note_id) is Dictionary):
+	var data := SyncEngine.read_state(state_dir(target_id))
+	if t.is_empty() or not (data["notes"].get(note_id) is Dictionary):
 		return false
 	var st: Dictionary = data["notes"][note_id]
 	if choice == "both":
@@ -665,7 +733,7 @@ func resolve_conflict(target_id: String, note_id: String, choice: String) -> boo
 	if choice != "mine" and choice != "theirs":
 		return false
 	st["resolve"] = choice
-	Store.write_json(path, data)
+	SyncEngine.write_state(state_dir(target_id), data)
 	_refresh_caches()
 	conflicts_changed.emit()
 	_resolve_pending[target_id] = true
@@ -867,10 +935,7 @@ func _live(id: String) -> Dictionary:
 
 ## note_id -> state entry of a target ({} when never synced).
 func _read_state(target_id: String) -> Dictionary:
-	var data: Variant = Store.read_json(state_dir(target_id).path_join("state.json"), {})
-	if data is Dictionary and data.get("notes") is Dictionary:
-		return data["notes"]
-	return {}
+	return SyncEngine.read_state(state_dir(target_id))["notes"]
 
 
 func _refresh_caches() -> void:

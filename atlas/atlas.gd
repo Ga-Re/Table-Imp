@@ -414,21 +414,24 @@ static func _split(st: Dictionary) -> Array:
 
 ## Writes the state of the campaign: its own file, and the world file when the world part changed (then the other open
 ## campaigns of the world get it too).
-static func _write(cid: String) -> void:
+## -> true when both are on disk (else Store tells the user and tries again by itself).
+static func _write(cid: String) -> bool:
 	var st := state(cid)
 	var wid: String = _wids.get(cid, "")
 	if wid.is_empty():
-		Store.write_json(path(cid), st)
-		return
+		return Store.write_json(path(cid), st)
 	_push_pages(cid, wid, st)
 	var parts := _split(st)
 	parts[0]["world_id"] = wid
-	Store.write_json(path(cid), parts[0])
+	var ok := Store.write_json(path(cid), parts[0])
 	var text := JSON.stringify(parts[1])
 	if text == str(_written.get(wid, "")) and FileAccess.file_exists(world_path(wid)):
-		return
-	Store.write_json(world_path(wid), parts[1])
-	_written[wid] = text
+		return ok
+	if Store.write_json(world_path(wid), parts[1]):
+		_written[wid] = text
+	else:
+		_written.erase(wid)
+		ok = false
 	for other: String in _cache.keys():
 		if other != cid and str(_wids.get(other, "")) == wid:
 			var ost: Dictionary = _cache[other]
@@ -438,6 +441,7 @@ static func _write(cid: String) -> void:
 			_history[other] = {"undo": [], "redo": [], "last": ost.duplicate(true), "tag": "", "at": 0}
 			bus().replaced.emit(other)
 			bus().changed.emit(other)
+	return ok
 
 
 ## Forget what was read (after sync / external changes). Not called "reload": from outside that would be GDScript.reload().
@@ -498,14 +502,15 @@ static func _clean(d: Dictionary) -> Dictionary:
 	return d
 
 
-## tag: see the head of this file; "-" = nothing the user did (no undo step).
-static func save(cid: String, tag: String = "") -> void:
+## tag: see the head of this file; "-" = nothing the user did (no undo step). -> true when it is on disk.
+static func save(cid: String, tag: String = "") -> bool:
 	if cid.is_empty() or not DirAccess.dir_exists_absolute(Campaigns.campaign_dir(cid)):
-		return
+		return false
 	state(cid)
 	_remember(cid, tag)
-	_write(cid)
+	var ok := _write(cid)
 	bus().changed.emit(cid)
+	return ok
 
 # ================================================================ undo
 

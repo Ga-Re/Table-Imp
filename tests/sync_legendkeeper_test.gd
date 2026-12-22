@@ -662,6 +662,25 @@ func _test_maps() -> void:
 	check(not found.is_empty(), "maps: new pin became a place")
 	eq(found.get("icon"), "star", "maps: … with its symbol")
 	check(not str(found.get("page_id", "")).is_empty(), "maps: … and a place page")
+	# many at once: one undo step
+	var pins: Array = []
+	for i in 5:
+		pins.append("fmany%d" % i)
+		api.feats[did][pins[-1]] = {"id": pins[-1], "type": "pin", "name": "Turm %d" % i, "pos": LkMaps.to_lk(0.1 * i, 0.1, 2048, 1024), "iconGlyph": "fas fa-star", "iconColor": "#aa3344"}
+	Atlas.reread()
+	Atlas.state(cid)
+	res = await _map_run(api, state, [wid])
+	Atlas.reread()
+	eq(Atlas.places_of(cid, str(m["id"])).filter(func(p: Dictionary) -> bool: return str(p["name"]).begins_with("Turm")).size(), 5, "maps: all pins are saved places")
+	for fid: String in pins:
+		api.feats[did][fid]["pos"] = LkMaps.to_lk(0.9, 0.9, 2048, 1024)
+	Atlas.state(cid)
+	var saves: Array = []
+	var count := func(_c: String) -> void: saves.append(1)
+	Atlas.bus().changed.connect(count)
+	res = await _map_run(api, state, [wid])
+	Atlas.bus().changed.disconnect(count)
+	eq([saves.size(), (Atlas._history[cid]["undo"] as Array).size()], [1, 1], "maps: moved pins are saved once, as one undo step")
 	# deleted there
 	(api.feats[did] as Dictionary).erase("fnew0001")
 	res = await _map_run(api, state, [wid])

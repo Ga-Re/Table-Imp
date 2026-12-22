@@ -564,8 +564,7 @@ func save_png(path: String) -> bool:
 	if img == null:
 		return false
 	img.convert(Image.FORMAT_RGB8)
-	Store.ensure_dir(path.get_base_dir())
-	return img.save_png(path) == OK
+	return MapTasks.save_png(img, path)
 
 
 ## Like save_png() but the RGB conversion + PNG encoding run on a worker (MapTasks); only the GPU
@@ -575,14 +574,13 @@ func save_png_async(path: String, done: Callable = Callable()) -> bool:
 	var img := get_explored_image()
 	if img == null:
 		return false
-	Store.ensure_dir(path.get_base_dir())
-	MapTasks.spawn(_save_task.bind(img, path, done), "MapFog save")
+	MapTasks.spawn(_save_task.bind(img, path, MapTasks.png_ticket(path), done), "MapFog save")
 	return true
 
 
-static func _save_task(img: Image, path: String, done: Callable) -> void:
+static func _save_task(img: Image, path: String, ticket: int, done: Callable) -> void:
 	img.convert(Image.FORMAT_RGB8)
-	var ok := img.save_png(path) == OK
+	var ok := MapTasks.write_png(img, path, ticket)
 	if done.is_valid():
 		done.call_deferred(ok)
 

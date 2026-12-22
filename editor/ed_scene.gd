@@ -172,6 +172,16 @@ func prepare(sid: String, on_ready: Callable) -> Dictionary:
 	if bool(pk["restored"]):
 		App.toast(I18n.t("This scene's earlier changes for this map file are back."), "info")
 	var c := MapOverlay.compose(raw, sdir, mid)
+	if MapOverlay.unreadable(sdir):
+		UI.confirm(ed, I18n.t("Set up scene"),
+			I18n.t("This scene's changes to the map cannot be read. If you continue, the scene starts again from the plain map. The old file is kept beside it."),
+			func() -> void:
+				if MapOverlay.set_aside(sdir):
+					on_ready.call()
+				else:
+					App.toast(I18n.t("The scene's changes could not be saved."), "error"),
+			I18n.t("Continue without them"))
+		return {"pending": true}
 	return {"doc": c["doc"], "base": c["base"], "overlay": c["overlay"], "orphans": c["orphans"], "scene": sc, "dir": sdir, "map_id": mid}
 
 
@@ -225,14 +235,21 @@ func fog_source() -> String:
 
 
 ## Before the first write of the scene's initial fog: copy the map file's fog of every level (copy on write), so the
-## levels the editor did not touch keep the map's initial fog in this scene.
-func ensure_fog_copy() -> void:
-	if not sync_dir() or not MapLevels.level_files(fog_path()).is_empty():
-		return
+## levels the editor did not touch keep the map's initial fog in this scene. False: not every level could be copied (none
+## is kept then).
+func ensure_fog_copy() -> bool:
+	if not sync_dir():
+		return false
+	if not MapLevels.level_files(fog_path()).is_empty():
+		return true
 	var src := EdOps.fog_path(base_id)
 	for f in MapLevels.level_files(src):
 		var tail := f.get_file().trim_prefix(src.get_file().get_basename())
-		Store.copy_file(f, dir.path_join(MapOverlay.PREP_FOG.get_basename() + tail))
+		if not Store.copy_file(f, dir.path_join(MapOverlay.PREP_FOG.get_basename() + tail)):
+			for made in MapLevels.level_files(fog_path()):
+				DirAccess.remove_absolute(made)
+			return false
+	return true
 
 
 ## The overlay of the editor's document now (nothing written).
@@ -248,7 +265,9 @@ func write() -> bool:
 	if not active() or not sync_dir():
 		return false
 	var ov := current()
-	var ok := MapOverlay.save_file(dir, ov)
+	if MapOverlay.unreadable(dir) and not MapOverlay.set_aside(dir):   # damaged since the scene was opened: the editor has all of it
+		return false
+	var ok := MapOverlay.save_file(dir, ov, true)
 	if ok:
 		overlay = ov
 		orphans = []

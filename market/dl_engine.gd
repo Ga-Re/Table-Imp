@@ -9,7 +9,7 @@ extends RefCounted
 ##
 ## env (all optional except make_transport):
 ##   make_transport: Callable() -> transport (see MarketHttpTransport)
-##   stop:      Callable() -> String   "" | "pause" | "cancel"   (polled between chunks / sleeps)
+##   stop:      Callable() -> String   "" | "pause" | "cancel"   (polled between chunks / sleeps and while connecting)
 ##   sleep:     Callable(ms: int)      default OS.delay_msec
 ##   progress:  Callable(bytes: int, total: int)   total -1 = unknown
 ##   phase:     Callable(name: String, info: String)   "downloading" | "waiting" | "verifying"
@@ -145,9 +145,14 @@ static func _attempt(job: Dictionary, env: Dictionary, out: Dictionary) -> Dicti
 	var hops := 0
 	while true:
 		transport = (env["make_transport"] as Callable).call()
+		if transport is MarketHttpTransport and env.has("stop"):
+			(transport as MarketHttpTransport).stop = env["stop"]
 		resp = transport.request(cur, MarketDlProto.build_headers(extra, offset, validator))
 		if not bool(resp.get("ok", false)):
 			transport.close()
+			var asked := _stop(env)
+			if not asked.is_empty():
+				return {"result": "stopped", "stop": asked}
 			return {"result": "retry", "error": str(resp.get("error", I18n.t("Network error")))}
 		var code0 := int(resp["code"])
 		if not MarketDlProto.is_redirect(code0):

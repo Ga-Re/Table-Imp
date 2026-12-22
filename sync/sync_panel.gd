@@ -153,7 +153,7 @@ func _target_card(t: Dictionary, busy: bool) -> Control:
 	if not dir.is_empty() and (t["provider"] == "folder" or t["provider"] == "obsidian"):
 		var show := UI.icon_button("folder-open", tr("Show folder in Finder"), func() -> void:
 			if DirAccess.dir_exists_absolute(dir):
-				OS.shell_show_in_file_manager(dir)
+				UI.reveal(dir)
 			else:
 				App.toast(tr("Folder not reachable: %s") % dir, "warning"))
 		show.size_flags_vertical = Control.SIZE_SHRINK_CENTER

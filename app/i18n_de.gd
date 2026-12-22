@@ -135,6 +135,9 @@ const DATA := {
 	"Backup failed: %s": "Sicherung fehlgeschlagen: %s",
 	"Backup saved: %s (%d files)": "Sicherung gespeichert: %s (%d Dateien)",
 	"Backup saved.": "Sicherung gespeichert.",
+	"Backup saved, but incomplete: %s (%d files). %d files could not be read: %s": "Sicherung gespeichert, aber unvollständig: %s (%d Dateien). %d Dateien konnten nicht gelesen werden: %s",
+	"The backup is incomplete: %d files could not be read.": "Die Sicherung ist unvollständig: %d Dateien konnten nicht gelesen werden.",
+	"A sync is running. Please change the workspace folder when it is finished.": "Es läuft gerade ein Sync. Bitte ändere den Arbeitsordner, wenn er fertig ist.",
 	# colour schemes
 	"Add colour scheme": "Farbschema hinzufügen",
 	"Add scheme …": "Schema hinzufügen …",

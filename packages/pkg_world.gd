@@ -743,7 +743,7 @@ static func _masks(it: Dictionary, doc: Dictionary, masks: Variant, im: PkgAreas
 			var m: Dictionary = masks[rel]
 			if str(m.get("key", "")) == str(e["key"]) and str(m.get("level", "")) == str(e["level"]) and im.files.has(rel):
 				var to := MapLevels.level_file(base + "." + str(e["key"]) + ".png", str(e["level"]))
-				Store.write_bytes(to, im.files[rel])
+				Store.write_bytes(to, im.files[rel], true)
 				(e["st"] as Dictionary)["file"] = to.substr(ws.length() + 1) if to.begins_with(ws + "/") else to
 	Library.save_doc(str(it["id"]), doc)
 
@@ -870,11 +870,11 @@ static func _import_scene_overlay(sc: Dictionary, nsc: Dictionary, ids: Dictiona
 	for f: String in files:
 		var rel := str(files[f])
 		if im.files.has(rel) and f.get_file() == f and f.get_extension().to_lower() == "png":
-			Store.write_bytes(dir.path_join(f), im.files[rel])
+			Store.write_bytes(dir.path_join(f), im.files[rel], true)
 	if files.is_empty():
 		ov.erase("prep_fog")
 	ov["base_sig"] = MapOverlay.file_sig(Library.doc_path(mid))
-	MapOverlay.save_file(dir, ov)
+	MapOverlay.save_file(dir, ov, true)
 
 
 ## The scene's own tokens in an overlay (`add.tokens` of every level), by reference.
@@ -914,7 +914,7 @@ static func _remap_overlay_pins(sc: Dictionary, im: PkgAreas.Import) -> void:
 				pin["note_id"] = ""
 				n += 1
 		if n > 0:
-			MapOverlay.save_file(dir, ov)
+			MapOverlay.save_file(dir, ov, true)
 
 
 ## Library sound ids in trigger effects (music, sound) through fn (export: package file, import: library id).
@@ -1038,5 +1038,5 @@ static func update_entry(area: String, eid: String, d: Dictionary, im: PkgAreas.
 			var path := CalendarFiles.dir().path_join(local_id + ".json")
 			if not FileAccess.file_exists(path) or not (d.get("file") is Dictionary):
 				return false
-			return Store.write_json(path, d["file"])
+			return Store.write_json(path, d["file"], true, false)
 	return false

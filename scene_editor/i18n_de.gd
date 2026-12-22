@@ -892,4 +892,6 @@ const DATA := {
 	"Nothing to choose yet: enable a compendium source or make your own enemies in the compendium (Monsters).": "Noch nichts zur Auswahl: Schalte eine Kompendium-Quelle ein oder lege im Kompendium (Monster) eigene Gegner an.",
 	"Your own enemies and saved groups are made in the compendium (Monsters); here they are marked “own”. Groups are arranged in the line-up (U).": "Eigene Gegner und gespeicherte Gruppen legst du im Kompendium (Monster) an; hier sind sie mit „eigen“ markiert. Gruppen ordnest du in der Aufstellung (U).",
 	"No saved groups yet – make them in the compendium under Monsters (e.g. “Bandit gang”).": "Noch keine gespeicherten Gruppen – lege sie im Kompendium unter Monster an (z. B. „Banditenbande“).",
+	"%d maps could not hand their tokens and areas to their scenes, because a file could not be read or written. The maps keep them for now.": "%d Karten konnten ihre Figuren und Bereiche nicht an ihre Szenen übergeben, weil sich eine Datei nicht lesen oder schreiben ließ. Die Karten behalten sie vorerst.",
+	"The map “%s” could not hand its tokens and areas to its scenes, because a file could not be read or written. The map keeps them for now.": "Die Karte „%s“ konnte ihre Figuren und Bereiche nicht an ihre Szenen übergeben, weil sich eine Datei nicht lesen oder schreiben ließ. Die Karte behält sie vorerst.",
 }

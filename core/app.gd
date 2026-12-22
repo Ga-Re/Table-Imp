@@ -25,6 +25,10 @@ var configured := true
 
 var _continuous: Dictionary = {}
 var _settings_path := SETTINGS_PATH
+const UNSAVED_NOTICE := "store:unsaved"
+const RETRY_SECONDS := 5.0
+var _retry_timer: Timer = null
+var _unsaved := false                    # the notice about unsaved files was raised
 
 
 func _init() -> void:
@@ -48,6 +52,12 @@ func _init() -> void:
 
 
 func _ready() -> void:
+	_retry_timer = Timer.new()
+	_retry_timer.wait_time = RETRY_SECONDS
+	_retry_timer.process_mode = Node.PROCESS_MODE_ALWAYS
+	_retry_timer.timeout.connect(func() -> void: Store.retry_pending())
+	add_child(_retry_timer)
+	on_pending_writes()
 	StartWindow.setup(get_window(), get_tree().get_script() != null)
 	AppLooks.apply(str(settings.get("look", "standard")))      # before the main scene builds its theme
 
@@ -90,6 +100,11 @@ func set_language(lang: String) -> void:
 
 func _set_workspace_path(path: String) -> void:
 	workspace = path
+	var lost := Store.set_workspace(path, _settings_path)
+	if lost > 0:
+		_unsaved = false
+		clear_notice(UNSAVED_NOTICE)
+		toast(I18n.t("%d files of the previous workspace could not be saved.") % lost, "error")
 	for sub in ["campaigns", "people/characters", "library", "notes", "compendium", "market", "cache"]:
 		Store.ensure_dir(workspace.path_join(sub))
 	var meta := workspace.path_join("workspace.json")
@@ -102,6 +117,7 @@ func set_workspace(path: String) -> void:
 	if path.is_empty() or path == workspace:
 		return
 	workspace_leaving.emit()
+	Store.retry_pending()
 	_set_workspace_path(path)
 	set_setting("workspace", path)
 	workspace_changed.emit()
@@ -135,10 +151,12 @@ func settings_dir() -> String:
 	return _settings_path.get_base_dir()
 
 
-func set_setting(key: String, value: Variant) -> void:
+## -> false when the settings file could not be written yet (tried again, see Store.write_bytes).
+func set_setting(key: String, value: Variant) -> bool:
 	settings[key] = value
-	Store.write_json(_settings_path, settings)
+	var ok := Store.write_json(_settings_path, settings)
 	setting_changed.emit(key)
+	return ok
 
 # ---------------------------------------------------------------- navigation / feedback
 
@@ -174,6 +192,24 @@ func clear_notice(id: String) -> void:
 		notice_cleared.emit(id)
 
 
+## Store calls this when files could not be written, or when none of them waits any more: one lasting notice for all of them;
+## they are tried again every few seconds.
+func on_pending_writes() -> void:
+	if Store.pending_writes() == 0:
+		_retry_timer.stop()
+		if _unsaved:
+			_unsaved = false
+			clear_notice(UNSAVED_NOTICE)
+			toast(I18n.t("All changes are saved."), "success")
+		return
+	if _retry_timer.is_stopped():
+		_retry_timer.start()
+	if not _unsaved:
+		_unsaved = true
+		notice(UNSAVED_NOTICE, func() -> String: return I18n.t("Changes cannot be saved right now. Is the disk full or disconnected? They are tried again every few seconds – keep the app open until then."),
+			func() -> String: return I18n.t("Try again"), func() -> void: Store.retry_pending())
+
+
 ## kind: "info" | "success" | "warning" | "error"
 func toast(text: String, kind: String = "info") -> void:
 	toast_requested.emit(text, kind)
@@ -196,12 +232,16 @@ func set_continuous(key: String, on: bool) -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		WindowState.save(get_window())             # remembered for the next start (app/window_state.gd)
+		Store.set_quitting()
 	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_PREDELETE:
 		Store.join_tasks()
 
 
 func _exit_tree() -> void:
+	Store.set_quitting()
 	Store.join_tasks()
+	if Store.retry_pending() > 0:                 # last: every module has saved by now
+		push_warning("App: %d files could not be saved before quitting" % Store.pending_writes())
 	_release_statics()
 
 

@@ -56,7 +56,6 @@ var _status: Label
 var _note: Label
 var _note_box: Control
 var _ended := false
-var _task := -1
 var _guess_px := 0.0
 
 
@@ -180,9 +179,7 @@ func _load() -> void:
 	if path.is_empty() or not FileAccess.file_exists(path):
 		_fail(I18n.t("The file cannot be read."))
 		return
-	var oid2 := get_instance_id()
-	var p := path
-	_task = WorkerThreadPool.add_task(func() -> void: LibAlignDialog._decode(p, oid2), false, "Align map picture")
+	Store.spawn(LibAlignDialog._decode.bind(path, get_instance_id()), "Align map picture")   # closing never waits for it
 
 
 ## Worker: decode (or, for a video file, grab one frame with ffmpeg), keep the original size, downscale.
@@ -224,9 +221,6 @@ static func _video_frame(p: String) -> Image:
 
 
 func _on_decoded(out: Dictionary) -> void:
-	if _task >= 0:
-		WorkerThreadPool.wait_for_task_completion(_task)   # every pool task is collected (it is done by now)
-		_task = -1
 	if not bool(out.get("ok", false)):
 		if str(out.get("error", "")) == "no_frame":
 			_fail(I18n.t("A frame of this video can only be shown with ffmpeg – align it after the import (Library → Align map …)."))
@@ -368,9 +362,6 @@ func _close() -> void:
 
 
 func _exit_tree() -> void:
-	if _task >= 0:
-		WorkerThreadPool.wait_for_task_completion(_task)
-		_task = -1
 	if not _tex_id.is_empty():
 		MapAssets.unregister(_tex_id)
 

@@ -75,7 +75,7 @@ func _on_job_added(_j: Dictionary) -> void:
 func _open_folder() -> void:
 	var dir: String = Downloads.default_dir()
 	Store.ensure_dir(dir)
-	OS.shell_show_in_file_manager(dir)
+	UI.reveal(dir)
 
 
 func _rebuild_soon() -> void:

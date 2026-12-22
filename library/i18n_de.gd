@@ -648,6 +648,7 @@ const DATA := {
 	"Updated: %d maps, %d scenes.": "Aktualisiert: %d Karten, %d Szenen.",
 	"Skipped: %s": "Übersprungen: %s",
 	"“%s” (an edit is still running in the map editor)": "„%s“ (im Karteneditor läuft noch eine Bearbeitung)",
+	"it could not be saved": "sie konnte nicht gespeichert werden",
 	"“%s” (its explored fog could not follow)": "„%s“ (ihr erkundeter Nebel konnte nicht mitwandern)",
 	"“%s” imported. Align its grid now?": "„%s“ importiert. Jetzt sein Raster ausrichten?",
 	"Loading the picture …": "Bild wird geladen …",
@@ -743,6 +744,7 @@ const DATA := {
 	# index guard (package 1)
 	"The library “%s” could not be read; it is not saved until you decide.": "Die Bibliothek „%s“ konnte nicht gelesen werden; sie wird nicht gespeichert, bis du entscheidest.",
 	# package 1 review fix: no backup
+	"The old file is kept. “Continue without it” starts this collection again empty.": "Die alte Datei bleibt erhalten. „Ohne Sicherung weiter“ beginnt diese Sammlung leer neu.",
 	"The damaged file is kept as “%s”. “Continue without it” starts this collection again empty.": "Die beschädigte Datei bleibt als „%s“ erhalten. „Ohne Sicherung weiter“ beginnt diese Sammlung leer neu.",
 	"“%s” is read-only until you decide – see the notice at the top.": "„%s“ ist schreibgeschützt, bis du entscheidest – siehe Hinweis oben.",
 	# animated pictures and blend (token art A1)

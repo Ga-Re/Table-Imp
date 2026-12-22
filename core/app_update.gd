@@ -350,6 +350,7 @@ static func finish(staged: String, version: String) -> void:
 		play.save_now()
 	App.set_setting(SETTING_DONE, version)
 	WindowState.save(tree.root)                  # the new version opens the window where it was
+	Store.set_quitting()
 	Store.join_tasks()
 	var log := _work_dir().path_join("swap.log")
 	OS.create_process("/bin/zsh", [write_swap_script(), str(OS.get_process_id()), bundle_path(), staged, "1", log])

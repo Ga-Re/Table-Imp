@@ -115,7 +115,7 @@ static func save_campaign(cid: String, name: String) -> Dictionary:
 	var d := CalendarDef.split(def, CampaignCalendar.now(cid))
 	var id := _free_id(Store.slugify(name))
 	var ok := Store.write_json(dir().path_join(id + ".json"), {"dmc_calendar": 1, "name": name, "calendar": def,
-		"start": {"year": d["year"], "month": d["month"], "day": d["day"], "hour": d["hour"], "minute": d["minute"]}})
+		"start": {"year": d["year"], "month": d["month"], "day": d["day"], "hour": d["hour"], "minute": d["minute"]}}, true, false)
 	return {"id": id, "name": name} if ok else {"error": I18n.t("The calendar file could not be saved.")}
 
 

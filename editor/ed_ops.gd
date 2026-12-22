@@ -750,6 +750,15 @@ static func strip_explored(img: Image) -> Image:
 	return Image.create_from_data(out.get_width(), out.get_height(), false, Image.FORMAT_RGB8, data)
 
 
+## Write the manually revealed part of a fog mask as a map's initial fog; nothing revealed = no file. False: failed.
+static func write_start_fog(mask: Image, path: String) -> bool:
+	var img := strip_explored(mask)
+	if img == null or img.is_empty() or manual_fraction(img) <= 0.0:
+		Store.forget_pending(path)
+		return not FileAccess.file_exists(path) or DirAccess.remove_absolute(path) == OK
+	return MapTasks.save_png(img, path, true)
+
+
 ## Rough share (0..1) of manually revealed pixels (G channel) in a fog mask.
 static func manual_fraction(img: Image) -> float:
 	if img == null or img.is_empty():

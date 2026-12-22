@@ -815,4 +815,7 @@ const DATA := {
 	"Parent of": "Elternteil von",
 	"Prisoner of": "Gefangen von",
 	"Sibling of": "Geschwister von",
+	"“%s” was changed elsewhere in the same place. Your version stays, the other one is kept as “%s”.": "„%s“ wurde inzwischen woanders an derselben Stelle geändert. Deine Fassung bleibt, die andere liegt als „%s“ daneben.",
+	"“%s” was changed elsewhere in the meantime. Both changes are in the entry now.": "„%s“ wurde inzwischen woanders geändert. Beide Änderungen stehen jetzt im Eintrag.",
+	"Symbol": "Symbol",
 }

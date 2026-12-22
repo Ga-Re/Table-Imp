@@ -433,6 +433,7 @@ func _refresh_all(soft: bool = false) -> void:
 		_page_id = ""
 		_editing = false
 	if soft and _editing:
+		_page.follow_outside()
 		_fill_crumb()
 		return                                   # the page keeps its editors while the GM writes
 	_show_current()
@@ -668,7 +669,7 @@ func _page_menu() -> void:
 			_page.flush()
 			_print([id], str(page["title"]))],
 		[tr("Open in Obsidian"), "external-link", func() -> void: WikiTools.open_in_obsidian(id)],
-		[tr("Show in Finder"), "folder-open", func() -> void: OS.shell_show_in_file_manager(str(page.get("path", "")))],
+		[tr("Show in Finder"), "folder-open", func() -> void: UI.reveal(str(page.get("path", "")))],
 	]
 	if WikiTools.has_conflict(id):
 		items.append([tr("Resolve sync conflict …"), "triangle-alert", func() -> void: WikiTools.resolve_conflict(self, id)])
@@ -724,7 +725,7 @@ func _header_menu() -> void:
 			WikiTools.clean_formatting(self, listed.call())],
 		[tr("Clean up unused pictures …"), "image", func() -> void: WikiTools.clean_up_pictures(self, _cid)],
 		[tr("Show the world's folder in Finder"), "folder-open", func() -> void:
-			OS.shell_show_in_file_manager(Notes.folder_path("", str(Wiki.get_world(_wid).get("folder", ""))))],
+			UI.reveal(Notes.folder_path("", str(Wiki.get_world(_wid).get("folder", ""))))],
 		[tr("Re-read from disk"), "refresh-cw", func() -> void:
 			_page.flush()
 			WikiTools.reread()],

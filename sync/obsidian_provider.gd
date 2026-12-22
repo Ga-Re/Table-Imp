@@ -22,6 +22,7 @@ var fresh: Dictionary = {}
 var rewritten := 0
 var _state: Dictionary = {}
 var _state_loaded := false
+var _unapplied: Dictionary = {}          # id -> entry before a change from Obsidian was taken over (null = none)
 var _skip: PackedStringArray = PackedStringArray()
 
 
@@ -87,7 +88,10 @@ func write(remote_id: String, path: String, markdown: String, meta: Dictionary =
 	var rel := _resolve(remote_id) if not remote_id.is_empty() else path
 	var old := {}
 	if not rel.is_empty() and FileAccess.file_exists(root.path_join(rel)):
-		old = ObsidianMd.undecorate(SyncEngine.read_file(root.path_join(rel)))
+		var r := Store.read_text_checked(root.path_join(rel))
+		if not r["ok"]:
+			return fail(I18n.t("File is not readable: %s") % rel)
+		old = ObsidianMd.undecorate(str(r["text"]))
 	var text := markdown
 	if pages.has(id):
 		var d := _effective(id, old)
@@ -103,13 +107,17 @@ func write(remote_id: String, path: String, markdown: String, meta: Dictionary =
 ## changed in Obsidian is collected. notes: the sync state of the target ({id: {remote_path}}).
 func refresh(notes: Dictionary) -> void:
 	for id: String in pages:
+		if Store.quitting():
+			keep_decor()
+			return
 		var st: Variant = notes.get(id)
 		if not (st is Dictionary) or str((st as Dictionary).get("remote_path", "")).is_empty():
 			continue
 		var p := root.path_join(str(st["remote_path"]))
-		if not FileAccess.file_exists(p):
+		var r := Store.read_text_checked(p)
+		if not r["ok"] or str(r["text"]).strip_edges().is_empty():
 			continue
-		var raw := SyncEngine.read_file(p)
+		var raw := str(r["text"])
 		var u := ObsidianMd.undecorate(raw)
 		var d := _effective(id, u)
 		_copy_files(d)
@@ -161,6 +169,8 @@ func _remember(id: String, d: Dictionary) -> void:
 	var e := {"props": (d.get("props", {}) as Dictionary).duplicate()}
 	if d.has("section"):
 		e["section"] = str(d["section"])
+	if incoming.has(id) and not _unapplied.has(id):
+		_unapplied[id] = _state.get(id)
 	_state[id] = e
 
 
@@ -185,6 +195,20 @@ func _load_decor() -> void:
 		var v: Variant = Store.read_json(decor_state_path, {})
 		if v is Dictionary:
 			_state = v
+
+
+## End of the notes step (the run may stop here): remember what the pages were written with. What was changed in Obsidian
+## and is not applied to its NPC yet keeps its old entry, so the next run finds the change again.
+func keep_decor() -> void:
+	_load_decor()
+	var now := _state.duplicate()
+	for id: String in _unapplied:
+		if _unapplied[id] == null:
+			_state.erase(id)
+		else:
+			_state[id] = _unapplied[id]
+	_save_decor()
+	_state = now
 
 
 func _save_decor() -> void:

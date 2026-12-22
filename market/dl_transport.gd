@@ -10,6 +10,9 @@ extends RefCounted
 
 var connect_timeout_ms := 20000
 var idle_timeout_ms := 45000
+## Callable() -> String, optional (set by the engine): not empty = give up connecting / waiting for the answer at once, so that
+## pause, cancel and quitting do not wait for a silent server. The body is read in short steps, there the engine asks itself.
+var stop := Callable()
 
 var _client: HTTPClient
 var _last_data_ms := 0
@@ -35,6 +38,8 @@ func request(url: String, headers: PackedStringArray) -> Dictionary:
 			return _fail(_status_error(st))
 		if Time.get_ticks_msec() - start > connect_timeout_ms:
 			return _fail(I18n.t("Timed out while connecting"))
+		if _stopped():
+			return _fail("stopped")
 		OS.delay_msec(8)
 	err = _client.request(HTTPClient.METHOD_GET, str(u["path"]), headers)
 	if err != OK:
@@ -44,6 +49,8 @@ func request(url: String, headers: PackedStringArray) -> Dictionary:
 		_client.poll()
 		if Time.get_ticks_msec() - start > idle_timeout_ms:
 			return _fail(I18n.t("Timed out (no response)"))
+		if _stopped():
+			return _fail("stopped")
 		OS.delay_msec(8)
 	var st2 := _client.get_status()
 	if st2 != HTTPClient.STATUS_BODY and st2 != HTTPClient.STATUS_CONNECTED:
@@ -81,6 +88,10 @@ func close() -> void:
 	if _client != null:
 		_client.close()
 		_client = null
+
+
+func _stopped() -> bool:
+	return stop.is_valid() and not str(stop.call()).is_empty()
 
 
 func _fail(msg: String) -> Dictionary:

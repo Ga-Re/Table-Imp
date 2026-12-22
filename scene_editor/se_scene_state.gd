@@ -28,7 +28,8 @@ func current() -> Dictionary:
 	var f := SceneRules.filter_overlay(_strip_transient(raw))
 	last_dropped = f["dropped"]
 	# the start migration's marker stays with the overlay (see SceneMigration.SETUP_KEY)
-	var mark := SceneMigration.setup_mark(MapOverlay.load_file(dir), base_id)
+	var on_disk := MapOverlay.load_file(dir)
+	var mark := SceneMigration.setup_mark(overlay if MapOverlay.unreadable(dir) else on_disk, base_id)
 	if not mark.is_empty():
 		(f["overlay"] as Dictionary)[SceneMigration.SETUP_KEY] = mark
 	return f["overlay"]
