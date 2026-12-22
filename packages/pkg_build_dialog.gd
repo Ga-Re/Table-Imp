@@ -15,6 +15,7 @@ var _desc: TextEdit
 var _cover := ""
 var _cover_label: Label
 var _search: LineEdit
+var _wait: Timer                         # typing: the list is filtered after a short pause
 var _tree: Tree
 var _count: Label
 var _picked: Dictionary = {}             # "area|id" -> true
@@ -67,7 +68,12 @@ func _init() -> void:
 	add_child(ch_row)
 	add_child(UI.form_row("", UI.hbox([cover, _cover_label], 8)))
 	add_child(UI.sep())
-	_search = UI.search_box(tr("Search …"), func(_t: String) -> void: _fill())
+	_search = UI.search_box(tr("Search …"), func(_t: String) -> void: _wait.start())
+	_wait = Timer.new()
+	_wait.one_shot = true
+	_wait.wait_time = 0.15
+	_wait.timeout.connect(_filter)
+	add_child(_wait)
 	_count = UI.muted("")
 	add_child(UI.hbox([_search, _count], 8))
 	_tree = Tree.new()
@@ -85,33 +91,50 @@ func _init() -> void:
 	add_child(UI.muted(tr("What the ticked entries need comes along: an NPC's own stat block, the own monsters of an encounter table, pictures and tokens. A world brings its pages, NPCs, world maps and calendar; an adventure its world, maps, notes and travel encounters."), true))
 
 
+## The entries of all areas (read once, when the dialog opens); the search only hides rows: _filter().
 func _fill() -> void:
 	_tree.clear()
 	var root := _tree.create_item()
-	var q := _search.text.strip_edges().to_lower()
 	for a: Array in PkgAreas.AREAS:
 		var area := str(a[0])
-		var list := PkgAreas.items(area).filter(func(it: Dictionary) -> bool: return q.is_empty() or str(it["title"]).to_lower().contains(q))
+		var list := PkgAreas.items(area)
 		if list.is_empty():
 			continue
 		var g := _tree.create_item(root)
 		g.set_cell_mode(0, TreeItem.CELL_MODE_CHECK)
 		g.set_editable(0, true)
-		g.set_text(0, "%s (%d)" % [PkgAreas.label(area), list.size()])
 		g.set_icon(0, UI.icon(PkgAreas.icon(area), 15, AppTheme.ACCENT))
 		g.set_metadata(0, "area:" + area)
-		var all := true
 		for it: Dictionary in list:
 			var row := _tree.create_item(g)
 			row.set_cell_mode(0, TreeItem.CELL_MODE_CHECK)
 			row.set_editable(0, true)
-			var key := "%s|%s" % [area, it["id"]]
-			row.set_checked(0, _picked.has(key))
-			all = all and _picked.has(key)
 			row.set_text(0, str(it["title"]) + ("   ·  " + str(it["sub"]) if not str(it["sub"]).is_empty() else ""))
-			row.set_metadata(0, key)
-		g.set_checked(0, all)
-		g.collapsed = not list.any(func(it: Dictionary) -> bool: return _picked.has("%s|%s" % [area, it["id"]])) and q.is_empty()
+			row.set_metadata(0, "%s|%s" % [area, it["id"]])
+			row.set_meta("find", str(it["title"]).to_lower())
+	_filter()
+
+
+## Show the rows the search finds, with their ticks; the area row counts and ticks only these.
+func _filter() -> void:
+	var q := _search.text.strip_edges().to_lower()
+	var g := _tree.get_root().get_first_child() if _tree.get_root() != null else null
+	while g != null:
+		var n := 0
+		var ticked := 0
+		var row := g.get_first_child()
+		while row != null:
+			row.visible = q.is_empty() or str(row.get_meta("find")).contains(q)
+			row.set_checked(0, _picked.has(str(row.get_metadata(0))))
+			if row.visible:
+				n += 1
+				ticked += int(row.is_checked(0))
+			row = row.get_next()
+		g.visible = n > 0
+		g.set_text(0, "%s (%d)" % [PkgAreas.label(str(g.get_metadata(0)).trim_prefix("area:")), n])
+		g.set_checked(0, ticked == n)
+		g.collapsed = ticked == 0 and q.is_empty()
+		g = g.get_next()
 	_count.text = tr("%d chosen") % _picked.size()
 	_update_connected()
 
@@ -119,6 +142,7 @@ func _fill() -> void:
 ## Pages connected with the ticked pages that are not ticked yet.
 func connected_pages() -> Array:
 	var out: Array = []
+	var seen := {}
 	for k: String in _picked:
 		if not k.begins_with("pages|"):
 			continue
@@ -127,7 +151,8 @@ func connected_pages() -> Array:
 			continue
 		for l: Dictionary in Wiki.links(n) + Wiki.reverse(n):
 			var id := str(l.get("id", ""))
-			if not id.is_empty() and not _picked.has("pages|" + id) and not out.has(id):
+			if not id.is_empty() and not _picked.has("pages|" + id) and not seen.has(id):
+				seen[id] = true
 				out.append(id)
 	return out
 
@@ -141,20 +166,24 @@ func _update_connected() -> void:
 func _take_connected() -> void:
 	for id: String in connected_pages():
 		_picked["pages|" + id] = true
-	_fill()
+	_filter()
 
 
 func _on_edited() -> void:
 	var it := _tree.get_edited()
-	if it == null:
-		return
+	if it != null:
+		_tick(it)
+
+
+func _tick(it: TreeItem) -> void:
 	var meta := str(it.get_metadata(0))
 	var on := it.is_checked(0)
 	if meta.begins_with("area:"):
 		var c := it.get_first_child()
 		while c != null:
-			c.set_checked(0, on)
-			_pick(str(c.get_metadata(0)), on)
+			if c.visible:                     # not the ones the search hides
+				c.set_checked(0, on)
+				_pick(str(c.get_metadata(0)), on)
 			c = c.get_next()
 		it.collapsed = false
 	else:

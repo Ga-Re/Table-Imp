@@ -7,7 +7,7 @@ extends RefCounted
 ## Data model: map/map_levels.gd. The editor always edits the ACTIVE level (top-level keys of ed.doc);
 ## switching is navigation (no undo step). Structure edits (add / duplicate / delete / rename / reorder /
 ## elevation / transfer / stairs pairs) are ONE undo step each, stored as whole-map snapshots
-## (MapLevels.snapshot) because they touch several levels. Item edits remember their level (EdHistory):
+## (MapLevels.snapshot) because they touch several levels; name, elevation and "open to the sky" only store the value. Item edits remember their level (EdHistory):
 ## undoing a change of another level shows that level first.
 
 const SETTING_BELOW := "editor_level_below"
@@ -17,6 +17,10 @@ const SETTING_BELOW_TOP := "editor_level_below_top"
 var ed: MapEditorView
 ## Unsaved painted layers of the levels that are not shown: level id -> {"terrain": bool, "cave": bool}.
 var paint_dirty_by_level: Dictionary = {}
+
+var _fog_written: Dictionary = {}     # fog file -> [WeakRef of the mask last written there, file exists]: unchanged = skipped
+var _last_after: Dictionary = {}      # snapshot after the last structure edit (shared with the next step's "before")
+var _last_after_version := -1
 
 var _bar: PanelContainer
 var _bar_menu: MenuButton
@@ -93,6 +97,9 @@ func level_edit(action: String, fn: Callable, rebuild: bool = false) -> Variant:
 	ed.end_move(false)
 	var prev := active()
 	var before := MapLevels.snapshot(ed.doc)
+	var shared := _last_after_version == ed.hist.ur.get_version() and not _last_after.is_empty() and before == _last_after
+	if shared:
+		before = _last_after   # nothing changed since: one copy for both steps
 	_stash_paint(prev)
 	var res: Variant = fn.call()
 	var after := MapLevels.snapshot(ed.doc)
@@ -107,8 +114,19 @@ func level_edit(action: String, fn: Callable, rebuild: bool = false) -> Variant:
 		ed.view.update_levels()
 		ed.on_level_switched(false)
 	if before != after:
-		ed.hist.add_custom(action, _restore.bind(after), _restore.bind(before), false)
+		ed.hist.add_custom(action, _restore.bind(after), _restore.bind(before), false,
+			EdHistory.weigh(after) + (0 if shared else EdHistory.weigh(before)))
+		_last_after = after
+		_last_after_version = ed.hist.ur.get_version()
 	return res
+
+
+## Forget what belongs to the document shown so far (another map is loaded, the map is closed).
+func forget() -> void:
+	paint_dirty_by_level = {}
+	_fog_written = {}
+	_last_after = {}
+	_last_after_version = -1
 
 
 func _restore(snap: Dictionary) -> void:
@@ -222,7 +240,8 @@ func content_count(id: String) -> int:
 func rename_level(id: String, name: String) -> bool:
 	if name.strip_edges().is_empty() or not MapLevels.has(ed.doc, id):
 		return false
-	return level_edit(I18n.t("Rename level"), func() -> bool: return MapLevels.rename(ed.doc, id, name))
+	_set_level_value(I18n.t("Rename level"), id, "name", name.strip_edges())
+	return true
 
 
 func rename_dialog(id: String = "") -> void:
@@ -245,9 +264,37 @@ func set_level_prop(id: String, key: String, value: Variant) -> bool:
 	var l := MapLevels.find(ed.doc, id)
 	if l.is_empty() or l.get(key) == value:
 		return false
-	return level_edit(I18n.t("Change level"), func() -> bool:
-		l[key] = value
-		return true)
+	_set_level_value(I18n.t("Change level"), id, key, value, "level.%s:%s" % [key, id])
+	return true
+
+
+## One value of a level's entry as a small undo step (rapid changes with the same merge_key are one step).
+func _set_level_value(action: String, id: String, key: String, value: Variant, merge_key: String = "") -> void:
+	ed.hist.finish_held()   # as in level_edit(): a running alignment ends as its own step first
+	if ed.tool != null:
+		ed.tool.cancel_gesture()
+	if ed.hist.is_open():
+		ed.hist.commit()
+	ed.end_move(false)
+	var l := MapLevels.find(ed.doc, id)
+	var before: Array = [l[key]] if l.has(key) else []
+	var after: Array = [value]
+	_apply_level_value(after, id, key)
+	if before != after:
+		ed.hist.add_value(action, _apply_level_value.bind(id, key), before, after, merge_key)
+
+
+## state = [value], [] = the entry has no such key.
+func _apply_level_value(state: Array, id: String, key: String) -> void:
+	var l := MapLevels.find(ed.doc, id)
+	if l.is_empty():
+		return
+	if state.is_empty():
+		l.erase(key)
+	else:
+		l[key] = state[0]
+	ed.view.update_levels()
+	ed.on_level_switched(false)
 
 
 ## Copy (move = false) or move the selection to another level. Returns the number of items.
@@ -301,8 +348,8 @@ func claim_painted_files() -> void:
 
 
 ## Write the unsaved painted layers of the levels that are not shown. Returns true if a file reference in
-## the document changed.
-func save_hidden_painted() -> bool:
+## the document changed. background: encoded and written on a worker (MapEditorView._on_paint_saved reports a failure).
+func save_hidden_painted(background: bool = false) -> bool:
 	var any := false
 	for lid: String in paint_dirty_by_level.keys():
 		if not MapLevels.has(ed.doc, lid) or lid == active():
@@ -322,8 +369,14 @@ func save_hidden_painted() -> bool:
 				var out := img.duplicate() as Image
 				if key == "cave":
 					out.convert(Image.FORMAT_L8)
-				ok = MapTasks.save_png(out, path, true)
-				if ok:
+				if background:
+					ok = true
+					MapTasks.spawn(_save_painted_task.bind(out, path, MapTasks.png_ticket(path), _on_hidden_paint_saved.bind(img, key, lid, ed.doc)), "hidden level paint")
+				else:
+					ok = MapTasks.save_png(out, path, true)
+				if background:
+					pass   # marked as saved when it is written
+				elif ok:
 					ed.view.mark_level_painted_saved(lid, key)
 				else:
 					ed.paint_failed = true   # stays unsaved
@@ -340,6 +393,16 @@ func save_hidden_painted() -> bool:
 	return any
 
 
+static func _save_painted_task(img: Image, path: String, ticket: int, done: Callable) -> void:
+	done.call_deferred(MapTasks.write_png(img, path, ticket, true))
+
+
+func _on_hidden_paint_saved(ok: bool, img: Image, key: String, lid: String, d: Dictionary) -> void:
+	if ok and is_same(d, ed.doc) and ed.view.level_painted_image(lid, key) == img:
+		ed.view.mark_level_painted_saved(lid, key)
+	ed._on_paint_saved(ok, key, lid, d)
+
+
 func has_hidden_paint() -> bool:
 	for lid: String in paint_dirty_by_level:
 		var f: Dictionary = paint_dirty_by_level[lid]
@@ -348,16 +411,26 @@ func has_hidden_paint() -> bool:
 	return false
 
 
-## Initial fog of the levels that are not shown (only manual reveals, like the active level's). False: a file could not
-## be written.
-func write_hidden_fog(fp: String) -> bool:
+## Initial fog of the levels that are not shown (only manual reveals, like the active level's) as jobs for
+## EdOps.write_fog_jobs: [{img, path, ticket}]. A mask that is already in its file is left out.
+func hidden_fog_jobs(fp: String) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
 	if fp.is_empty():
-		return true
-	var all := true
+		return out
 	var imgs := ed.view.level_fog_images()
 	for lid: String in imgs:
-		all = EdOps.write_start_fog(imgs[lid], MapLevels.level_file(fp, lid)) and all
-	return all
+		var path := MapLevels.level_file(fp, lid)
+		var w: Array = _fog_written.get(path, [])
+		if w.size() == 2 and (w[0] as WeakRef).get_ref() == imgs[lid] and bool(w[1]) == FileAccess.file_exists(path):
+			continue
+		out.append(EdOps.fog_job(imgs[lid], path))
+	return out
+
+
+## These jobs were written: hidden_fog_jobs() leaves the same masks out until they change.
+func fog_jobs_written(jobs: Array[Dictionary]) -> void:
+	for j in jobs:
+		_fog_written[str(j["path"])] = [weakref(j["img"]), FileAccess.file_exists(str(j["path"]))]
 
 # ================================================================ UI: level bar on the map (top right)
 

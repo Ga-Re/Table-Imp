@@ -120,6 +120,9 @@ func test_review() -> void:
 	var other := _job("jc", make_zip("other.zip", {"Musik/x.png": png(50, 50, Color(0.4, 0.4, 0.9)), "Rest/y.png": png(51, 50, Color(0.4, 0.5, 0.9))}), pkg)
 	for j: Dictionary in [a, b, other]:
 		Downloads._complete(j)
+	check(a["state"] == "importing" and asked.is_empty(), "archives are looked into on a thread")
+	await wait_for(func() -> bool: return asked.size() == 3)
+	asked.sort()
 	eq([a["state"], b["state"], other["state"], asked], ["review", "review", "review", ["ja", "jb", "jc"]], "no rules: the user is asked")
 	eq(int(Downloads.summarize([a])["active"]), 1, "waiting counts as not finished")
 	Downloads.finish_review("ja", [{"files": "Maps/*", "as": "map"}, {"files": "Extra/*", "as": "skip"}], true)
@@ -130,6 +133,7 @@ func test_review() -> void:
 	eq(MarketSources.find(MarketSources.load_all(), "artist")["unpack"], [{"files": "Maps/*", "as": "map"}, {"files": "Extra/*", "as": "skip"}], "the answer is in the source's file")
 	var d := _job("jd", pack_zip("four.zip", 0.41), pkg)
 	Downloads._complete(d)
+	await wait_for(func() -> bool: return d["state"] != "importing")
 	eq(d["state"], "done", "the next archive of the source needs no question")
 	Downloads.finish_review("jc", [], false)
 	eq(other["state"], "done", "without rules the app guesses")
@@ -137,6 +141,7 @@ func test_review() -> void:
 	own["unpack"] = [{"files": "Tokens/*", "as": "token"}]
 	var e := _job("je", pack_zip("five.zip", 0.51), own)
 	Downloads._complete(e)
+	await wait_for(func() -> bool: return e["state"] != "importing")
 	eq(e["state"], "done", "rules of the package itself")
 	await Library.wait_idle()
 	Downloads.review_requested.disconnect(note)

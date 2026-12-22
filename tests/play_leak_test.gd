@@ -41,6 +41,8 @@ func run() -> void:
 	# data, not a leak. So the entries a cycle writes are removed again afterwards – then nothing may be left behind.
 	var cid := str(sc["campaign_id"])
 	var sid := str(sc["session_id"])
+	while not ViewWarmup.done():                        # on a busy Mac the views' scripts take longer than the 10 s
+		await get_tree().create_timer(0.1).timeout
 	await get_tree().create_timer(10.0).timeout         # both measurements without anything still in flight
 	var before := int(Performance.get_monitor(Performance.OBJECT_COUNT))
 	var cycles := int(OS.get_environment("CYCLES")) if not OS.get_environment("CYCLES").is_empty() else 20

@@ -103,6 +103,7 @@ func refresh(keys: Array = []) -> void:
 
 ## A host test hook (5.1). A control on a stale page is refreshed first, so it always shows the current values.
 func hook(hook_name: String) -> Object:
+	catch_up()
 	for w: SheetWidget in _fixed_widgets:
 		if is_instance_valid(w):
 			var o := w.hook(hook_name)

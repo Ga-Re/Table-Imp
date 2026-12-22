@@ -14,6 +14,9 @@ extends EdScene
 const WHY_FIXED := "This comes from the map. In a scene only its state can change – edit it in the map editor."
 
 var last_dropped: Dictionary = {}
+var _changed_states: Array[Dictionary] = []   # changed_states() of …
+var _changed_rev := -1                        # … this MapEditorView.doc_rev
+var _changed_level := ""
 
 
 ## The overlay of the editor's document with SceneRules.filter_overlay applied. Package P6: the test figure and the
@@ -50,6 +53,19 @@ func _strip_transient(ov: Dictionary) -> Dictionary:
 				add[key] = (add[key] as Array).filter(func(it: Variant) -> bool:
 					return not (it is Dictionary and str((it as Dictionary).get("id", "")).begins_with(SceneEditorView.TRANSIENT_PREFIX)))
 	return ov
+
+
+## Items of the map on the shown level whose state this scene changed ([{kind, id, …}] as in changed_items()). Compared once
+## per document change: overlays and panels ask for it on every redraw. While something is changed step by step (an open
+## transaction, the test run) it is computed each time.
+func changed_states() -> Array[Dictionary]:
+	var lid := MapLevels.active_id(ed.doc)
+	var live := not active() or ed.hist.is_open() or (ed is SceneEditorView and (ed as SceneEditorView).is_test_running())
+	if live or _changed_rev != ed.doc_rev or _changed_level != lid:
+		_changed_states = changed_items().filter(func(e: Dictionary) -> bool: return str(e["origin"]) == "changed")
+		_changed_rev = -1 if live else ed.doc_rev
+		_changed_level = lid
+	return _changed_states.duplicate()
 
 
 ## Is (kind, id) an item of the map FILE on the shown level (false = the scene's own item or unknown)?

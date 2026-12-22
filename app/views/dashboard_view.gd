@@ -80,6 +80,7 @@ var _cards: Array = []                # StartCard of the tab (may hold freed one
 var _hover := ""                      # key of the tile the pointer is on ("c:<id>" | "w:<id>" | "p:<id>")
 var _away := 0.0
 var _dirty := true
+var _refresh_queued := false
 var _blurred: Dictionary = {}         # picture id -> blurred texture
 var _want_pic := ""                   # the picture asked for last (an older one that arrives late is not shown)
 # layout for the size of the screen (_fit_layout)
@@ -146,15 +147,25 @@ func open(args: Dictionary) -> void:
 		_tab = t
 		_hover = ""
 		_world_filter = ""
-	_mark_dirty()
+	_dirty = true
+	_refresh_if_needed()
 	var pid := str(args.get("player_id", ""))
 	if not pid.is_empty():
 		open_player(pid)
 
 
+## Something changed: built again once at the end of this frame, however many changes come together.
 func _mark_dirty() -> void:
 	_dirty = true
-	_refresh_if_needed()
+	_refresh_soon()
+
+
+func _refresh_soon() -> void:
+	if not _refresh_queued:
+		_refresh_queued = true
+		(func() -> void:
+			_refresh_queued = false
+			_refresh_if_needed()).call_deferred()
 
 
 ## App start: the tiles and the map behind them are there (StartWindow waits for it).
@@ -169,7 +180,7 @@ func _on_visibility() -> void:
 	set_process(is_visible_in_tree())
 	_settle = 3
 	if is_visible_in_tree():
-		_refresh_if_needed()
+		_refresh_soon()                   # open() follows at once and builds it: not twice
 	else:
 		App.set_continuous(CONT_KEY, false)
 
@@ -229,11 +240,12 @@ func _build() -> void:
 	_search.custom_minimum_size.x = UI.s(280)
 	_search.size_flags_horizontal = Control.SIZE_SHRINK_END
 	var to_app := UI.button(tr("To the app"), "arrow-right", _to_app, "", tr("The app with its sidebar, where you left it"))
+	to_app.mouse_entered.connect(func() -> void: ViewWarmup.raise(str(App.get_setting("last_app_view", "campaigns"))))
 	col.add_child(UI.hbox([AppIcon.rect(28), name_l, UI.spacer(), _search,
-		UI.icon_button("book-open", tr("Compendium"), func() -> void: App.navigate("compendium")),
-		UI.icon_button("library", tr("Library"), func() -> void: App.navigate("library")),
-		UI.icon_button("store", tr("Marketplace"), func() -> void: App.navigate("market")),
-		UI.icon_button("settings", tr("Settings"), func() -> void: App.navigate("settings")),
+		_nav_button("book-open", tr("Compendium"), "compendium"),
+		_nav_button("library", tr("Library"), "library"),
+		_nav_button("store", tr("Marketplace"), "market"),
+		_nav_button("settings", tr("Settings"), "settings"),
 		to_app], 10))
 
 	# ---- greeting and title area. It takes the room the tabs and the tiles leave; in a window too low for it, it
@@ -308,6 +320,13 @@ func _build() -> void:
 	low.add_child(_cards_scroll)
 	_head.row = _cards_box
 	_cards_box.resized.connect(func() -> void: _head._place.call_deferred())
+
+
+## A button that opens a view (pointing at it loads the code of the view first, when that is not done yet).
+func _nav_button(icon_name: String, text: String, view_id: String) -> Button:
+	var b := UI.icon_button(icon_name, text, func() -> void: App.navigate(view_id))
+	b.mouse_entered.connect(ViewWarmup.raise.bind(view_id))
+	return b
 
 
 func _fit_soon() -> void:
@@ -947,6 +966,7 @@ func _new_tile(title: String, text: String, action: Callable) -> Control:
 func _on_hover(key: String) -> void:
 	_hover = key
 	_away = 0.0
+	ViewWarmup.raise("world" if key.begins_with("w:") else "campaigns")
 	_show(key)
 
 
@@ -1055,7 +1075,7 @@ func _show_picture(id: String, blur: bool) -> void:
 	else:
 		Library.request_texture(id, func(tex: Variant) -> void:
 			if is_instance_valid(self) and tex is Texture2D and _want_pic == want:
-				_map.show_picture(id + ":sharp", tex))
+				_map.show_picture(id + ":sharp", tex), StartMap.map_side(get_window().current_screen))
 
 
 func _show_hero(key: String, build: Callable) -> void:
@@ -1220,20 +1240,22 @@ func _hero_campaign(c: Dictionary) -> Control:
 	var next_l := UI.label(str(c["next_text"]))
 	next_l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	var next_row := UI.hbox([UI.icon_rect("calendar", 15, AppTheme.MUTED), next_l], 8)
-	var party := UI.hbox([], -UI.s(8))
-	var names: Array = []
-	for p: Dictionary in c["party"]:
-		party.add_child(_disc(str(p["initial"]), p["color"], str(p["name"])))
-		names.append(str(p["name"]))
-	party.tooltip_text = ", ".join(names)
+	var play := _big(UI.primary(tr("Continue playing"), "play", _continue.bind(cid)))
+	play.mouse_entered.connect(ViewWarmup.raise.bind("play"))
 	var buttons := UI.flow([
-		_big(UI.primary(tr("Continue playing"), "play", _continue.bind(cid))),
+		play,
 		_big(UI.button(tr("Prepare session"), "square-pen", _prepare.bind(cid))),
 		_short(_big(UI.button(tr("Wiki of %s") % world, "book", _open_wiki.bind(cid))), tr("Wiki")),
 	], 12)
 	var meta: Array = [tr("Session %d") % int(c["session_number"]), tr("Level %d") % int(c["level"]) if int(c["level"]) > 0 else "",
 		str(c["date"]), next_row]
-	if party.get_child_count() > 0:
+	if not (c["party"] as Array).is_empty():
+		var party := UI.hbox([], -UI.s(8))
+		var names: Array = []
+		for p: Dictionary in c["party"]:
+			party.add_child(_disc(str(p["initial"]), p["color"], str(p["name"])))
+			names.append(str(p["name"]))
+		party.tooltip_text = ", ".join(names)
 		if _compact:                      # a low window: the party next to the session, the buttons stay in one row
 			meta.append(party)
 		else:

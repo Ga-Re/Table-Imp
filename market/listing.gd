@@ -18,6 +18,12 @@ static var offline: bool = false
 static var http_fetch: Callable = Callable()
 
 const ROBOTS_TTL := 86400
+## Saved listings go after this many days, or the oldest beyond this size (checked once per session and workspace). The files
+## of added repositories stay: "Update" only asks for changed ones.
+const CACHE_DAYS := 30
+const CACHE_BYTES := 50 * 1024 * 1024
+static var _pruned := ""                # cache folder checked in this session
+
 static var _robots: Dictionary = {}     # origin -> robots.txt text ("" = none)
 
 
@@ -377,6 +383,7 @@ static func fetch_text(url: String, headers: Array = [], ttl: int = 3600, force:
 	if not MarketDlProto.parse_url(url)["ok"]:
 		out["error"] = I18n.t("Invalid URL.")
 		return out
+	_prune_soon()
 	var cpath := _cache_path(url)
 	var cached: Variant = Store.read_json(cpath, null)
 	var has_cache: bool = cached is Dictionary and cached.has("body")
@@ -437,6 +444,35 @@ static func fetch_text(url: String, headers: Array = [], ttl: int = 3600, force:
 		# API error bodies often explain what is wrong (missing key, rate limit)
 		out["text"] = Http.text(res)
 	return out
+
+
+static func _prune_soon() -> void:
+	var dir := cache_dir()
+	if _pruned == dir:
+		return
+	_pruned = dir
+	var keep := {}
+	for rec: Variant in MarketSources._state()["repos"]:
+		if rec is Dictionary:
+			keep[_cache_path(MarketRepo.list_url(rec)).get_file()] = true
+			for f: String in (rec.get("files", {}) as Dictionary if rec.get("files") is Dictionary else {}):
+				keep[_cache_path(MarketRepo.raw_url(rec, f)).get_file()] = true
+	Store.spawn(prune_cache.bind(dir, keep), "Market listings")
+
+
+## Removes old listings from `dir` (worker). keep: file names that stay.
+static func prune_cache(dir: String, keep: Dictionary) -> void:
+	var limit := int(Time.get_unix_time_from_system()) - CACHE_DAYS * 86400
+	var entries: Array = []                 # [time, path]
+	for f in DirAccess.get_files_at(dir):
+		if f.ends_with(".json") and not keep.has(f):
+			entries.append([FileAccess.get_modified_time(dir.path_join(f)), dir.path_join(f)])
+	entries.sort_custom(func(a: Array, b: Array) -> bool: return int(a[0]) > int(b[0]))
+	var bytes := 0
+	for e: Array in entries:
+		bytes += maxi(0, MarketFolderWatch.file_size(e[1]))
+		if int(e[0]) < limit or bytes > CACHE_BYTES:
+			DirAccess.remove_absolute(e[1])
 
 
 ## Never persist API keys that are part of a URL.

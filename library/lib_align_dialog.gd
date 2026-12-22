@@ -197,6 +197,8 @@ static func _decode(p: String, oid: int) -> void:
 		var guess := LibImport.guess_image(p.get_file(), [], size.x, size.y)
 		LibImport.fit_image(im, Library.MAX_TEXTURE_PX)
 		if not im.is_compressed():
+			if im.get_format() == Image.FORMAT_RGB8:
+				im.convert(Image.FORMAT_RGBA8)      # here, not during the upload on the main thread
 			im.generate_mipmaps()
 		out = {"ok": true, "image": im, "orig": Vector2(size), "guess": Store.f((guess.get("meta", {}) as Dictionary).get("grid_px", 0.0))}
 	(func() -> void:

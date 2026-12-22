@@ -229,6 +229,7 @@ static func _net(cid: String, m: Dictionary) -> Dictionary:
 		return old
 	var tall := _tall(m)
 	var nodes := PackedVector2Array()        # flat
+	var grid := {}                           # cell of the size NEAR -> nodes in it
 	var segs: Array = []                     # [a, b, pace, water, {node: t}]
 	for r: Dictionary in routes:
 		var p := unpack(r["points"])
@@ -237,18 +238,33 @@ static func _net(cid: String, m: Dictionary) -> Dictionary:
 			var a := _flat(p[i - 1], tall)
 			var b := _flat(p[i], tall)
 			if a.distance_to(b) > 0.00001:
-				segs.append([a, b, speed, is_water(r), {_node(nodes, a): 0.0, _node(nodes, b): 1.0}])
-	for i in segs.size():
-		for j in range(i + 1, segs.size()):
-			if segs[i][3] == segs[j][3]:
-				var x: Variant = Geometry2D.segment_intersects_segment(segs[i][0], segs[i][1], segs[j][0], segs[j][1])
-				if x != null:
-					var n := _node(nodes, x)
-					for s: Array in [segs[i], segs[j]]:
-						if not (s[4] as Dictionary).has(n):
-							s[4][n] = _along(s, nodes[n])
-	for n in nodes.size():
-		for s: Array in segs:
+				segs.append([a, b, speed, is_water(r), {_node(nodes, grid, a): 0.0, _node(nodes, grid, b): 1.0}])
+	for pair in _close_pairs(segs):
+		var one: Array = segs[pair / segs.size()]
+		var two: Array = segs[pair % segs.size()]
+		var x: Variant = Geometry2D.segment_intersects_segment(one[0], one[1], two[0], two[1])
+		if x != null:
+			var n := _node(nodes, grid, x)
+			for s: Array in [one, two]:
+				if not (s[4] as Dictionary).has(n):
+					s[4][n] = _along(s, nodes[n])
+	var xs := PackedFloat32Array()           # nodes from left to right: a segment only looks at those beside it
+	var order: Array = range(nodes.size())
+	order.sort_custom(func(a: int, b: int) -> bool: return nodes[a].x < nodes[b].x)
+	for n: int in order:
+		xs.append(nodes[n].x)
+	for s: Array in segs:
+		var lo := (s[0] as Vector2).min(s[1]) - Vector2.ONE * NEAR * 1.01
+		var hi := (s[0] as Vector2).max(s[1]) + Vector2.ONE * NEAR * 1.01
+		var beside := PackedInt32Array()
+		for i in range(xs.bsearch(lo.x), xs.size()):
+			if xs[i] > hi.x:
+				break
+			var y := nodes[order[i]].y
+			if y >= lo.y and y <= hi.y:
+				beside.append(order[i])
+		beside.sort()
+		for n in beside:
 			if not (s[4] as Dictionary).has(n) and Geometry2D.get_closest_point_to_segment(nodes[n], s[0], s[1]).distance_to(nodes[n]) <= NEAR:
 				s[4][n] = _along(s, nodes[n])
 	var edges: Array = []
@@ -266,12 +282,51 @@ static func _net(cid: String, m: Dictionary) -> Dictionary:
 	return net
 
 
-static func _node(nodes: PackedVector2Array, p: Vector2) -> int:
-	for i in nodes.size():
-		if nodes[i].distance_to(p) <= NEAR:
-			return i
-	nodes.append(p)
-	return nodes.size() - 1
+## Pairs i * count + j (i < j, sorted) of segments of the same kind (land or water) whose bounding boxes touch.
+static func _close_pairs(segs: Array) -> PackedInt64Array:
+	var out := PackedInt64Array()
+	var lo := PackedVector2Array()
+	var hi := PackedVector2Array()
+	for s: Array in segs:
+		lo.append((s[0] as Vector2).min(s[1]) - Vector2.ONE * 0.0001)
+		hi.append((s[0] as Vector2).max(s[1]) + Vector2.ONE * 0.0001)
+	var order: Array = range(segs.size())
+	order.sort_custom(func(a: int, b: int) -> bool: return lo[a].x < lo[b].x)
+	for k in order.size():
+		var i: int = order[k]
+		var right := hi[i].x
+		var top := lo[i].y
+		var bottom := hi[i].y
+		for l in range(k + 1, order.size()):
+			var j: int = order[l]
+			if lo[j].x > right:
+				break
+			if lo[j].y <= bottom and hi[j].y >= top and segs[i][3] == segs[j][3]:
+				out.append(mini(i, j) * segs.size() + maxi(i, j))
+	out.sort()
+	return out
+
+
+## The node at a spot (the first one closer than NEAR), added when there is none.
+static func _node(nodes: PackedVector2Array, grid: Dictionary, p: Vector2) -> int:
+	var cell := Vector2i((p / NEAR).floor())
+	var best := nodes.size()
+	for y in range(cell.y - 1, cell.y + 2):
+		for x in range(cell.x - 1, cell.x + 2):
+			for i: int in grid.get(Vector2i(x, y), []):
+				if i < best and nodes[i].distance_to(p) <= NEAR:
+					best = i
+	if best == nodes.size():
+		nodes.append(p)
+		if not grid.has(cell):
+			grid[cell] = []
+		(grid[cell] as Array).append(best)
+	return best
+
+
+## Another workspace: its networks go.
+static func forget() -> void:
+	_nets.clear()
 
 
 static func _along(s: Array, p: Vector2) -> float:

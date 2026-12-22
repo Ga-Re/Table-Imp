@@ -18,6 +18,8 @@ extends SeTool
 const FIG_ID := SceneEditorView.TRANSIENT_PREFIX
 
 ## Settings of the figure (kept while the editor lives, also across scenes).
+const READOUT_MS := 100
+
 var vision_range := 0.0
 var darkvision := 0.0
 var light := "none"
@@ -37,6 +39,8 @@ var _preview_by_tool := false
 var _readout_box: VBoxContainer
 var _triggers_box: VBoxContainer
 var _readouts_queued := false
+var _readouts_later := false
+var _readouts_at := -1000000      # ticks (ms) of the last readout
 
 
 func _init_tool() -> void:
@@ -165,7 +169,7 @@ func _remove_everywhere() -> void:
 
 
 ## Move the figure (no history; vision, light and sound follow).
-func move_to(p: Vector2) -> void:
+func move_to(p: Vector2, gesture: bool = false) -> void:
 	pos = p
 	if ed.tool != self or doc().is_empty():
 		return   # (not on the map now: it stands there when the tool is chosen next)
@@ -173,7 +177,7 @@ func move_to(p: Vector2) -> void:
 		_put()
 	view.move_token(FIG_ID, p)
 	_sync_audio()
-	_queue_readouts()
+	_queue_readouts(gesture)
 	redraw()
 
 
@@ -241,7 +245,7 @@ func on_move(p: Vector2, m: Dictionary) -> void:
 	# ⇧ (as everywhere while dragging) or ⌥: no snapping
 	var q := p + _drag_off if mod(m, "alt") or mod(m, "shift") or not ed.snap_on else _snap_to(p, m)
 	if q.distance_to(pos) > 0.5:
-		move_to(q)
+		move_to(q, true)
 
 
 func on_release(_p: Vector2, _m: Dictionary) -> void:
@@ -270,7 +274,7 @@ func on_key(e: InputEventKey, m: Dictionary) -> bool:
 			dir = Vector2.DOWN
 	if dir == Vector2.ZERO:
 		return false
-	move_to(pos + dir * cell())
+	move_to(pos + dir * cell(), e.is_echo())
 	return true
 
 
@@ -358,9 +362,20 @@ func _build_figure(box: VBoxContainer) -> void:
 	SeTool.narrow_options(f)
 
 
-func _queue_readouts() -> void:
+## Once per frame; while the figure is dragged or an arrow key is held, at most every READOUT_MS (the last place is always
+## read: the release asks again, the timer ends the pause).
+func _queue_readouts(gesture: bool = false) -> void:
 	if _readouts_queued:
 		return
+	if gesture:
+		var left := READOUT_MS - (Time.get_ticks_msec() - _readouts_at)
+		if left > 0:
+			if not _readouts_later and ed.is_inside_tree():
+				_readouts_later = true
+				ed.get_tree().create_timer(left / 1000.0).timeout.connect(func() -> void:
+					_readouts_later = false
+					_queue_readouts())
+			return
 	_readouts_queued = true
 	(func() -> void:
 		_readouts_queued = false
@@ -388,6 +403,7 @@ func readouts() -> Dictionary:
 func _fill_readouts() -> void:
 	if not is_instance_valid(_readout_box) or not is_instance_valid(_triggers_box) or ed.tool != self:
 		return
+	_readouts_at = Time.get_ticks_msec()
 	UI.clear(_readout_box)
 	UI.clear(_triggers_box)
 	var r := readouts()

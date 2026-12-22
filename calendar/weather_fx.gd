@@ -2,7 +2,8 @@ class_name WeatherFx
 extends Control
 ## TV weather overlay driven by the campaign calendar: rain (slanted by the wind), snow (drifting), ground fog,
 ## drifting cloud shadows, wind gusts and lightning flashes. One cheap procedural canvas shader on a full-rect
-## ColorRect child (no particles, no textures) — host it above the map in the player window (mouse-transparent).
+## ColorRect child (no particles; clouds and fog come from FxLowPass at half resolution) — host it above the map in the
+## player window (mouse-transparent). Decoration: it asks for App.AMBIENT_FPS only.
 ## Animates (App.set_continuous) only while an effect is active AND the node is visible in the tree; the shader
 ## rect is hidden (not drawn at all) while no effect is active. The host may hide the node freely.
 ##
@@ -12,9 +13,47 @@ extends Control
 
 const KEYS: Array[String] = ["rain", "snow", "fog", "clouds", "wind"]
 
+## Clouds (R) and fog (G) of FxLowPass.
+const LOW_SHADER := "
+shader_type canvas_item;
+render_mode unshaded, blend_disabled;
+uniform float fog = 0.0;
+uniform float clouds = 0.0;
+uniform float wind = 0.0;
+uniform float wind_dir = 1.0;
+uniform float clock = 0.0;
+uniform vec2 px_size = vec2(1920.0, 1080.0);
+
+float h21(vec2 p) { p = fract(p * vec2(234.34, 435.345)); p += dot(p, p + 34.23); return fract(p.x * p.y); }
+float vnoise(vec2 p) {
+	vec2 i = floor(p); vec2 f = fract(p);
+	vec2 u = f * f * (3.0 - 2.0 * f);
+	return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), u.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+float fbm3(vec2 p) { return vnoise(p) * 0.57 + vnoise(p * 2.03 + 5.1) * 0.29 + vnoise(p * 4.11 + 1.3) * 0.14; }
+
+void fragment() {
+	vec2 uv = UV * px_size / px_size.y;
+	float t = clock;
+	vec2 a = vec2(0.0);
+	if (clouds > 0.001) {
+		// slow cloud shadows passing over the table
+		float n = fbm3(uv * 0.9 + vec2(t * 0.02 * wind_dir * (0.4 + wind), t * 0.006));
+		a.x = smoothstep(0.45, 0.75, n) * 0.32 * clouds;
+	}
+	if (fog > 0.001) {
+		float n = fbm3(uv * 1.5 + vec2(t * 0.03 * wind_dir, t * 0.01)) * fbm3(uv * 0.8 - vec2(t * 0.017, 0.0) + 3.0);
+		a.y = smoothstep(0.1, 0.5, n) * 0.78 * fog;
+	}
+	COLOR = vec4(a, 0.0, 1.0);
+}
+"
+
 const SHADER := "
 shader_type canvas_item;
 render_mode unshaded;
+uniform sampler2D low_tex : filter_linear, repeat_disable;
+uniform float clock = 0.0;
 uniform float rain = 0.0;
 uniform float snow = 0.0;
 uniform float fog = 0.0;
@@ -26,12 +65,6 @@ uniform float wind_dir = 1.0;
 uniform vec2 px_size = vec2(1920.0, 1080.0);
 
 float h21(vec2 p) { p = fract(p * vec2(234.34, 435.345)); p += dot(p, p + 34.23); return fract(p.x * p.y); }
-float vnoise(vec2 p) {
-	vec2 i = floor(p); vec2 f = fract(p);
-	vec2 u = f * f * (3.0 - 2.0 * f);
-	return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), u.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), u.x), u.y);
-}
-float fbm3(vec2 p) { return vnoise(p) * 0.57 + vnoise(p * 2.03 + 5.1) * 0.29 + vnoise(p * 4.11 + 1.3) * 0.14; }
 
 // slanted streaks moving down; slant follows the wind
 float drops(vec2 uv, float density, float scale, float speed, float t, float slant) {
@@ -61,17 +94,14 @@ float flakes(vec2 uv, float density, float scale, float speed, float t, float dr
 
 void fragment() {
 	vec2 uv = UV * px_size / px_size.y;
-	float t = TIME;
+	float t = clock;
 	vec4 col = vec4(0.0);
+	vec2 low = clouds > 0.001 || fog > 0.001 ? texture(low_tex, UV).rg : vec2(0.0);
 	if (clouds > 0.001) {
-		// slow cloud shadows passing over the table
-		float n = fbm3(uv * 0.9 + vec2(t * 0.02 * wind_dir * (0.4 + wind), t * 0.006));
-		float a = smoothstep(0.45, 0.75, n) * 0.32 * clouds;
-		col = vec4(0.02, 0.03, 0.06, a);
+		col = vec4(0.02, 0.03, 0.06, low.r);
 	}
 	if (fog > 0.001) {
-		float n = fbm3(uv * 1.5 + vec2(t * 0.03 * wind_dir, t * 0.01)) * fbm3(uv * 0.8 - vec2(t * 0.017, 0.0) + 3.0);
-		float a = smoothstep(0.1, 0.5, n) * 0.78 * fog;
+		float a = low.g;
 		col.rgb = mix(col.rgb, vec3(0.8, 0.83, 0.87), a / max(0.001, a + col.a * (1.0 - a)));
 		col.a = a + col.a * (1.0 - a);
 	}
@@ -115,15 +145,21 @@ void fragment() {
 "
 
 static var _shader: Shader
+static var _low_shader: Shader
 
 ## Overall opacity (a GM preview uses < 1).
 var strength := 1.0: set = set_strength
 ## Campaign followed via follow() ("" = manual).
 var campaign_id := ""
+## The overlay stays as it is and costs nothing (the GM's animation switch).
+var frozen := false: set = set_frozen
 
+var _clock := randf() * 60.0             # seconds of the shader; stands still while frozen
+var _low: FxLowPass                      # only once clouds or fog were needed
 var _fx: Dictionary = {}
 var _rect: ColorRect
 var _mat: ShaderMaterial
+var _wind_dir := 1.0
 var _flash := 0.0
 var _next_flash := 0.0
 var _burst := 0
@@ -167,6 +203,42 @@ func _key() -> String:
 
 func _on_resized() -> void:
 	_mat.set_shader_parameter("px_size", Vector2(maxf(1.0, size.x), maxf(1.0, size.y)))
+	if _low != null:
+		_low.fit(size)
+		_refresh()
+
+
+## Parameter of both shaders (each ignores what it does not have).
+func _param(key: String, value: Variant) -> void:
+	_mat.set_shader_parameter(key, value)
+	if _low != null:
+		_low.material.set_shader_parameter(key, value)
+
+
+func _is_soft() -> bool:
+	return float(_fx.get("fog", 0.0)) > 0.001 or float(_fx.get("clouds", 0.0)) > 0.001
+
+
+func _make_low() -> void:
+	if _low_shader == null:
+		_low_shader = Shader.new()
+		_low_shader.code = LOW_SHADER
+	_low = FxLowPass.new(_low_shader)
+	add_child(_low)
+	_low.fit(size)
+	_mat.set_shader_parameter("low_tex", _low.get_texture())
+	_param("clock", _clock)
+	_param("wind_dir", _wind_dir)
+
+
+func set_frozen(on: bool) -> void:
+	if frozen == on:
+		return
+	frozen = on
+	if on:
+		_flash = 0.0                       # no flash stays on the picture
+		_param("flash", 0.0)
+	_refresh()
 
 
 ## Follow the weather of a campaign's calendar ("" stops following and clears the effects).
@@ -197,7 +269,10 @@ func set_effects(fx: Dictionary) -> void:
 	_fx = {}
 	for k in KEYS:
 		_fx[k] = clampf(Store.f(fx.get(k, 0.0)), 0.0, 1.0)
-		_mat.set_shader_parameter(k, _fx[k])
+	if _low == null and _is_soft():
+		_make_low()
+	for k in KEYS:
+		_param(k, _fx[k])
 	_fx["lightning"] = bool(fx.get("lightning", false))
 	if not _fx["lightning"]:
 		_flash = 0.0
@@ -218,11 +293,15 @@ func set_strength(v: float) -> void:
 
 ## Wind direction: 1 = to the right, -1 = to the left.
 func set_wind_direction(dir: float) -> void:
-	_mat.set_shader_parameter("wind_dir", -1.0 if dir < 0.0 else 1.0)
+	_wind_dir = -1.0 if dir < 0.0 else 1.0
+	_param("wind_dir", _wind_dir)
+	_refresh()
 
 
 ## One lightning flash now.
 func flash_now() -> void:
+	if frozen:
+		return
 	_flash = 1.0
 	_burst = _rng.randi_range(0, 2)
 	_refresh()
@@ -243,12 +322,19 @@ func is_animating() -> bool:
 func _refresh() -> void:
 	var active := is_active()
 	_rect.visible = active
-	var on := active and is_inside_tree() and is_visible_in_tree()
-	App.set_continuous(_key(), on)
+	var shown := active and is_inside_tree() and is_visible_in_tree()
+	var on := shown and not frozen
+	App.set_continuous(_key(), on, true)
 	set_process(on)
+	if _low != null:
+		_low.run(on and _is_soft())
+		if shown and frozen and _is_soft():
+			_low.once()
 
 
 func _process(delta: float) -> void:
+	_clock = fmod(_clock + delta, 3600.0)
+	_param("clock", _clock)
 	if bool(_fx.get("lightning", false)):
 		_next_flash -= delta
 		if _next_flash <= 0.0:

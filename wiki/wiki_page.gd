@@ -56,6 +56,9 @@ var _lists_was: Dictionary = {}          # the same as filled or saved
 var _sheet: Control
 var _todo: Array = []                     # [WeakRef TextureRect, page id, func when there is a picture]: tiles still without their picture
 var _body_box: VBoxContainer
+var _stamp: Array = []                   # WikiStamp of what is shown (see is_current)
+var _files: Dictionary = {}              # picture file shown -> its file time
+var _link_titles: Array = []             # titles that become links in the texts
 var _from_timer := false                 # save_now() runs from the timer (the GM may still be typing)
 
 
@@ -83,6 +86,29 @@ func _exit_tree() -> void:
 		flush()
 
 
+## Does the page show exactly this already, and nothing it shows changed since it was built (WikiStamp and the times of its
+## picture files)? Then show_page() can be left out. Never while editing.
+func is_current(id: String, view: String, current: String) -> bool:
+	if editing or note.is_empty() or _stamp.is_empty() or str(note["id"]) != id or players != view or cid != (current if not current.is_empty() else view):
+		return false
+	Notes.get_note(id)                          # (sees a file changed outside)
+	if _stamp != WikiStamp.of(wid, [cid, players]):
+		return false
+	for f: String in _files:
+		if f.is_empty() or _file_time(f) != int(_files[f]):
+			return false
+	return true
+
+
+## A picture file the page shows; "" = one that is missing (it may come any time: the page is never current then).
+func _uses_file(f: String) -> void:
+	_files[f] = _file_time(f)
+
+
+static func _file_time(f: String) -> int:
+	return FileAccess.get_modified_time(f) if not f.is_empty() and FileAccess.file_exists(f) else 0
+
+
 ## Show a page. view: players' campaign ("" = GM); current: the current campaign; edit: edit mode.
 func show_page(n: Dictionary, view: String, current: String, edit: bool = false) -> void:
 	if not note.is_empty() and str(n.get("id", "")) != str(note.get("id", "")):
@@ -103,6 +129,9 @@ func show_page(n: Dictionary, view: String, current: String, edit: bool = false)
 
 
 func _clear() -> void:
+	_stamp = []
+	_files.clear()
+	_link_titles.clear()
 	for c: Node in get_children():
 		if c != _timer:
 			remove_child(c)
@@ -128,6 +157,7 @@ func _build() -> void:
 		_loading = false
 		return
 	wid = Wiki.world_id_of(note)
+	_stamp = WikiStamp.of(wid, [cid, players])   # before anything is read: a change while building counts
 	tpl = WikiTpl.get_tpl(wid, Wiki.kind_of(note))
 	_ctx = WikiSource.Ctx.new(wid, cid, note, tpl)
 	var state := Wiki.known(players, str(note["id"])) if not players.is_empty() else "known"
@@ -507,6 +537,7 @@ func _rebuild_tab() -> void:
 	_lists_was.clear()
 	_sheet = null
 	_todo.clear()
+	_link_titles.clear()
 	_fill_tab()
 	var bar := find_child("Tabs", true, false)
 	if bar != null:
@@ -755,10 +786,13 @@ func _text_editor(key: String, text: String, min_h: float) -> MarkdownEditor:
 
 
 func _rich(md: String) -> RichTextLabel:
-	var titles: Array = []
-	for p: Dictionary in _ctx.pages():
-		if players.is_empty() or Wiki.known(players, str(p["id"])) != "unknown":
-			titles.append(str(p["title"]))
+	if _link_titles.is_empty():
+		for p: Dictionary in _ctx.pages():
+			if players.is_empty() or Wiki.known(players, str(p["id"])) != "unknown":
+				_link_titles.append(str(p["title"]))
+	for ref: Dictionary in Notes.attachment_refs(md, note):
+		if not bool(ref["remote"]):
+			_uses_file(str(ref["abs_path"]))
 	var rt := RichTextLabel.new()
 	rt.bbcode_enabled = true
 	rt.fit_content = true
@@ -768,7 +802,7 @@ func _rich(md: String) -> RichTextLabel:
 	rt.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	rt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rt.meta_underlined = true
-	rt.text = TermLinker.markdown_bb(WikiText.autolink(md, titles, str(note["title"])), {"place": "wiki"}, {"base_dir": Notes.note_dir(note)})
+	rt.text = TermLinker.markdown_bb(WikiText.autolink(md, _link_titles, str(note["title"])), {"place": "wiki"}, {"base_dir": Notes.note_dir(note)})
 	rt.meta_clicked.connect(func(meta: Variant) -> void: _on_link(str(meta)))
 	AppLinks.wire(rt, self)
 	rt.tree_entered.connect(func() -> void: MarkdownEditor.ensure_styles(rt), CONNECT_ONE_SHOT)
@@ -1094,6 +1128,8 @@ func _process(_d: float) -> void:
 		var n := Notes.get_note(str(t[1]))
 		var cover := WikiImages.cover(n) if not n.is_empty() else {}
 		if not cover.is_empty():
+			if cover.has("file"):
+				_uses_file(str(cover["file"]))
 			WikiImages.load_into(tr_, cover, 128)
 			(t[2] as Callable).call()
 	if _todo.is_empty():
@@ -1367,6 +1403,8 @@ func _profile() -> Control:
 	box.name = "Profile"
 	var pic := _picture()
 	var pics := WikiImages.list(note)
+	if pics.size() < WikiImages.count_named(note):
+		_uses_file("")
 	if pic != null:
 		box.add_child(pic)
 		if not pics.is_empty():
@@ -1532,6 +1570,7 @@ func _picture() -> Control:
 	pic.name = "Picture"
 	pic.max_h = UI.s(360) if compact else 0.0
 	if not file.is_empty():
+		_uses_file(file)
 		pic.set_format(Vector2(RichImage.header_size(file)))
 		pic.show_texture(RichImage.texture_async(file))
 		return pic
@@ -1548,14 +1587,14 @@ func _picture_menu() -> void:
 		[_t("Picture from a file …"), "file-image", func() -> void:
 			UI.pick_file(self, func(paths: PackedStringArray) -> void:
 				if not paths.is_empty():
-					_take_picture(paths[0]), "open", ["*.png,*.jpg,*.jpeg,*.webp,*.gif,*.svg,*.bmp,*.tga;" + _t("Pictures")], _t("Picture of the page"))],
+					_take_pictures(PackedStringArray([paths[0]])), "open", ["*.png,*.jpg,*.jpeg,*.webp,*.gif,*.svg,*.bmp,*.tga;" + _t("Pictures")], _t("Picture of the page"))],
 		[_t("Picture from the library …"), "library", func() -> void:
 			AssetPicker.pick(self, {"kind": ["image", "handout"]}, func(item: Dictionary) -> void:
 				var path := Library.file_path(str(item.get("id", "")))
 				if path.is_empty() or not Notes.IMAGE_EXTS.has(path.get_extension().to_lower()):
 					App.toast(_t("This library entry has no picture file."), "warning")
 				else:
-					_take_picture(path), _t("Picture of the page"))],
+					_take_pictures(PackedStringArray([path])), _t("Picture of the page"))],
 	])
 
 
@@ -1567,11 +1606,12 @@ func _thumbs(pics: Array) -> Control:
 	flow.add_theme_constant_override("v_separation", UI.s(4))
 	for i in pics.size():
 		var it: Dictionary = pics[i]
+		_uses_file(str(it["file"]))
 		var t := TextureRect.new()
 		t.custom_minimum_size = UI.sv(52, 52)
 		t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		t.texture = RichImage.texture_async(str(it["file"]))
+		t.texture = RichImage.texture_async(str(it["file"]), true)
 		t.tooltip_text = str(it["caption"]) if not str(it["caption"]).is_empty() else (_t("Main picture") if i == 0 else "")
 		t.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		var idx := i
@@ -1613,26 +1653,30 @@ func drop_pictures(files: PackedStringArray) -> bool:
 	var pics := Array(files).filter(func(f: String) -> bool: return Notes.IMAGE_EXTS.has(f.get_extension().to_lower()))
 	if pics.is_empty() or not players.is_empty() or note.is_empty():
 		return false
-	for f: String in pics:
-		_take_picture(f)
+	_take_pictures(PackedStringArray(pics))
 	return true
 
 
-func _take_picture(path: String) -> void:
+## The files are read in the background; the page follows when they are stored.
+func _take_pictures(files: PackedStringArray) -> void:
 	flush()
-	var n := Notes.get_note(str(note["id"]))
-	if not WikiImages.list(n).is_empty():
-		if not WikiImages.add(n, path):
-			App.toast(_t("The picture could not be stored."), "warning")
-			return
-		saved.emit()
-		_rebuild_keep()
-		return
-	if not Wiki.set_image(n, path):
+	var id := str(note["id"])
+	WikiImages.take_files(id, files, _before_pictures.bind(id), _pictures_stored.bind(id, files.size()))
+
+
+func _before_pictures(id: String) -> void:
+	if str(note.get("id", "")) == id:
+		flush()
+
+
+func _pictures_stored(stored: int, id: String, wanted: int) -> void:
+	if stored < wanted:
 		App.toast(_t("The picture could not be stored."), "warning")
+	if stored == 0:
 		return
 	saved.emit()
-	_rebuild_keep()
+	if str(note.get("id", "")) == id:
+		_rebuild_keep()
 
 
 ## A page as a chip: click opens it (no page: dimmed).

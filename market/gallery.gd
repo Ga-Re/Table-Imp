@@ -567,6 +567,8 @@ func _request_visible_thumbs() -> void:
 
 
 func _on_thumb(tex: Texture2D, gen: int, id: String) -> void:
+	if tex == null and gen == _gen:
+		_thumb_asked.erase(id)               # asked for again when its row is looked at
 	if tex == null or gen != _gen or not _index.has(id):
 		return
 	_list.set_item_icon(int(_index[id]), tex)

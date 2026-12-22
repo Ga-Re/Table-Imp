@@ -72,6 +72,10 @@ var _names: Dictionary = {}         # "kind|slug" -> display name
 var _draft_derived: Dictionary = {}
 var _gen := 0                       # search debounce generation
 var _filters_for := ""              # strict() and casting classes the filter bar was built for (_filter_sig)
+var _row_uis: Dictionary = {}       # row key -> [what the row shows (_row_look), its Control]
+var _depends := 0                   # hash of what the rows were computed from (_row_inputs)
+var _outdated := false              # the rows must be computed again as soon as the panel is seen
+var _queued := false                # a refresh waits for the end of this frame
 
 # ================================================================ creation
 
@@ -114,6 +118,13 @@ func setup(p_session: SheetSession, p_draft: Dictionary, p_kind: String, p_opts:
 	refresh_rows()
 	if session != null and not session.changed.is_connected(_on_session_changed):
 		session.changed.connect(_on_session_changed)
+	if not Compendium.changed.is_connected(_on_compendium_changed):
+		Compendium.changed.connect(_on_compendium_changed)
+
+
+func _notification(what: int) -> void:
+	if (what == NOTIFICATION_VISIBILITY_CHANGED or what == NOTIFICATION_ENTER_TREE) and _outdated:
+		_refresh_when_seen()
 
 # ================================================================ context
 
@@ -345,6 +356,7 @@ func category_label(c: String) -> String:
 
 ## Rebuilds the rows of the current tab (filters, strict check, compendium-only rows) and the list.
 func refresh_rows() -> void:
+	_outdated = false
 	_draft_derived = {}
 	if _filter_bar != null and _filter_sig() != _filters_for:
 		# the helper was switched or a level-up changed the casting classes while the panel stayed open
@@ -358,7 +370,22 @@ func refresh_rows() -> void:
 			hidden_count += 1
 			continue
 		rows.append(r)
+	_depends = _row_inputs()
 	_fill_list()
+
+
+## Hash of everything about the character that decides which rows there are and what they show (see _check_spell, _full and
+## _check_feat). Hit points, notes, spent slots … are not part of it: such a change leaves the rows as they are.
+func _row_inputs() -> int:
+	var rs := rules()
+	var parts: Array = [rs.get_instance_id() if rs != null else 0, rs.version if rs != null else "", system(), _filter_sig(), class_filter, I18n.language]
+	if kind == "spell" or kind == "feat":
+		var der := derived()
+		for k: String in ["spellcasting", "spells_extra", "swaps", "abilities", "features", "profs", "feats", "level"]:
+			parts.append(der.get(k))
+		var sh: Variant = doc().get("sheet")
+		parts.append((sh as Dictionary).get("spells") if sh is Dictionary else null)
+	return parts.hash()
 
 
 ## Every row of the tab that matches the search and filters, with ok / reason / badge.
@@ -734,18 +761,45 @@ func _in_rules(slug: String) -> bool:
 func _fill_list() -> void:
 	if _list == null:
 		return
-	UI.clear(_list)
+	# rows that look the same stay; building 150 of them anew would hold up the window
+	var old := _row_uis
+	_row_uis = {}
 	_buttons.clear()
-	var n := 0
-	for r: Dictionary in rows:
-		if n >= MAX_SHOWN:
-			break
-		_list.add_child(_row_ui(r))
-		n += 1
+	var shown := rows.slice(0, MAX_SHOWN)
+	var looks: Array = []
+	for r: Dictionary in shown:
+		var key := str(r["key"])
+		var look := _row_look(r)
+		looks.append(look)
+		if old.has(key) and is_instance_valid(old[key][1]) and not _row_uis.has(key) and old[key][0] == look:
+			_row_uis[key] = old[key]
+	var keep := {}
+	for key: String in _row_uis:
+		keep[_row_uis[key][1]] = true
+	for c: Node in _list.get_children():
+		if not keep.has(c):
+			_list.remove_child(c)
+			c.queue_free()
+	for i in shown.size():
+		var r: Dictionary = shown[i]
+		var key := str(r["key"])
+		var ui: Control = _row_uis[key][1] if _row_uis.has(key) else null
+		if ui == null or ui.get_index() < i:         # new (or the same key twice)
+			ui = _row_ui(r)
+			_row_uis[key] = [looks[i], ui]
+			_list.add_child(ui)
+		if ui.get_index() != i:
+			_list.move_child(ui, i)
+		_buttons[key] = ui.get_meta("add")
 	if rows.is_empty():
 		_list.add_child(UI.muted(I18n.t("No results.") if hidden_count == 0 else I18n.t("Nothing allowed here – “Show all” lists the rest."), true))
 	_more.text = I18n.t("%d more – refine the search.") % (rows.size() - MAX_SHOWN) if rows.size() > MAX_SHOWN else ""
 	_more.visible = not _more.text.is_empty()
+
+
+## What a row shows and does: the row itself and what its button depends on.
+func _row_look(r: Dictionary) -> Array:
+	return [r, strict(), can_add(r), _add_tip(r), I18n.language]
 
 
 func _row_ui(r: Dictionary) -> Control:
@@ -764,7 +818,7 @@ func _row_ui(r: Dictionary) -> Control:
 	add.name = "Add"
 	add.disabled = not can_add(r)
 	line.add_child(add)
-	_buttons[str(r["key"])] = add
+	box.set_meta("add", add)
 	if not bool(r["ok"]) and strict():
 		rt.modulate = Color(1, 1, 1, 0.55)
 	if not str(r["sub"]).is_empty():
@@ -842,7 +896,8 @@ func add_row(r: Dictionary, choice: Dictionary = {}) -> Dictionary:
 	var out := session.act(str(spec["action"]), spec["args"])
 	if bool(out.get("ok", false)):
 		_close_variant()
-		refresh_rows()
+		if _outdated:                        # _on_session_changed: the change concerns the rows
+			refresh_rows()
 	return _done(out)
 
 
@@ -1019,5 +1074,24 @@ func _on_search_timer(g: int) -> void:
 
 
 func _on_session_changed(_keys: Array) -> void:
-	if is_inside_tree() and is_visible_in_tree():
-		refresh_rows.call_deferred()
+	if not _outdated and _row_inputs() == _depends:
+		return
+	_outdated = true
+	_refresh_when_seen()
+
+
+func _on_compendium_changed() -> void:
+	_names.clear()
+	_outdated = true
+	_refresh_when_seen()
+
+
+## Several changes in one frame are one refresh; a hidden panel waits until it is shown.
+func _refresh_when_seen() -> void:
+	if _queued or not is_inside_tree() or not is_visible_in_tree():
+		return
+	_queued = true
+	(func() -> void:
+		_queued = false
+		if _outdated and is_inside_tree() and is_visible_in_tree():
+			refresh_rows()).call_deferred()

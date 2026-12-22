@@ -58,13 +58,13 @@ static func open(owner: Node, file: String) -> void:
 func _build() -> void:
 	add_theme_constant_override("separation", UI.s(10))
 	custom_minimum_size = UI.sv(560, 0)
-	var pack := DmcPack.read(path)
+	var pack := DmcPack.open_pack(path)
 	var m: Dictionary = pack.get("manifest", {}) if bool(pack.get("ok", false)) else {}
 	var title := UI.label("%s %s" % [str(m.get("title", path.get_file())), str(m.get("version", ""))], "H2")
 	title.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	add_child(title)
 	var lic := PkgPublish.licence_of(m)
-	add_child(_wrap(tr("Licence: %s · %s") % [lic if not lic.is_empty() else tr("All rights reserved"), String.humanize_size(FileAccess.get_file_as_bytes(path).size())]))
+	add_child(_wrap(tr("Licence: %s · %s") % [lic if not lic.is_empty() else tr("All rights reserved"), String.humanize_size(_size_of(path))]))
 	if lic.is_empty():
 		var w := _wrap(tr("The package has no licence: others may download it, but not use or share it freely. Choose a licence when you build the package."))
 		w.add_theme_color_override("font_color", AppTheme.WARNING)
@@ -83,6 +83,11 @@ func _build() -> void:
 	add_child(_wrap(tr("Everything in the package becomes public. Publish only what you may share: your own work, SRD content, or content whose licence allows it.")))
 	_status = _wrap("")
 	add_child(_status)
+
+
+static func _size_of(file: String) -> int:
+	var fa := FileAccess.open(file, FileAccess.READ)
+	return fa.get_length() if fa != null else 0
 
 
 func _wrap(text: String) -> Label:

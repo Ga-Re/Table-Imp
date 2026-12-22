@@ -813,6 +813,7 @@ func _sync() -> void:
 			_list.add_child(card)
 			if pos == 0 and not App.is_headless() and float(r.get("time", 0.0)) > Time.get_unix_time_from_system() - 1.0:
 				card.modulate.a = 0.0
+				App.keep_smooth(0.3)         # a roll of a phone comes without input here
 				card.create_tween().tween_property(card, "modulate:a", 1.0, 0.2)
 		_list.move_child(card, pos)
 		pos += 1

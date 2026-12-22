@@ -24,6 +24,7 @@ var settings: WorldSettings
 var _maps_box: VBoxContainer
 var _refresh_timer: Timer
 var _shown_cover := "-"
+var _stamp: Array = []                   # state of what the tab shows (see _state)
 
 
 func _ready() -> void:
@@ -38,7 +39,7 @@ func _ready() -> void:
 	NotesSync.sync_started.connect(queue_refresh)
 	Notes.changed.connect(func(_a: Variant = null, _b: Variant = null) -> void: queue_refresh())
 	visibility_changed.connect(func() -> void:
-		if is_visible_in_tree():
+		if is_visible_in_tree() and (_stamp.is_empty() or _stamp != _state()):      # (back here, nothing changed: it stays)
 			refresh())
 	_show_world(WorldContext.world_id())
 
@@ -207,6 +208,11 @@ func queue_refresh() -> void:
 		_refresh_timer.start()
 
 
+func _state() -> Array:
+	return [current_tab(), WorldContext.world_id(), WorldContext.campaign_id(_wid), NotesSync.is_syncing(), WorldOps.last_sync(_wid), hash(WorldOps.sync_targets(_wid)),
+		WikiStamp.of(_wid, Wiki.campaigns_of(_wid).map(func(c: Dictionary) -> String: return str(c["id"])))]
+
+
 func refresh() -> void:
 	if _root == null:
 		return
@@ -237,6 +243,7 @@ func refresh() -> void:
 			t.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 			t.size_flags_vertical = Control.SIZE_FILL
 			_cover_slot.add_child(UI.full_rect(t))
+	_stamp = _state() if not CampaignUi.text_focus_inside(self) else []             # (a tab with a used text field is left as it is)
 	match current_tab():
 		"overview":
 			overview.refresh(_wid)

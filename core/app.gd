@@ -23,7 +23,14 @@ var workspace: String = ""
 ## user-visible content there (Library skips its starter content).
 var configured := true
 
-var _continuous: Dictionary = {}
+## Pictures per second while only ambient keys are active (set_continuous); Engine.max_fps is 0 (display rate) otherwise.
+const AMBIENT_FPS := 30
+## How long the full rate stays after an input event: long enough for the tweens and the momentum it starts.
+const INPUT_SMOOTH := 0.6
+var _continuous: Dictionary = {}         # key -> ambient (bool)
+var _smooth_until := 0                   # ticks_msec, see keep_smooth
+var _ambient_only := false
+var _seen_windows := PackedInt32Array()  # native windows whose input is watched
 var _settings_path := SETTINGS_PATH
 const UNSAVED_NOTICE := "store:unsaved"
 const RETRY_SECONDS := 5.0
@@ -57,6 +64,9 @@ func _ready() -> void:
 	_retry_timer.process_mode = Node.PROCESS_MODE_ALWAYS
 	_retry_timer.timeout.connect(func() -> void: Store.retry_pending())
 	add_child(_retry_timer)
+	set_process(false)
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_watch_input(get_window())
 	on_pending_writes()
 	StartWindow.setup(get_window(), get_tree().get_script() != null)
 	AppLooks.apply(str(settings.get("look", "standard")))      # before the main scene builds its theme
@@ -221,12 +231,61 @@ func toast(text: String, kind: String = "info") -> void:
 ## The app runs in low-processor mode (redraw only on change) to stay cool while idle.
 ## Anything that animates continuously (flicker shaders, particles, video) must call
 ## App.set_continuous("my_key", true) while visible and ...false when hidden/freed.
-func set_continuous(key: String, on: bool) -> void:
+## ambient = true for decoration that may run at AMBIENT_FPS (flicker, water, weather, fog drift, animated tokens): while
+## no other key is active the whole app draws at that rate. Any input in any window, keep_smooth() and every key without
+## `ambient` (camera glides, drags, dice, 60 fps videos) lift the limit at once. The last call for a key counts.
+func set_continuous(key: String, on: bool, ambient: bool = false) -> void:
 	if on:
-		_continuous[key] = true
+		_continuous[key] = ambient
 	else:
 		_continuous.erase(key)
 	OS.low_processor_usage_mode = _continuous.is_empty()
+	var only := not _continuous.is_empty() and not _continuous.values().has(false)
+	if only == _ambient_only:
+		return
+	_ambient_only = only
+	set_process(only)                        # watches the end of the full rate and new windows; off when idle
+	if only:
+		_watch_windows()
+	_limit_rate()
+
+
+## Full display rate for at least `seconds` from now although only ambient keys are active: call it when something starts
+## to move without input (camera glide, tween, dice, ping). Cheap, may be called on every step.
+func keep_smooth(seconds: float = INPUT_SMOOTH) -> void:
+	_smooth_until = maxi(_smooth_until, Time.get_ticks_msec() + int(seconds * 1000.0))
+	if _ambient_only and Engine.max_fps != 0:
+		Engine.max_fps = 0
+
+
+func _process(_delta: float) -> void:
+	_watch_windows()
+	_limit_rate()
+
+
+func _limit_rate() -> void:
+	var fps := AMBIENT_FPS if _ambient_only and Time.get_ticks_msec() >= _smooth_until else 0
+	if Engine.max_fps != fps:
+		Engine.max_fps = fps
+
+
+## Each native window (player display, dialogs, menus) gets its input on its own: watch the ones that are open now.
+func _watch_windows() -> void:
+	var list := DisplayServer.get_window_list()
+	if list == _seen_windows:
+		return
+	_seen_windows = list
+	for w in list:
+		_watch_input(instance_from_id(DisplayServer.window_get_attached_instance_id(w)) as Window)
+
+
+func _watch_input(w: Window) -> void:
+	if w != null and not w.window_input.is_connected(_on_window_input):
+		w.window_input.connect(_on_window_input)
+
+
+func _on_window_input(_event: InputEvent) -> void:
+	keep_smooth()
 
 
 func _notification(what: int) -> void:

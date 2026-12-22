@@ -13,7 +13,7 @@ var _tree: Tree
 static func open(owner: Node, p: Dictionary) -> void:
 	var box := PkgUpdateDialog.new()
 	box.show_update(p)
-	UI.dialog(owner, I18n.t("Update package"), box, func() -> void: box.run(), I18n.t("Update"), 640, 560)
+	UI.dialog(owner, I18n.t("Update package"), box, func() -> void: _update(owner, p, box.rows, box.choices()), I18n.t("Update"), 640, 560)
 
 
 func _init() -> void:
@@ -100,8 +100,19 @@ func choices() -> Dictionary:
 	return out
 
 
+## The update behind "Update", over several frames.
+static func _update(owner: Node, p: Dictionary, p_rows: Array, chosen: Dictionary) -> void:
+	var title := str(p["manifest"].get("title", ""))
+	_report(title, await PkgProgress.run(owner, I18n.t("Update package"), I18n.t("Updating “%s” …") % title, PkgUpdate.job(p, p_rows, chosen)))
+
+
+## The update at once (blocks; tests).
 func run() -> Dictionary:
 	var r := PkgUpdate.apply(pre, rows, choices())
-	App.toast(tr("“%s” updated: %d updated, %d new, %d copies, %d kept") % [str(pre["manifest"].get("title", "")), r["updated"], r["made"], r["copies"], r["kept"]],
-		"success" if int(r["failed"]) == 0 else "warning")
+	_report(str(pre["manifest"].get("title", "")), r)
 	return r
+
+
+static func _report(title: String, r: Dictionary) -> void:
+	App.toast(I18n.t("“%s” updated: %d updated, %d new, %d copies, %d kept") % [title, r["updated"], r["made"], r["copies"], r["kept"]],
+		"success" if int(r["failed"]) == 0 else "warning")

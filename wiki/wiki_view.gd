@@ -25,6 +25,8 @@ var _hist: Array = [""]
 var _hist_i := 0
 var _prefs: Dictionary = {}
 var _queued := false
+var _ours: Dictionary = {}                # ids of the entries of the world at the last refresh
+var _looks: Dictionary = {}               # character id -> hash of what the wiki may show of it (see _shows_change)
 var _report_shown := false
 
 var _subtitle: Label
@@ -99,8 +101,9 @@ func _ready() -> void:
 		if id == _page_id and _page.visible:
 			_page.drop_pictures(files)
 		else:
-			var n := WikiImages.take_files(id, files)
-			App.toast(tr("%d pictures added to “%s”.") % [n, str(Notes.get_note(id).get("title", ""))] if n != 1 else tr("Picture added to “%s”.") % str(Notes.get_note(id).get("title", "")), "success" if n > 0 else "warning"))
+			WikiImages.take_files(id, files, Callable(), func(n: int) -> void:
+				var title := str(Notes.get_note(id).get("title", ""))
+				App.toast(tr("%d pictures added to “%s”.") % [n, title] if n != 1 else tr("Picture added to “%s”.") % title, "success" if n > 0 else "warning")))
 	_list.folded_changed.connect(_write_prefs)
 	_list.shown_changed.connect(func() -> void:
 		if _gallery_on and _gallery.visible:
@@ -186,8 +189,14 @@ func _ready() -> void:
 		_write_prefs())
 	_list.shown_changed.connect(_fill_side)
 	add_child(UI.full_rect(UI.margin(UI.vbox([header, _side], 12), 20, 24, 18)))
-	Notes.changed.connect(func(_id: String) -> void: _queue_refresh())
-	Wiki.bus().changed.connect(func(_w: String) -> void: _queue_refresh())
+	Notes.changed.connect(func(id: String) -> void:
+		if not _elsewhere(id):
+			_queue_refresh())
+	Wiki.bus().changed.connect(func(w: String) -> void:
+		if w.is_empty() or _wid.is_empty() or w == _wid:
+			_queue_refresh()
+		elif is_visible_in_tree():
+			_fill_header.call_deferred())        # another world: only its name may stand in the header
 	WorldContext.bus().changed.connect(func() -> void:
 		if WorldContext.world_id() != _wid or WorldContext.campaign_id(_wid) != _cid:
 			_choose_world(WorldContext.world_id())
@@ -199,7 +208,7 @@ func _ready() -> void:
 			# the sheet follows its own character in place: no rebuild while the GM types in it
 			if kind == "character" and id == str(sheet.call("current_id")) and not Campaigns.get_character(id).is_empty():
 				return
-		if kind == "campaign" or kind == "character":
+		if kind == "campaign" or kind == "character" and _shows_change(id):
 			_queue_refresh())
 	visibility_changed.connect(func() -> void:
 		if not is_visible_in_tree():
@@ -409,6 +418,33 @@ func _fill_side() -> void:
 	WikiList.set_badge(_side_badge, _list.filter_count())
 
 
+## Is it an entry of another world (and was none of ours at the last refresh)?
+func _elsewhere(id: String) -> bool:
+	if id.is_empty() or _wid.is_empty() or _ours.has(id):
+		return false
+	var n := Notes.get_note(id)
+	return not n.is_empty() and Wiki.is_page(n) and Wiki.world_id_of(n) != _wid
+
+
+## Did a character change in something the wiki may show? Hit points and conditions in play do not count: only the party
+## table (it follows by itself) and the players' view of the character's own entry show them.
+func _shows_change(id: String) -> bool:
+	var ch := Campaigns.get_character(id) if not id.is_empty() else {}
+	if ch.is_empty() or str(Wiki.field(_page.note, TypeLinks.CHARACTER_KEY)) == id:
+		return true
+	var look := _look_of(ch)
+	var same: bool = _looks.get(id, 0) == look
+	_looks[id] = look
+	return not same
+
+
+static func _look_of(ch: Dictionary) -> int:
+	var c := ch.duplicate()
+	for k: String in ["hp", "hp_temp", "conditions", "death_saves", "updated"]:
+		c.erase(k)
+	return hash(c)
+
+
 func _queue_refresh() -> void:
 	if _queued or not is_inside_tree():
 		return
@@ -429,6 +465,11 @@ func _refresh_all(soft: bool = false) -> void:
 	_fill_header()
 	_fill_banner()
 	_list.show_world(_wid, _cid, _players, _page_id)
+	_ours.clear()
+	for p: Dictionary in Wiki.pages(_wid):
+		_ours[str(p["id"])] = true
+	for ch: Dictionary in Campaigns.characters_of_campaign(_cid) if not _cid.is_empty() else []:
+		_looks[str(ch["id"])] = _look_of(ch)
 	if not _page_id.is_empty() and not Notes.has_note(_page_id):
 		_page_id = ""
 		_editing = false
@@ -486,7 +527,7 @@ func _show_current() -> void:
 		_graph.show_world(_wid, _players, _page_id)
 	if _home.visible:
 		_home.show_world(_wid, _players)
-	elif _page.visible:
+	elif _page.visible and (_editing or not _page.is_current(_page_id, _players, _cid)):
 		var v := _scroll.scroll_vertical
 		var same := str(_page.note.get("id", "")) == _page_id and _page.editing == _editing
 		_page.show_page(page, _players, _cid, _editing)

@@ -8,14 +8,24 @@ signal open_page(id: String)
 
 const CARD_W := 150
 const PIC_H := 150
+const CHUNK := 60                        # cards made at once; the rest a few per frame
+const MAX_CARDS := 400
 
 var title := ""                          # the folder whose entries are shown ("" = the list's entries)
 var _title: Label
 var _flow: HFlowContainer
 var _count: Label
+var _wid := ""
+var _stamp: Array = []                   # what is shown: heading, entries, WikiStamp
+var _todo: Array = []                    # the entries to show, _made of them have their card
+var _made := 0
+var _cards: Dictionary = {}              # page id -> [its card, hash of what it shows]
+var _files: Dictionary = {}              # picture file of a card -> its file time
+var _tpls: Dictionary = {}               # template key -> template (one filling)
 
 
 func _init() -> void:
+	set_process(false)
 	add_theme_constant_override("separation", UI.s(8))
 	_title = UI.h2("")
 	_title.name = "GalleryTitle"
@@ -33,29 +43,108 @@ func _init() -> void:
 
 
 ## The cards of the entries (A–Z; keep_order: in the order given, e.g. a smart folder's own sort). heading: the name of
-## the folder shown ("" = none).
+## the folder shown ("" = none). The first ones are made at once, the rest over the next frames; a card whose entry did
+## not change stays, and nothing happens when nothing changed at all.
 func show_pages(wid: String, pages: Array, heading: String = "", keep_order: bool = false) -> void:
-	UI.clear(_flow)
-	title = heading
-	_title.text = heading
-	_title.visible = not heading.is_empty()
 	var sorted := pages.duplicate()
 	if not keep_order:
 		sorted.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a["title"]).naturalnocasecmp_to(str(b["title"])) < 0)
+	var stamp: Array = [heading, sorted.map(func(p: Dictionary) -> String: return str(p["id"])), WikiStamp.of(wid)]
+	if stamp == _stamp and _files_same():
+		return
+	_stamp = stamp
+	title = heading
+	_title.text = heading
+	_title.visible = not heading.is_empty()
 	_count.text = tr("%d entries") % sorted.size() if sorted.size() != 1 else tr("1 entry")
-	for p: Dictionary in sorted.slice(0, 400):
-		_flow.add_child(_card(wid, p))
+	_wid = wid
+	_todo = sorted.slice(0, MAX_CARDS)
+	_made = 0
+	_files.clear()
+	var ids := {}
+	for p: Dictionary in _todo:
+		ids[str(p["id"])] = true
+	for id: String in _cards.keys():
+		if not ids.has(id):
+			_drop(id)
+	_tpls.clear()
+	while _made < mini(CHUNK, _todo.size()):
+		_next()
+	set_process(_made < _todo.size())
+
+
+func _process(_d: float) -> void:
+	if not is_visible_in_tree():
+		return
+	var until := Time.get_ticks_usec() + 3000
+	while _made < _todo.size() and Time.get_ticks_usec() < until:
+		_next()
+	App.keep_smooth(0.2)
+	if _made >= _todo.size():
+		set_process(false)
+
+
+## The card of the next entry: the one that is there when it would look the same, else a new one.
+func _next() -> void:
+	var p: Dictionary = _todo[_made]
+	var key := Wiki.kind_of(p)
+	if not _tpls.has(key):
+		_tpls[key] = WikiTpl.get_tpl(_wid, key)
+	var t: Dictionary = _tpls[key]
+	var cover := WikiImages.cover(p)
+	var file := str(cover.get("file", ""))
+	if not file.is_empty() or WikiImages.count_named(p) > 0:
+		_files[file] = _file_time(file)          # "" = a picture that is missing: it may come any time
+	var look := hash([p["title"], Wiki.field(p, "summary"), t.get("icon", ""), t.get("color", ""), t.get("label", ""), cover, _files.get(file, 0), _asset_look(str(cover.get("asset", "")))])
+	var id := str(p["id"])
+	if _cards.has(id) and int(_cards[id][1]) != look:
+		_drop(id)
+	if not _cards.has(id):
+		_cards[id] = [_card(p, t, cover), look]
+		_flow.add_child(_cards[id][0])
+	_flow.move_child(_cards[id][0], _made)
+	_made += 1
+
+
+func _drop(id: String) -> void:
+	var c: Control = _cards[id][0]
+	_cards.erase(id)
+	_flow.remove_child(c)
+	c.queue_free()
+
+
+## What decides how the thumbnail of a Library picture looks (replaced file, removed colour, new map thumbnail).
+static func _asset_look(asset: String) -> Array:
+	var look: Array = []
+	var it := Library.get_item(asset) if not asset.is_empty() else {}
+	for i in 2:                              # an item without a picture of its own shows another item's
+		if it.is_empty():
+			break
+		var meta: Dictionary = it["meta"]
+		var ref := str(meta.get("thumb_asset", ""))
+		look.append([it["id"], it["file"], meta.get("hash"), meta.get("blend"), meta.get("thumb_file"), meta.get("thumb_stamp")])
+		it = Library.get_item(ref) if not ref.is_empty() else {}
+	return look
+
+
+static func _file_time(f: String) -> int:
+	return FileAccess.get_modified_time(f) if not f.is_empty() and FileAccess.file_exists(f) else 0
+
+
+## Are the picture files of the cards the ones they were made with (replaced outside the app)?
+func _files_same() -> bool:
+	for f: String in _files:
+		if f.is_empty() or _file_time(f) != int(_files[f]):
+			return false
+	return true
 
 
 func cards() -> Array:
 	return _flow.get_children()
 
 
-func _card(wid: String, p: Dictionary) -> Control:
-	var n := Notes.get_note(str(p["id"]))
-	var t := WikiTpl.get_tpl(wid, Wiki.kind_of(p))
+func _card(p: Dictionary, t: Dictionary, cover: Dictionary) -> Control:
 	var color := Color(str(t.get("color", WikiTpl.DEFAULT_COLOR)))
-	var cover := WikiImages.cover(n) if not n.is_empty() else {}
 	var pic_box := PanelContainer.new()
 	pic_box.custom_minimum_size = UI.sv(CARD_W, PIC_H)
 	var sb := StyleBoxFlat.new()

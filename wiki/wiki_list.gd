@@ -230,10 +230,11 @@ func show_world(world_id: String, cur_cid: String, players: String, current: Str
 	cid = cur_cid
 	view_cid = players
 	page_id = current if _pending_open.is_empty() else _pending_open
-	if not _shown.is_empty() and not _refresh_queued and _signature() == _shown:
+	var sig := _signature() if not _shown.is_empty() and not _refresh_queued else ""
+	if not sig.is_empty() and sig == _shown:
 		_mark_current()
 		return
-	refresh()
+	refresh(sig)
 
 
 ## Mark the entry shown on the right (the rows stay; a row that is part of a multi-selection keeps it).
@@ -376,8 +377,13 @@ func visible_pages() -> Array:
 
 ## The entries the list shows now (scope, players' view, chips and the filter text), for the gallery.
 func shown_pages() -> Array:
+	return _shown_of(visible_pages())
+
+
+func _shown_of(pages: Array) -> Array:
 	var words := _search.text.strip_edges().to_lower().split(" ", false) if _search != null else PackedStringArray()
-	return visible_pages().filter(func(p: Dictionary) -> bool: return _passes_chips(p) and _matches(p, words))
+	var test := _filter()
+	return pages.filter(func(p: Dictionary) -> bool: return test.passes(p) and _matches(p, words))
 
 
 func _matches(p: Dictionary, words: PackedStringArray) -> bool:
@@ -408,8 +414,9 @@ func _filter() -> WikiFilter.Test:
 func count_text() -> String:
 	if wid.is_empty():
 		return ""
-	var n := shown_pages().size()
-	var all := visible_pages().size()
+	var seen := visible_pages()
+	var n := _shown_of(seen).size()
+	var all := seen.size()
 	return I18n.t("%d of %d entries") % [n, all] if n != all else I18n.t("%d entries") % n if n != 1 else I18n.t("1 entry")
 
 
@@ -579,13 +586,14 @@ func refresh_soon() -> void:
 			refresh()).call_deferred()
 
 
-func refresh() -> void:
+## sig: _signature() when the caller has just worked it out.
+func refresh(sig: String = "") -> void:
 	if _in_tree_signal > 0:
 		refresh_soon()                       # the tree cannot be cleared inside its own mouse / selection signals
 		return
 	_refresh_queued = false
 	refreshes += 1
-	_shown = _signature()
+	_shown = sig if not sig.is_empty() else _signature()
 	_world_rev = Wiki.world_revision()
 	_tpl_cache.clear()
 	_press = null
@@ -600,7 +608,7 @@ func refresh() -> void:
 		_show_view()
 		return
 	var words := _search.text.strip_edges().to_lower().split(" ", false)
-	var all := visible_pages().filter(func(p: Dictionary) -> bool: return _passes_chips(p) and _matches(p, words))
+	var all := shown_pages()
 	var by_key := {}
 	for p: Dictionary in all:
 		var k := Wiki.kind_of(p)

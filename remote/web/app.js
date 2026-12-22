@@ -252,29 +252,49 @@ function onMedia(buf) {
 // so the next render asks again (a handout request that crossed a blackout toggle, a busy moment) — at most every
 // MEDIA_RETRY_MS per key, so a missing image does not cause a request per state push.
 const MEDIA_RETRY_MS = 3000;
+// Pictures stay until 120 are there; then the ones not used for a minute go, the longest unused first (S.media keeps
+// the order: a picture that is used moves to the end).
+const MEDIA_KEEP = 120, MEDIA_IDLE_MS = 60000;
+function mediaUsed(key) {
+  const m = S.media[key];
+  delete S.media[key]; S.media[key] = m; m.used = Date.now();
+}
+function mediaTrim() {
+  let over = Object.keys(S.media).length - MEDIA_KEEP;
+  for (const key of Object.keys(S.media)) {
+    const m = S.media[key];
+    if (over <= 0 || Date.now() - (m.used || 0) < MEDIA_IDLE_MS) return;
+    if (m.loading) continue;
+    if (m.url) URL.revokeObjectURL(m.url);
+    delete S.media[key]; over--;
+  }
+}
 // An element rendered while its image is still loading shares the pending request (one request per key and path).
 function media(key, path) {
   const cur = S.media[key];
+  if (cur) mediaUsed(key);
   if (cur && cur.path === path && cur.url) return Promise.resolve(cur.url);
   if (cur && cur.loading === path && cur.wait) return cur.wait;
   if (cur && cur.failed === path && Date.now() - cur.failedAt < MEDIA_RETRY_MS) return Promise.resolve("");
   const wait = wsMedia(path).then((url) => {
     const now = S.media[key] || {};
     if (!url) {
-      S.media[key] = { path: now.path || "", url: now.url || "", loading: "", failed: path, failedAt: Date.now() };
+      S.media[key] = { path: now.path || "", url: now.url || "", loading: "", failed: path, failedAt: Date.now() }; mediaUsed(key);
       return url;
     }
     if (now.url && now.url !== url) URL.revokeObjectURL(now.url);
     S.media[key] = { path, url, loading: "" };
+    mediaUsed(key); mediaTrim();
     return url;
   });
   S.media[key] = { path: cur ? cur.path : "", url: cur ? cur.url : "", loading: path, wait };
+  mediaUsed(key);
   return wait;
 }
 function mediaImg(key, path, el, asBg) {
   const cur = S.media[key];
   const apply = (url) => { if (!url) return; if (asBg) { el.style.backgroundImage = "url(" + url + ")"; el.textContent = ""; } else el.src = url; };
-  if (cur && cur.path === path && cur.url) { apply(cur.url); return; }
+  if (cur && cur.path === path && cur.url) { mediaUsed(key); apply(cur.url); return; }
   media(key, path).then(apply);
 }
 

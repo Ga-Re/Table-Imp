@@ -1,7 +1,7 @@
 class_name AtlasPages
 extends RefCounted
 ## Two pages of the side card of the world maps: "Map" (name, picture, scale, look of the pins, picture of the party) and
-## "Veil over unexplored land". Every control saves at once; slider moves are one undo step (tag).
+## "Veil over unexplored land". Every control saves at once (a slider when it is let go); slider moves are one undo step (tag).
 
 
 static func _title(panel: AtlasPanel, text: String, icon_name: String) -> Control:
@@ -13,6 +13,11 @@ static func _slider(panel: AtlasPanel, value: float, from: float, to: float, ste
 		on_value.call(v)
 		panel.canvas.queue_redraw())
 	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	s.drag_started.connect(panel.hold_saving)
+	s.drag_ended.connect(func(_changed: bool) -> void: panel.save_held())
+	s.tree_exiting.connect(func() -> void:       # the card is built anew or closed in the middle of it
+		if is_instance_valid(panel):
+			panel.save_held())
 	return s
 
 # ================================================================ map

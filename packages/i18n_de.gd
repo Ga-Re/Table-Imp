@@ -161,4 +161,9 @@ const DATA := {
 	# wiki merge E7–E10 (December 2026)
 	"Own template": "Eigene Vorlage",
 	"Changed standard template": "Geänderte Standardvorlage",
+	# import with progress (December 2026)
+	"Reading “%s” …": "„%s“ wird gelesen …",
+	"Importing “%s” …": "„%s“ wird importiert …",
+	"Updating “%s” …": "„%s“ wird aktualisiert …",
+	"%d files of the package could not be read (was it moved or changed?).": "%d Dateien des Pakets konnten nicht gelesen werden (wurde es verschoben oder geändert?).",
 }

@@ -97,6 +97,8 @@ var _pressing := false
 var _panning := false
 var _drag_pos := Vector2.INF                  # live position of the dragged pin
 var _asset := ""
+var _stamp := ""                              # AtlasImage.stamp() of the picture shown
+var _renewing := false                        # the map file was changed: the old picture stays until the new one is there
 var _cursor := Vector2.INF
 var _fitted := true                           # nobody zoomed or panned yet: follows the size of the control
 var _veil: TextureRect
@@ -206,25 +208,32 @@ func _load_picture() -> void:
 	if not player and not is_visible_in_tree():
 		return
 	var asset := str(Atlas.get_map(cid, map_id).get("asset_id", ""))
-	if asset == _asset and (_tex != null or _missing):
+	var now := AtlasImage.stamp(asset)
+	if asset == _asset and now == _stamp and (_tex != null or _missing):
 		return
+	_renewing = asset == _asset and now != _stamp and _tex != null
 	_asset = asset
-	_tex = null
+	_stamp = now
+	if not _renewing:
+		_tex = null
 	_missing = asset.is_empty()
 	if asset.is_empty():
 		return
 	AtlasImage.request(asset, func(tex: Variant) -> void:
-		if not is_instance_valid(self) or asset != _asset:
+		if not is_instance_valid(self) or asset != _asset or now != _stamp:
 			return
 		if tex is Texture2D:
-			if _tex != null and _tex.get_width() > (tex as Texture2D).get_width():
+			var t := (tex as Texture2D).get_size()
+			if _tex != null and _tex.get_width() > t.x and maxf(t.x, t.y) <= 512.0:
 				return                       # the small preview arrived after the sharp picture
+			_renewing = false
 			_tex = tex
 			_missing = false
 			_take_size()
 			_clamp_view()
-		elif _tex == null:
-			_missing = true
+		else:
+			_renewing = false
+			_missing = _tex == null
 		queue_redraw())
 
 
@@ -251,7 +260,7 @@ func picture_size() -> Vector2:
 func is_sharp() -> bool:
 	if _missing:
 		return true
-	return _tex != null and (str(Library.get_item(_asset).get("kind", "")) != "map" or maxf(_tex.get_width(), _tex.get_height()) > 512.0 or FileAccess.file_exists(AtlasImage.cache_path(_asset)))
+	return _tex != null and not _renewing and (str(Library.get_item(_asset).get("kind", "")) != "map" or maxf(_tex.get_width(), _tex.get_height()) > 512.0 or FileAccess.file_exists(AtlasImage.cache_path(_asset)))
 
 # ================================================================ view
 

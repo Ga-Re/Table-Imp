@@ -8,6 +8,10 @@ const ROUTE_COLORS := {"road": Color("#e8c98a"), "trail": Color("#d9b98a"), "riv
 static var _triangles: Dictionary = {}   # region id -> [points, indices]
 
 
+static func forget() -> void:
+	_triangles.clear()
+
+
 static func draw(cv: AtlasCanvas, ci: CanvasItem, player: bool) -> void:
 	var edit := cv.mode == "land"
 	for r: Dictionary in AtlasLand.regions_of(cv.cid, cv.map_id):
@@ -48,11 +52,20 @@ static func _region(cv: AtlasCanvas, ci: CanvasItem, r: Dictionary, player: bool
 static func _free_spot(cv: AtlasCanvas, points: PackedVector2Array) -> Vector2:
 	var at := cv.to_screen(middle(points))
 	var r := cv._pin_r()
+	var pins := PackedVector2Array()
+	for pl: Dictionary in Atlas.places_of(cv.cid, cv.map_id):
+		pins.append(cv.to_screen(Store.v2(pl["pos"])))
 	for dy: float in [0.0, -2.6, 2.6, -5.2, 5.2, -7.8, 7.8]:
 		var p := at + Vector2(0, dy * r)
-		if Geometry2D.is_point_in_polygon(cv.to_map(p), points) and not Atlas.places_of(cv.cid, cv.map_id).any(func(pl: Dictionary) -> bool:
-			var d := p - cv.to_screen(Store.v2(pl["pos"]))
-			return absf(d.x) < r * 7.0 and d.y > -r * 2.0 and d.y < r * 3.2):
+		if not Geometry2D.is_point_in_polygon(cv.to_map(p), points):
+			continue
+		var free := true
+		for pin in pins:
+			var d := p - pin
+			if absf(d.x) < r * 7.0 and d.y > -r * 2.0 and d.y < r * 3.2:
+				free = false
+				break
+		if free:
 			return p
 	return at
 

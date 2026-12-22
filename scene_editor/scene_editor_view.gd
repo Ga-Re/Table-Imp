@@ -104,6 +104,7 @@ var _rec_step: Dictionary = {}     # merge of rapid record edits: {key, step, ve
 var _panel_tool := ""
 var _panel_sig := ""
 var _panel_queued := false
+var _panel_rev := -1                 # doc_rev the panel was last built from (-1: inside an open transaction)
 var _chip: PanelContainer
 var _chip_dot: TextureRect
 var _chip_title: Label
@@ -675,14 +676,7 @@ func record_after_step(action: String, v0: int, fn: Callable) -> void:
 		return
 	var before := _part(before0, keys)
 	var after := _part(record_data, keys)
-	var ur := hist.ur
-	if not hist.is_open() and ur.get_version() != v0 and ur.get_current_action_name() == action:
-		ur.create_action(action, UndoRedo.MERGE_ALL)
-		ur.add_do_method(_apply_record.bind(after))
-		ur.add_undo_method(_apply_record.bind(before))
-		ur.commit_action(false)
-	else:
-		hist.add_custom(action, func() -> void: _apply_record(after), func() -> void: _apply_record(before), false)
+	hist.join_custom(action, v0, _apply_record.bind(after), _apply_record.bind(before), false, EdHistory.weigh(before) + EdHistory.weigh(after))
 	_rec_step = {}
 	mark_dirty()
 	_on_record_edited()
@@ -799,10 +793,10 @@ func _on_campaigns_changed(kind: String, id: String) -> void:
 
 # ================================================================ saving (record + overlay)
 
-func _save_scene(quiet: bool) -> void:
+func _save_scene(quiet: bool, background: bool = false) -> void:
 	if scene.active() and not hist.is_open() and scene.sync_dir():
 		_write_record()
-	super._save_scene(quiet)
+	super._save_scene(quiet, background)
 	_tell_dropped()
 
 
@@ -1188,6 +1182,7 @@ func rebuild_options() -> void:
 	SeTool.fit_narrow(panel.body)   # P8: every panel lays out in the smallest window's right panel (PANEL_MIN_W)
 	_panel_tool = tool.id
 	_panel_sig = _selection_sig()
+	_panel_rev = -1 if hist.is_open() else doc_rev
 	_sync_hint_chip()
 
 
@@ -1235,7 +1230,7 @@ func _on_doc_changed_panel() -> void:
 		_queue_panel()
 	elif tool.has_method("refresh_panel") and not _panel_has_text_focus():
 		tool.call("refresh_panel")
-	elif tool.has_method("panel_follows_doc") and bool(tool.call("panel_follows_doc")) and not _panel_has_text_focus():
+	elif tool.has_method("panel_follows_doc") and bool(tool.call("panel_follows_doc")) and not _panel_has_text_focus() and _panel_rev != doc_rev:   # (the tool built it after this edit already)
 		_queue_panel(true)   # list panels (line-up, flow …) show the document: rebuilt after an edit
 
 
@@ -1444,11 +1439,11 @@ func select(items: Array, additive: bool = false) -> void:
 
 ## The prep fog is not written while the test run runs (its reveals are simulated); the skipped write is marked
 ## unsaved again when the run ends.
-func _write_fog_png() -> bool:
+func _write_fog_png(background: bool = false) -> bool:
 	if is_test_running():
 		dry_run.skip_fog_write()
 		return true
-	return super._write_fog_png()
+	return super._write_fog_png(background)
 
 
 ## The GM fog tint also shows with the test figure and in the test run (their fog is the view's forced vision fog).

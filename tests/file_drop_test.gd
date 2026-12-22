@@ -126,7 +126,7 @@ func _wiki() -> void:
 	v.call("_open_page", town)
 	await frames(8)
 	check(drop(v.get("_scroll"), [png(), png()]), "a wiki page takes pictures")
-	await frames()
+	await until(func() -> bool: return WikiImages.list(Notes.get_note(town)).size() == 2)      # read in the background
 	eq(WikiImages.list(Notes.get_note(town)).size(), 2, "…all of them")
 	check(not drop(v.get("_scroll"), ["/tmp/x.pdf"]), "…other files not")
 	var list: WikiList = v.get("_list")
@@ -140,6 +140,7 @@ func _wiki() -> void:
 	check(tile != null, "the tile of the inn")
 	if tile != null:
 		check(drop(tile, [png()]), "a tile takes a picture")
+		await until(func() -> bool: return not WikiImages.list(Notes.get_note(inn)).is_empty())
 		eq(WikiImages.list(Notes.get_note(inn)).size(), 1, "…for its entry")
 	v.queue_free()
 	await frames()

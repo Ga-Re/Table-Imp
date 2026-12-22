@@ -15,7 +15,7 @@
 | `json_path.gd` `MarketPath` | JSON-Pfad- und Vorlagen-Engine für `json_map` |
 | `pkg.gd` `MarketPkg` | normalisiertes Paket-Schema, Lizenz-/Preis-/Provenienz-Helfer |
 | `listing.gd` `MarketListing` | Abruf über `Http` mit Platten-Cache (TTL + bedingtes GET), robots.txt für HTML-Seiten |
-| `thumbs.gd` `MarketThumbs` | Vorschaubild-Lader (Platten-Cache, max. 4 parallel); SVG aus dem Netz nur nach `svg_check()` (wohlgeformt, Größe begrenzt), alle Pool-Tasks werden eingesammelt |
+| `thumbs.gd` `MarketThumbs` | Vorschaubild-Lader (Platten-Cache, max. 8 parallel, 4 je Website); SVG aus dem Netz nur nach `svg_check()` (wohlgeformt, Größe begrenzt), alle Pool-Tasks werden eingesammelt |
 | `audio_preview.gd` `MarketAudioPreview` | Audio-Vorschau (MP3 wird in eine temporäre Datei gestreamt) |
 | `folder_watch.gd` `MarketFolderWatch` | Ordner-Überwachung für Browser-Downloads (reine Zustandslogik) |
 | `credits.gd` `MarketCredits` | „Quellenangaben exportieren“ (Markdown) |

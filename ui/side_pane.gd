@@ -44,6 +44,7 @@ var _dock := 1.0                          # 0 = folded … 1 = beside the conten
 var _fly := 1.0                           # 0 = in the bar … 1 = slid out
 var _out := false                         # slid out (or on its way) while folded
 var _tween: Tween
+var _anim_key := "side_pane_%d" % get_instance_id()      # App.set_continuous while it slides
 var _in_t := 0.0
 var _out_t := 0.0
 var _drag := false
@@ -141,6 +142,7 @@ func is_open() -> bool:
 func _run(dock: float, fly: float, time: float) -> void:
 	if _tween != null and _tween.is_valid():
 		_tween.kill()
+		App.set_continuous(_anim_key, false)
 	if time <= 0.0 or not is_inside_tree() or not is_visible_in_tree() or DisplayServer.get_name() == "headless":
 		_set_dock(dock)
 		_set_fly(fly)
@@ -148,6 +150,16 @@ func _run(dock: float, fly: float, time: float) -> void:
 	_tween = create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT if dock != _dock else Tween.EASE_OUT)
 	_tween.tween_method(_set_dock, _dock, dock, time)
 	_tween.tween_method(_set_fly, _fly, fly, time)
+	App.set_continuous(_anim_key, true)      # low-processor mode sleeps after every frame: steady frames only like this
+	_tween.chain().tween_callback(App.set_continuous.bind(_anim_key, false))
+
+
+func _exit_tree() -> void:
+	if _tween != null and _tween.is_valid():     # it ends here: the callback above would not come
+		_tween.kill()
+		_set_dock(1.0 if pinned else 0.0)
+		_set_fly(1.0 if pinned or _out else 0.0)
+	App.set_continuous(_anim_key, false)
 
 
 func _set_dock(v: float) -> void:

@@ -50,6 +50,7 @@ var occluders: Array[LightOccluder2D] = []
 var particles: Array[CPUParticles2D] = []
 
 var _nodes: Dictionary = {}              # component id -> Node2D
+var _reach := -1.0                       # get_reach(), -1 = work it out again
 var _anims: Array[Dictionary] = []
 var _time := 0.0
 var _switch_parts: Dictionary = {}       # switch id -> [{type, node}]
@@ -80,7 +81,7 @@ func _update_standalone() -> void:
 	var active := standalone and is_inside_tree() and is_visible_in_tree() and is_animated()
 	set_process(active)
 	if is_inside_tree():
-		App.set_continuous(_key(), active)
+		App.set_continuous(_key(), active, true)      # decoration: App.AMBIENT_FPS is enough
 	if standalone and is_inside_tree():
 		_apply_sounds()
 
@@ -106,6 +107,7 @@ func rebuild() -> void:
 	occluders.clear()
 	particles.clear()
 	_nodes.clear()
+	_reach = -1.0
 	_anims.clear()
 	_switch_parts.clear()
 	var comps: Array = []
@@ -207,6 +209,36 @@ func _build_sprite(holder: Node2D, sd: Dictionary) -> void:
 func get_bounds() -> Rect2:
 	var size := Store.v2(doc.get("size", [1, 1]), Vector2.ONE) * cell_px
 	return Rect2(-size * 0.5, size)
+
+
+## How far (local px) lights, particles and animated sprites can show around the origin – generous: MapView lets what is
+## farther outside the picture than this rest.
+func get_reach() -> float:
+	if _reach >= 0.0:
+		return _reach
+	var r := get_bounds().size.length() * 0.5
+	for l in lights:
+		r = maxf(r, _offset_of(l) + l.get_radius_px())
+	for a in _anims:
+		var n: Sprite2D = a["node"]
+		var width := float(n.get_meta("width_px", cell_px))
+		var tall := float(n.texture.get_height()) / maxf(1.0, float(n.texture.get_width())) if n.texture != null else 4.0
+		# half the diagonal, twice for pulsing, and the way of bobbing
+		r = maxf(r, _offset_of(n) + (width * (1.0 + tall) * (1.0 + absf(float(a["amount"]))) + absf(float(a["amount"])) * cell_px) * _scale_of(n))
+	for p in particles:
+		var fly := p.initial_velocity_max * p.lifetime + 0.5 * p.gravity.length() * p.lifetime * p.lifetime
+		var dot := p.scale_amount_max * 2.0 * float(_dot().get_width())
+		r = maxf(r, _offset_of(p) + (p.emission_sphere_radius + fly + dot) * 1.25 * _scale_of(p))
+	_reach = r
+	return r
+
+
+static func _offset_of(n: Node2D) -> float:
+	return (n.get_parent() as Node2D).position.length()
+
+
+static func _scale_of(n: Node2D) -> float:
+	return absf((n.get_parent() as Node2D).scale.x)
 
 
 ## Sound blocker components (type "sound_blocker", payload {points: [[x, y] cells], closed}) of a
@@ -577,6 +609,9 @@ class _SpriteAdapter:
 		if tex == null:
 			return
 		texture = tex
+		var comp := get_parent().get_parent() as MapComposite if get_parent() != null else null
+		if comp != null:
+			comp._reach = -1.0
 		var s := float(get_meta("width_px", 100.0)) / maxf(1.0, float(tex.get_width()))
 		scale = Vector2(s, s)
 		set_meta("base_scale", s)

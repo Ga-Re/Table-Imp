@@ -428,18 +428,23 @@ func _run_target(t: Dictionary, force: bool, layout_data: Dictionary) -> Diction
 	engine.locals_incomplete = _unlisted_notes(engine.locals, _read_state(str(t["id"])))
 	engine.wiki_links = SyncEngine.wiki_links_snapshot()      # wiki merge: typed links ↔ [[links]] in the target
 	var obsidian := provider as ObsidianProvider
+	var snippet := Callable()
 	if obsidian != null:
 		# the vault follows the app (templates, look), and every page gets what it shows there (thread-safe snapshot)
 		var moved := ObsidianVault.migrate(t.get("config", {}))
 		if not moved.is_empty():
 			t["config"] = moved
 		obsidian.pages = ObsidianPages.snapshot(engine.locals.keys(), bool((t.get("config", {}) as Dictionary).get("npc", true)))
-		ObsidianVault.refresh(t.get("config", {}), ObsidianVault.worlds_for(str(t.get("campaign", ""))), obsidian.pages)
+		snippet = ObsidianVault.refresh(t.get("config", {}), ObsidianVault.worlds_for(str(t.get("campaign", ""))), obsidian.pages)
 		obsidian.decor_state_path = state_dir(str(t["id"])).path_join("obsidian.json")
 	var res: Variant
 	_engine = engine
 	if provider.capabilities().get("threaded", false):
-		res = await _in_thread(func() -> Variant: return engine.call("run"))
+		res = await _in_thread(func() -> Variant:
+			var done: Variant = engine.call("run")
+			if snippet.is_valid() and not engine.cancelled:
+				snippet.call()                       # after the notes: they do not wait for the pictures
+			return done)
 	else:
 		res = await engine.run()
 	_engine = null

@@ -13,7 +13,7 @@ var _b := Vector2.ZERO
 var _pts := PackedVector2Array()
 var _cur := Vector2.ZERO
 var _invert := false
-var _state := PackedByteArray()   # PNG of the mask after the last operation (undo "before")
+var _state: EdFogShot             # the mask after the last operation (undo "before")
 var _state_level := ""            # the level _state belongs to
 var _busy := false
 var _form: EdForm
@@ -47,30 +47,25 @@ func _capture_state() -> void:
 	var d := doc()
 	var lid := MapLevels.active_id(d)
 	_state_level = lid
-	var png := await _snapshot()
+	var shot := await _snapshot()
 	if is_same(d, doc()) and lid == MapLevels.active_id(d):
-		_state = png
+		_state = shot
 
 
-func _snapshot() -> PackedByteArray:
+## The mask now (null: headless). Only the readback runs here, the PNG is encoded on a worker.
+func _snapshot() -> EdFogShot:
 	if App.is_headless():
-		return PackedByteArray()
+		return null
 	if view.fog.is_pending():
 		await view.fog.flushed
-	var img := view.fog.get_explored_image()
-	if img == null:
-		return PackedByteArray()
-	img.convert(Image.FORMAT_RGB8)
-	return img.save_png_to_buffer()
+	return EdFogShot.take(view.fog.get_explored_image())
 
 
-func _restore(png: PackedByteArray) -> void:
-	if png.is_empty():
-		return
-	var img := Image.new()
-	if img.load_png_from_buffer(png) == OK:
+func _restore(shot: EdFogShot) -> void:
+	var img := shot.image() if shot != null else null
+	if img != null:
 		view.fog.set_explored_image(img)
-		_state = png
+		_state = shot
 		ed.mark_fog_dirty()
 
 
@@ -85,11 +80,11 @@ func _committed(action: String) -> void:
 	var lid := MapLevels.active_id(d)
 	var after := await _snapshot()
 	_busy = false
-	if after.is_empty() or not is_same(d, doc()) or lid != MapLevels.active_id(d):
+	if after == null or not is_same(d, doc()) or lid != MapLevels.active_id(d):
 		return   # another level (or map) is shown by now: `after` is not this level's fog
 	_state = after
-	if not before.is_empty():
-		ed.hist.add_custom(action, _restore.bind(after), _restore.bind(before))
+	if before != null:
+		ed.hist.add_custom(action, _restore.bind(after), _restore.bind(before), true, after.weight())
 
 
 func _check_mode() -> void:
@@ -255,7 +250,7 @@ func draw(ci: MapDrawNode) -> void:
 
 func on_doc_changed() -> void:
 	if MapLevels.active_id(doc()) != _state_level:   # undo must never bring back another level's fog
-		_state = PackedByteArray()
+		_state = null
 		_capture_state.call_deferred()
 	if _form != null and is_instance_valid(_form):
 		_form.refresh()

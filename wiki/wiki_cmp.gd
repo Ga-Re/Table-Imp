@@ -32,27 +32,57 @@ static func used_in(wid: String, cmp_type: String, cmp_id: String) -> Array:
 	var out: Array = []
 	if wid.is_empty():
 		return out
-	var ref := "%s/%s" % [cmp_type, cmp_id]
-	var link := "(dmc:%s/%s)" % [cmp_type, cmp_id.uri_encode()]
-	var old_link := "(dmc:cmp/%s)" % cmp_id.uri_encode()
-	var tpls := {}
-	for p: Dictionary in Wiki.pages(wid):
-		var n := Notes.get_note(str(p["id"]))
-		if n.is_empty():
-			continue
-		var key := Wiki.kind_of(n)
-		if not tpls.has(key):
-			tpls[key] = WikiTpl.get_tpl(wid, key)
-		var t: Dictionary = tpls[key]
-		var how := ""
-		var ctx := WikiSource.Ctx.new(wid, str(n.get("campaign", "")), n, t)
-		for f: Dictionary in t.get("fields", []):
-			if str(f.get("type", "")) == "select" and WikiSource.read(ctx, n, f).has(ref):
-				how = I18n.t(str(f.get("label", "")))
-				break
-		if how.is_empty() and (str(n.get("body", "")).contains(link) or str(n.get("body", "")).contains(old_link)):
-			how = I18n.t("Link")
-		if not how.is_empty():
-			out.append({"id": str(n["id"]), "title": str(n["title"]), "kind": key, "how": how})
+	var by_ref := _used_index(wid)
+	var rows := {}
+	for row: Dictionary in by_ref.get("%s/%s" % [cmp_type, cmp_id], []):          # a field counts before a link
+		rows[row["id"]] = row
+	for link: String in ["(%s/%s)" % [cmp_type, cmp_id.uri_encode()], "(cmp/%s)" % cmp_id.uri_encode()]:
+		for row: Dictionary in by_ref.get(link, []):
+			if not rows.has(row["id"]):
+				rows[row["id"]] = row
+	for row: Dictionary in rows.values():
+		out.append({"id": row["id"], "title": row["title"], "kind": row["kind"], "how": I18n.t(str(row["how"]))})
 	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a["title"]).naturalnocasecmp_to(str(b["title"])) < 0)
 	return out
+
+
+static var _used: Array = []             # [workspace, world, Notes.revision, Wiki.revision, Wiki.world_revision, index]
+
+
+## What the pages of a world point at: a stored ref ("monster/srd-goblin") or a typed link in the text
+## ("(monster/srd-goblin)") -> [{id, title, kind, how: label}]. Read once, again only after a page or template changed.
+static func _used_index(wid: String) -> Dictionary:
+	Wiki.get_world(wid)                      # (sees a world file changed outside)
+	Wiki.notice_outside(wid)
+	var stamp := [App.workspace, wid, Notes.revision, Wiki.revision(), Wiki.world_revision()]
+	if _used.size() == 6 and _used.slice(0, 5) == stamp:
+		return _used[5]
+	var index := {}
+	var fields := {}                         # template key -> its select fields
+	var ctx := WikiSource.Ctx.new(wid)
+	for p: Dictionary in Wiki.pages(wid):
+		var key := Wiki.kind_of(p)
+		if not fields.has(key):
+			fields[key] = (WikiTpl.get_tpl(wid, key).get("fields", []) as Array).filter(func(f: Dictionary) -> bool:
+				return str(f.get("type", "")) == "select" and not (bool(f.get("reverse", false)) and not str(f.get("rel", "")).is_empty()))
+		var seen := {}
+		var add := func(ref: String, how: String) -> void:
+			if seen.has(ref):
+				return
+			seen[ref] = true
+			if not index.has(ref):
+				index[ref] = []
+			(index[ref] as Array).append({"id": str(p["id"]), "title": str(p["title"]), "kind": key, "how": how})
+		for f: Dictionary in fields[key]:
+			for ref: String in WikiSource.read(ctx, p, f):
+				add.call(ref, str(f.get("label", "")))
+		var body := WikiText.body_of(p)
+		var at := body.find("(dmc:")
+		while at >= 0:
+			var end := body.find(")", at)
+			if end < 0:
+				break
+			add.call("(" + body.substr(at + 5, end - at - 4), "Link")
+			at = body.find("(dmc:", at + 5)
+	_used = stamp + [index]
+	return index

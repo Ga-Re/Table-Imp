@@ -297,6 +297,12 @@ static func overrides() -> Dictionary:
 	return _overrides_raw.duplicate()
 
 
+## Does the item have a German name of the GM's own?
+static func has_own(name_en: String) -> bool:
+	_load()
+	return _overrides.has(norm(name_en))
+
+
 ## Set (or with "" remove) the GM's own German name of an item. Saved at once.
 static func set_override(name_en: String, de: String) -> void:
 	_load()

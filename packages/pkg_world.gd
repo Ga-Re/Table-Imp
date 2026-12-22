@@ -322,8 +322,8 @@ static func import_entry(area: String, eid: String, d: Dictionary, im: PkgAreas.
 				Store.ensure_dir(dir)
 				for f: String in files:
 					var fname := Store.safe_filename(f)
-					if fname.get_extension().to_lower() in DesignFolder.KEEP and im.files.has(str(files[f])):
-						Store.write_bytes(dir.path_join(fname), im.files[files[f]])
+					if fname.get_extension().to_lower() in DesignFolder.KEEP and im.has_file(str(files[f])):
+						Store.write_bytes(dir.path_join(fname), im.file_bytes(str(files[f])))
 				var look := "folder:" + dir.get_file()
 				if AppLooks.read(dir.path_join("design.json")).has("error"):
 					Store.remove_recursive(dir)
@@ -332,7 +332,7 @@ static func import_entry(area: String, eid: String, d: Dictionary, im: PkgAreas.
 				return look
 			elif key.begins_with("file:"):
 				for f: String in files:
-					if not im.files.has(str(files[f])):
+					if not im.has_file(str(files[f])):
 						continue
 					var base := Store.safe_filename(f.get_basename())
 					var path := AppLooks.dir().path_join(base + ".json")
@@ -341,7 +341,7 @@ static func import_entry(area: String, eid: String, d: Dictionary, im: PkgAreas.
 						path = AppLooks.dir().path_join("%s-%d.json" % [base, n])
 						n += 1
 					Store.ensure_dir(AppLooks.dir())
-					Store.write_bytes(path, im.files[files[f]])
+					Store.write_bytes(path, im.file_bytes(str(files[f])))
 					if AppLooks.read(path).has("error"):
 						DirAccess.remove_absolute(path)
 						return ""
@@ -404,16 +404,16 @@ static func import_entry(area: String, eid: String, d: Dictionary, im: PkgAreas.
 			n["body"] = str(d.get("body", ""))
 			Notes.save_note(n)
 			unpack_body(n, im)
-			if not str(d.get("image", "")).is_empty() and im.files.has(str(d["image"])):
-				var link := Notes.import_attachment(n, im.files[d["image"]], str(d["image"]).get_file())
+			if not str(d.get("image", "")).is_empty() and im.has_file(str(d["image"])):
+				var link := Notes.import_attachment(n, im.file_bytes(str(d["image"])), str(d["image"]).get_file())
 				if not link.is_empty():
 					Wiki.set_field(n, "image", link)
 			var more: Variant = (n["extra"] as Dictionary).get("dmc_pkg_images")
 			if more is Array:
 				var links: Array = []
 				for rel: Variant in more:
-					if im.files.has(str(rel)):
-						var l := Notes.import_attachment(n, im.files[str(rel)], str(rel).get_file())
+					if im.has_file(str(rel)):
+						var l := Notes.import_attachment(n, im.file_bytes(str(rel)), str(rel).get_file())
 						if not l.is_empty():
 							links.append(l)
 				(n["extra"] as Dictionary).erase("dmc_pkg_images")
@@ -433,7 +433,7 @@ static func import_entry(area: String, eid: String, d: Dictionary, im: PkgAreas.
 					missing[0] = true
 				return r)
 			var render := str(d.get("render", ""))
-			if missing[0] and not render.is_empty() and im.files.has(render):
+			if missing[0] and not render.is_empty() and im.has_file(render):
 				_use_render(doc, im.asset(render))
 			for e: Dictionary in Library.map_mask_entries(doc):
 				(e["st"] as Dictionary)["file"] = ""
@@ -638,33 +638,11 @@ static func unpack_body(n: Dictionary, im: PkgAreas.Import) -> void:
 	var out := body
 	for m: RegExMatch in rx.search_all(body):
 		var rel := m.get_string(1)
-		var link := Notes.import_attachment(n, im.files[rel], rel.get_file()) if im.files.has(rel) else ""
+		var link := Notes.import_attachment(n, im.file_bytes(rel), rel.get_file()) if im.has_file(rel) else ""
 		out = out.replace(m.get_string(), link)          # relative_link() is encoded already
 	n["body"] = out
 	Notes.save_note(n)
 
-
-static func existing(area: String, pkg_id: String, entry_id: String) -> String:
-	var same := func(p: Variant) -> bool: return p is Dictionary and str((p as Dictionary).get("id", "")) == pkg_id and str((p as Dictionary).get("entry", "")) == entry_id
-	var key := "%s:%s" % [pkg_id, entry_id]
-	match area:
-		"world", "world_maps":
-			for w: Dictionary in Wiki.worlds():
-				if same.call(w.get("package")):
-					return str(w["id"])
-		"pages", "notes":
-			for n: Dictionary in Notes.list_notes("*"):
-				if str((n.get("extra", {}) as Dictionary).get("dmc_pkg", "")) == key:
-					return str(n["id"])
-		"maps":
-			for it: Dictionary in Library.all_items():
-				if DOC_KINDS.has(str(it.get("kind", ""))) and same.call((it.get("source", {}) as Dictionary).get("package")):
-					return str(it["id"])
-		"campaign":
-			for c: Dictionary in Campaigns.list_campaigns():
-				if same.call(c.get("package")):
-					return str(c["id"])
-	return ""
 
 # ================================================================ helpers
 
@@ -741,9 +719,9 @@ static func _masks(it: Dictionary, doc: Dictionary, masks: Variant, im: PkgAreas
 	for e: Dictionary in Library.map_mask_entries(doc):
 		for rel: String in masks:
 			var m: Dictionary = masks[rel]
-			if str(m.get("key", "")) == str(e["key"]) and str(m.get("level", "")) == str(e["level"]) and im.files.has(rel):
+			if str(m.get("key", "")) == str(e["key"]) and str(m.get("level", "")) == str(e["level"]) and im.has_file(rel):
 				var to := MapLevels.level_file(base + "." + str(e["key"]) + ".png", str(e["level"]))
-				Store.write_bytes(to, im.files[rel], true)
+				Store.write_bytes(to, im.file_bytes(rel), true)
 				(e["st"] as Dictionary)["file"] = to.substr(ws.length() + 1) if to.begins_with(ws + "/") else to
 	Library.save_doc(str(it["id"]), doc)
 
@@ -869,8 +847,8 @@ static func _import_scene_overlay(sc: Dictionary, nsc: Dictionary, ids: Dictiona
 	var files: Dictionary = sc.get("overlay_files", {}) if sc.get("overlay_files") is Dictionary else {}
 	for f: String in files:
 		var rel := str(files[f])
-		if im.files.has(rel) and f.get_file() == f and f.get_extension().to_lower() == "png":
-			Store.write_bytes(dir.path_join(f), im.files[rel], true)
+		if im.has_file(rel) and f.get_file() == f and f.get_extension().to_lower() == "png":
+			Store.write_bytes(dir.path_join(f), im.file_bytes(rel), true)
 	if files.is_empty():
 		ov.erase("prep_fog")
 	ov["base_sig"] = MapOverlay.file_sig(Library.doc_path(mid))
@@ -986,8 +964,8 @@ static func update_entry(area: String, eid: String, d: Dictionary, im: PkgAreas.
 				im.remap["note:" + eid] = local_id
 			Notes.save_note(n)
 			unpack_body(n, im)
-			if area == "pages" and not str(d.get("image", "")).is_empty() and im.files.has(str(d["image"])):
-				var link := Notes.import_attachment(n, im.files[d["image"]], str(d["image"]).get_file())
+			if area == "pages" and not str(d.get("image", "")).is_empty() and im.has_file(str(d["image"])):
+				var link := Notes.import_attachment(n, im.file_bytes(str(d["image"])), str(d["image"]).get_file())
 				if not link.is_empty():
 					Wiki.set_field(n, "image", link)
 			return true
@@ -1003,7 +981,7 @@ static func update_entry(area: String, eid: String, d: Dictionary, im: PkgAreas.
 					missing[0] = true
 				return r)
 			var render := str(d.get("render", ""))
-			if missing[0] and not render.is_empty() and im.files.has(render):
+			if missing[0] and not render.is_empty() and im.has_file(render):
 				_use_render(doc, im.asset(render))
 			for e: Dictionary in Library.map_mask_entries(doc):
 				(e["st"] as Dictionary)["file"] = ""
@@ -1024,14 +1002,14 @@ static func update_entry(area: String, eid: String, d: Dictionary, im: PkgAreas.
 					return false
 				for f: String in files:
 					var fname := Store.safe_filename(f)
-					if fname.get_extension().to_lower() in DesignFolder.KEEP and im.files.has(str(files[f])):
-						Store.write_bytes(dir.path_join(fname), im.files[files[f]])
+					if fname.get_extension().to_lower() in DesignFolder.KEEP and im.has_file(str(files[f])):
+						Store.write_bytes(dir.path_join(fname), im.file_bytes(str(files[f])))
 				return true
 			if local_id.begins_with("file:"):
 				var path := AppLooks.dir().path_join(local_id.trim_prefix("file:") + ".json")
 				for f: String in files:
-					if im.files.has(str(files[f])):
-						Store.write_bytes(path, im.files[files[f]])
+					if im.has_file(str(files[f])):
+						Store.write_bytes(path, im.file_bytes(str(files[f])))
 				return FileAccess.file_exists(path)
 			return false
 		"calendars":

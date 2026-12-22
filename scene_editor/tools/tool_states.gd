@@ -15,6 +15,8 @@ const PICK_KINDS: Array[String] = ["door", "light", "sound", "object"]
 var hover: Dictionary = {}
 var _env_drag := false
 var _rebuild_queued := false
+var _stateful: Dictionary = {}   # stateful() of …
+var _stateful_rev := -1          # … this MapEditorView.doc_rev
 
 
 func panel_info() -> String:
@@ -48,15 +50,28 @@ func refresh_panel() -> void:
 ## Map items whose state this scene changed ([{kind, id, item}], shown level).
 func changed() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	for e: Dictionary in se().scene.changed_items():
-		if str(e["origin"]) == "changed":
-			var k := str(e["kind"])
-			out.append({"kind": k, "id": str(e["id"]), "item": ed.find(k, str(e["id"]))})
+	for e: Dictionary in (se().scene as SeSceneState).changed_states():
+		var k := str(e["kind"])
+		out.append({"kind": k, "id": str(e["id"]), "item": ed.find(k, str(e["id"]))})
 	return out
 
 
-## The map's items that have a state (shown level): doors, lights, sound sources, switchable objects, roofs.
+func activate() -> void:
+	_stateful_rev = -1
+
+
+## The map's items that have a state (shown level): doors, lights, sound sources, switchable objects, roofs. Collected once
+## per document change (the overlay asks on every redraw): read only.
 func stateful() -> Dictionary:
+	if ed.hist.is_open():
+		return _find_stateful()
+	if _stateful_rev != ed.doc_rev:
+		_stateful = _find_stateful()
+		_stateful_rev = ed.doc_rev
+	return _stateful
+
+
+func _find_stateful() -> Dictionary:
 	var out := {"doors": [], "lights": [], "sounds": [], "objects": [], "roofs": []}
 	for w: Variant in ed.arr("wall"):
 		if w is Dictionary and int((w as Dictionary).get("door", 0)) != Model.DOOR_NONE and _is_map("wall", w):
@@ -68,7 +83,7 @@ func stateful() -> Dictionary:
 		if s is Dictionary and _is_map("sound", s):
 			(out["sounds"] as Array).append(s)
 	for o: Variant in ed.arr("object"):
-		if o is Dictionary and _is_map("object", o) and not _switch_actions(str((o as Dictionary).get("id", ""))).is_empty():
+		if o is Dictionary and _is_map("object", o) and _has_switch(str((o as Dictionary).get("id", ""))):
 			(out["objects"] as Array).append(o)
 	for r: Variant in ed.arr("roof"):
 		if r is Dictionary and _is_map("roof", r):
@@ -78,6 +93,12 @@ func stateful() -> Dictionary:
 
 func _is_map(kind: String, it: Dictionary) -> bool:
 	return se().is_map_item(kind, str(it.get("id", "")))
+
+
+## Has _switch_actions() entries? (Asks the object itself: no search and no texts.)
+func _has_switch(oid: String) -> bool:
+	var o := view.get_item_node("object", oid) as MapObject
+	return o != null and not o.switch_defs().is_empty()
 
 
 func _switch_actions(oid: String) -> Array[Dictionary]:

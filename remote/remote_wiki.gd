@@ -13,6 +13,7 @@ const LINK_CLOSE := "⟧"
 
 static var _img_rx: RegEx
 static var _link_rx: RegEx
+static var _lists: Dictionary = {}       # campaign id -> [what it was made from, the list] (see state)
 
 
 ## Campaign whose "What we know" this device may see ("" = none).
@@ -30,13 +31,18 @@ static func campaign_for(character_id: String, role: String) -> String:
 	return ""
 
 
-## {on, kinds: [{key, label, icon}], pages: [{id, title, kind, state}]} – the list for the phone.
+## {on, kinds: [{key, label, icon}], pages: [{id, title, kind, state}]} – the list for the phone. It is the same for every
+## phone of a campaign and kept until a note, a world, what the players know or the language changes: read only.
 static func state(character_id: String, role: String) -> Dictionary:
 	var cid := campaign_for(character_id, role)
 	if cid.is_empty():
 		return {"on": false, "kinds": [], "pages": []}
 	var wid := str(Wiki.world_of(cid).get("id", ""))
 	var known := Wiki.known_map(cid)
+	var from := [App.workspace, wid, Notes.revision, Wiki.revision(), Wiki.world_revision(), App.language(), known]
+	var last: Array = _lists.get(cid, [])
+	if not last.is_empty() and last[0] == from:
+		return last[1]
 	var pages: Array = []
 	var used := {}
 	for p: Dictionary in Wiki.pages(wid):
@@ -50,7 +56,9 @@ static func state(character_id: String, role: String) -> Dictionary:
 	for k: Array in Wiki.kinds(wid):
 		if used.has(str(k[0])):
 			kinds.append({"key": str(k[0]), "label": Wiki.kind_label(wid, str(k[0])), "icon": _icon(str(k[2]))})
-	return {"on": true, "kinds": kinds, "pages": pages}
+	var out := {"on": true, "kinds": kinds, "pages": pages}
+	_lists[cid] = [from, out]
+	return out
 
 
 ## The page for the phone, {} = not allowed (unknown, other world, switched off).

@@ -32,6 +32,8 @@ var _marked := ""
 var _picked: Array = []                  # entries chosen with ⌘ / Shift
 var _anchor := ""
 var _places: Dictionary = {}             # path -> [tiles made, scrolled to]
+var _labels: Dictionary = {}             # template key -> its category's label  (both for the hits, until the next filling)
+var _bases: Dictionary = {}              # see WikiFolders.rel_of
 var _covers: Dictionary = {}             # entry id -> its picture (until the rows change)
 var _todo: Array = []                    # [[weakref TextureRect, entry id, px, Callable when it has one], …]
 var _entered := -DOUBLE_MS               # when a level was opened (the second click of a double click must not hit it)
@@ -235,13 +237,15 @@ func _remember() -> void:
 
 func _build() -> void:
 	_todo.clear()
+	_labels.clear()
+	_bases.clear()
 	_levels.clear()
 	_hot = null
 	UI.clear(_stage)
 	var content: Control
 	if _list.is_flat():
 		var hits: Array = _list._sorted(_list.shown_pages()).map(func(p: Dictionary) -> Dictionary:
-			return {"meta": str(p["id"]), "kind": "page", "page": p, "count": 0, "item": null, "place": place_of(p), "tip": str(p["title"])})
+			return {"meta": str(p["id"]), "kind": "page", "page": p, "count": 0, "item": null, "place": place_of.bind(p), "tip": str(p["title"])})
 		content = _level(hits, "", mode == "icons", "")
 	elif mode == "columns":
 		var cols := UI.hbox([], 6)
@@ -317,8 +321,11 @@ func _slide(dir: float) -> void:
 
 ## Where an entry lies, for the hits of a search: "Places / Grauenfels", "People / Archive".
 func place_of(p: Dictionary) -> String:
-	var parts := PackedStringArray([WikiSmart.category_label(_list.wid, WikiTpl.category_of(_list.wid, Wiki.kind_of(p)))])
-	var rel := WikiFolders.rel_of(p)
+	var key := Wiki.kind_of(p)
+	if not _labels.has(key):
+		_labels[key] = WikiSmart.category_label(_list.wid, WikiTpl.category_of(_list.wid, key))
+	var parts := PackedStringArray([_labels[key]])
+	var rel := WikiFolders.rel_of(p, _bases)
 	if not rel.is_empty():
 		parts.append_array(rel.split("/"))
 	elif _list.view_cid.is_empty():          # (the players may not know the place it lies in)
@@ -501,7 +508,7 @@ func _tile(n: Dictionary) -> Button:
 		t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		t.add_theme_font_size_override("font_size", UI.s(12))
 		if n.has("place"):
-			var where := _text(str(n["place"]), true)
+			var where := _text(str((n["place"] as Callable).call()), true)
 			where.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			where.add_theme_font_size_override("font_size", UI.s(11))
 			lines = [t, where]
@@ -541,7 +548,7 @@ func _row(n: Dictionary) -> Button:
 		var p: Dictionary = n["page"]
 		pic = _pic(p, 26, 26, 5, 15)
 		texts.append(_text(_title(n)))
-		var sub := str(n.get("place", ""))
+		var sub := str((n["place"] as Callable).call()) if n.has("place") else ""
 		if sub.is_empty() and bool(_list.prefs.get("second_line", false)):
 			sub = str(Wiki.field(p, "summary")).strip_edges()
 		if not sub.is_empty():

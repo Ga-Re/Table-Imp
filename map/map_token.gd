@@ -58,6 +58,8 @@ var layer_dim := false: set = set_layer_dim
 
 ## MapView: signature of the non-visual keys at the last full setup (see VISUAL_KEYS, layout_sig()).
 var layout_key := 0
+## Set by MapView before setup(): somebody is looking at the map, its pictures come first.
+var urgent_art := false
 
 var _asset := ""
 var _art_key := ""                   # asset id + crop of the art shown
@@ -306,7 +308,7 @@ func _sync_art() -> void:
 		if frames != null:
 			_use_anim(frames)
 		else:
-			MapAssets.request_texture(id, self, &"_on_texture")   # the still (frame 0) until the frames arrive
+			MapAssets.request_texture(id, self, &"_on_texture", false, urgent_art)   # the still (frame 0) until the frames arrive
 	if was_anim != has_art_animation():
 		anim_changed.emit()
 
@@ -568,7 +570,7 @@ func _build_conditions(want: Array[Dictionary]) -> void:
 		if frames != null and frames.frame_count() > 0:
 			_cond_use_anim(e, frames)
 		else:
-			MapAssets.request_texture(aid, self, &"_on_cond_texture")
+			MapAssets.request_texture(aid, self, &"_on_cond_texture", false, urgent_art)
 	if was_anim != _cond_animated():
 		anim_changed.emit()
 

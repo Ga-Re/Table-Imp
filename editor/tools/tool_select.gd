@@ -243,7 +243,24 @@ func apply_transform(value: float, flip: Vector2i = Vector2i.ONE) -> void:
 						it["flip_v"] = not bool(orig.get("flip_v", false))
 				else:
 					EdOps.mirror_item(kind, it, pivot, flip, e["size"])
-		view.update_item(kind, str(e["id"]))
+	if flip == _xf.get("flip", Vector2i.ONE):
+		ed.notify_moved(_xf["items"])
+	else:
+		_xf["flip"] = flip
+		ed.notify_items(_xf["items"])
+
+
+## apply_transform() for mouse steps: on slow maps the steps are spaced out (MapEditorView.live_ready); the last one is
+## applied at the latest on release.
+func _live_transform(value: float, flip: Vector2i = Vector2i.ONE) -> void:
+	if not ed.live_ready():
+		_xf["pending"] = [value, flip]
+		return
+	_xf.erase("pending")
+	var t := Time.get_ticks_usec()
+	apply_transform(value, flip)
+	view.flush_updates()
+	ed._pace_live(t)
 
 
 ## interact (D4): uniform factor + flip of a scale-handle drag at `p` against the grabbed corner (frame axes).
@@ -267,6 +284,8 @@ func begin_transform(mode: String, p: Vector2) -> bool:
 
 func end_transform() -> void:
 	if _mode in ["rotate", "scale"]:
+		if _xf.has("pending"):
+			apply_transform(float(_xf["pending"][0]), _xf["pending"][1])
 		_mode = ""
 		_xf = {}
 		ed.hist.commit()
@@ -401,11 +420,11 @@ func on_move(p: Vector2, m: Dictionary) -> void:
 			var deg := rad_to_deg(angle_difference(float(_xf["a0"]), (p - pivot).angle()))
 			if ed.snap_on and not mod(m, "shift"):
 				deg = snappedf(deg, 15.0)
-			apply_transform(deg)
+			_live_transform(deg)
 			redraw()
 		"scale":
 			var sf := scale_of(p)
-			apply_transform(float(sf["f"]), sf["flip"])
+			_live_transform(float(sf["f"]), sf["flip"])
 			redraw()
 		"token_rot":
 			_rot.drag(p, m)

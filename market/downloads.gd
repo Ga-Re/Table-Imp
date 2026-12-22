@@ -108,6 +108,14 @@ var _last_attached := 0
 ## installed.json is written debounced (one write per burst of finished files).
 var _inst_timer: Timer
 var _inst_path := ""                 # path of the pending write ("" = nothing pending)
+## The queue file is written the same way: at once only on quit and before a workspace switch. A crash in between loses at
+## most this much of the list; the .part files resume anyway.
+const SAVE_SECONDS := 1.5
+var _save_timer: Timer
+## Finished and canceled entries leave the list when the queue is loaded: after this many days, or the oldest beyond this
+## many (a multi-file download only as a whole). Failed ones stay until the user removes them.
+const KEEP_DAYS := 7
+const KEEP_JOBS := 200
 ## Free bytes on the workspace volume (tests replace it); -1 = unknown.
 var space_left_fn: Callable = func() -> int:
 	var d := DirAccess.open(App.workspace)
@@ -179,7 +187,7 @@ func _ready() -> void:
 	add_child(_timer)
 	_browser_timer = Timer.new()
 	_browser_timer.wait_time = MarketFolderWatch.POLL_SECONDS
-	_browser_timer.timeout.connect(_browser_poll)
+	_browser_timer.timeout.connect(_browser_poll_soon)
 	add_child(_browser_timer)
 	_open_timer = Timer.new()
 	_open_timer.one_shot = true
@@ -190,6 +198,11 @@ func _ready() -> void:
 	_inst_timer.wait_time = 0.5
 	_inst_timer.timeout.connect(flush_installed)
 	add_child(_inst_timer)
+	_save_timer = Timer.new()
+	_save_timer.one_shot = true
+	_save_timer.wait_time = SAVE_SECONDS
+	_save_timer.timeout.connect(_save_now)
+	add_child(_save_timer)
 	App.workspace_changed.connect(_on_workspace_changed)
 	_load()
 	_pump.call_deferred()
@@ -286,7 +299,7 @@ func enqueue(url: String, opts: Dictionary = {}) -> String:
 	if to_browser:
 		job["state"] = "browser"
 		job["browser_only"] = true
-		_arm_browser(job, true)
+		_arm_browser(job)
 	_save_soon()
 	if _bulk > 0:
 		_bulk_last = job                 # one job_added + jobs_changed at the end of the batch
@@ -489,7 +502,7 @@ func retry(id: String, force_open: bool = true) -> void:
 		return
 	if bool(job.get("browser_only", false)):
 		job["state"] = "browser"
-		_arm_browser(job, true, force_open)
+		_arm_browser(job, force_open)
 		_set_state(job, "browser")
 		return
 	_set_state(job, "queued")
@@ -870,7 +883,12 @@ func missing_files(pkg: Dictionary) -> Array:
 ## Installed version of one file when a newer one is offered ("" = no update): compares the file's
 ## `version` (FA "v1.14") or, for unversioned files, the id in its URL (a new upload changes it).
 func file_update(package_id: String, file: Dictionary) -> String:
-	var rec: Variant = installed_files(package_id).get(MarketPkg.file_key(file))
+	return file_update_in(installed_files(package_id), file)
+
+
+## file_update() with the package's installed_files() at hand (lists: they are put together once, not per file).
+static func file_update_in(installed: Dictionary, file: Dictionary) -> String:
+	var rec: Variant = installed.get(MarketPkg.file_key(file))
 	if not (rec is Dictionary):
 		return ""
 	var v := str(file.get("version", ""))
@@ -889,9 +907,11 @@ func file_update(package_id: String, file: Dictionary) -> String:
 ## Files of `pkg` that are installed in an older version (see file_update).
 func updated_files(pkg: Dictionary) -> Array:
 	var out: Array = []
-	var pid := str(pkg.get("id", ""))
+	var inst := installed_files(str(pkg.get("id", "")))
+	if inst.is_empty():
+		return out
 	for d: Dictionary in MarketPkg.selectable_files(pkg):
-		if not file_update(pid, d).is_empty():
+		if not file_update_in(inst, d).is_empty():
 			out.append(d)
 	return out
 
@@ -1208,8 +1228,8 @@ var ask_unpack := DisplayServer.get_name() != "headless"
 
 
 ## Unpack rules for a job: the user's answer, else those of the package / source. `ask` = nobody has said anything that
-## fits this archive.
-func unpack_rules(job: Dictionary) -> Dictionary:
+## fits this archive. sources: MarketSources.load_all() at hand (several jobs in a row).
+func unpack_rules(job: Dictionary, sources: Array[Dictionary] = []) -> Dictionary:
 	if job.get("unpack") is Array:
 		return {"rules": job["unpack"], "ask": false}
 	var pkg: Dictionary = job.get("package", {})
@@ -1218,18 +1238,25 @@ func unpack_rules(job: Dictionary) -> Dictionary:
 	if not LibArchive.is_archive(dest):
 		return {"rules": [], "ask": false}
 	# rules remembered since the package was listed
-	var src := MarketSources.find(MarketSources.load_all(), str(pkg.get("source_id", ""))) if rules.is_empty() and not pkg.is_empty() else {}
+	var src := MarketSources.find(sources if not sources.is_empty() else MarketSources.load_all(), str(pkg.get("source_id", ""))) if rules.is_empty() and not pkg.is_empty() else {}
 	if not src.is_empty():
 		rules = src.get("unpack", [])
 	if not ask_unpack or pkg.is_empty() or not str((job.get("import", {}) as Dictionary).get("category", "")).is_empty():
 		return {"rules": rules, "ask": false}
-	var a := LibUnpack.analyze(dest)
+	var a := analysis(job)
 	var ask: bool = str(a["error"]).is_empty() and not bool(a["known"]) and not (a["groups"] as Array).is_empty() and not LibUnpack.covers(rules, a)
 	return {"rules": rules, "ask": ask}
 
 
-## 7z / RAR archives have to be unpacked before the app can look inside (LibArchive, seconds to minutes): that happens on
-## a thread, then _complete() goes on. The importer uses the same unpacked folder.
+## What is in the job's archive (LibUnpack.analyze), kept with the job until it is finished; never saved.
+func analysis(job: Dictionary) -> Dictionary:
+	if not (job.get("analysis") is Dictionary):
+		job["analysis"] = LibUnpack.analyze(str(job["dest"]))
+	return job["analysis"]
+
+
+## 7z / RAR archives have to be unpacked before the app can look inside (LibArchive, seconds to minutes), a big ZIP takes a
+## moment too: that happens on a thread, then _complete() goes on. The importer uses the same unpacked folder.
 var _unpackers: Dictionary = {}          # job id -> {thread: Thread, ctl: _Control}
 
 
@@ -1238,11 +1265,21 @@ func _needs_unpacking(job: Dictionary) -> bool:
 		and LibArchive.is_archive(str(job["dest"])) and not LibArchive.is_ready(str(job["dest"]), App.cache_dir("import_tmp"))
 
 
+## unpack_rules() has to look into the archive, and nobody has done it yet.
+func _needs_analysis(job: Dictionary) -> bool:
+	return ask_unpack and not (job.get("analysis") is Dictionary) and not (job.get("unpack") is Array) and not (job.get("package", {}) as Dictionary).is_empty() \
+		and LibArchive.is_archive(str(job["dest"])) and str((job.get("import", {}) as Dictionary).get("category", "")).is_empty()
+
+
 func _unpack(job: Dictionary) -> void:
 	var id := str(job["id"])
 	if _unpackers.has(id):
 		return
-	job["info"] = tr("unpacking …")
+	var look := _needs_analysis(job)
+	var unpack := _needs_unpacking(job)
+	if unpack:
+		job["info"] = tr("unpacking …")
+	job["looking"] = true                    # closed meanwhile: _load() goes on with it
 	_set_state(job, "importing")
 	var path := str(job["dest"])
 	var base := App.cache_dir("import_tmp")
@@ -1250,8 +1287,9 @@ func _unpack(job: Dictionary) -> void:
 	var ctl := _Control.new()
 	_unpackers[id] = {"thread": t, "ctl": ctl}
 	t.start(func() -> void:
-		var err := LibArchive.unpack(path, base, func() -> bool: return not ctl.stop_reason().is_empty())
-		_unpacked.call_deferred(id, err))
+		var err := LibArchive.unpack(path, base, func() -> bool: return not ctl.stop_reason().is_empty()) if unpack else ""
+		var found := LibUnpack.analyze(path) if look and err.is_empty() and ctl.stop_reason().is_empty() else {}
+		_unpacked.call_deferred(id, err, found))
 
 
 func _stop_unpacker(id: String) -> void:
@@ -1259,7 +1297,7 @@ func _stop_unpacker(id: String) -> void:
 		(_unpackers[id]["ctl"] as _Control).request_stop("cancel")
 
 
-func _unpacked(id: String, err: String) -> void:
+func _unpacked(id: String, err: String, found: Dictionary = {}) -> void:
 	if _unpackers.has(id):
 		(_unpackers[id]["thread"] as Thread).wait_to_finish()
 		_unpackers.erase(id)
@@ -1267,7 +1305,10 @@ func _unpacked(id: String, err: String) -> void:
 	if job.is_empty() or _quitting or job["state"] != "importing":
 		return
 	job["info"] = ""
+	job.erase("looking")
 	if err.is_empty():
+		if not found.is_empty():
+			job["analysis"] = found
 		_complete(job)
 		return
 	job["unpack_failed"] = true              # "Try again" works with the file that is here
@@ -1280,7 +1321,7 @@ func request_review(id: String) -> void:
 	var job := get_job(id)
 	if job.is_empty() or job["state"] != "review":
 		return
-	if _needs_unpacking(job):                # its scratch folder is gone (weeks later, cache emptied)
+	if _needs_unpacking(job) or _needs_analysis(job):      # after a restart, or its scratch folder is gone (cache emptied)
 		_unpack(job)
 	else:
 		review_requested.emit(job)
@@ -1306,8 +1347,9 @@ func finish_review(id: String, rules: Array, remember: bool = false) -> void:
 	job["unpack"] = rules
 	_complete(job)
 	if remember:
+		var sources := MarketSources.load_all()
 		for j in _jobs.duplicate():
-			if j["state"] == "review" and not _needs_unpacking(j) and str((j.get("package", {}) as Dictionary).get("source_id", "")) == sid and not bool(unpack_rules(j)["ask"]):
+			if j["state"] == "review" and not _needs_unpacking(j) and str((j.get("package", {}) as Dictionary).get("source_id", "")) == sid and not bool(unpack_rules(j, sources)["ask"]):
 				_complete(j)
 
 
@@ -1346,7 +1388,7 @@ func _complete(job: Dictionary) -> void:
 				_group_toast(group)          # one toast for the package, not one per file
 			return
 		job["import_pending"] = false
-		if _needs_unpacking(job):
+		if _needs_unpacking(job) or _needs_analysis(job):
 			_unpack(job)
 			return
 		var unpack := unpack_rules(job)
@@ -1509,6 +1551,8 @@ func _finish(job: Dictionary, state: String, error: String) -> void:
 	job["finished"] = Store.now_iso()
 	job["speed"] = 0.0
 	job["eta"] = -1.0
+	job.erase("analysis")
+	job.erase("looking")
 	_save_soon()
 	job_updated.emit(job)
 	job_finished.emit(job)
@@ -1609,13 +1653,48 @@ func _load() -> void:
 			job["state"] = "queued"
 		elif job["state"] == "importing" and str(job["dest"]).get_extension().to_lower() in ["7z", "rar"] and FileAccess.file_exists(str(job["dest"])):
 			job["state"] = "review"      # closed while it was being unpacked: "Sort …" goes on
+		elif job["state"] == "importing" and bool(r.get("looking", false)) and FileAccess.file_exists(str(job["dest"])):
+			job["state"] = "queued"      # closed while the app looked into it: only the import is missing (_pump)
+			job["fetched"] = true
 		elif job["state"] == "importing":
 			job["state"] = "done" if FileAccess.file_exists(str(job["dest"])) else "queued"
 		_jobs.append(job)
 		_index_add(job)
+	_prune_finished()
+	_resume_browser()      # keep waiting for files downloaded in the browser
+
+
+## Drops old finished entries (KEEP_DAYS, KEEP_JOBS). A download of several files goes as a whole or not at all, so its
+## progress line stays right; files that other packages wait for too stay with them.
+func _prune_finished() -> void:
+	var units := {}                      # group, or the job's own id -> [jobs]
 	for j in _jobs:
-		if j["state"] == "browser":
-			_arm_browser(j, false)      # keep waiting for files downloaded in the browser
+		var key := str(j.get("group", ""))
+		(units.get_or_add(key if not key.is_empty() else str(j["id"]), []) as Array).append(j)
+	var old: Array = []                  # [newest "finished", [jobs]]
+	for key: String in units:
+		var last := ""
+		for j: Dictionary in units[key]:
+			if not (j["state"] == "done" or j["state"] == "canceled") or str(j["finished"]).is_empty() or not (j["also"] as Array).is_empty() \
+					or (_by_group.get(key, []) as Array).size() > (units[key] as Array).size():
+				last = ""
+				break
+			last = str(j["finished"]) if str(j["finished"]) > last else last
+		if not last.is_empty():
+			old.append([last, units[key]])
+	old.sort_custom(func(a: Array, b: Array) -> bool: return str(a[0]) > str(b[0]))
+	var bias := int(Time.get_time_zone_from_system().get("bias", 0)) * 60          # "finished" is local time
+	var limit := Time.get_datetime_string_from_unix_time(int(Time.get_unix_time_from_system()) + bias - KEEP_DAYS * 86400)
+	var drop := {}
+	var kept := 0
+	for u: Array in old:
+		kept += (u[1] as Array).size()
+		if str(u[0]) < limit or (kept > KEEP_JOBS and kept > (u[1] as Array).size()):
+			for j: Dictionary in u[1]:
+				drop[str(j["id"])] = true
+	if not drop.is_empty():
+		_drop_jobs(drop)
+		_save_soon()
 
 
 func _normalize_job(r: Dictionary) -> Dictionary:
@@ -1662,24 +1741,30 @@ func _save_soon() -> void:
 	if _save_pending:
 		return
 	_save_pending = true
-	_save_now.call_deferred()
+	if _save_timer != null and is_inside_tree():
+		_save_timer.start()
+	else:
+		_save_now.call_deferred()
 
 
 ## path: "" = the queue file of the open workspace.
 func _save_now(path: String = "") -> void:
 	_save_pending = false
+	if _save_timer != null:
+		_save_timer.stop()
 	var list: Array = []
 	for j in _jobs:
-		var c := j.duplicate(true)
-		for k in ["speed", "eta", "info", "remove_when_done", "probe"]:
+		var c := j.duplicate()               # only read below: the nested parts need no copy
+		for k in ["speed", "eta", "info", "remove_when_done", "probe", "analysis"]:
 			c.erase(k)
 		list.append(c)
 	Store.write_json(path if not path.is_empty() else _queue_path(), {"version": 1, "jobs": list, "browser_hosts": _browser_hosts, "browser_probes": _probes})
 
 
 func _on_workspace_changed() -> void:
-	if _stop_all_threads() and FileAccess.file_exists(_loaded_path):
-		_save_now(_loaded_path)      # a file was finished just now: the previous workspace must know
+	var finished := _stop_all_threads()
+	if (finished or _save_pending) and DirAccess.dir_exists_absolute(_loaded_path.get_base_dir()):
+		_save_now(_loaded_path)      # a pending write, or a file finished just now: the previous workspace must know
 	flush_installed()        # the pending write keeps the path of the previous workspace
 	_load()
 	jobs_changed.emit()
@@ -1874,7 +1959,7 @@ func _to_browser(job: Dictionary) -> void:
 	MarketDlEngine._discard(str(job["dest"]))
 	job["bytes"] = 0
 	job["state"] = "browser"
-	_arm_browser(job, true)
+	_arm_browser(job)
 	_set_state(job, "browser")
 
 
@@ -1901,26 +1986,54 @@ func browser_dirs() -> PackedStringArray:
 	return out
 
 
-## Start waiting for `job`'s file: optionally open the URL in the browser, start the folder watch.
-## A file with the expected name that appeared after the job started waiting (e.g. while the app
-## was closed) is taken right away.
-func _arm_browser(job: Dictionary, open: bool, force: bool = false) -> void:
-	if open:
-		job["browser_since"] = Time.get_unix_time_from_system()
-		_open(browser_target(job), force)
+## Start waiting for `job`'s file: open the URL in the browser, start the folder watch.
+func _arm_browser(job: Dictionary, force: bool = false) -> void:
+	job["browser_since"] = Time.get_unix_time_from_system()
+	_open(browser_target(job), force)
 	_update_browser_watch()
-	var since := float(job.get("browser_since", 0.0))
-	if open or since <= 0.0 or bool(job.get("name_unknown", false)):
+
+
+## After loading the queue: go on waiting for browser downloads. A file with the expected name that appeared after its job
+## started waiting (while the app was closed) is taken right away. Every folder is listed once, and the names are looked
+## up in sorted order (matches_expected() needs the expected name at the start).
+func _resume_browser() -> void:
+	var open_jobs: Array = _jobs.filter(func(j: Dictionary) -> bool: return j["state"] == "browser")
+	var listed := {}
+	if not open_jobs.is_empty():
+		for dir in browser_dirs():
+			listed[dir] = MarketFolderWatch.list_dir(dir)
+	_update_browser_watch(listed)
+	open_jobs = open_jobs.filter(func(j: Dictionary) -> bool: return float(j.get("browser_since", 0.0)) > 0.0 and not bool(j.get("name_unknown", false)) and not str(j["filename"]).is_empty())
+	if open_jobs.is_empty():
 		return
-	for dir in browser_dirs():
-		for n in MarketFolderWatch.list_dir(dir):
-			var p := dir.path_join(n)
-			if matches_expected(n, str(job["filename"])) and float(FileAccess.get_modified_time(p)) >= floor(since) and MarketFolderWatch.file_size(p) > 0:
+	for dir: String in listed:
+		var names := {}                    # lower case -> [names]
+		for n: String in listed[dir]:
+			(names.get_or_add(n.to_lower(), []) as Array).append(n)
+		var sorted := PackedStringArray(names.keys())
+		sorted.sort()
+		for i in range(open_jobs.size() - 1, -1, -1):
+			var job: Dictionary = open_jobs[i]
+			var p := _find_expected(dir, names, sorted, job)
+			if not p.is_empty():
 				_take_browser_file.call_deferred(str(job["id"]), p)
-				return
+				open_jobs.remove_at(i)
 
 
-func _update_browser_watch() -> void:
+func _find_expected(dir: String, names: Dictionary, sorted: PackedStringArray, job: Dictionary) -> String:
+	var base := str(job["filename"]).to_lower().get_basename()
+	var at := sorted.bsearch(base)
+	while at < sorted.size() and sorted[at].begins_with(base):
+		for n: String in names[sorted[at]]:
+			var p := dir.path_join(n)
+			if matches_expected(n, str(job["filename"])) and float(FileAccess.get_modified_time(p)) >= floor(float(job["browser_since"])) and MarketFolderWatch.file_size(p) > 0:
+				return p
+		at += 1
+	return ""
+
+
+## listed: folder -> names just read (else the folder is listed here when its watch begins).
+func _update_browser_watch(listed: Dictionary = {}) -> void:
 	var waiting := false
 	for j in _jobs:
 		if j["state"] == "browser":
@@ -1938,7 +2051,7 @@ func _update_browser_watch() -> void:
 	for d in dirs:
 		if not _browser_watch.has(d):
 			var w := MarketFolderWatch.new()
-			w.begin(MarketFolderWatch.list_dir(d))
+			w.begin(listed[d] if listed.has(d) else MarketFolderWatch.list_dir(d))
 			_browser_watch[d] = w
 	if _browser_timer != null and _browser_timer.is_stopped() and is_inside_tree():
 		_browser_timer.start()
@@ -2071,12 +2184,27 @@ static func matches_expected(name: String, expected: String) -> bool:
 	return false
 
 
-## One poll of the watched folders: finished files that match a waiting job complete it.
-func _browser_poll() -> void:
+var _listing := false                  # a worker reads the watched folders
+
+## The timer's poll: the folders are listed on a worker (a full or networked Downloads folder takes its time).
+func _browser_poll_soon() -> void:
+	_update_browser_watch()
+	if _listing or _browser_watch.is_empty():
+		return
+	_listing = true
+	var listed: Dictionary = await MarketFolderWatch.list_dirs(_browser_watch.keys())
+	_listing = false
+	if not _quitting:
+		_browser_poll(listed)
+
+
+## One poll of the watched folders: finished files that match a waiting job complete it. listed: folder -> names (missing
+## ones are listed here).
+func _browser_poll(listed: Dictionary = {}) -> void:
 	_update_browser_watch()
 	for dir: String in _browser_watch.keys():
 		var w: MarketFolderWatch = _browser_watch[dir]
-		var ready := w.update(MarketFolderWatch.list_dir(dir), func(n: String) -> int: return MarketFolderWatch.file_size(dir.path_join(n)))
+		var ready := w.update(listed[dir] if listed.has(dir) else MarketFolderWatch.list_dir(dir), func(n: String) -> int: return MarketFolderWatch.file_size(dir.path_join(n)))
 		for n in ready:
 			var taken := false
 			for j in _jobs:

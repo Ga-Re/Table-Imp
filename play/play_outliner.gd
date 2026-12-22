@@ -7,6 +7,16 @@ extends MapOutliner
 ## is safe. (Reported to map/ — see docs/reports/wave9-layersplay.md; MapOutliner does the same since integrate wave 9.)
 
 
+## MapOutliner asks its source twice per rebuild while a row has the focus: the second time it gets the same tree.
+func rebuild() -> void:
+	var src := source as PlayOutlinerSource
+	if src != null:
+		src.hold = true
+	super.rebuild()
+	if src != null:
+		src.hold = false
+
+
 func _sync_selection() -> void:
 	if _syncing or source == null or _rows.is_empty():
 		return

@@ -217,7 +217,11 @@ static func download(update: Dictionary, on_progress: Callable = Callable(), can
 	if int(state["result"]) != HTTPRequest.RESULT_SUCCESS or int(state["code"]) != 200:
 		DirAccess.remove_absolute(path)
 		return {"ok": false, "path": "", "error": "The update could not be downloaded."}
-	if sha256_of(path) != str(asset["sha256"]):
+	var sum: String = await Store.run_async(sha256_of.bind(path), "Update checksum")
+	if bool(cancel.get("stop", false)):
+		DirAccess.remove_absolute(path)
+		return {"ok": false, "path": "", "error": "cancelled"}
+	if sum != str(asset["sha256"]):
 		DirAccess.remove_absolute(path)
 		return {"ok": false, "path": "", "error": "The downloaded update is damaged. Please try again."}
 	return {"ok": true, "path": path, "error": ""}
@@ -253,7 +257,7 @@ static func stage(dmg: String, bundle: String) -> Dictionary:
 	var err := ""
 	if app.is_empty():
 		err = "The disk image holds no app."
-	elif bundle_id_of(app) != BUNDLE_ID:
+	elif str(await Store.run_async(bundle_id_of.bind(app), "Update bundle id")) != BUNDLE_ID:
 		err = "The disk image holds another app."
 	else:
 		await _run("/bin/rm", ["-rf", staged])
@@ -282,7 +286,7 @@ static func has_diskutil_image() -> bool:
 ## Open `image` read-only and invisible in the Finder at `mount` (await). -> the device ("/dev/diskN"), "" = it failed.
 static func attach_image(image: String, mount: String) -> String:
 	var out: Dictionary
-	if has_diskutil_image():
+	if bool(await Store.run_async(has_diskutil_image, "Disk image tool")):
 		out = await _run(DISKUTIL, ["image", "attach", "--readOnly", "--nobrowse", "--mountPoint", mount, image])
 	else:
 		out = await _run(HDIUTIL, ["attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", mount, image])
@@ -294,7 +298,7 @@ static func attach_image(image: String, mount: String) -> String:
 
 ## Close an opened image (device or mount point) (await); forced when it is busy. Nothing happens when it is not open.
 static func detach_image(what: String) -> void:
-	if not what.begins_with("/dev/") and not _is_mounted(what):
+	if not what.begins_with("/dev/") and not bool(await Store.run_async(_is_mounted.bind(what), "Mounted images")):
 		return
 	if int((await _run(DISKUTIL, ["eject", what]))["code"]) != 0:
 		await _run(DISKUTIL, ["eject", "force", what])
@@ -370,14 +374,14 @@ static func just_updated() -> Dictionary:
 	return {"version": v, "ok": ok}
 
 
-## A copy of a new version left next to the app by an interrupted install is removed.
+## A copy of a new version left next to the app by an interrupted install is removed (await).
 static func clean_leftovers() -> void:
 	var b := bundle_path()
 	if b.is_empty():
 		return
 	var staged := b.get_base_dir().path_join(".Table Imp.update.app")
 	if DirAccess.dir_exists_absolute(staged):
-		OS.execute("/bin/rm", ["-rf", staged])
+		await _run("/bin/rm", ["-rf", staged])
 
 
 ## OS.execute on a thread (await). -> {code, output}

@@ -19,6 +19,8 @@ signal frame_changed(index: int)
 ## Decoded frames kept ahead of the playhead.
 const AHEAD := 4
 const DECODERS := 2
+## Videos up to this frame rate may play while the app draws at its reduced rate (App.AMBIENT_FPS).
+const AMBIENT_FPS := 30.0
 
 var loop := true
 var volume := 1.0: set = set_volume
@@ -40,6 +42,7 @@ var _frames := 0
 var _fps := 30.0
 var _size := Vector2i.ZERO
 var _tex: ImageTexture
+var _tex_mips := false        # its image carries mipmaps (ImageTexture.has_mipmaps() always answers false)
 var _playing := false
 var _clock_us := 0            # playhead, monotonic while looping (virtual frame = clock * fps)
 var _last_tick := 0
@@ -72,6 +75,7 @@ var _st_decode_us := 0
 var _st_shown := 0
 var _st_skipped := 0
 var _st_upload_us := 0
+var _st_new_images := 0       # uploads that had to replace the texture's image instead of updating it (tests)
 
 
 func _init() -> void:
@@ -103,6 +107,7 @@ func open(playable_path: String) -> bool:
 		_tex = ImageTexture.create_from_image(img)
 	else:
 		_tex.set_image(img)
+	_tex_mips = img.has_mipmaps()
 	_shown = 0
 	_clock_us = 0
 	_loops = 0
@@ -148,6 +153,11 @@ func is_open() -> bool:
 ## Texture that is updated while playing (stable object; null before open()).
 func get_texture() -> Texture2D:
 	return _tex
+
+
+## The texture carries mipmaps (choose a mipmap filter for it).
+func has_mipmaps() -> bool:
+	return _tex_mips
 
 
 ## Size of the stored frames (= texture size).
@@ -336,7 +346,7 @@ func _update_redraw() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	var app := tree.root.get_node_or_null("App") if tree != null else null
 	if app != null:
-		app.call("set_continuous", "video_%d" % get_instance_id(), _playing and is_inside_tree())
+		app.call("set_continuous", "video_%d" % get_instance_id(), _playing and is_inside_tree(), _fps <= AMBIENT_FPS + 0.5)
 
 
 func _enter_tree() -> void:
@@ -415,11 +425,13 @@ func _upload(img: Image, vf: int) -> void:
 	if _shown >= 0 and vf > _shown + 1:
 		_st_skipped += vf - _shown - 1
 	var t := Time.get_ticks_usec()
-	if img.get_size() == _size and img.get_format() == _tex.get_format() and img.has_mipmaps() == _tex.has_mipmaps():
+	if img.get_size() == _size and img.get_format() == _tex.get_format() and img.has_mipmaps() == _tex_mips:
 		_tex.update(img)
 	else:
 		_tex.set_image(img)
+		_tex_mips = img.has_mipmaps()
 		_size = img.get_size()
+		_st_new_images += 1
 	_st_upload_us += Time.get_ticks_usec() - t
 	_st_shown += 1
 	_shown = vf

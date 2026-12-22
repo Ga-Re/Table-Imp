@@ -17,6 +17,9 @@ const MAP_KINDS: Array[String] = ["label", "drawing", "roof", "object", "path", 
 const MAP_KIND_LABELS := {"image": "Map image", "object": "Object", "drawing": "Drawing", "note": "Note"}
 const MAP_KIND_ICONS := {"image": "image", "object": "box", "drawing": "pencil", "note": "map-pin"}
 
+## Stands for an item behind MapOutliner.CAP: it is counted, never shown.
+const REST := {"type": "item", "key": "", "kind": "", "id": ""}
+
 ## Bound methods only (no lambdas): a freed source is disconnected from the Play autoload automatically.
 func _init() -> void:
 	Play.items.changed.connect(_emit_changed)
@@ -111,7 +114,26 @@ static func kind_icon(kind: String) -> String:
 
 # ================================================================ tree
 
+## While true tree() is built once and kept (PlayOutliner.rebuild: nothing changes in between).
+var hold := false: set = _set_hold
+var _held: Array = []
+
+
+func _set_hold(on: bool) -> void:
+	hold = on
+	_held = []
+
+
 func tree() -> Array:
+	if hold and not _held.is_empty():
+		return _held
+	var out := _build_tree()
+	if hold:
+		_held = out
+	return out
+
+
+func _build_tree() -> Array:
 	var out: Array = []
 	if not Play.has_map():
 		return out
@@ -221,7 +243,7 @@ func _sublayer_node(l: Dictionary, kinds: Dictionary) -> Dictionary:
 		list.reverse()
 		for it: Dictionary in list:
 			count += 1
-			kids.append(_map_item_node(kind, it))
+			kids.append(_map_item_node(kind, it) if count <= MapOutliner.CAP else REST)
 	n["count"] = count
 	n["collapsed"] = count > 12
 	return n

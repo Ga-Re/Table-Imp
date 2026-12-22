@@ -44,6 +44,16 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE and _ur != null:
 		_ur.free()
 
+
+
+func _init() -> void:
+	_ur.max_steps = EdHistory.MAX_STEPS
+
+
+## The editor is done with this session: the undo steps hold the session itself, without this it would never be freed.
+func close() -> void:
+	_ur.clear_history(false)
+
 # ================================================================ loading
 
 ## Start editing a copy of `source` (history and selection are reset).

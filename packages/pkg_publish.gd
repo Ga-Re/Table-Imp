@@ -75,7 +75,7 @@ static func publish(path: String, target: Dictionary, on_step: Callable = Callab
 	if not GitHubAccount.connected():
 		out["error"] = "Connect GitHub first (Settings → Accounts)."
 		return out
-	var pack := DmcPack.read(path)
+	var pack := DmcPack.open_pack(path)
 	if not bool(pack.get("ok", false)):
 		out["error"] = str(pack.get("error", "This is not a package."))
 		return out
@@ -151,10 +151,10 @@ static func publish(path: String, target: Dictionary, on_step: Callable = Callab
 		return out
 	var cover_url := ""
 	var cover := str(m.get("cover", ""))
-	if not cover.is_empty() and (pack["files"] as Dictionary).has(cover):
+	if not cover.is_empty() and (pack["files"] as DmcPack.Files).has_file(cover):
 		var ext := cover.get_extension().to_lower()
 		var mime := "image/png" if ext == "png" else ("image/webp" if ext == "webp" else "image/jpeg")
-		var cv: Dictionary = await GitHubAccount.call_api(HTTPClient.METHOD_POST, "%s?name=%s" % [upload, ("%s-cover.%s" % [file_name.get_basename(), ext]).uri_encode()], pack["files"][cover], mime)
+		var cv: Dictionary = await GitHubAccount.call_api(HTTPClient.METHOD_POST, "%s?name=%s" % [upload, ("%s-cover.%s" % [file_name.get_basename(), ext]).uri_encode()], (pack["files"] as DmcPack.Files).bytes(cover), mime)
 		if bool(cv["ok"]) and cv["data"] is Dictionary:
 			cover_url = str((cv["data"] as Dictionary).get("browser_download_url", ""))
 	var ctx := HashingContext.new()

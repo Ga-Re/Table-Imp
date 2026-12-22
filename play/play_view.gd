@@ -109,6 +109,7 @@ var _flow_overlay: PlayFlowOverlay
 var _combat_dlg: ConfirmationDialog
 var _combat_extra := PackedStringArray()
 var _tv_sync_queued := false
+var _sync_queued := false
 
 
 func _ready() -> void:
@@ -120,15 +121,24 @@ func _ready() -> void:
 	Play.selection_set_changed.connect(_update_hint)   # multiselect
 	Play.tokens_changed.connect(_update_hint)
 	Play.initiative_changed.connect(_on_initiative_changed)
-	Campaigns.changed.connect(func(_k: String, _i: String) -> void:
-		if is_visible_in_tree():
-			_sync())
+	Campaigns.changed.connect(func(_k: String, _i: String) -> void: _queue_sync())
 	visibility_changed.connect(_on_visibility)
 	resized.connect(_apply_compact)
 	Play.handout_shown.connect(func(_h: Dictionary) -> void: _sync_world())
 	Play.handout_cleared.connect(_sync_world)
 	_on_scene_changed()
 	_on_visibility()
+
+
+## Once per frame: an autosave writes several characters at a time.
+func _queue_sync() -> void:
+	if _sync_queued or not is_visible_in_tree():
+		return
+	_sync_queued = true
+	(func() -> void:
+		_sync_queued = false
+		if is_visible_in_tree():
+			_sync()).call_deferred()
 
 
 ## package 4: the window "Start a fight" (not during a fight); afterwards the side panel shows the initiative. P8: one
@@ -1678,6 +1688,7 @@ func _build_gm_weather() -> void:
 	gm_weather.strength = GM_WEATHER_STRENGTH
 	gm_weather.z_index = 3
 	gm_weather.visible = false
+	gm_weather.frozen = not bool(App.get_setting("play_qb_anim", true))
 	_map_host.add_child(gm_weather)
 	gm_weather.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
@@ -2245,6 +2256,8 @@ func set_animations(on: bool) -> void:
 	Play.get_view().set_animations_enabled(on)
 	if Play.tv_level != null and Play.tv_level.is_active():
 		Play.tv_level.view.set_animations_enabled(on)   # review fix C: the TV's level view during a GM peek
+	if gm_weather != null:
+		gm_weather.frozen = not on
 	if bool(App.get_setting("play_qb_anim", true)) != on:
 		App.set_setting("play_qb_anim", on)
 	_sync_quickbar()

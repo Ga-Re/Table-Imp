@@ -23,6 +23,8 @@ var _title: Label
 var _icon: TextureRect
 var _drag := false
 var _queued := false
+var _wid := ""                           # world of what is shown ("" = none or unknown)
+var _reader: WikiPage
 
 
 ## Open a wiki page as a card in Play; outside Play (no card layer) the page opens in the wiki.
@@ -88,7 +90,9 @@ func _init() -> void:
 
 
 func _ready() -> void:
-	Wiki.bus().changed.connect(func(_w: String) -> void: _refresh_soon())
+	Wiki.bus().changed.connect(func(w: String) -> void:
+		if w.is_empty() or _wid.is_empty() or w == _wid or w == str(Campaigns.get_campaign(_cid()).get("world_id", "")):  # (another world changes nothing here)
+			_refresh_soon())
 	Notes.changed.connect(func(id: String) -> void:
 		if id == page_id or not folder_id.is_empty():     # a folder: any page may come or go (a deleted one too)
 			_refresh_soon())
@@ -142,12 +146,19 @@ func _refresh_soon() -> void:
 	_queued = true
 	(func() -> void:
 		_queued = false
-		if is_inside_tree():
+		if is_inside_tree() and not _is_current():
 			_refresh()).call_deferred()
+
+
+## An entry that shows exactly this already and is not changed since.
+func _is_current() -> bool:
+	return not page_id.is_empty() and graph_of.is_empty() and folder_id.is_empty() and is_instance_valid(_reader) and _reader.is_current(page_id, "", _cid())
 
 
 func _refresh() -> void:
 	UI.clear(_body)
+	_reader = null
+	_wid = folder_wid if not folder_id.is_empty() else Wiki.world_id_of(Notes.get_note(graph_of if not graph_of.is_empty() else page_id))
 	_graph_btn.visible = not page_id.is_empty()
 	if not graph_of.is_empty():
 		_fill_graph()
@@ -187,6 +198,7 @@ func _fill_page() -> void:
 	reader.menu_requested.connect(func() -> void: App.navigate("wiki", {"page_id": page_id}))
 	_body.add_child(reader)
 	reader.show_page(n, "", _cid())
+	_reader = reader
 	# NPC actions
 	var npc_id := str(Wiki.field(n, "dmc_npc"))
 	if not npc_id.is_empty() and not NpcActions.of(NpcStore.get_npc(npc_id)).is_empty():

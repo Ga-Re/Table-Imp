@@ -16,9 +16,12 @@ var _cond: OptionButton                  # token art (B2): where the package's c
 var _cond_only := false                  # review fix B: the package holds conditions only (no world, no campaign)
 
 
-## Read the package at `path` and show the preview (an alert when it is no package).
+## Read the package at `path` and show the preview (an alert when it is no package). A big one is read on a worker: the
+## preview then opens some frames later.
 static func open(owner: Node, path: String) -> void:
-	var p := Packages.inspect(path)
+	var p: Dictionary = await PkgProgress.inspect(owner, path)
+	if not is_instance_valid(owner):             # the view was closed while a big package was read
+		owner = (Engine.get_main_loop() as SceneTree).root
 	if not bool(p.get("ok", false)):
 		UI.alert(owner, I18n.t("Import package"), I18n.t(str(p.get("error", "This is not a package (not a readable zip file)."))))
 		return
@@ -37,7 +40,7 @@ static func open(owner: Node, path: String) -> void:
 			return
 	var box := PkgImportDialog.new()
 	box.show_package(p)
-	UI.dialog(owner, I18n.t("Import package"), box, func() -> void: box.run(), I18n.t("Import"), 620, 560)
+	UI.dialog(owner, I18n.t("Import package"), box, func() -> void: _import(owner, p, box.choices()), I18n.t("Import"), 620, 560)
 
 
 func _init() -> void:
@@ -50,9 +53,9 @@ func show_package(p: Dictionary) -> void:
 	# ---- what it is
 	var head := UI.hbox([], 12)
 	var cover := str(m.get("cover", ""))
-	if not cover.is_empty() and (p["files"] as Dictionary).has(cover):
+	if not cover.is_empty() and (p["files"] as DmcPack.Files).has_file(cover):
 		var img := Image.new()
-		var bytes: PackedByteArray = p["files"][cover]
+		var bytes: PackedByteArray = (p["files"] as DmcPack.Files).bytes(cover)
 		var ext := cover.get_extension().to_lower()
 		var ok := img.load_png_from_buffer(bytes) if ext == "png" else (img.load_webp_from_buffer(bytes) if ext == "webp" else img.load_jpg_from_buffer(bytes))
 		if ok == OK:
@@ -250,10 +253,21 @@ func choices() -> Dictionary:
 	return out
 
 
+## The import behind "Import", over several frames.
+static func _import(owner: Node, p: Dictionary, chosen: Dictionary) -> void:
+	var title := str(p["manifest"].get("title", ""))
+	_report(title, await PkgProgress.run(owner, I18n.t("Import package"), I18n.t("Importing “%s” …") % title, Packages.install_job(p, chosen)))
+
+
+## The import at once (blocks; tests).
 func run() -> Dictionary:
 	var r := Packages.install(pre, choices())
-	var text := tr("%d made, %d already there") % [int(r["made"]), int(r["skipped"])]
-	if int(r["failed"]) > 0:
-		text += " · " + tr("%d could not be made (travel encounters need a campaign)") % int(r["failed"])
-	App.toast(tr("“%s” imported: %s") % [str(pre["manifest"].get("title", "")), text], "success" if int(r["failed"]) == 0 else "warning")
+	_report(str(pre["manifest"].get("title", "")), r)
 	return r
+
+
+static func _report(title: String, r: Dictionary) -> void:
+	var text := I18n.t("%d made, %d already there") % [int(r["made"]), int(r["skipped"])]
+	if int(r["failed"]) > 0:
+		text += " · " + I18n.t("%d could not be made (travel encounters need a campaign)") % int(r["failed"])
+	App.toast(I18n.t("“%s” imported: %s") % [title, text], "success" if int(r["failed"]) == 0 else "warning")

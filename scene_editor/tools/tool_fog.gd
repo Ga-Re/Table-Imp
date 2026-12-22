@@ -70,6 +70,8 @@ func reveal_area(area_id: String, on: bool) -> void:
 		return
 	var poly := SceneFlow.polygon_of(r)
 	var fog_snap: Dictionary = view.fog.snapshot() if poly.size() >= 3 and view.fog != null else {}
+	var shot := EdFogShot.take(fog_snap.get("img"))   # the history keeps the mask as PNG, not as raw picture
+	fog_snap.erase("img")
 	var action := I18n.t("Reveal area") if on else I18n.t("Hide area")
 	var v0 := ed.hist.ur.get_version()
 	var flag := false
@@ -79,16 +81,13 @@ func reveal_area(area_id: String, on: bool) -> void:
 		return
 	_stamp(poly, on)
 	var redo_fn := func() -> void: _stamp(poly, on)
-	var undo_fn := func() -> void: _put_back(fog_snap)
-	var ur := ed.hist.ur
-	if flag and not ed.hist.is_open() and ur.get_version() != v0:
+	var undo_fn := func() -> void: _put_back(fog_snap, shot)
+	var bytes := shot.weight() if shot != null else 0
+	if flag and not ed.hist.is_open() and ed.hist.ur.get_version() != v0:
 		# the fog joins the step of the start state just made
-		ur.create_action(ur.get_current_action_name(), UndoRedo.MERGE_ALL)
-		ur.add_do_method(redo_fn)
-		ur.add_undo_method(undo_fn)
-		ur.commit_action(false)
+		ed.hist.join_custom(ed.hist.ur.get_current_action_name(), v0, redo_fn, undo_fn, true, bytes)
 	else:
-		ed.hist.add_custom(action, redo_fn, undo_fn)
+		ed.hist.add_custom(action, redo_fn, undo_fn, true, bytes)
 	redraw()
 
 
@@ -101,16 +100,19 @@ func _stamp(poly: PackedVector2Array, on: bool) -> void:
 	_fog_touched()
 
 
-func _put_back(snap: Dictionary) -> void:
+func _put_back(snap: Dictionary, shot: EdFogShot = null) -> void:
 	if not snap.is_empty():
-		view.fog.restore(snap)
+		var s := snap.duplicate()
+		if shot != null:
+			s["img"] = shot.image()
+		view.fog.restore(s)
 	_fog_touched()
 
 
 ## The fog changed outside a brush operation: unsaved; this tool's undo "before" image is taken again.
 func _fog_touched() -> void:
 	ed.mark_fog_dirty()
-	_state = PackedByteArray()
+	_state = null
 	if ed.tool == self:
 		_capture_state.call_deferred()
 

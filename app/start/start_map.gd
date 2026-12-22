@@ -7,6 +7,8 @@ extends Control
 ## Without a world map: a picture (show_picture, drawn blurred with a slow drift) or nothing (show_none: the design's
 ## background behind this control shows).
 ## `motion` false: no tour and no drift, a new place is shown at once (Settings → Start screen).
+## The tour and the drift slow down to a stop while another app is in front and after IDLE_S without input, and go on from
+## there with the next input: the window is not drawn again without end while nobody looks.
 
 const LEG := 7.0
 const FLY := 2.8
@@ -21,6 +23,10 @@ const PICTURE_SHADE := Color(0.62, 0.62, 0.62)
 ## How far the view follows the pointer (logical px).
 const PARALLAX := Vector2(26, 18)
 const DRIFT_S := 1.0 / 31.0      # the drift needs no more than 30 pictures a second
+const IDLE_S := 30.0
+const EASE_S := 1.5              # seconds the tour takes to stop and to set off again
+## Longer side of the world map behind the start screen, px, at least (memory: ~58 MB instead of ~220 MB); see map_side().
+const MAP_SIDE := 4096
 
 var motion := true
 ## Where on the control the place in view is put (FOCUS; the start screen moves it right of its title area when the
@@ -37,6 +43,9 @@ var _since := 0.0                # seconds since the last redraw
 var _drawn: Array = []           # _look() of the last redraw
 var _waiting := false            # a map was asked for and is not here yet
 var _request := 0                # newest texture request (an older answer arriving late is dropped)
+var _focused := true             # this app is in front
+var _idle := 0.0                 # seconds without input
+var _pace := 1.0                 # how fast the tour and the drift go: 0 = at rest … 1
 
 
 func _ready() -> void:
@@ -44,6 +53,35 @@ func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	visibility_changed.connect(_on_shown)
 	set_process(is_visible_in_tree())
+	set_process_input(is_visible_in_tree())
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_focused = false
+	elif what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		_focused = true
+		_idle = 0.0
+
+
+func _input(_event: InputEvent) -> void:
+	_idle = 0.0
+
+
+## Longer side in px a picture behind the start screen is read at: a wide screen needs more than MAP_SIDE. By the screen, not
+## by the window: StartWindow reads ahead before the window has its size (the same size = one decode), and a window that is
+## enlarged later stays sharp.
+static func map_side(screen: int) -> int:
+	var s := DisplayServer.screen_get_size(screen)
+	return clampi(maxi(s.x, s.y), MAP_SIDE, Library.MAX_TEXTURE_PX)
+
+
+## The picture of the world map: a Library picture reduced to map_side(), or a map file drawn once (AtlasImage).
+func _request_map(asset_id: String, cb: Callable) -> void:
+	if str(Library.get_item(asset_id).get("kind", "map")) == "map":
+		AtlasImage.request(asset_id, cb)
+	else:
+		Library.request_texture(asset_id, cb, map_side(get_window().current_screen if is_inside_tree() else DisplayServer.SCREEN_OF_MAIN_WINDOW))
 
 
 ## A large world map takes up to ~200 MB: some seconds after another view was opened it is let go of, and loaded again
@@ -55,6 +93,8 @@ var _hides := 0
 func _on_shown() -> void:
 	var on := is_visible_in_tree()
 	set_process(on)
+	set_process_input(on)
+	_idle = 0.0
 	_hides += 1
 	if on:
 		_reload()
@@ -86,7 +126,7 @@ func _reload() -> void:
 		return
 	var n := _request + 1
 	_request = n
-	AtlasImage.request(str(top["tour"]["asset_id"]), func(tex: Variant) -> void:
+	_request_map(str(top["tour"]["asset_id"]), func(tex: Variant) -> void:
 		if n == _request and is_instance_valid(self) and tex is Texture2D:
 			top["tex"] = tex
 			top["alpha"] = 0.0 if motion else 1.0
@@ -118,7 +158,7 @@ func show_tour(tour: Dictionary, focus: Variant = null, show_pins: Array = []) -
 	var n := _request + 1
 	_request = n
 	_waiting = true
-	AtlasImage.request(str(tour["asset_id"]), func(tex: Variant) -> void:
+	_request_map(str(tour["asset_id"]), func(tex: Variant) -> void:
 		if n != _request or not is_instance_valid(self):
 			return
 		_waiting = false
@@ -176,6 +216,8 @@ func finish_fade() -> void:
 
 
 func _push(layer: Dictionary) -> void:
+	if _layers.any(func(l: Dictionary) -> bool: return is_same(l, layer)):
+		return                               # the sharp picture after the thumbnail (AtlasImage calls twice): only exchanged
 	for l: Dictionary in _layers:
 		l["fade"] = -1.0
 	layer["fade"] = 1.0
@@ -215,7 +257,10 @@ func _camera(layer: Dictionary) -> Dictionary:
 
 
 func _process(delta: float) -> void:
-	_time += delta
+	_idle += delta
+	_pace = move_toward(_pace, 1.0 if _focused and _idle < IDLE_S else 0.0, delta / EASE_S)
+	var slow := delta * smoothstep(0.0, 1.0, _pace)          # the time of the tour and the drift
+	_time += slow
 	var target := Vector2.ZERO
 	if motion and get_viewport() != null:
 		var m := get_local_mouse_position() / size.max(Vector2.ONE) - Vector2(0.5, 0.5)
@@ -234,7 +279,7 @@ func _process(delta: float) -> void:
 			l["pins"][cid] = clampf(float(l["pins"].get(cid, 0.0)) + (delta if on else -delta) / 0.7, 0.0, 1.0)
 		if str(l["kind"]) != "map" or l["tex"] == null:
 			continue
-		l["t"] = float(l["t"]) + delta
+		l["t"] = float(l["t"]) + (delta if is_equal_approx(float(l["dur"]), FLY) else slow)      # a flight always arrives
 		if motion and float(l["t"]) >= float(l["dur"]):
 			_next_leg(l)
 	for l: Dictionary in gone:
@@ -252,7 +297,8 @@ func _process(delta: float) -> void:
 func _look() -> Array:
 	var out: Array = [avoid.duplicate(), focus, motion]
 	for l: Dictionary in _layers:
-		out.append([l["key"], l["tex"], l["alpha"], (l["pins"] as Dictionary).duplicate()])
+		# not the picture itself: a kept reference would hold its memory after rest()
+		out.append([l["key"], (l["tex"] as Texture2D).get_instance_id() if l["tex"] != null else 0, l["alpha"], (l["pins"] as Dictionary).duplicate()])
 	return out
 
 
@@ -369,9 +415,9 @@ static func blurred(tex: Texture2D) -> Texture2D:
 	return ImageTexture.create_from_image(img)
 
 
-## The slow tour of the map / drift of the picture.
+## The slow tour of the map / drift of the picture (false while it rests).
 func is_drifting() -> bool:
-	return motion and not _layers.is_empty()
+	return motion and _pace > 0.0 and not _layers.is_empty()
 
 
 ## True while something moves fast: fading, pins, a flight to another place, following the pointer (the view draws every

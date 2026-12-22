@@ -126,18 +126,25 @@ static func tree(wid: String, cat_id: String, cid: String, scope: String = "both
 
 
 ## The folder a page lies in, relative to the template folder of its category ("" = the top; places: always "").
-static func rel_of(page: Dictionary) -> String:
+## keep: for many pages in a row, what they share (one dictionary for one refresh, templates and worlds do not change in it).
+static func rel_of(page: Dictionary, keep: Dictionary = {}) -> String:
 	var wid := Wiki.world_id_of(page)
 	var key := Wiki.kind_of(page)
-	if wid.is_empty() or is_place_key(wid, key):
-		return ""
 	var camp := str(page.get("campaign", ""))
-	var bases: Array = []
-	for k: String in folder_keys(wid, WikiTpl.category_of(wid, key)):
-		bases.append_array(_key_bases(wid, k, camp))
-	if bases.is_empty():
-		bases = _key_bases(wid, key, camp)
-	var r: Variant = _rel_by(_ctx(bases), camp, str(page.get("folder", "")))
+	var at := "%s|%s|%s" % [wid, key, camp]
+	if not keep.has(at):
+		if wid.is_empty() or is_place_key(wid, key):
+			keep[at] = {}
+		else:
+			var bases: Array = []
+			for k: String in folder_keys(wid, WikiTpl.category_of(wid, key)):
+				bases.append_array(_key_bases(wid, k, camp))
+			if bases.is_empty():
+				bases = _key_bases(wid, key, camp)
+			keep[at] = _ctx(bases)
+	if (keep[at] as Dictionary).is_empty():
+		return ""
+	var r: Variant = _rel_by(keep[at], camp, str(page.get("folder", "")))
 	return str(r) if r != null else ""
 
 

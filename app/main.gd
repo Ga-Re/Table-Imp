@@ -25,6 +25,7 @@ const PREBUILT: PackedStringArray = ["campaigns", "play", "settings", "generator
 var _views: Dictionary = {}              # id -> Control
 var _nav_buttons: Dictionary = {}        # id -> Button
 var _nav_subs: Dictionary = {}           # id -> Label: the small second line under "World", "Campaign" and "Wiki"
+var _nav_sub_on: Dictionary = {}         # id -> bool: its entry is laid out with / without the second line
 var _current := ""
 var _content: Control
 var _toasts: VBoxContainer
@@ -93,7 +94,7 @@ func _ready() -> void:
 	SlowLog.sync(self)                           # developer mode: notes slow reactions in a file
 	_collapsed = bool(App.get_setting("sidebar_collapsed", false))
 	WikiMigrate.run()                            # worlds above campaigns (December 2026), once, with a backup
-	App.workspace_changed.connect(func() -> void: WikiMigrate.run())
+	App.workspace_changed.connect(_on_workspace_changed)
 	StartChecks.migrate_data()                   # scene editor: map tokens / areas → the scenes (December 2026), once, with a backup
 	_build()
 	App.navigate_requested.connect(_on_navigate)
@@ -104,10 +105,16 @@ func _ready() -> void:
 	_on_window_resized(false)
 	_on_navigate(first_view(), {})
 	if starting:
+		ViewWarmup.start()                       # while the icon is shown: a click on a tile right after it waits less
 		await StartWindow.ready_to_show(_views.get(_current))
 		await StartWindow.reveal(win, self)
 		_warm_up_later()
 	StartChecks.run.call_deferred()          # once per app start: missing language/design, updates
+
+
+## A method, not a lambda: the connection ends with this shell (a design or language switch builds a new one).
+func _on_workspace_changed() -> void:
+	WikiMigrate.run()
 
 
 ## The view the app opens with: the start screen (Settings → Start screen), else the view used last.
@@ -399,6 +406,9 @@ func _show_nav_subtitles(show: bool) -> void:
 		var l: Label = _nav_subs[id]
 		var b: Button = _nav_buttons[id]
 		var on := show and not l.text.is_empty()
+		if _nav_sub_on.get(id) == on:
+			continue                             # nothing to lay out again (called on every step of the animation)
+		_nav_sub_on[id] = on
 		l.visible = on
 		for st: String in NAV_STATES:
 			b.remove_theme_stylebox_override(st)
@@ -594,6 +604,7 @@ func _on_navigate(view_id: String, args: Dictionary) -> void:
 		push_warning("Unknown view: " + view_id)
 		def = Views.get_def("dashboard")
 		view_id = "dashboard"
+	SlowLog.mark("open view " + view_id)
 	if not _views.has(view_id):
 		_views[view_id] = _create_view(def)
 	for id in _views:
@@ -615,7 +626,9 @@ func _on_navigate(view_id: String, args: Dictionary) -> void:
 		App.set_setting("last_app_view", view_id)          # "To the app" on the start screen goes back there
 	var view: Control = _views[view_id]
 	if view.has_method("open"):
+		SlowLog.mark("fill it")
 		view.call("open", args)
+	SlowLog.mark("view open")
 
 
 ## package 3: after the first frame is drawn, the code of the heavy views is loaded in the background.
@@ -648,7 +661,9 @@ func _create_view(def: Dictionary, shown: bool = true) -> Control:
 	var view: Control = null
 	var path: String = def["script"]
 	if ResourceLoader.exists(path):
+		SlowLog.mark("load its code")
 		var script: Variant = ViewWarmup.script_for(path)      # package 3: warmed up in the background
+		SlowLog.mark("build it")
 		if script is GDScript and (script as GDScript).can_instantiate():
 			var inst: Variant = (script as GDScript).new()
 			if inst is Control:

@@ -32,7 +32,12 @@ const TYPE_LABELS := {
 }
 const _KNOWN := ["dmc_id", "dmc_type", "dmc_campaign", "dmc_session", "dmc_scene", "title", "tags", "dmc_player_visible"]
 
-var _index: Dictionary = {}              # id -> light entry
+var _index: Dictionary = {}              # id -> light entry; change it with _index_put / _index_erase (or _index_changed)
+var _sorted: Array[Dictionary] = []      # the entries of _index by title (see _sorted_notes)
+var _sorted_ok := false
+## Grows with every change of the index, also when get_note() finds a file that was changed outside (no `changed` signal
+## then): a cache built from list_notes() is valid while this number is the same.
+var revision := 0
 var _unread := PackedStringArray()       # note files the last rescan() could not read
 
 
@@ -51,6 +56,7 @@ func rescan() -> void:
 	var unread := PackedStringArray()
 	var kept: Array[Dictionary] = []
 	_index.clear()
+	_index_changed()
 	_name_mutex.lock()
 	_name_cache.clear()
 	_name_mutex.unlock()
@@ -106,6 +112,7 @@ func rescan() -> void:
 			App.toast(I18n.t("%d note files could not be read. They stay as they are.") % unread.size(), "warning")
 			break
 	_unread = unread
+	_index_changed()
 	_warm_names(roots)
 	changed.emit("")
 
@@ -144,18 +151,66 @@ func _reassign_id(path: String) -> Dictionary:
 	return _read_entry(path, false)
 
 
+## Light entries sorted by title ("*" = of all campaigns, "" = the general notes). The array is the caller's own copy.
 func list_notes(campaign_id: String = "*") -> Array[Dictionary]:
+	if campaign_id == "*":
+		return _sorted_notes().duplicate()
 	var out: Array[Dictionary] = []
-	for e in _index.values():
-		if campaign_id == "*" or e["campaign"] == campaign_id:
+	for e in _sorted_notes():
+		if e["campaign"] == campaign_id:
 			out.append(e)
-	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a["title"]).naturalnocasecmp_to(str(b["title"])) < 0)
 	return out
+
+
+## The kept sorted list: read only, never hand it out.
+func _sorted_notes() -> Array[Dictionary]:
+	if not _sorted_ok or _sorted.size() != _index.size():
+		_sorted.assign(_index.values())
+		_sorted.sort_custom(_by_title)
+		_sorted_ok = true
+	return _sorted
+
+
+static func _by_title(a: Dictionary, b: Dictionary) -> bool:
+	var c := str(a["title"]).naturalnocasecmp_to(str(b["title"]))
+	return c < 0 if c != 0 else str(a["id"]) < str(b["id"])
+
+
+## The index changed in a way _index_put / _index_erase do not cover.
+func _index_changed() -> void:
+	_sorted_ok = false
+	revision += 1
+
+
+func _index_put(e: Dictionary) -> void:
+	var id := str(e["id"])
+	_unsort(id)
+	_index[id] = e
+	if _sorted_ok:
+		_sorted.insert(_sorted.bsearch_custom(e, _by_title), e)
+	revision += 1
+
+
+func _index_erase(id: String) -> void:
+	_unsort(id)
+	_index.erase(id)
+	revision += 1
+
+
+## Takes the entry of `id` out of the sorted list; not where it belongs: the list is sorted again on the next use.
+func _unsort(id: String) -> void:
+	if not _sorted_ok or not _index.has(id):
+		return
+	var i := _sorted.bsearch_custom(_index[id], _by_title)
+	if i < _sorted.size() and is_same(_sorted[i], _index[id]):
+		_sorted.remove_at(i)
+	else:
+		_sorted_ok = false
 
 
 func notes_for_session(session_id: String) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	for e in list_notes():
+	for e in _sorted_notes():
 		if e["session"] == session_id and e["scene"] == "":
 			out.append(e)
 	return out
@@ -163,7 +218,7 @@ func notes_for_session(session_id: String) -> Array[Dictionary]:
 
 func notes_for_scene(scene_id: String) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	for e in list_notes():
+	for e in _sorted_notes():
 		if e["scene"] == scene_id:
 			out.append(e)
 	return out
@@ -180,7 +235,13 @@ func get_note(id: String) -> Dictionary:
 	var n := _read_entry(_index[id]["path"], true, _index[id])
 	if n.is_empty():
 		return {}
-	_index[id] = _light(n)
+	var e := _light(n)
+	if e != _index[id] or str(e["id"]) != id:      # changed outside
+		if str(e["id"]) == id:
+			_index_put(e)
+		else:
+			_index[id] = e
+			_index_changed()
 	if str(n.get("body", "")).contains("!["):
 		_recent_reads.append({"path": str(n["path"]), "body": str(n["body"])})
 		if _recent_reads.size() > 32:
@@ -264,7 +325,7 @@ func save_note(n: Dictionary) -> bool:
 		n["mtime"] = FileAccess.get_modified_time(n["path"])
 	n["folder"] = _folder_of(n["path"], str(n.get("campaign", "")))
 	n.erase("blank")
-	_index[n["id"]] = _light(n)
+	_index_put(_light(n))
 	changed.emit(n["id"])
 	return ok
 
@@ -273,7 +334,7 @@ func delete_note(id: String) -> void:
 	if not _index.has(id):
 		return
 	Store.trash(_index[id]["path"])
-	_index.erase(id)
+	_index_erase(id)
 	changed.emit(id)
 
 
@@ -307,8 +368,8 @@ func list_folders(campaign_id: String = "") -> PackedStringArray:
 ## Notes directly inside `folder` (not in sub-folders) of a campaign's notes root.
 func notes_in_folder(campaign_id: String, folder: String) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	for e in list_notes(campaign_id):
-		if str(e.get("folder", "")) == folder:
+	for e in _sorted_notes():
+		if e["campaign"] == campaign_id and str(e.get("folder", "")) == folder:
 			out.append(e)
 	return out
 
@@ -347,6 +408,7 @@ func rename_folder(campaign_id: String, folder: String, new_folder: String) -> S
 			# notesimg: relative image links of the moved notes (files inside the folder moved along)
 			if _rewrite_file_links(str(e["path"]), old_dir, str(e["path"]).get_base_dir(), a, b):
 				e["mtime"] = FileAccess.get_modified_time(str(e["path"]))
+	_index_changed()
 	folders_changed.emit(campaign_id)
 	changed.emit("")
 	return to
@@ -364,7 +426,7 @@ func delete_folder(campaign_id: String, folder: String, delete_notes: bool = fal
 		if str(e["campaign"]) != campaign_id or not (str(e["folder"]) == f or str(e["folder"]).begins_with(f + "/")):
 			continue
 		if delete_notes:
-			_index.erase(id)
+			_index_erase(id)
 		else:
 			move_note(id, parent)
 	var dir := folder_path(campaign_id, f)
@@ -393,6 +455,7 @@ func move_note(id: String, folder: String) -> bool:
 	Store.move_pending(old_path, target)
 	e["path"] = target
 	e["folder"] = f
+	_index_changed()
 	_rewrite_file_links(target, old_path.get_base_dir(), dir)       # notesimg: image links follow the note
 	changed.emit(id)
 	return true
@@ -426,7 +489,7 @@ func move_note_root(id: String, campaign_id: String, folder: String) -> bool:
 	if not Store.write_text(target, compose(n), false):          # no retry: the note stays at its old place
 		return false
 	n["mtime"] = FileAccess.get_modified_time(target)
-	_index[id] = _light(n)
+	_index_put(_light(n))
 	Store.trash(old_path)
 	changed.emit(id)
 	return true
@@ -730,7 +793,7 @@ static func shrink_image_bytes(bytes: PackedByteArray, ext: String, max_side: in
 				err = img.load_tga_from_buffer(bytes)
 	if err != OK or img.is_empty() or maxi(img.get_width(), img.get_height()) <= max_side:
 		return {}
-	LibImport.fit_image(img, max_side)
+	LibImport.fit_image(img, max_side, true)
 	match ext:
 		"jpg", "jpeg":
 			return {"bytes": img.save_jpg_to_buffer(0.9), "ext": ext}
@@ -1316,4 +1379,4 @@ func _entry_of(path: String, text: String, with_body: bool, known: Dictionary) -
 func _light(n: Dictionary) -> Dictionary:
 	var e := n.duplicate()
 	e.erase("body")
-	return e
+	return e.duplicate(true)             # tags and extra too: the note's owner may go on changing his

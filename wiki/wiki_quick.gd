@@ -20,6 +20,8 @@ const FOLDER_WORDS := ["ordner", "folder", "folders", "smart", "smarte", "smarte
 static var _open: WikiQuick
 static var _play: WeakRef                 # the Play view while it is the current view (entries open as cards there)
 
+static var _hays: Dictionary = {}        # page id -> what it is searched by (see _hay_of)
+
 var _search: LineEdit
 var _list: VBoxContainer
 var _hint: Label
@@ -99,11 +101,11 @@ func _keys(e: InputEvent) -> void:
 			accept_event()
 		KEY_DOWN:
 			_pick = mini(_pick + 1, _rows.size() - 1)
-			_draw()
+			_fill_rows()
 			accept_event()
 		KEY_UP:
 			_pick = maxi(_pick - 1, 0)
-			_draw()
+			_fill_rows()
 			accept_event()
 		KEY_ENTER, KEY_KP_ENTER:
 			if _pick >= 0 and _pick < _rows.size():
@@ -115,7 +117,7 @@ func _keys(e: InputEvent) -> void:
 func _refresh() -> void:
 	_rows = results(_search.text, _wid, _cid)
 	_pick = 0
-	_draw()
+	_fill_rows()
 
 
 ## The rows for a query: [{kind ("page" | "smart" | "session" | "cmp" | "cmd"), id, title, sub, icon, color, snippet, call}].
@@ -147,21 +149,16 @@ static func results(text: String, wid: String, cid: String) -> Array:
 		var k := Wiki.kind_of(p)
 		if not types.is_empty() and not types.has(k):
 			continue
-		var ptags: Array = (p.get("tags", []) as Array).map(func(t: Variant) -> String: return str(t).to_lower())
+		var h := _hay_of(p)
+		var ptags: Array = h["tags"]
 		if tags.any(func(t: String) -> bool: return not ptags.has(t)):
 			continue
-		var title := str(p["title"]).to_lower()
-		var extra: Dictionary = p.get("extra", {}) if p.get("extra") is Dictionary else {}
-		var fields := ""
-		for key: Variant in extra:
-			if not str(key).begins_with("dmc_"):
-				fields += " " + str(extra[key])
-		var body := WikiText.body_of(p)
-		var hay := (title + " " + fields + " " + " ".join(PackedStringArray(ptags)) + " " + body).to_lower()
+		var title: String = h["title"]
+		var hay: String = h["hay"]
 		if words.any(func(w: String) -> bool: return not hay.contains(w)):
 			continue
 		var in_title := words.all(func(w: String) -> bool: return title.contains(w))
-		var snippet := "" if in_title or words.is_empty() else _snippet(body + " " + fields, str(words[0]))
+		var snippet := "" if in_title or words.is_empty() else _snippet(WikiText.body_of(p) + " " + str(h["fields"]), str(words[0]))
 		scored.append([0 if in_title else 1, p, snippet])
 	scored.sort_custom(func(a: Array, b: Array) -> bool:
 		return int(a[0]) < int(b[0]) if int(a[0]) != int(b[0]) else str(a[1]["title"]).naturalnocasecmp_to(str(b[1]["title"])) < 0)
@@ -190,6 +187,29 @@ static func results(text: String, wid: String, cid: String) -> Array:
 			if words.all(func(w: String) -> bool: return str(c["title"]).to_lower().contains(w)):
 				out.append(c)
 	return out
+
+
+## What a page is searched by (lower case), kept while the search is open. A changed page has another list entry.
+static func _hay_of(p: Dictionary) -> Dictionary:
+	var id := str(p["id"])
+	var h: Dictionary = _hays.get(id, {})
+	if not h.is_empty() and is_same(h["page"], p):
+		return h
+	var title := str(p["title"]).to_lower()
+	var tags: Array = (p.get("tags", []) as Array).map(func(t: Variant) -> String: return str(t).to_lower())
+	var extra: Dictionary = p.get("extra", {}) if p.get("extra") is Dictionary else {}
+	var fields := ""
+	for key: Variant in extra:
+		if not str(key).begins_with("dmc_"):
+			fields += " " + str(extra[key])
+	h = {"page": p, "title": title, "tags": tags, "fields": fields,
+		"hay": (title + " " + fields + " " + " ".join(PackedStringArray(tags)) + " " + WikiText.body_of(p)).to_lower()}
+	_hays[id] = h
+	return h
+
+
+func _exit_tree() -> void:
+	_hays.clear()
 
 
 ## The smart folder rows for the words of a query (lower case): a folder whose name holds every word; a word like "ordner"
@@ -266,7 +286,7 @@ static func _commands(wid: String, cid: String) -> Array:
 
 # ================================================================ rows
 
-func _draw() -> void:
+func _fill_rows() -> void:
 	UI.clear(_list)
 	for i in _rows.size():
 		var r: Dictionary = _rows[i]

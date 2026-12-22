@@ -68,7 +68,7 @@ static func prepare(win: Window) -> void:
 	# a large world map takes about a second to read: begin now (whoever asks for it later joins this request)
 	var map := str(App.get_setting(LAST_MAP, ""))
 	if not map.is_empty() and Library.is_loaded() and bool(App.get_setting("start_screen", true)) and str(Library.get_item(map).get("kind", "map")) != "map":
-		Library.request_texture(map, func(_tex: Variant) -> void: pass)
+		Library.request_texture(map, func(_tex: Variant) -> void: pass, StartMap.map_side(DisplayServer.get_screen_from_rect(_target(win)["rect"])))
 	await win.get_tree().process_frame       # the root is busy inside _ready
 	_icon = TextureRect.new()
 	_icon.texture = load(SPLASH)

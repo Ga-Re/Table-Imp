@@ -348,8 +348,9 @@ static func records() -> Array[Dictionary]:
 	var sources := {}
 	for s in Compendium.sources():
 		sources[str(s["id"])] = str(s.get("name", s["id"]))
+	var layers := CompArt.layers()
 	for row in Compendium.search("", ["monster"], 0):
-		out.append(_cmp_record(row, sources))
+		out.append(_cmp_record(row, sources, layers))
 	return out
 
 
@@ -407,7 +408,7 @@ static func _lib_record(it: Dictionary) -> Dictionary:
 	return r
 
 
-static func _cmp_record(row: Dictionary, sources: Dictionary) -> Dictionary:
+static func _cmp_record(row: Dictionary, sources: Dictionary, layers: Array = []) -> Dictionary:
 	var id := str(row["id"])
 	var type := ""
 	var size := ""
@@ -422,7 +423,7 @@ static func _cmp_record(row: Dictionary, sources: Dictionary) -> Dictionary:
 			cr = ts.substr(3)
 	var o: Variant = _overlay.get(id, {})
 	var od: Dictionary = o if o is Dictionary else {}
-	var art := CompArt.art_of_row(row, "", true)
+	var art := CompArt.art_of_row(row, "", true, layers)
 	var r := {
 		"ref": "cmp:" + id, "src": "compendium", "id": id, "name": str(row["name"]),
 		"name_en": str(row.get("name_en", row["name"])),   # English name of a packaged (e.g. German) entry

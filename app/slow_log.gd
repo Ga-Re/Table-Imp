@@ -2,9 +2,10 @@ class_name SlowLog
 extends Node
 ## Developer mode: notes every reaction that takes longer than LIMIT_MS in a text file next to the settings, to find out
 ## what is slow on this computer. One line: when, how long, the view, the input before it and how long the app had rested
-## before that input (long rest = the system may have swapped the app out), what the code was doing (mark()), memory.
-## The time is split: code (the app's own work), drawing (engine and graphics driver, also waiting for the screen), rest
-## (the system: input, windows, the pause between frames).
+## before that input (long rest = the system may have swapped the app out), what the code was doing (mark(), each with the
+## ms since the last frame), memory.
+## The time is split: code (the app's work in a frame), drawing (engine and graphics driver, also waiting for the screen),
+## input and waiting (what the app does on a click or key, and the pause between frames).
 ## A stall longer than STALL_MS is also looked at while it lasts (macOS): a thread has the system's "sample" tool write what
 ## the app is waiting for (slow_reactions_sample_1 … _5.txt, the oldest is replaced), with the load and the swap of the computer.
 ## Only names of controls and code, never typed text or titles. Nothing is sent anywhere.
@@ -26,6 +27,7 @@ var _rest := 0.0
 var _marks: PackedStringArray = []
 var _pre := 0                            # when the drawing of this frame began / ended (µs, 0 = nothing was drawn)
 var _post := 0
+var _tick := 0                           # when this frame began, after its input (µs)
 var _watch: Thread = null
 var _stop := false
 
@@ -50,13 +52,18 @@ static func path() -> String:
 ## The code says what it is about to do ("wiki: open an entry"); shown in the line of a slow frame.
 static func mark(what: String) -> void:
 	if _node != null and is_instance_valid(_node) and _node._marks.size() < 8:
-		_node._marks.append(what)
+		_node._marks.append("%s (at %d ms)" % [what, (Time.get_ticks_usec() - _node._last) / 1000])
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_last = Time.get_ticks_usec()
 	_input_at = Time.get_ticks_msec()
+	get_tree().process_frame.connect(_on_tick)
+	# dialogs and menus are windows of their own: their input does not come to _input
+	get_tree().node_added.connect(_watch_window)
+	for w: Node in get_tree().root.find_children("*", "Window", true, false):
+		_watch_window(w)
 	RenderingServer.frame_pre_draw.connect(_on_pre_draw)
 	RenderingServer.frame_post_draw.connect(_on_post_draw)
 	if OS.get_name() == "macOS":
@@ -68,6 +75,8 @@ func _exit_tree() -> void:
 	_stop = true
 	if _watch != null and _watch.is_started():
 		_watch.wait_to_finish()
+	if _node == self:
+		_node = null
 
 
 static func sample_path(dir: String, i: int) -> String:
@@ -95,7 +104,12 @@ func _watch_loop(dir: String, pid: int) -> void:
 		var at := Time.get_datetime_string_from_system(false, true)
 		var state: Array = []
 		OS.execute("/usr/sbin/sysctl", ["vm.loadavg", "vm.swapusage"], state)
-		OS.execute("/usr/bin/sample", [str(pid), "1", "5", "-file", file])
+		var tool := OS.create_process("/usr/bin/sample", [str(pid), "1", "5", "-file", file])
+		while tool > 0 and OS.is_process_running(tool):
+			if _stop:                            # quitting does not wait for it
+				OS.kill(tool)
+				return
+			OS.delay_msec(20)
 		var fa := FileAccess.open(file, FileAccess.READ_WRITE)
 		if fa != null:
 			fa.seek_end()
@@ -112,12 +126,25 @@ func _on_post_draw() -> void:
 	_post = Time.get_ticks_usec()
 
 
+func _on_tick() -> void:
+	_tick = Time.get_ticks_usec()
+
+
+func _watch_window(n: Node) -> void:
+	if n is Window and not (n as Window).window_input.is_connected(_note_input):
+		(n as Window).window_input.connect(_note_input.bind(n))
+
+
 func _input(e: InputEvent) -> void:
+	_note_input(e, get_viewport())
+
+
+func _note_input(e: InputEvent, vp: Viewport) -> void:
 	var what := ""
 	if e is InputEventMouseButton and e.pressed:
-		what = "click " + _name_of(get_viewport().gui_get_hovered_control())
+		what = "click " + _name_of(vp.gui_get_hovered_control())
 	elif e is InputEventKey and e.pressed and not e.echo:
-		what = "key in " + _name_of(get_viewport().gui_get_focus_owner())
+		what = "key in " + _name_of(vp.gui_get_focus_owner())
 	if what.is_empty():
 		return
 	var now := Time.get_ticks_msec()
@@ -140,14 +167,20 @@ func _process(_delta: float) -> void:
 	var now := Time.get_ticks_usec()
 	var ms := (now - _last) / 1000.0
 	if ms >= LIMIT_MS and ms < SLEEP_MS:
-		var split := "nothing drawn"
-		if _pre >= _last and _post >= _pre:
-			split = "code %.0f, drawing %.0f, rest %.0f" % [(_pre - _last) / 1000.0, (_post - _pre) / 1000.0, (now - _post) / 1000.0]
-		_write(ms, split)
+		_write(ms, split_text(_last, _pre, _post, _tick, now))
 	_last = now
 	_pre = 0
 	_post = 0
 	_marks.clear()
+
+
+## One pass from SlowLog._process (last) to the next (now), µs: the rest of the frame, drawing (pre … post, 0 = nothing was
+## drawn), input and the pause, the start of the next frame (tick … now: deferred calls and other nodes).
+static func split_text(last: int, pre: int, post: int, tick: int, now: int) -> String:
+	tick = clampi(tick, last, now)
+	if pre >= last and post >= pre:
+		return "code %.0f, drawing %.0f, input and waiting %.0f" % [(pre - last + now - tick) / 1000.0, (post - pre) / 1000.0, maxi(0, tick - post) / 1000.0]
+	return "nothing drawn, code %.0f, input and waiting %.0f" % [(now - tick) / 1000.0, (tick - last) / 1000.0]
 
 
 func _write(ms: float, split: String) -> void:

@@ -1,7 +1,7 @@
 class_name EdMaskUndo
 extends RefCounted
 ## Undo / redo for the painted layers (terrain splat, cave mask): only the 128-texel tiles a
-## gesture touched are kept (PNG-compressed), never whole-map snapshots.
+## gesture touched are kept (PNG-compressed, one colour for a plain tile), never whole-map snapshots.
 ##
 ##   undo.begin(ed, "terrain")
 ##   undo.cover_segment(a, b, radius_px)   # BEFORE every paint call (cheap: each tile is saved once)
@@ -79,6 +79,7 @@ func commit(label: String) -> bool:
 		return false
 	_open = false
 	var list: Array = []
+	var bytes := 0
 	for t: Vector2i in _tiles:
 		var r := _tile_rect(t)
 		var before: Array = _tiles[t]
@@ -94,8 +95,9 @@ func commit(label: String) -> bool:
 		var b: Array = []
 		var a: Array = []
 		for p in layer.plane_count:
-			b.append((before[p] as Image).save_png_to_buffer())
-			a.append((now[p] as Image).save_png_to_buffer())
+			b.append(_pack(before[p]))
+			a.append(_pack(now[p]))
+			bytes += EdHistory.weigh(b[p]) + EdHistory.weigh(a[p])
 		list.append({"pos": r.position, "before": b, "after": a})
 	_tiles = {}
 	if list.is_empty():
@@ -103,9 +105,20 @@ func commit(label: String) -> bool:
 	var e := ed
 	var k := key
 	var size := layer.tex_size
-	ed.hist.add_custom(label, func() -> void: EdMaskUndo.apply(e, k, size, list, "after"), func() -> void: EdMaskUndo.apply(e, k, size, list, "before"))
+	ed.hist.add_custom(label, func() -> void: EdMaskUndo.apply(e, k, size, list, "after"), func() -> void: EdMaskUndo.apply(e, k, size, list, "before"), true, bytes)
 	ed.mark_paint_dirty(key)
 	return true
+
+
+## A tile for the history: its colour when every texel is the same (fill, clear), else PNG bytes.
+static func _pack(img: Image) -> Variant:
+	var c := img.get_pixel(0, 0)
+	if img.get_pixel(img.get_width() - 1, img.get_height() - 1) == c and img.get_pixel(img.get_width() / 2, img.get_height() / 2) == c:
+		var flat := Image.create(img.get_width(), img.get_height(), false, img.get_format())
+		flat.fill(c)
+		if flat.get_data() == img.get_data():
+			return c
+	return img.save_png_to_buffer()
 
 
 ## Throw the gesture away and restore the remembered tiles (ESC).
@@ -132,6 +145,10 @@ static func apply(p_ed: MapEditorView, p_key: String, size: Vector2i, list: Arra
 		var bufs: Array = e[which]
 		var rect := Rect2i()
 		for p in mini(l.plane_count, bufs.size()):
+			if bufs[p] is Color:
+				rect = Rect2i(pos, Vector2i(TILE, TILE)).intersection(Rect2i(Vector2i.ZERO, size))
+				l.planes[p].fill_rect(rect, bufs[p])
+				continue
 			var img := Image.new()
 			if img.load_png_from_buffer(bufs[p]) != OK:
 				continue

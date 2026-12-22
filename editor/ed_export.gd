@@ -286,19 +286,31 @@ static func export_uvtt(ed: MapEditorView, path: String, opts: Dictionary) -> bo
 	var img := await render_image(ed, opts)
 	var png := PackedByteArray()
 	var ppg := Store.f(opts.get("ppc", 100.0), 100.0)
-	if img != null and not img.is_empty():
-		png = img.save_png_to_buffer()
+	var has_img := img != null and not img.is_empty()
+	if has_img:
 		ppg = float(export_size(ed.doc, ppg)["ppc"])
+	# built here without the picture; encoding, base64 and writing run on a worker (the window and the TV keep going)
 	var data := build_uvtt(doc_with_derived(ed), png, ppg, bool(opts.get("lighting", false)), _light_blockers(ed))
-	var ok := Store.write_text(path, JSON.stringify(data))
-	ed.set_job_text("")
+	var res := {"ok": false, "bytes": 0}
+	await Store.run_async(_write_uvtt.bind(path, data, img if has_img else null, res), "UVTT export")
+	var ok := bool(res["ok"])
+	if is_instance_valid(ed):
+		ed.set_job_text("")
 	if not ok:
 		App.toast(I18n.t("The file could not be written."), "error")
-	elif png.is_empty():
+	elif not has_img:
 		App.toast(I18n.t("Universal VTT exported without an image (no renderer available)."), "warning")
 	else:
-		App.toast(I18n.t("Universal VTT exported: %s (%s)") % [path.get_file(), Store.human_size(FileAccess.get_file_as_bytes(path).size())], "success")
+		App.toast(I18n.t("Universal VTT exported: %s (%s)") % [path.get_file(), Store.human_size(int(res["bytes"]))], "success")
 	return ok
+
+
+static func _write_uvtt(path: String, data: Dictionary, img: Image, res: Dictionary) -> void:
+	if img != null:
+		data["image"] = Marshalls.raw_to_base64(img.save_png_to_buffer())
+	var bytes := JSON.stringify(data).to_utf8_buffer()
+	res["bytes"] = bytes.size()
+	res["ok"] = Store.write_bytes(path, bytes, true)
 
 
 static func image_content(ed: MapEditorView) -> Dictionary:
@@ -335,25 +347,29 @@ static func export_image(ed: MapEditorView, path: String, opts: Dictionary) -> b
 		path += "." + ext
 	ed.set_job_text(I18n.t("Exporting …"))
 	var img := await render_image(ed, opts)
-	ed.set_job_text("")
 	if img == null or img.is_empty():
+		ed.set_job_text("")
 		App.toast(I18n.t("Image export is not possible without graphics output."), "warning")
 		return false
-	var err := OK
-	var q := Store.f(opts.get("quality", 0.9), 0.9)
-	match ext:
-		"jpg":
-			img.convert(Image.FORMAT_RGB8)
-			err = img.save_jpg(path, q)
-		"webp":
-			err = img.save_webp(path, q < 0.995, q)
-		_:
-			err = img.save_png(path)
+	# encoded and written on a worker: the window and the TV keep going
+	var err: Variant = await Store.run_async(_write_image.bind(img, path, ext, Store.f(opts.get("quality", 0.9), 0.9)), "image export")
+	if is_instance_valid(ed):
+		ed.set_job_text("")
 	if err != OK:
 		App.toast(I18n.t("The image could not be saved."), "error")
 		return false
 	App.toast(I18n.t("Image exported: %s (%d × %d px)") % [path.get_file(), img.get_width(), img.get_height()], "success")
 	return true
+
+
+static func _write_image(img: Image, path: String, ext: String, quality: float) -> int:
+	match ext:
+		"jpg":
+			img.convert(Image.FORMAT_RGB8)
+			return img.save_jpg(path, quality)
+		"webp":
+			return img.save_webp(path, quality < 0.995, quality)
+	return img.save_png(path)
 
 
 static func dialog_foundry(ed: MapEditorView) -> void:

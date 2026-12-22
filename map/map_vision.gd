@@ -28,6 +28,11 @@ var computed_total := 0
 
 var _walls_rev := 0
 var _cache: Dictionary = {}          # source id -> {key, polys: Array[PackedVector2Array], tris: Array}
+## Line of sight per source, whatever is lit: source id -> {key, los, box}. In darkness a moved light changes what every
+## source sees, but only the lit parts of the same line of sight; the sweep over all walls is the expensive half.
+var _los_cache: Dictionary = {}
+## Lines of sight worked out so far (tests).
+var los_total := 0
 var _light_cache: Dictionary = {}    # light key -> {key: String, poly: PackedVector2Array}
 var _polys: Array[PackedVector2Array] = []
 var _tris: Array = []
@@ -72,6 +77,9 @@ func update_walls(sight: Array[Dictionary], light: Array[Dictionary], changed: R
 				var le: Variant = _light_cache.get(str(l["key"]))
 				if le != null:
 					(le as Dictionary)["key"] = ""
+	for id: Variant in _los_cache.keys():
+		if ((_los_cache[id] as Dictionary)["box"] as Rect2).intersects(area):
+			_los_cache.erase(id)
 	for id: Variant in _cache:
 		var e: Dictionary = _cache[id]
 		var box: Rect2 = e["box"] if e.has("box") else _box_of(e["polys"])
@@ -128,6 +136,7 @@ static func _clip_g(poly: PackedVector2Array, center: Vector2, r: float, g: Tran
 func clear() -> void:
 	cancel_background()
 	_cache.clear()
+	_los_cache.clear()
 	_light_cache.clear()
 	_polys = []
 	_tris = []
@@ -187,6 +196,7 @@ func compute(sources: Array, lights: Array, bounds: Rect2, limited: bool, cell_p
 	for id in _cache.keys():
 		if not alive.has(id):
 			_cache.erase(id)
+			_los_cache.erase(id)
 	_polys = out
 	_tris = tris
 	_new = fresh
@@ -260,29 +270,56 @@ func is_visible(pos: Vector2) -> bool:
 
 
 func _compute_source(s: Dictionary, lights: Array, bounds: Rect2, limited: bool, cell_px: float, info: Dictionary = {}) -> Array[PackedVector2Array]:
-	return source_polys(s, lights, bounds, limited, cell_px, sight_segments, ground, _light_polygon, info)
+	var pos: Vector2 = s["pos"]
+	var id := str(s["id"])
+	var key := _los_key(s, bounds)
+	var e: Variant = _los_cache.get(id)
+	if e == null or e["key"] != key:
+		var los := sight_polygon(s, bounds, sight_segments, ground)
+		e = {"key": key, "los": los, "box": MapGeo.polygon_bounds(los) if los.size() >= 3 else Rect2(pos, Vector2.ZERO)}
+		_los_cache[id] = e
+		los_total += 1
+	info["box"] = e["box"]
+	return seen_polys(e["los"], s, lights, limited, cell_px, ground, _light_polygon)
+
+
+## What a line of sight depends on besides the ground (set_ground() clears it) and door changes (update_walls()).
+func _los_key(s: Dictionary, bounds: Rect2) -> String:
+	var pos: Vector2 = s["pos"]
+	return "%d|%.2f,%.2f|%.1f|%s" % [_walls_rev, pos.x, pos.y, s.get("range", 0.0), bounds]
 
 
 ## The visible polygons of one source – pure (no state), so it also runs on worker threads. light_poly(l) gives a
 ## light's polygon (cached on the main thread, computed afresh in the background). info["box"] receives the bounds of
 ## the line of sight (update_walls() decides with it which sources a door can change).
 static func source_polys(s: Dictionary, lights: Array, bounds: Rect2, limited: bool, cell_px: float, sight: Array, g: Transform2D, light_poly: Callable, info: Dictionary = {}) -> Array[PackedVector2Array]:
-	var out: Array[PackedVector2Array] = []
+	var los := sight_polygon(s, bounds, sight, g)
+	info["los"] = los
+	info["box"] = MapGeo.polygon_bounds(los) if los.size() >= 3 else Rect2(s["pos"], Vector2.ZERO)
+	return seen_polys(los, s, lights, limited, cell_px, g, light_poly)
+
+
+## Line of sight of a source inside its range, lit or not.
+static func sight_polygon(s: Dictionary, bounds: Rect2, sight: Array, g: Transform2D) -> PackedVector2Array:
 	var pos: Vector2 = s["pos"]
 	var vrange := float(s.get("range", 0.0))
 	var reach := MapGeo.basis_reach(g)
-	var segs: Array[Dictionary] = []
-	segs.assign(sight)
-	var los := MapGeo.visibility_polygon(pos, segs, vrange * reach, bounds)
+	var los := MapGeo.visibility_polygon(pos, sight, vrange * reach, bounds)
 	if vrange > 0.0 and reach != 1.0 and los.size() >= 3:
 		los = _clip_g(los, pos, vrange, g)   # iso-fix: the range is a ground circle (a 2:1 ellipse)
+	return los
+
+
+## What a source sees of its line of sight: all of it, or in darkness the lit parts and its own surroundings.
+static func seen_polys(los: PackedVector2Array, s: Dictionary, lights: Array, limited: bool, cell_px: float, g: Transform2D, light_poly: Callable) -> Array[PackedVector2Array]:
+	var out: Array[PackedVector2Array] = []
 	if los.size() < 3:
-		info["box"] = Rect2(pos, Vector2.ZERO)
 		return out
-	info["box"] = MapGeo.polygon_bounds(los)
 	if not limited:
 		out.append(los)
 		return out
+	var pos: Vector2 = s["pos"]
+	var vrange := float(s.get("range", 0.0))
 	var dark := maxf(float(s.get("darkvision", 0.0)), SELF_RADIUS * cell_px)
 	if vrange > 0.0:
 		dark = minf(dark, vrange)
@@ -362,6 +399,7 @@ func poll_background() -> bool:
 		e["polys"] = res.get("polys", [] as Array[PackedVector2Array])
 		e["tris"] = res.get("tris", [])
 		e["box"] = res.get("box", Rect2())
+		_los_cache[job["id"]] = {"key": job["los_key"], "los": res.get("los", PackedVector2Array()), "box": e["box"]}
 		e["fresh"] = true
 		e.erase("job")
 		e.erase("want")
@@ -388,7 +426,7 @@ func _queue_job(id: String, s: Dictionary, lights: Array, bounds: Rect2, limited
 	_gen += 1
 	# the worker writes only into `out`; the main thread reads it after is_task_completed() and never touches it before
 	var out := {}
-	var job := {"gen": _gen, "id": id, "key": key, "task": -1, "out": out}
+	var job := {"gen": _gen, "id": id, "key": key, "los_key": _los_key(s, bounds), "task": -1, "out": out}
 	var src := s.duplicate(true)
 	var ls := lights.duplicate(true)
 	var sight := sight_segments.duplicate()
@@ -402,7 +440,8 @@ func _queue_job(id: String, s: Dictionary, lights: Array, bounds: Rect2, limited
 			tris.append(MapVision.triangulate(p, src["pos"]))
 		out["polys"] = polys
 		out["tris"] = tris
-		out["box"] = info.get("box", Rect2()))
+		out["los"] = info.get("los", PackedVector2Array())
+		out["box"] = info.get("box", Rect2()), true, "Map sight")   # somebody waits for it: before imports and thumbnails
 	_jobs.append(job)
 	var e: Dictionary = _cache[id]
 	e["job"] = _gen

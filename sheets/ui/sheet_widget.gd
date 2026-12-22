@@ -52,9 +52,18 @@ func hook(_name: String) -> Object:
 	return null
 
 
-## Does a change of these keys/paths concern this widget? [] = everything (override to skip work).
-func wants(_keys: Array) -> bool:
-	return true
+## Does a change of these keys/paths concern this widget? [] = everything (override to skip work). Notes and texts concern
+## only the widgets that show them (they override this).
+func wants(keys: Array) -> bool:
+	return not only_text(keys)
+
+
+## Only the notes or the free texts of the character changed.
+static func only_text(keys: Array) -> bool:
+	for k: Variant in keys:
+		if str(k) != "notes" and not str(k).begins_with("sheet.text."):
+			return false
+	return not keys.is_empty()
 
 
 ## May the user change values here (not in previews)?

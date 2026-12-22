@@ -38,20 +38,25 @@ static func segments(md: String) -> Array:
 ## The text with the first mention of each title (other pages of the world) written as a wiki link [[Title|as written]].
 ## Code, existing links, pictures and headings stay as they are. titles: page titles to look for.
 static func autolink(md: String, titles: Array, own_title: String = "") -> String:
-	var wanted: Array = []
+	var wanted: Array = []                   # [title, lower case]: only titles that stand in the text at all
 	var own := own_title.strip_edges().to_lower()
+	var low := md.to_lower()
 	for t: Variant in titles:
 		var s := str(t).strip_edges()
-		if s.length() >= 3 and s.to_lower() != own and not s.contains("]") and not s.contains("|") and not s.contains("["):
-			wanted.append(s)
+		if s.length() < 3:
+			continue
+		var l := s.to_lower()
+		if low.contains(l) and l != own and not s.contains("]") and not s.contains("|") and not s.contains("["):
+			wanted.append([s, l])
 	if wanted.is_empty():
 		return md
-	wanted.sort_custom(func(a: String, b: String) -> bool: return a.length() > b.length())
+	wanted.sort_custom(func(a: Array, b: Array) -> bool:
+		return str(a[0]).length() > str(b[0]).length() if str(a[0]).length() != str(b[0]).length() else str(a[0]) < str(b[0]))
 	# pages linked by hand already count as linked
 	var done := {}
-	for t: String in wanted:
-		if NotesOps.links_to(md, t):
-			done[t.to_lower()] = true
+	for t: Array in wanted:
+		if NotesOps.links_to(md, str(t[0])):
+			done[t[1]] = true
 	var lines := md.split("\n")
 	var fence := false
 	for i in lines.size():
@@ -62,18 +67,27 @@ static func autolink(md: String, titles: Array, own_title: String = "") -> Strin
 			continue
 		if fence or st.begins_with("#") or st.is_empty():
 			continue
+		if done.size() == wanted.size():
+			break
+		var line_low := line.to_lower()
+		var here := wanted.filter(func(t: Array) -> bool: return not done.has(t[1]) and line_low.contains(str(t[1])))
+		if here.is_empty():
+			continue
 		var keep: Array = []
 		var masked := _mask(line, keep)
-		for t: String in wanted:
-			if done.has(t.to_lower()):
+		var masked_low := masked.to_lower()
+		for t: Array in here:
+			if done.has(t[1]):
 				continue
-			var at := _word_at(masked.to_lower(), t.to_lower())
+			var title := str(t[0])
+			var at := _word_at(masked_low, str(t[1]))
 			if at < 0:
 				continue
-			var shown := masked.substr(at, t.length())
-			keep.append("[[%s|%s]]" % [t, shown])
-			masked = masked.substr(0, at) + "\u0001%d\u0002" % (keep.size() - 1) + masked.substr(at + t.length())
-			done[t.to_lower()] = true
+			var shown := masked.substr(at, title.length())
+			keep.append("[[%s|%s]]" % [title, shown])
+			masked = masked.substr(0, at) + "\u0001%d\u0002" % (keep.size() - 1) + masked.substr(at + title.length())
+			masked_low = masked.to_lower()
+			done[t[1]] = true
 		lines[i] = _unmask(masked, keep)
 	return "\n".join(lines)
 

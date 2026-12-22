@@ -26,6 +26,8 @@ var _redo: Button
 var _tv: Button
 var _big_btn: Button
 var _travel_box: VBoxContainer
+var _holding := false                    # a slider is being dragged (hold_saving)
+var _held: Array = []                    # [undo tag] of its changes that are not written yet
 var _own := false                        # this panel writes: the fields in the card keep their focus
 var _put: Dictionary = {}                # {data, title}: waits for a click on the map (mode "place")
 var _arrival := ""                       # message for the end of the walk
@@ -614,8 +616,25 @@ func fill_card() -> void:
 ## Save without rebuilding the fields that are being edited.
 func save_quiet(tag: String = "") -> void:
 	_own = true
-	Atlas.save(cid, tag)
+	if _holding:                             # every view shows it at once, the files are written when the slider is let go
+		_held = [tag]
+		Atlas.bus().changed.emit(cid)
+	else:
+		Atlas.save(cid, tag)
 	_own = false
+
+
+## A slider is being dragged: save_quiet() does not write its every step.
+func hold_saving() -> void:
+	_holding = true
+
+
+func save_held() -> void:
+	_holding = false
+	if not _held.is_empty():
+		var tag := str(_held[0])
+		_held = []
+		save_quiet(tag)
 
 
 ## Saves the name typed for a place. It renames its wiki page and the links to it in other pages, so it is only saved when

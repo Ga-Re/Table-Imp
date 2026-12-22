@@ -48,7 +48,8 @@ signals: frame_changed(index), finished
 ```
 
 Playback: two decoder threads keep 4 decoded frames (RGBA8 + mipmaps) ahead of the playhead; the
-main thread only uploads the due frame (`ImageTexture.update`). The playhead follows the wall
+main thread only uploads the due frame (`ImageTexture.update`; ask `has_mipmaps()` of the playback, the texture itself
+always says no). The playhead follows the wall
 clock: late frames are skipped, never slowed down; looping is seamless; memory is bounded
 (4 frames + texture). In low-processor mode the owner must call `App.set_continuous` while the
 video is visible (MapView does; `manage_redraw = true` lets the node do it itself).

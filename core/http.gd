@@ -9,23 +9,32 @@ extends Node
 
 const USER_AGENT := "TableImp/0.1 (+https://github.com/Ga-Re/Table-Imp)"
 
-var _host_next_ms: Dictionary = {}
+const INTERVAL_MS := 250                 # default between two calls of one host
+const PICTURE_INTERVAL_MS := 40          # default for opts.picture
+const BUSY_MS := 5000                    # pictures of a host that answered 429 wait this long when it names no time
+
+var _host_next_ms: Dictionary = {}       # host -> ticks_msec of its next free call; "<host> pictures" for pictures
 
 
 ## opts: method (HTTPClient.Method, default GET), headers (Array of "Key: Value"), body (String),
-##       timeout (sec, default 30), min_interval_ms (per host, default 250), max_redirects (default 8)
+##       timeout (sec, default 30), max_bytes (a larger answer is broken off: ok = false, too_large = true), min_interval_ms (per host, default 250), max_redirects (default 8),
+##       picture (bool): a picture file, not an API call: a queue of its own per host with PICTURE_INTERVAL_MS, so pictures
+##       and API calls do not wait for each other. After a 429 the pictures of that host pause (Retry-After, else BUSY_MS).
 func fetch(url: String, opts: Dictionary = {}) -> Dictionary:
 	var host := _host_of(url)
-	var interval: int = int(opts.get("min_interval_ms", 250))
+	var picture := bool(opts.get("picture", false))
+	var lane := host + " pictures" if picture else host
+	var interval: int = int(opts.get("min_interval_ms", PICTURE_INTERVAL_MS if picture else INTERVAL_MS))
 	var now := Time.get_ticks_msec()
-	var next_ok: int = int(_host_next_ms.get(host, 0))
-	_host_next_ms[host] = maxi(now, next_ok) + interval
+	var next_ok: int = int(_host_next_ms.get(lane, 0))
+	_host_next_ms[lane] = maxi(now, next_ok) + interval
 	if next_ok > now:
 		await get_tree().create_timer((next_ok - now) / 1000.0).timeout
 
 	var req := HTTPRequest.new()
 	req.timeout = float(opts.get("timeout", 30.0))
 	req.max_redirects = int(opts.get("max_redirects", 8))
+	req.body_size_limit = int(opts.get("max_bytes", -1))
 	req.use_threads = true
 	add_child(req)
 	var headers := PackedStringArray(["User-Agent: " + USER_AGENT])
@@ -43,13 +52,24 @@ func fetch(url: String, opts: Dictionary = {}) -> Dictionary:
 		if idx > 0:
 			hdrs[line.substr(0, idx).strip_edges().to_lower()] = line.substr(idx + 1).strip_edges()
 	var code: int = r[1]
+	if code == 429:
+		var after := str(hdrs.get("retry-after", ""))
+		var wait_ms := clampi(int(after), BUSY_MS / 1000, 60) * 1000 if after.is_valid_int() else BUSY_MS
+		var pics := host + " pictures"
+		_host_next_ms[pics] = maxi(int(_host_next_ms.get(pics, 0)), Time.get_ticks_msec() + wait_ms)
 	var ok: bool = r[0] == HTTPRequest.RESULT_SUCCESS and code >= 200 and code < 400
 	var error := ""
 	if r[0] != HTTPRequest.RESULT_SUCCESS:
 		error = I18n.t("Network error (%d)") % r[0]
 	elif not ok:
 		error = "HTTP %d" % code
-	return {"ok": ok, "code": code, "headers": hdrs, "body": r[3], "error": error, "url": url}
+	return {"ok": ok, "code": code, "headers": hdrs, "body": r[3], "error": error, "url": url,
+		"too_large": r[0] == HTTPRequest.RESULT_BODY_SIZE_LIMIT_EXCEEDED}
+
+
+## How long a picture of this host would wait now (ms); 0 = at once. For queues that prefer a free host.
+func picture_wait_ms(url: String) -> int:
+	return maxi(0, int(_host_next_ms.get(_host_of(url) + " pictures", 0)) - Time.get_ticks_msec())
 
 
 func text(res: Dictionary) -> String:

@@ -9,7 +9,14 @@ signal new_page(kind_key: String)
 const RECENT := 8
 
 
+var _stamp: Array = []                   # WikiStamp of what is shown
+
+
 func show_world(wid: String, cid: String) -> void:
+	var stamp: Array = [cid, WikiStamp.of(wid, Wiki.campaigns_of(wid).map(func(c: Dictionary) -> String: return str(c["id"])))]
+	if stamp == _stamp and get_child_count() > 0:
+		return
+	_stamp = stamp
 	UI.clear(self)
 	add_theme_constant_override("separation", UI.s(14))
 	var w := Wiki.get_world(wid)

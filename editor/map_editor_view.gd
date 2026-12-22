@@ -175,6 +175,10 @@ var _find_idx: Dictionary = {}
 var _find_size: Dictionary = {}
 var _find_tail: Dictionary = {}
 var _live_next := 0
+## Grows with every change of the shown document (edits, undo, level switch, another map; not inside an open transaction):
+## what tools and panels computed from it stays valid while it is the same.
+var doc_rev := 0
+var _fog_job: FogJob                # start fog being written on a worker (autosave)
 var _doc_file := ""                 # absolute JSON path of the open map (old workspace on a switch)
 ## wave 12 (overlay): scene mode (map_id stays "" there — the map file is never written; see EdScene).
 var scene: EdScene
@@ -329,7 +333,10 @@ func _build_editor() -> Control:
 	view.map_input.connect(_on_map_input)
 	view.view_changed.connect(_on_view_changed)
 	view.rebuilt.connect(_apply_fog_visibility)
-	view.item_bounds_changed.connect(func(_k: String, _i: String) -> void: redraw())
+	view.rebuilt.connect(_bump_rev)   # (after the test run, a library change …)
+	view.item_bounds_changed.connect(func(_k: String, _i: String) -> void:
+		_bump_rev()
+		redraw())
 	view.mouse_entered.connect(_on_view_mouse_entered)
 	view.set_drag_forwarding(Callable(), _can_drop_on_map, _drop_on_map)
 	_overlay = MapDrawNode.new()
@@ -1016,6 +1023,7 @@ func load_doc(d: Dictionary, id: String = "") -> void:
 		tool.deactivate()
 	doc = Model.fill(d, Model.map())
 	map_id = id
+	_bump_rev()
 	_find_idx = {}
 	_orphaned = false
 	sel.clear()
@@ -1027,7 +1035,7 @@ func load_doc(d: Dictionary, id: String = "") -> void:
 	_autosave.stop()
 	_unsaved_since = 0
 	_save_error_told = false
-	levels.paint_dirty_by_level = {}
+	levels.forget()
 	levels.apply_view_settings()
 	var layers: Array = doc["layers"]
 	current_layer = "objects"
@@ -1105,8 +1113,16 @@ func close_map() -> void:
 	_sync_scene_ui()
 	doc = {}
 	map_id = ""
+	_bump_rev()
 	sel.clear()
 	_sel_keys.clear()
+	if not hist.doc.is_empty():
+		# the closed map does not stay in memory: its nodes, masks, pictures and undo steps go
+		_move = {}
+		_find_idx = {}
+		levels.forget()
+		hist.reset({}, view)
+		view.set_map({})
 	if view.is_player_preview():
 		set_player_preview(false)
 	if _map_settings != null:
@@ -1125,13 +1141,19 @@ func _finish_current() -> void:
 		tool.cancel()
 	if hist.is_open():
 		hist.commit()
+	_finish_fog_job()
 	if dirty or fog_dirty:
 		save_now(true)
 	view.clear_listener()
 	view.audio_active = false
 
 
+func _bump_rev() -> void:
+	doc_rev += 1
+
+
 func mark_dirty() -> void:
+	_bump_rev()
 	dirty = true
 	_update_save_label()
 	_queue_autosave()
@@ -1159,7 +1181,10 @@ func _on_autosave() -> void:
 	if hist.is_open() or (is_visible_in_tree() and Input.get_mouse_button_mask() != 0):
 		_autosave.start(0.3)
 		return
-	save_now(true)
+	if _fog_job != null and not _fog_job.done:
+		_autosave.start(0.3)   # the last fog is still being written
+		return
+	save_now(true, true)
 
 
 ## After every save. ok = false: something is still unsaved – it is tried again (Store shows the notice).
@@ -1170,13 +1195,15 @@ func _after_save(ok: bool) -> void:
 	_update_save_label()
 
 
-## Write the document (and the initial fog mask) into the library. quiet = no toast.
-func save_now(quiet: bool = false) -> void:
+## Write the document (and the initial fog mask) into the library. quiet = no toast. background (autosave): the fog is
+## encoded and written on a worker; every other caller has it on disk afterwards.
+func save_now(quiet: bool = false, background: bool = false) -> void:
 	if doc.is_empty() or _saving:
 		return
+	_finish_fog_job()
 	_autosave.stop()
 	if scene.active():
-		_save_scene(quiet)
+		_save_scene(quiet, background)
 		return
 	if map_id.is_empty():
 		dirty = false
@@ -1220,7 +1247,7 @@ func save_now(quiet: bool = false) -> void:
 		if not fp.is_empty() and not App.is_headless():
 			if view.fog.is_pending():
 				await view.fog.flushed
-			if not doc.is_empty() and EdOps.fog_path(map_id) == fp and not _write_fog_png():
+			if not doc.is_empty() and EdOps.fog_path(map_id) == fp and not _write_fog_png(background):
 				fog_dirty = true
 				ok = false
 	_saving = false
@@ -1235,7 +1262,7 @@ func save_now(quiet: bool = false) -> void:
 
 ## wave 12 (overlay): scene mode — the painted masks (first stroke: copied), the initial fog and the overlay go into the
 ## scene folder; the map file is never written.
-func _save_scene(quiet: bool) -> void:
+func _save_scene(quiet: bool, background: bool = false) -> void:
 	if not scene.sync_dir():
 		_leave_gone_scene()   # overlay-fix: deleted meanwhile — never re-create its folder
 		return
@@ -1255,10 +1282,10 @@ func _save_scene(quiet: bool) -> void:
 			if view.fog.is_pending():
 				await view.fog.flushed
 			if scene.active() and scene.scene_id() == sid and is_same(d, doc):
-				if not _write_fog_png():
+				if not _write_fog_png(background):
 					fog_dirty = true
 					ok = false
-				if not scene.write():   # the overlay names the scene's initial fog now
+				if _fog_job == null and not _sync_prep_fog():
 					dirty = true
 					ok = false
 	_saving = false
@@ -1266,13 +1293,20 @@ func _save_scene(quiet: bool) -> void:
 		_after_save(ok)
 	if ok:
 		_save_error_told = false
-		scene_saved.emit(sid)
+		if _fog_job == null:
+			scene_saved.emit(sid)   # (else when the fog is written: _finish_fog_job)
 		saved.emit()
 		if not quiet:
 			App.toast(tr("Saved in the scene – the map file is unchanged."), "success")
 	elif not quiet or not _save_error_told:   # once, not with every new try
 		_save_error_told = true
 		App.toast(tr("The scene's changes could not be saved."), "error")
+
+
+## The overlay names the scene's initial fog exactly when there is one: written again when that changed. False: failed.
+func _sync_prep_fog() -> bool:
+	var there := not MapLevels.level_files(scene.fog_path()).is_empty()
+	return there == scene.overlay.has("prep_fog") or scene.write()
 
 
 ## overlay-fix: a scene open in the scene editor was moved to another session (its folder follows: EdScene.sync_dir)
@@ -1296,6 +1330,7 @@ func _leave_gone_scene() -> void:
 	if hist.is_open():
 		hist.commit()
 	_autosave.stop()
+	_fog_job = null
 	dirty = false
 	fog_dirty = false
 	paint_dirty = {"terrain": false, "cave": false}
@@ -1340,7 +1375,7 @@ func mark_paint_dirty(key: String) -> void:
 ## marked as unsaved (paint_failed; a save in the background reports in _on_paint_saved).
 func _save_painted(async_ok: bool = true) -> bool:
 	paint_failed = false
-	var any := levels.save_hidden_painted()   # wave 7: unsaved paint of the levels that are not shown
+	var any := levels.save_hidden_painted(async_ok and not App.is_headless())   # wave 7: unsaved paint of the levels that are not shown
 	for key: String in ["terrain", "cave"]:
 		var layer: MapMaskLayer = view.terrain if key == "terrain" else view.cave
 		var st: Dictionary = doc.get(key, {})
@@ -1406,6 +1441,7 @@ func _on_visibility_changed() -> void:
 		if not doc.is_empty():
 			if tool != null:
 				tool.cancel()
+			_finish_fog_job()   # Play may read the files next
 			if dirty or fog_dirty:
 				save_now(true)
 			view.clear_listener()
@@ -1481,6 +1517,7 @@ func _notification(what: int) -> void:
 ## stays marked as unsaved: a caller that changes the files afterwards checks dirty / fog_dirty again.
 func save_sync() -> void:
 	MapTasks.join_all()   # masks that are still being written: nothing reads an old file, no older image comes last
+	_finish_fog_job()
 	if is_instance_valid(view) and not doc.is_empty() and scene.active():
 		_save_scene_sync()
 		return
@@ -1521,8 +1558,8 @@ func _save_scene_sync() -> void:
 	_after_save(not dirty and not fog_dirty)
 
 
-## False: a file could not be written.
-func _write_fog_png() -> bool:
+## False: a file could not be written. background: written on a worker, _finish_fog_job() takes the result.
+func _write_fog_png(background: bool = false) -> bool:
 	var fp := fog_file()
 	if fp.is_empty():
 		return true
@@ -1530,8 +1567,64 @@ func _write_fog_png() -> bool:
 		return false
 	# only the manually revealed part is the map's initial fog: what start tokens or
 	# test-dragged tokens explored in the editor is stripped. wave 7: one file per level.
-	var hidden_ok := levels.write_hidden_fog(fp)
-	return EdOps.write_start_fog(view.fog.get_explored_image(), MapLevels.level_file(fp, MapLevels.active_id(doc))) and hidden_ok
+	var hidden := levels.hidden_fog_jobs(fp)
+	var jobs: Array = hidden.duplicate()
+	jobs.append(EdOps.fog_job(view.fog.get_explored_image(), MapLevels.level_file(fp, MapLevels.active_id(doc))))
+	if background:
+		_fog_job = FogJob.new()
+		_fog_job.doc = doc
+		_fog_job.hidden = hidden
+		MapTasks.spawn(_fog_task.bind(_fog_job, jobs, _on_fog_written), "start fog save")
+		return true
+	var ok := EdOps.write_fog_jobs(jobs)
+	if ok:
+		levels.fog_jobs_written(hidden)
+	return ok
+
+
+## The start fog of one autosave on its way to the disk.
+class FogJob extends RefCounted:
+	var doc: Dictionary                # the document it belongs to
+	var hidden: Array[Dictionary] = [] # its jobs of the levels that are not shown
+	var ok := false
+	var done := false
+
+
+static func _fog_task(job: FogJob, jobs: Array, told: Callable) -> void:
+	job.ok = EdOps.write_fog_jobs(jobs)
+	job.done = true
+	told.call_deferred(job)
+
+
+func _on_fog_written(job: FogJob) -> void:
+	if job == _fog_job:
+		_finish_fog_job()
+
+
+## Take the result of the fog written in the background (waits for it when it is still running): a failure marks the fog
+## as unsaved again, a scene's overlay names its fog. Before every other save and before the document is left.
+func _finish_fog_job() -> void:
+	var job := _fog_job
+	if job == null:
+		return
+	_fog_job = null
+	if not job.done:
+		MapTasks.join_all()
+	if not is_same(job.doc, doc):
+		return
+	var ok := job.ok
+	if ok:
+		levels.fog_jobs_written(job.hidden)
+	else:
+		fog_dirty = true
+	if scene.active():
+		if not _sync_prep_fog():
+			dirty = true
+			ok = false
+		if ok:
+			scene_saved.emit.call_deferred(scene.scene_id())
+	if not ok:
+		_after_save(false)
 
 
 ## The workspace folder was switched (settings): the open map belongs to the OLD workspace. Its
@@ -1547,6 +1640,7 @@ func _on_workspace_changed() -> void:
 		hist.commit()
 	_autosave.stop()
 	MapTasks.join_all()
+	_finish_fog_job()
 	var ok := true
 	if scene.active():
 		# wave 12 (overlay): the scene folder belongs to the old workspace (absolute paths) — the overlay goes there
@@ -1983,9 +2077,23 @@ func find(kind: String, id: String) -> Dictionary:
 func notify_items(entries: Array) -> void:
 	if entries.size() > EdHistory.BULK:
 		view.rebuild()
-	else:
-		for e: Dictionary in entries:
-			view.update_item(str(e["kind"]), str(e["id"]))
+		return
+	var by_kind := {}
+	for e: Dictionary in entries:
+		(by_kind.get_or_add(str(e["kind"]), []) as Array).append(str(e["id"]))
+	for kind: String in by_kind:
+		view.update_items(kind, by_kind[kind])
+
+
+## notify_items() for items that were only moved, rotated or scaled: just their nodes take the new pose.
+func notify_moved(entries: Array) -> void:
+	var by_kind := {}
+	for e: Dictionary in entries:
+		var it := find(str(e["kind"]), str(e["id"]))
+		if not it.is_empty():
+			(by_kind.get_or_add(str(e["kind"]), []) as Array).append(it)
+	for kind: String in by_kind:
+		view.move_items(kind, by_kind[kind])
 
 
 ## Live feedback during a drag: update the item in the MapView, but never spend more than a
@@ -1999,9 +2107,18 @@ func live_update(kind: String, id: String) -> bool:
 	var t := Time.get_ticks_usec()
 	view.update_item(kind, id)
 	view.flush_updates()
-	var cost := (Time.get_ticks_usec() - t) / 1000.0
-	_live_next = now + int(cost * 5.0) if cost > 3.0 else 0
+	_pace_live(t)
 	return true
+
+
+## May a live step of a gesture be applied now (see live_update)? After it: _pace_live(start in µs).
+func live_ready() -> bool:
+	return Time.get_ticks_msec() >= _live_next
+
+
+func _pace_live(t0: int) -> void:
+	var cost := (Time.get_ticks_usec() - t0) / 1000.0
+	_live_next = Time.get_ticks_msec() + int(cost * 5.0) if cost > 3.0 else 0
 
 
 func layer(id: String) -> Dictionary:
@@ -2113,14 +2230,17 @@ func add_items(action: String, list: Array, do_select: bool = true) -> void:
 	if own:
 		hist.begin(action)
 	var entries: Array = []
+	var by_kind := {}
+	for e: Dictionary in list:   # all before the first append: the history looks every id up in the same index
+		var id := str((e["item"] as Dictionary).get("id", ""))
+		hist.touch(str(e["kind"]), id)
+		entries.append({"kind": str(e["kind"]), "id": id})
 	for e: Dictionary in list:
 		var kind := str(e["kind"])
-		var item: Dictionary = e["item"]
-		var id := str(item.get("id", ""))
-		hist.touch(kind, id)
-		arr(kind).append(item)
-		view.add_item(kind, id)
-		entries.append({"kind": kind, "id": id})
+		arr(kind).append(e["item"])
+		(by_kind.get_or_add(kind, []) as Array).append(e["item"])
+	for kind: String in by_kind:
+		view.add_items(kind, by_kind[kind])
 	if own:
 		hist.commit()
 	if do_select:
@@ -2406,7 +2526,7 @@ func nudge_selection(dir: Vector2, big: bool) -> void:
 			continue
 		hist.touch(str(s["kind"]), str(s["id"]))
 		EdOps.translate_item(str(s["kind"]), it, dir * step)
-	notify_items(entries)
+	notify_moved(entries)
 	hist.commit()
 
 
@@ -2538,8 +2658,7 @@ func update_move(p: Vector2, m: Dictionary = {}) -> void:
 	var t := Time.get_ticks_usec()
 	_apply_move(delta)
 	view.flush_updates()
-	var cost := (Time.get_ticks_usec() - t) / 1000.0
-	_live_next = Time.get_ticks_msec() + int(cost * 5.0) if cost > 3.0 else 0
+	_pace_live(t)
 	_move["pending"] = false
 	var before := links.plan_text()
 	links.update_plan(_move.get("lead", []))   # linking (D15): live feedback of the drop rule
@@ -2577,7 +2696,7 @@ func _apply_move(delta: Vector2) -> void:
 		else:
 			it["pos"] = (orig["pos"] as Array).duplicate()
 		EdOps.translate_item(kind, it, delta)
-	notify_items(_move["items"])
+	notify_moved(_move["items"])
 
 
 ## Finish (commit) or abort the move drag. Returns true if items were actually moved.
@@ -2608,6 +2727,7 @@ func end_move(commit: bool = true) -> bool:
 ## After the shown level changed (switch, structure undo): selection, caches and every panel follow.
 ## full = false: only the level list / structure changed (the shown content is the same).
 func on_level_switched(full: bool = true) -> void:
+	_bump_rev()
 	_find_idx = {}
 	_move = {}
 	if full:
@@ -2663,6 +2783,7 @@ func redo() -> void:
 
 
 func _on_hist_changed() -> void:
+	_bump_rev()
 	if doc.is_empty():
 		return
 	_on_hist_changed_buttons()
@@ -2674,6 +2795,7 @@ func _on_hist_changed() -> void:
 
 
 func _on_hist_applied(kinds: Dictionary) -> void:
+	_bump_rev()
 	if kinds.has("section:name") and _name_edit != null:
 		_name_edit.text = str(doc.get("name", ""))
 	if kinds.has("section:fog"):

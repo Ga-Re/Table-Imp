@@ -271,20 +271,32 @@ static func migrate(setup: Dictionary) -> Dictionary:
 	return out
 
 
-## Before a sync: the snippet and the templates follow the app (a new kind, a renamed world, a newer look).
-## pages: the snapshot of the pages (ObsidianPages.snapshot) for the pictures in their heads.
-static func refresh(setup: Dictionary, worlds: Array, pages: Dictionary = {}) -> void:
+## With every sync: the templates follow the app (a new kind, a renamed world, a newer look), and so does the snippet.
+## Returns the job that writes the snippet, for a worker thread (an empty Callable: nothing to do): it makes the small copies
+## of the pictures, which takes long the first time. pages: the snapshot of the pages (ObsidianPages.snapshot).
+static func refresh(setup: Dictionary, worlds: Array, pages: Dictionary = {}) -> Callable:
 	var vault := str(setup.get("vault", "")).trim_suffix("/")
 	if vault.is_empty() or not DirAccess.dir_exists_absolute(vault.path_join(".obsidian")):
-		return
+		return Callable()
+	var job := Callable()
 	if bool(setup.get("snippet", false)):
-		var css := vault.path_join(".obsidian/snippets").path_join(SNIPPET + ".css")
-		var want := snippet_css(labels()) + pictures_css(pages)
-		if FileAccess.get_file_as_string(css) != want:
-			Store.ensure_dir(css.get_base_dir())
-			FolderProvider.atomic_write(css, want)
+		job = _write_snippet.bind(vault.path_join(".obsidian/snippets").path_join(SNIPPET + ".css"), labels(), pages, _thumb_dir())
 	if bool(setup.get("templates", false)) and not str(setup.get("templates_dir", "")).is_empty():
 		write_templates(vault.path_join(str(setup["templates_dir"])), worlds)
+	return job
+
+
+## Worker. Quitting leaves the old snippet: the pictures would be missing in a half made one.
+static func _write_snippet(css: String, names: Dictionary, pages: Dictionary, thumbs: String) -> void:
+	var want := snippet_css(names) + pictures_css(pages, thumbs)
+	if Store.quitting() or FileAccess.get_file_as_string(css) == want:
+		return
+	Store.ensure_dir(css.get_base_dir())
+	FolderProvider.atomic_write(css, want)
+
+
+static func _thumb_dir() -> String:
+	return App.cache_dir("sync").path_join("obsidian-thumbs")
 
 
 ## The worlds a target shows, for its templates: [{id, name, kinds}]
@@ -371,20 +383,25 @@ static func labels() -> Dictionary:
 
 
 ## The pictures in the heads of the pages: per page a rule with a small copy of its picture (and an NPC's round token)
-## inside the CSS itself, so it works in every Obsidian, also on the phone, without a plugin.
-static func pictures_css(pages: Dictionary) -> String:
+## inside the CSS itself, so it works in every Obsidian, also on the phone, without a plugin. thumbs: _thumb_dir(), needed on
+## a worker thread.
+static func pictures_css(pages: Dictionary, thumbs: String = "") -> String:
+	if thumbs.is_empty():
+		thumbs = _thumb_dir()
 	var out := PackedStringArray()
 	var ids: Array = pages.keys()
 	ids.sort()
 	for id: String in ids:
+		if Store.quitting():
+			break
 		var head: Variant = (pages[id] as Dictionary).get("head")
 		if not (head is Dictionary):
 			continue
 		var cls := str(head["class"])
-		var pic := thumb(str(head.get("picture", "")), {}, 300)
+		var pic := thumb(str(head.get("picture", "")), {}, 300, false, thumbs)
 		if not pic.is_empty():
 			out.append(".ti-page.%s .metadata-container::before { background-image: url(\"data:image/jpeg;base64,%s\"); }" % [cls, pic])
-		var tok := thumb(str(head.get("token", "")), head.get("crop", {}), 144, true)
+		var tok := thumb(str(head.get("token", "")), head.get("crop", {}), 144, true, thumbs)
 		if not tok.is_empty():
 			out.append(".ti-page.%s .metadata-container::after { background-image: url(\"data:image/jpeg;base64,%s\"); }" % [cls, tok])
 	if out.is_empty():
@@ -394,11 +411,11 @@ static func pictures_css(pages: Dictionary) -> String:
 
 ## A small JPEG of a picture as base64 ("" when it cannot be read), kept in the cache until the picture changes.
 ## square: the token crop (TokenArt) as a square of `px`; else the picture `px` high at most.
-static func thumb(path: String, crop: Dictionary, px: int, square: bool = false) -> String:
+static func thumb(path: String, crop: Dictionary, px: int, square: bool, thumbs: String) -> String:
 	if path.is_empty() or not FileAccess.file_exists(path):
 		return ""
 	var key := ("%s|%d|%d|%s|%s" % [path, FileAccess.get_modified_time(path), px, square, JSON.stringify(crop)]).md5_text()
-	var file := App.cache_dir("sync").path_join("obsidian-thumbs").path_join(key + ".b64")
+	var file := thumbs.path_join(key + ".b64")
 	if FileAccess.file_exists(file):
 		return FileAccess.get_file_as_string(file)
 	var img := Image.new()

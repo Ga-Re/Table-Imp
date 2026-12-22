@@ -145,7 +145,7 @@ entry itself); a click on a term opens its entry here.
 
 ```gdscript
 func validate_package(data: Variant) -> String                      # "" or an English error (PACKAGE_ERRORS)
-func install_package(path: String, origin: String = "file") -> Dictionary   # (await) {ok, id, name, error, replaced, switched_off}
+func install_package(path: String, origin: String = "file", data: Variant = null) -> Dictionary   # (await) {ok, id, name, error, replaced, switched_off}
 func official_packages() -> Array[Dictionary]     # (await) index entries + {installed, update, own}; [] offline
 func install_official_package(entry: Dictionary) -> Dictionary      # (await) download (sha256) + install_package
 func mark_package_offer(o: Dictionary) -> void
@@ -177,7 +177,7 @@ belongs to the Compendium.
 |---|---|
 | `comp_art.gd` | `CompArt` (static): pictures of entries. Global `<workspace>/compendium/art.json`, per world `world.settings.comp_art`; records by entry id and by name key (`<type>|<english name>`); lookup world ids → world names → global ids → global names; monsters hold `portrait_asset` / `token_asset` / `token_crop` (the Monster area and placed tokens read them through `EnemyDB`), every other type `asset_id` |
 | `comp_art_bar.gd` | `CompArtBar`: the pictures of an entry, left of it (narrow pane: above its text). A picture takes the shape of its file, round corners, no frame; click enlarges; change, remove, origin and "Reset to global" under the pointer; fields without a picture are "Add …" buttons (`add_row`); "only this entry / every entry of the name" |
-| `comp_art_bulk.gd` | `CompArtBulk`: pictures from a folder matched by file name, with a check list |
+| `comp_art_bulk.gd` | `CompArtBulk`: pictures from a folder matched by file name, with a check list; imports in the background with progress and Cancel (`run()`) |
 | `comp_conditions.gd` | `CompConditions`: joins condition entries of the sources with the condition catalogue; pseudo rows `cond:<key>` for own conditions and rule conditions no source describes |
 | `comp_own_editor.gd` | `CompOwnEditor`: the form of an own entry |
 

@@ -50,7 +50,10 @@ static func summary() -> Dictionary:
 		out["refused"] = I18n.t("The scene's map was not found in the library.")
 		return out
 	var pi: PlayItems = Play.items
-	var own := scene_item_ids(MapOverlay.load_file(Play.overlay_dir)) if not Play.overlay_dir.is_empty() else {}
+	var linked := token_links(Play._lib_doc)
+	# the scene's file is read only when there is something to compare with it (the map's menu asks at every opening)
+	var ask := not Play.overlay_dir.is_empty() and not (pi.map_over.is_empty() and linked.is_empty())
+	var own := scene_item_ids(MapOverlay.load_file(Play.overlay_dir)) if ask else {}
 	var stays: Dictionary = out["stays"]
 	out["items"] = pi.list.size()
 	out["tokens"] = _scene_tokens().size()
@@ -63,7 +66,7 @@ static func summary() -> Dictionary:
 		stays["layers"] = int(stays["layers"]) + (pi.layer_gm[lid] as Dictionary).size()
 	stays["locks"] = pi.frames_locked.size()
 	stays["grid"] = pi.grid_over.size()
-	for l: Dictionary in token_links(Play._lib_doc):
+	for l: Dictionary in linked:
 		if _is_own(own, "token", str(l["id"])):
 			out["links"] = int(out["links"]) + 1
 		else:

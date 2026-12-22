@@ -17,6 +17,10 @@ func _build() -> void:
 	add_child(UI.hbox([title, _value_box], 8))
 
 
+func wants(_keys: Array) -> bool:
+	return true
+
+
 func refresh() -> void:
 	if session == null or _value_box == null:
 		return

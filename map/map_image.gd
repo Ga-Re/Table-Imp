@@ -110,6 +110,12 @@ func reload_asset() -> void:
 	MapAssets.request_texture(_asset, self, &"_on_reload_texture", true)
 
 
+## The map is shown now: a picture still waiting for its turn moves to the front (it arrives once, as asked for).
+func hurry() -> void:
+	if not _asset.is_empty() and not _is_video and not _missing and not is_loaded() and Library.has_item(_asset):
+		Library.request_texture(_asset, func(_tex2: Variant) -> void: pass, 0, true)
+
+
 func _on_reload_texture(tex: Texture2D, id: String) -> void:
 	if id == _asset and tex != _tex:
 		_on_texture(tex, id)
@@ -196,7 +202,7 @@ func _open_video(id: String) -> void:
 		# a small video stretched over a big map still needs <= CHUNK map px per sprite (light limit)
 		var ts := shown / frame
 		var step := Vector2i(int(floor(CHUNK / maxf(ts.x, 0.001))), int(floor(CHUNK / maxf(ts.y, 0.001))))
-		_build_chunks(tex, ts, step, CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS if tex.has_mipmaps() else CanvasItem.TEXTURE_FILTER_LINEAR)
+		_build_chunks(tex, ts, step, CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS if _video.has_mipmaps() else CanvasItem.TEXTURE_FILTER_LINEAR)
 	if _video_playing:
 		_video.play()
 	loaded.emit.call_deferred()

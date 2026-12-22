@@ -62,15 +62,20 @@ static func plan(pre: Dictionary) -> Array:
 ## copy_only: made or not)}; missing = the default (update / new: yes, conflict: keep, deleted / copy_only: no).
 ## -> {updated, made, copies, kept, failed}
 static func apply(pre: Dictionary, rows: Array, choices: Dictionary = {}, opts: Dictionary = {}) -> Dictionary:
+	return job(pre, rows, choices, opts).run()
+
+
+## apply() in steps, one entry each (PkgJob).
+static func job(pre: Dictionary, rows: Array, choices: Dictionary = {}, opts: Dictionary = {}) -> PkgJob:
 	var rec := installed_for(pre)
-	var m: Dictionary = pre.get("manifest", {})
 	if not opts.has("conditions_target"):
 		# review fix B: new conditions go where the installed ones are (global or that world), not always global
 		opts = opts.duplicate()
 		opts["conditions_target"] = PkgConditions.target_of_rows(rows + (rec.get("entries", []) as Array))
 	var im := Packages.new_import(pre, opts)
-	var suffix := I18n.t("version %s") % str(m.get("version", ""))
-	var res := {"updated": 0, "made": 0, "copies": 0, "kept": 0, "failed": 0}
+	var out := PkgJob.new()
+	out.files = im.files
+	out.result = {"updated": 0, "made": 0, "copies": 0, "kept": 0, "failed": 0}
 	var done: Array = []
 	# entries that stay serve the others (the monster of an NPC, the map of a scene, the world)
 	for r: Dictionary in rows:
@@ -78,67 +83,74 @@ static func apply(pre: Dictionary, rows: Array, choices: Dictionary = {}, opts: 
 			Packages._reuse(im, str(r["area"]), str(r["entry"]), str(r["local"]))
 	for area: String in Packages.ORDER:
 		for r: Dictionary in rows:
-			if str(r["area"]) != area:
-				continue
-			var eid := str(r["entry"])
-			var entry: Dictionary = r["data"]              # the entry as in the package file {area, id, title, data}
-			var pick: Variant = choices.get(eid)
-			match str(r["status"]):
-				"update":
-					if pick == false:
-						res["kept"] += 1
-						continue
-					if PkgAreas.update_entry(entry, im, str(r["local"])):
-						res["updated"] += 1
-						done.append(_row(entry, str(r["local"])))
-					else:
-						res["failed"] += 1
-				"new":
-					if pick == false:
-						continue
-					var id := PkgAreas.import_entry(entry, im)
-					if id.is_empty():
-						res["failed"] += 1
-					else:
-						res["made"] += 1
+			if str(r["area"]) == area:
+				out.steps.append(_apply_row.bind(r, choices, im, out.result, done))
+	out.closing.append(PkgWorld.finish.bind(im))
+	for i in out.steps.size():
+		out.closing.append(Packages._hash_row.bind(done, i))
+	out.closing.append(func() -> void: Packages.record(pre, done, []))
+	return out
+
+
+static func _apply_row(r: Dictionary, choices: Dictionary, im: PkgAreas.Import, res: Dictionary, done: Array) -> void:
+	var area := str(r["area"])
+	var suffix := I18n.t("version %s") % str(im.manifest.get("version", ""))
+	var eid := str(r["entry"])
+	var entry: Dictionary = r["data"]              # the entry as in the package file {area, id, title, data}
+	var pick: Variant = choices.get(eid)
+	match str(r["status"]):
+		"update":
+			if pick == false:
+				res["kept"] += 1
+				return
+			if PkgAreas.update_entry(entry, im, str(r["local"])):
+				res["updated"] += 1
+				done.append(_row(entry, str(r["local"])))
+			else:
+				res["failed"] += 1
+		"new":
+			if pick == false:
+				return
+			var id := PkgAreas.import_entry(entry, im)
+			if id.is_empty():
+				res["failed"] += 1
+			else:
+				res["made"] += 1
+				done.append(_row(entry, id))
+		"conflict":
+			var how := str(pick) if pick is String else "keep"
+			if how == "both" and PkgConditions.is_rule_entry(entry):
+				how = "keep"          # review fix B: a rule condition exists once; a copy would overwrite yours
+			if how == "take":
+				if PkgAreas.update_entry(entry, im, str(r["local"])):
+					res["updated"] += 1
+					done.append(_row(entry, str(r["local"])))
+				else:
+					res["failed"] += 1
+			elif how == "both":
+				var id := PkgAreas.import_copy(entry, im, suffix)
+				res["copies" if not id.is_empty() else "failed"] += 1
+				var keep := _row(entry, str(r["local"]))             # yours stays the one of the package
+				keep["hash_local"] = PkgAreas.fingerprint(area, str(r["local"]))
+				done.append(keep)
+			else:
+				res["kept"] += 1
+				var keep := _row(entry, str(r["local"]))             # asked once: the next update compares with this
+				keep["hash_local"] = PkgAreas.fingerprint(area, str(r["local"]))
+				done.append(keep)
+		"copy_only", "deleted":
+			if pick == true:
+				var id := PkgAreas.import_copy(entry, im, suffix) if str(r["status"]) == "copy_only" else PkgAreas.import_entry(entry, im)
+				if id.is_empty():
+					res["failed"] += 1
+				else:
+					res["copies" if str(r["status"]) == "copy_only" else "made"] += 1
+					if str(r["status"]) == "deleted":
 						done.append(_row(entry, id))
-				"conflict":
-					var how := str(pick) if pick is String else "keep"
-					if how == "both" and PkgConditions.is_rule_entry(entry):
-						how = "keep"          # review fix B: a rule condition exists once; a copy would overwrite yours
-					if how == "take":
-						if PkgAreas.update_entry(entry, im, str(r["local"])):
-							res["updated"] += 1
-							done.append(_row(entry, str(r["local"])))
-						else:
-							res["failed"] += 1
-					elif how == "both":
-						var id := PkgAreas.import_copy(entry, im, suffix)
-						res["copies" if not id.is_empty() else "failed"] += 1
-						var keep := _row(entry, str(r["local"]))             # yours stays the one of the package
-						keep["hash_local"] = PkgAreas.fingerprint(area, str(r["local"]))
-						done.append(keep)
-					else:
-						res["kept"] += 1
-						var keep := _row(entry, str(r["local"]))             # asked once: the next update compares with this
-						keep["hash_local"] = PkgAreas.fingerprint(area, str(r["local"]))
-						done.append(keep)
-				"copy_only", "deleted":
-					if pick == true:
-						var id := PkgAreas.import_copy(entry, im, suffix) if str(r["status"]) == "copy_only" else PkgAreas.import_entry(entry, im)
-						if id.is_empty():
-							res["failed"] += 1
-						else:
-							res["copies" if str(r["status"]) == "copy_only" else "made"] += 1
-							if str(r["status"]) == "deleted":
-								done.append(_row(entry, id))
-				"mine":
-					res["kept"] += 1
-				"same":
-					pass
-	PkgWorld.finish(im)
-	Packages.record(pre, done, [])
-	return res
+		"mine":
+			res["kept"] += 1
+		"same":
+			pass
 
 
 static func _row(full: Dictionary, local: String) -> Dictionary:

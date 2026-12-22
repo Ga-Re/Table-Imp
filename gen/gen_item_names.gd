@@ -13,6 +13,7 @@ var _only_missing: CheckBox
 var _count: Label
 var _rows: Array[Dictionary] = []
 var _timer: Timer
+var _edited := false                   # a name was typed since _rows were read
 
 
 func _init() -> void:
@@ -56,6 +57,7 @@ func _ready() -> void:
 ## Re-read the names (one compendium pass).
 func reload() -> void:
 	_rows = GenItems.known_names()
+	_edited = false
 	_fill()
 
 
@@ -73,13 +75,19 @@ func _source_label(src: String) -> String:
 
 
 func _fill() -> void:
+	if _edited:
+		# names built from the typed one ("+1 …") follow it
+		_edited = false
+		for r in _rows:
+			r["german"] = GenItems.german(str(r["name"]))
+			r["own"] = GenItems.has_own(str(r["name"]))
 	_tree.clear()
 	var root := _tree.create_item()
 	var words := _search.text.strip_edges().to_lower().split(" ", false)
 	var shown := 0
 	var missing := 0
 	for r in _rows:
-		var de := GenItems.german(str(r["name"]))
+		var de := str(r["german"])
 		if de.is_empty():
 			missing += 1
 		if _only_missing.button_pressed and not de.is_empty():
@@ -99,24 +107,15 @@ func _fill() -> void:
 		it.set_text(1, de)
 		it.set_editable(1, true)
 		it.set_tooltip_text(1, tr("Click to type your own German name"))
-		var own := GenItems.overrides().has(str(r["name"])) or _own(str(r["name"]))
 		if de.is_empty():
 			it.set_custom_color(0, AppTheme.WARNING)
-		elif own:
+		elif bool(r["own"]):
 			it.set_custom_color(1, AppTheme.ACCENT)
 		it.set_text(2, _source_label(str(r["source"])))
 		it.set_custom_color(2, AppTheme.MUTED)
 	_count.text = tr("%d names · %d without a German name") % [_rows.size(), missing]
 	if shown == 0 and _rows.is_empty():
 		_count.text = tr("No magic items found.")
-
-
-func _own(name: String) -> bool:
-	var key := GenItems.norm(name)
-	for k: String in GenItems.overrides():
-		if GenItems.norm(k) == key:
-			return true
-	return false
 
 
 func _on_edited() -> void:
@@ -128,10 +127,11 @@ func _on_edited() -> void:
 	var bundled := GenItems.bundled_german(en)
 	# typing the bundled name (or nothing) removes the own name
 	GenItems.set_override(en, "" if typed.is_empty() or typed == bundled else typed)
+	_edited = true
 	var now := GenItems.german(en)
 	it.set_text(1, now)
 	it.set_custom_color(0, AppTheme.WARNING if now.is_empty() else AppTheme.TEXT)
-	if _own(en):
+	if GenItems.has_own(en):
 		it.set_custom_color(1, AppTheme.ACCENT)
 	else:
 		it.clear_custom_color(1)

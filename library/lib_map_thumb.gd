@@ -24,8 +24,9 @@ const _COMPUTE_MAX := 256          # resolution cap of the per-pixel terrain / c
 ## Main thread: everything render() needs from the library and the built-in texture tables.
 ## `lib` is the Library autoload. Returns {doc, colors: {asset_id: Color}, builtin: {key: Color},
 ## terrain_png, cave_png, assets: {asset_id: {src, cache, w, h, ppc}}, thumb_fn: Callable}.
-static func prepare(lib: Node, doc_in: Dictionary) -> Dictionary:
-	var doc: Dictionary = doc_in.duplicate(true)
+## own: doc_in belongs to this call (freshly loaded), no copy is needed.
+static func prepare(lib: Node, doc_in: Dictionary, own: bool = false) -> Dictionary:
+	var doc: Dictionary = doc_in if own else doc_in.duplicate(true)
 	var builtin := {}
 	var table: Dictionary = MapTextures.BUILTIN
 	for key: String in table:

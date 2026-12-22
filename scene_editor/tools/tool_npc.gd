@@ -7,6 +7,7 @@ extends SeFigureTool
 ## figure of its stat block), visible at the start, "Place <name>". Every NPC stands at most once in a scene.
 ## "New NPC …" makes a wiki page in the world (name, role, attitude, stat block, place of this scene) and arms placing.
 
+const SEARCH_MAX := 40               # rows of "more of the world" while searching
 const ATT_KEYS := ["friendly", "neutral", "hostile"]
 
 var mode := "wiki"                   # wiki | new
@@ -258,10 +259,12 @@ func _fill_lists() -> void:
 		_npc_row(here_box, n)
 	if npcs().is_empty():
 		note(more_box, I18n.t("The world has no NPCs yet – “New NPC …” makes one."))
-	var limit := more.size() if show_all or not search.is_empty() else mini(more.size(), 12)
+	var limit := more.size() if show_all else mini(more.size(), 12 if search.is_empty() else SEARCH_MAX)
 	for i in limit:
 		_npc_row(more_box, more[i])
-	if limit < more.size():
+	if limit < more.size() and not search.is_empty():
+		note(more_box, I18n.tf("%d more – search or filter to narrow them down.", [more.size() - limit]))
+	elif limit < more.size():
 		var all := UI.button(I18n.tf("Show all %d NPCs of the world", [more.size()]), "", func() -> void:
 			show_all = true
 			_fill_lists(), "Flat")

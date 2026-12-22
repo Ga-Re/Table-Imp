@@ -12,6 +12,7 @@ static var _textures: Dictionary = {}
 static var _composites: Dictionary = {}
 static var _audio: Dictionary = {}
 static var _videos: Dictionary = {}          # asset id -> {path, meta}
+static var _shared_docs: Variant = null      # share_docs(): asset id -> document, null = off
 static var _anims: Dictionary = {}           # asset id -> AnimFrames (in-memory animated pictures: tools, tests)
 
 
@@ -69,8 +70,23 @@ static func item_name(id: String) -> String:
 	return str(Library.get_item(id).get("name", ""))
 
 
+## While many objects are built at once (MapView.rebuild, add_items) composite_doc() reads each document only once and all
+## copies get the same dictionary (nobody changes it). It lasts only for that one build, so nothing can go stale.
+static func share_docs(on: bool) -> void:
+	_shared_docs = {} if on else null
+
+
 ## Composite document for an asset id ({} if it is not a composite). Filled with defaults.
 static func composite_doc(id: String) -> Dictionary:
+	if _shared_docs == null:
+		return _read_composite(id)
+	var shared: Dictionary = _shared_docs
+	if not shared.has(id):
+		shared[id] = _read_composite(id)
+	return shared[id]
+
+
+static func _read_composite(id: String) -> Dictionary:
 	var doc: Dictionary
 	if _composites.has(id):
 		doc = _composites[id]
@@ -158,14 +174,25 @@ static func image_size(id: String) -> Vector2:
 ## generates it on its worker for every uncompressed image), so no second copy is made here.
 ## (Wave 5: the old per-request mip regeneration read the whole texture back from the GPU, kept a
 ## second full-size texture and leaked the image through an unwaited pool task — review-perf P3/P4.)
-static func request_texture(id: String, target: Object, method: StringName, _mipmaps: bool = false) -> void:
+## Pictures of a map somebody is looking at (`urgent`, or the target hangs in such a MapView) are loaded with high priority:
+## imports, syncs and thumbnails in the background do not hold them up.
+static func request_texture(id: String, target: Object, method: StringName, _mipmaps: bool = false, urgent: bool = false) -> void:
 	if id.is_empty() or target == null:
 		return
 	var oid := target.get_instance_id()
 	if _textures.has(id):
 		_deliver(oid, method, _textures[id], id)
 		return
-	Library.request_texture(id, _deliver_library.bind(oid, method, id))
+	Library.request_texture(id, _deliver_library.bind(oid, method, id), 0, urgent or _in_shown_map(target))
+
+
+static func _in_shown_map(target: Object) -> bool:
+	var n := target as Node
+	while n != null:
+		if n is MapView:
+			return (n as MapView).is_shown()
+		n = n.get_parent()
+	return false
 
 
 static func _deliver_library(tex: Variant, oid: int, method: StringName, id: String) -> void:

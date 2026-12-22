@@ -339,7 +339,7 @@ func _start_card(box: VBoxContainer) -> void:
 	lu.name = "StartLineup"
 	# states: "Mill gate locked · Bridge lantern off"
 	var st: Array[String] = []
-	var changed := se().scene.changed_items().filter(func(e: Dictionary) -> bool: return str(e["origin"]) == "changed")
+	var changed := (se().scene as SeSceneState).changed_states()
 	for e: Dictionary in changed:
 		var k := str(e["kind"])
 		var it := ed.find(k, str(e["id"]))

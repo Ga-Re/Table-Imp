@@ -762,4 +762,7 @@ const DATA := {
 	"“%s” could not be imported.": "„%s“ konnte nicht importiert werden.",
 	"Nothing new to import in what you dropped.": "Darin ist nichts Neues zum Importieren.",
 	"Only the first %d files are listed.": "Nur die ersten %d Dateien sind aufgeführt.",
+	# many tags of a big selection (December 2026)
+	"+ %d more": "+ %d weitere",
+	"Show all tags": "Alle Tags zeigen",
 }

@@ -20,6 +20,9 @@ const Norm := preload("res://compendium/compendium_normalize.gd")
 const MAX_ROWS := 6000
 ## Below this width of the entry pane its pictures stand above the text instead of left of it.
 const ART_SIDE_MIN_PX := 600.0
+## List pictures: rows above and below the visible part that get theirs too, and how many pictures are kept.
+const THUMB_MARGIN := 12
+const THUMB_KEEP := 300
 const RECOMMENDED := "open5e-srd-2024"
 const CR_STEPS := [["0", 0.0], ["1/8", 0.125], ["1/4", 0.25], ["1/2", 0.5], ["1", 1.0], ["2", 2.0], ["3", 3.0], ["4", 4.0],
 	["5", 5.0], ["6", 6.0], ["7", 7.0], ["8", 8.0], ["9", 9.0], ["10", 10.0], ["11", 11.0], ["12", 12.0], ["13", 13.0],
@@ -64,6 +67,10 @@ var _editing_ref := ""                # bestiary merge: the own enemy whose stat
 var _form: EnemyForm                   # … the editor
 var _form_ref := ""                   # … the enemy it edits (saved to this one, whatever is selected meanwhile)
 var _own_enemies := -1                # number of own enemies the type pills were counted with
+var _own_sig := 0                     # … and the state of their rows the list was built with
+var _library_dirty := false           # the Library changed: did the own enemies? (looked up when the view is seen, _check_library)
+var _groups_sig := 0                  # enemy groups the quick filters were built with
+var _list_units := ""                 # how the list writes distances (metric sources follow the campaign's units)
 
 # ---- nodes
 var _tabs: AppTabs
@@ -80,7 +87,10 @@ var _pic_opt: OptionButton             # all entries / with picture / without pi
 var _pic_filter := ""                  # "" | "with" | "without"
 var _art_bar: CompArtBar               # picture row of the shown entry
 var _thumbs: Dictionary = {}           # library item id -> Texture2D (list icons)
-var _thumbs_pending: Dictionary = {}   # library item id -> true while its thumbnail loads
+var _thumbs_pending: Dictionary = {}   # library item id -> number of the request while its thumbnail loads
+var _thumb_serial := 0
+var _pic_items: Dictionary = {}        # library item id -> its rows (cleared with the list: rows live as long as it does)
+var _thumb_timer: Timer                # asks for the pictures of the rows seen, a moment after scrolling
 var _own_btn: Button                   # "+ Own condition" below the list
 var _cond_box: VBoxContainer           # "Effect on tokens": the condition's picture on tokens and settings below its rules text
 var _cond_panel: ConditionsPanel
@@ -104,6 +114,7 @@ var _subtitle: Label
 var _fav_btn: Button
 var _actions: HFlowContainer
 var _used_box: VBoxContainer             # wiki merge: "Used in the wiki"
+var _used_for: Array = []                # … [type, id] it is still to be filled for, a moment after the entry is shown
 var _enemy_box: VBoxContainer          # bestiary merge: environments + groups of a monster / own enemy, environment chooser
 var _enemy_chips: VBoxContainer        # … its chips
 var _save_timer: Timer                 # saves the stat block editor a moment after the last change
@@ -135,6 +146,11 @@ func _ready() -> void:
 	_save_timer.wait_time = 0.8
 	_save_timer.timeout.connect(_flush_form)
 	add_child(_save_timer)
+	_thumb_timer = Timer.new()
+	_thumb_timer.one_shot = true
+	_thumb_timer.wait_time = 0.04
+	_thumb_timer.timeout.connect(_load_thumbs)
+	add_child(_thumb_timer)
 
 	_tabs = AppTabs.new()
 	_tabs.add_tab("browse", tr("Compendium"), "book-open")
@@ -178,7 +194,11 @@ func _ready() -> void:
 	Library.changed.connect(_on_library_changed)
 	Library.item_changed.connect(func(id: String) -> void:
 		if str(Library.get_item(id).get("kind", "")) == "creature":
-			_on_library_changed())
+			_on_library_changed()
+		if _pic_items.has(id) or _thumbs.has(id):
+			_thumbs.erase(id)                # another picture under the same id (an answer still on its way is old)
+			_thumbs_pending.erase(id)
+			_thumbs_soon())
 	visibility_changed.connect(func() -> void:
 		if not is_visible_in_tree():
 			_flush_form())
@@ -201,11 +221,12 @@ func open(args: Dictionary) -> void:
 			_force_browse = true             # conditions need no loaded source
 		if enemy or str(args.get("type", "")) == "monster":
 			_force_browse = true             # nor do own enemies
+	var before := _world
 	if args.has("world"):
 		_world = str(args["world"]) if not Wiki.get_world(str(args["world"])).is_empty() else ""
-	# coming back without a target: the list stands as it was. Only what no signal reports is compared here (the worlds);
-	# building 1,900 rows again took ~75 ms every time
-	if not _pending_args.is_empty() or _world_items() != _worlds_shown:
+	# the list stands as it was, also when only an entry is opened (_select_id). Only what no signal reports is compared
+	# here (the worlds, the enemy groups); building 1,900 rows again took ~75 ms every time
+	if _world != before or _world_items() != _worlds_shown or _groups_state() != _groups_sig:
 		_struct_dirty = true
 	_refresh_if_needed.call_deferred()
 
@@ -238,6 +259,9 @@ func _refresh_if_needed() -> void:
 	if not is_visible_in_tree():
 		return
 	_update_mode()
+	_check_library()
+	if _list_units != _units_state():
+		_list_dirty = true
 	if _browse.visible and _drop_stale_entry() and not _list_dirty and not _struct_dirty:
 		_show_entry(_selected_id)          # e.g. another campaign (units) while the view was hidden
 	if _sources_panel.visible and _sources_dirty:
@@ -254,6 +278,26 @@ func _refresh_if_needed() -> void:
 			_list_dirty = false
 			_refresh_list()
 	_update_sync_bar()
+
+
+## The Library changed (often something else entirely): the list is built again only when an own enemy did.
+func _check_library() -> void:
+	if not _library_dirty:
+		return
+	_library_dirty = false
+	if CompEnemies.count() != _own_enemies:
+		_struct_dirty = true
+	elif hash(CompEnemies.all_rows()) != _own_sig:
+		_list_dirty = true
+	_thumbs_soon()                       # a picture that was missing may be there now
+
+
+func _units_state() -> String:
+	return CompUnits.convert_distances("9 m")
+
+
+static func _groups_state() -> int:
+	return hash(EnemyDB.groups().map(func(g: Dictionary) -> Array: return [g["id"], g["name"]]))
 
 
 func _update_mode() -> void:
@@ -319,6 +363,11 @@ func _select_id(id: String) -> void:
 	var row := _row_of(id)
 	if row.is_empty():
 		return
+	_check_library()
+	var type := str(row["type"])
+	var scoped := not _system.is_empty() or not _source.is_empty()
+	var stands := type == _type and not scoped and _query.is_empty() and not _fav_only and not _struct_dirty and not _list_dirty \
+		and is_visible_in_tree() and _browse.visible
 	_mode = "browse"
 	_force_browse = true
 	_system = ""
@@ -327,9 +376,15 @@ func _select_id(id: String) -> void:
 	_fav_only = false
 	_search.text = ""
 	_fav_chip.set_pressed_no_signal(false)
-	_rebuild_selectors()
-	_set_type(str(row["type"]))
-	_struct_dirty = false
+	if stands and _select_row(id):
+		_show_entry(id)                  # the list already shows it: only the entry changes
+		return
+	if _struct_dirty or scoped or not _type_buttons.has(type) or CompEnemies.count() != _own_enemies:
+		_type = type
+		_rebuild_selectors()
+		_struct_dirty = false
+	elif type != _type:
+		_set_type(type)
 	_selected_id = id
 	_entry = {}
 	_list_dirty = true
@@ -357,6 +412,21 @@ func show_group(group_id: String) -> void:
 	_struct_dirty = false
 	_list_dirty = true
 	_refresh_if_needed()
+
+
+## Selects the entry's row in the list as it stands (without showing the entry). False = no such row.
+func _select_row(id: String) -> bool:
+	var it := _tree.get_root().get_first_child() if _tree.get_root() != null else null
+	while it != null and str(it.get_metadata(0)) != id:
+		it = it.get_next()
+	if it == null:
+		return false
+	_selected_id = id
+	_building = true
+	it.select(0)
+	_building = false
+	_scroll_to_selected.call_deferred()
+	return true
 
 
 ## Is the entry a row of the list as shown?
@@ -533,6 +603,11 @@ func _build_browse() -> Control:
 	_tree.item_mouse_selected.connect(_on_tree_mouse)
 	_tree.set_drag_forwarding(_get_drag, Callable(), Callable())   # bestiary merge: monsters onto scenes, Play, the editor
 	UI.expand(_tree)
+	_tree.resized.connect(_thumbs_soon)
+	_tree.visibility_changed.connect(_thumbs_soon)
+	for c in _tree.get_children(true):
+		if c is VScrollBar:
+			(c as VScrollBar).value_changed.connect(func(_v: float) -> void: _thumbs_soon())
 	_count_label = UI.label("", "Small")
 	_list_empty_box = UI.vbox([], 8)
 	_list_empty_box.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -849,6 +924,7 @@ func _filter_chip(text: String, key: String) -> Button:
 
 
 func _rebuild_filters() -> void:
+	_groups_sig = _groups_state()
 	var nodes: Array = []
 	var sort_label := ""
 	match _type:
@@ -977,6 +1053,13 @@ func _refresh_list() -> void:
 	if not _browse.visible:
 		_list_dirty = true
 		return
+	_own_sig = hash(CompEnemies.all_rows())
+	_list_units = _units_state()
+	# asked for once, not per row
+	var layers := CompArt.layers(_world_key())
+	var cid := CompUnits.current_campaign()
+	if cid.is_empty():
+		cid = CompUnits.NO_CAMPAIGN
 	var types: Array = [] if _type.is_empty() else [_type]
 	var opts := _search_opts()
 	var rows := Compendium.search(_query, types, 0, opts)
@@ -997,8 +1080,9 @@ func _refresh_list() -> void:
 		(tr("An enemy of your own with a full stat block") if _type == "monster" else tr("An entry of your own in this category"))
 	if not _pic_filter.is_empty():
 		var want := _pic_filter == "with"
-		rows = rows.filter(func(r: Dictionary) -> bool: return (not _row_picture(r).is_empty()) == want)
+		rows = rows.filter(func(r: Dictionary) -> bool: return (not _row_picture(r, layers).is_empty()) == want)
 	var total := rows.size()
+	_pic_items.clear()
 	_tree.clear()
 	var root := _tree.create_item()
 	var show_type := _type.is_empty()
@@ -1012,10 +1096,10 @@ func _refresh_list() -> void:
 		it.set_metadata(0, id)
 		if Compendium.is_favorite(id):
 			it.set_icon(0, _star)
-		var pic := _row_picture(row)
+		var pic := _row_picture(row, layers)
 		if not pic.is_empty():
 			_set_thumb(it, pic)
-		var summary := Compendium.row_summary(row)
+		var summary := Compendium.row_summary(row, cid)
 		if show_type:
 			summary = Compendium.type_label(str(row["type"])) + (" · " + summary if not summary.is_empty() else "")
 		if bool(row.get("own", false)):
@@ -1034,6 +1118,7 @@ func _refresh_list() -> void:
 		selected.select(0)
 		_building = false
 		_scroll_to_selected.call_deferred()      # by id at call time: the list may be rebuilt again before it runs
+	_thumbs_soon()
 	var label := (tr("%d entry") if total == 1 else tr("%d entries")) % total
 	if total > n:
 		label = tr("%d entries · showing the first %d – narrow them down with search or filters") % [total, n]
@@ -1195,7 +1280,27 @@ func _enemy_to_wiki(id: String) -> void:
 	App.navigate("wiki", {"page_id": str(e["id"]), "edit": true})
 
 
-func _fill_used(type: String, id: String) -> void:
+## Filled two frames after the entry is on the screen: after a change of the wiki the first look reads the whole world.
+func _fill_used_soon(type: String, id: String) -> void:
+	_used_for = [type, id]
+	_next_frame(_fill_used_next)
+
+
+func _fill_used_next() -> void:
+	_next_frame(_fill_used)
+
+
+func _next_frame(c: Callable) -> void:
+	if is_inside_tree() and not get_tree().process_frame.is_connected(c):
+		get_tree().process_frame.connect(c, CONNECT_ONE_SHOT)
+
+
+func _fill_used() -> void:
+	if _used_for.is_empty():
+		return                               # another entry without this part is shown
+	var type := str(_used_for[0])
+	var id := str(_used_for[1])
+	_used_for = []
 	UI.clear(_used_box)
 	var rows := WikiCmp.used_in(_wiki_world(), type, id)
 	_used_box.visible = not rows.is_empty()
@@ -1219,6 +1324,9 @@ func _show_entry(id: String) -> void:
 	if _editing_ref != id:
 		_editing_ref = ""
 	_selected_id = id
+	_used_for = []
+	UI.clear(_used_box)
+	_used_box.visible = false
 	UI.clear(_enemy_chips)
 	for c: Node in _enemy_box.get_children():
 		if c != _enemy_chips:
@@ -1285,7 +1393,7 @@ func _show_entry(id: String) -> void:
 	if url.begins_with("http"):
 		_actions.add_child(UI.button(tr("Source"), "external-link", func() -> void: OS.shell_open(url), "", tr("Open the entry at its source: %s") % url))
 	var monster := type == "monster"
-	_fill_used(type, id)
+	_fill_used_soon(type, id)
 	_build_stat_block(src)
 	if monster:
 		_fill_enemy_box(id)
@@ -1420,41 +1528,84 @@ func _show_on_tokens(key: String) -> void:
 
 
 ## The picture of a list row as it applies to the chosen world ("" = none): a condition's Compendium picture (not its
-## pictures on tokens), else CompArt.
-func _row_picture(row: Dictionary) -> String:
+## pictures on tokens), else CompArt. layers: CompArt.layers() of a list, read once.
+func _row_picture(row: Dictionary, layers: Array = []) -> String:
 	if CompEnemies.is_ref(str(row.get("id", ""))):
 		return CompEnemies.picture_of(row)
 	if str(row.get("type", "")) == "condition":
 		var key := str(row.get("cond_key", "")) if row.has("cond_key") else CompConditions.key_for_row(row)
 		return Conditions.picture_of(key, _world_key()) if not key.is_empty() else ""
-	return CompArt.picture_of(CompArt.art_of_row(row, _world_key()))
+	return CompArt.picture_of(CompArt.art_of_row(row, _world_key(), false, layers))
 
 
-## The row's picture as a small icon before its name (loaded in the background, kept for the session). The loaded
-## picture is put on the rows by their entry (no row object is kept while it loads: the list may be rebuilt meanwhile).
+## The row's picture as a small icon before its name. Pictures are loaded for the rows that are seen (_load_thumbs); the
+## row has its final height from the start, so nothing moves when they come.
 func _set_thumb(it: TreeItem, asset_id: String) -> void:
 	it.set_icon_max_width(0, UI.s(22))
-	it.set_meta("pic", asset_id)
+	(_pic_items.get_or_add(asset_id, []) as Array).append(it)
 	if _thumbs.has(asset_id):
 		it.set_icon(0, _thumbs[asset_id])
-		return
-	if _thumbs_pending.has(asset_id):
-		return
-	_thumbs_pending[asset_id] = true
-	Library.request_thumbnail(asset_id, _on_thumb.bind(asset_id), 64)
+	var meta: Variant = Library.get_item(asset_id).get("meta")
+	if meta is Dictionary and Store.i((meta as Dictionary).get("w", 0)) > 0:
+		it.custom_minimum_height = floori(UI.s(22) * float(Store.i((meta as Dictionary).get("h", 0))) / float(Store.i((meta as Dictionary)["w"])))
+	it.set_meta("pic", asset_id)
 
 
-func _on_thumb(tex: Variant, asset_id: String) -> void:
+func _thumbs_soon() -> void:
+	if _thumb_timer != null and _thumb_timer.is_inside_tree() and _thumb_timer.is_stopped():
+		_thumb_timer.start()
+
+
+## Asks for the pictures of the rows in sight, from top to bottom (the Library serves them in this order), then of a few
+## around them.
+func _load_thumbs() -> void:
+	if not _tree.is_visible_in_tree() or _pic_items.is_empty():
+		return
+	var it := _tree.get_item_at_position(Vector2(UI.s(8), UI.s(8)))
+	if it == null and _tree.get_root() != null:
+		it = _tree.get_root().get_first_child()
+	var n := THUMB_MARGIN * 2 + ceili(_tree.size.y / UI.s(16))
+	var above := 0
+	while above < THUMB_MARGIN and it != null and it.get_prev() != null:
+		it = it.get_prev()
+		above += 1
+	var want: Array[String] = []
+	while it != null and want.size() < n:
+		want.append(str(it.get_meta("pic", "")))
+		it = it.get_next()
+	want = want.slice(above) + want.slice(0, above)
+	for id in want:
+		if id.is_empty():
+			continue
+		if _thumbs.has(id):
+			var tex: Texture2D = _thumbs[id]
+			_thumbs.erase(id)            # used last
+			_thumbs[id] = tex
+		elif not _thumbs_pending.has(id):
+			_thumb_serial += 1
+			_thumbs_pending[id] = _thumb_serial
+			Library.request_thumbnail(id, _on_thumb.bind(id, _thumb_serial), 64)
+	_trim_thumbs(maxi(THUMB_KEEP, n))
+
+
+## Lets go of the pictures not seen for the longest time (their rows get them again when they come into sight).
+func _trim_thumbs(keep: int) -> void:
+	while _thumbs.size() > keep:
+		var id: String = _thumbs.keys()[0]
+		_thumbs.erase(id)
+		for it: TreeItem in _pic_items.get(id, []):
+			it.set_icon(0, _star if Compendium.is_favorite(str(it.get_metadata(0))) else null)
+
+
+func _on_thumb(tex: Variant, asset_id: String, serial: int) -> void:
+	if int(_thumbs_pending.get(asset_id, 0)) != serial:
+		return                               # the picture was changed meanwhile: its new one is asked for
 	_thumbs_pending.erase(asset_id)
 	if not (tex is Texture2D) or not is_instance_valid(_tree) or not is_inside_tree():
 		return
 	_thumbs[asset_id] = tex
-	var root := _tree.get_root()
-	var it := root.get_first_child() if root != null else null
-	while it != null:
-		if str(it.get_meta("pic", "")) == asset_id:
-			it.set_icon(0, tex)
-		it = it.get_next()
+	for it: TreeItem in _pic_items.get(asset_id, []):
+		it.set_icon(0, tex)
 
 
 ## "Show on TV" for an entry with a picture, while a scene runs. The GM decides: nothing is ever shown by itself.
@@ -1770,9 +1921,7 @@ func _groups_changed() -> void:
 ## A library creature changed, came or went: the list (and the type pills when the number of own enemies changed).
 func _on_library_changed() -> void:
 	CompEnemies.invalidate()
-	if CompEnemies.count() != _own_enemies:
-		_struct_dirty = true
-	_list_dirty = true
+	_library_dirty = true
 	_refresh_if_needed.call_deferred()
 
 
@@ -2371,21 +2520,25 @@ func _pick_package_file() -> void:
 
 ## A picked package file: ask before it replaces an installed source of the same id, then install it.
 func _install_picked(path: String) -> void:
-	var data: Variant = Compendium.read_package_file(path)
+	if _pkg_busy:
+		return
+	_pkg_busy = true
+	var data: Variant = await Store.run_async(Compendium.read_package_file.bind(path), "Compendium package")   # up to 128 MB
+	_pkg_busy = false
 	var m: Variant = (data as Dictionary).get("manifest") if data is Dictionary else null
 	var id := str((m as Dictionary).get("id", "")) if m is Dictionary else ""
 	if not id.is_empty() and Compendium.is_packaged(id):
 		UI.confirm(self, tr("Replace source?"), tr("A source with the id “%s” is installed already. Replace it with this package?") % id,
-			func() -> void: _install_file(path), tr("Replace"))
+			func() -> void: _install_file(path, data), tr("Replace"))
 		return
-	_install_file(path)      # a source of that id that is no package: install_package says so
+	_install_file(path, data)      # a source of that id that is no package: install_package says so
 
 
-func _install_file(path: String) -> void:
+func _install_file(path: String, data: Variant = null) -> void:
 	if _pkg_busy:
 		return
 	_pkg_busy = true
-	var r: Dictionary = await Compendium.install_package(path)
+	var r: Dictionary = await Compendium.install_package(path, "file", data)
 	_pkg_busy = false
 	if not bool(r["ok"]):
 		UI.alert(self, tr("Choose a compendium package"), tr("“%s” could not be installed: %s") % [path.get_file(), str(r["error"])])

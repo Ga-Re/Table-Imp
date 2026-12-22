@@ -14,6 +14,7 @@ const TAB_TITLES := ["Overview", "Map", "Handouts", "Encounter", "Music & ambien
 const TAB_KEYS := ["overview", "map", "handouts", "encounter", "audio", "notes"]
 const TAB_ICONS := ["layout-dashboard", "map", "image", "swords", "music", "notebook-pen"]
 const ENC_UNDO_MAX := 30
+const HANDOUT_SLICE_MS := 30             # importing handouts: main-thread time per frame
 const IMAGE_PATTERNS := "*.png,*.jpg,*.jpeg,*.webp,*.bmp,*.svg"
 ## Sound categories of the library -> English label, translated at display.
 const SOUND_CATEGORY_LABELS := {"ambience": "Ambience##sound category", "music": "Music", "sfx": "Effect"}
@@ -577,19 +578,48 @@ func _import_handouts() -> void:
 
 
 func _on_handout_files(paths: PackedStringArray) -> void:
+	_import_handout_files(paths, doc, view, weakref(self))
+
+
+## Imports the pictures one after the other, a few per frame, and adds each to `scene` – also when the page was closed or
+## shows another scene by then (static: not tied to this panel).
+static func _import_handout_files(paths: PackedStringArray, scene: Dictionary, p_view: CampaignView, panel_ref: WeakRef) -> void:
 	var added := 0
-	for path in paths:
+	var unsaved := 0
+	var from := Time.get_ticks_msec()
+	for i in paths.size():
+		var path := paths[i]
 		var item := Library.import_file(path, {"category": "handout", "tags": ["handout"]})
-		if item.is_empty():
-			continue
-		CampaignOps.add_handout(doc, str(item.get("name", path.get_file().get_basename())), str(item.get("id", "")))
-		added += 1
+		if not item.is_empty():
+			CampaignOps.add_handout(scene, str(item.get("name", path.get_file().get_basename())), str(item.get("id", "")))
+			added += 1
+			unsaved += 1
+		if i < paths.size() - 1 and Time.get_ticks_msec() - from > HANDOUT_SLICE_MS:
+			if unsaved > 0:                                    # saved before each pause: nothing is lost when the app quits
+				_save_scene_of(p_view, scene)
+			unsaved = 0
+			await (Engine.get_main_loop() as SceneTree).process_frame
+			from = Time.get_ticks_msec()
+			scene = Campaigns.find_scene(str(scene["id"]))     # it may have been read anew
+			if scene.is_empty():
+				return                                         # deleted meanwhile
+	if unsaved > 0:
+		_save_scene_of(p_view, scene)
+	var panel := panel_ref.get_ref() as SceneDetailPanel
 	if added > 0:
-		changed(true)
-		_fill_handouts()
-		App.toast(CampaignOps.plural(added, tr("%d handout imported."), tr("%d handouts imported.")), "success")
+		if panel != null and not panel.is_queued_for_deletion() and is_same(panel.doc, scene):
+			panel._fill_handouts()
+		App.toast(CampaignOps.plural(added, I18n.t("%d handout imported."), I18n.t("%d handouts imported.")), "success")
 	if added < paths.size():
-		App.toast(CampaignOps.plural(paths.size() - added, tr("%d file could not be imported into the library."), tr("%d files could not be imported into the library.")), "error")
+		App.toast(CampaignOps.plural(paths.size() - added, I18n.t("%d file could not be imported into the library."), I18n.t("%d files could not be imported into the library.")), "error")
+
+
+## p_view is untyped: the view may be freed by now, and a freed one is refused as a CampaignView.
+static func _save_scene_of(p_view: Variant, scene: Dictionary) -> void:
+	if is_instance_valid(p_view):
+		(p_view as CampaignView).touch("scene", scene, true)
+	else:
+		Campaigns.save_scene(scene)
 
 
 func _add_text_handout() -> void:
@@ -661,10 +691,15 @@ func _preview_handout(h: Dictionary) -> void:
 			return
 		if tex is Texture2D:
 			target.texture = tex
-			status_label.text = "%d × %d px" % [(tex as Texture2D).get_width(), (tex as Texture2D).get_height()]
+			# the viewer gets a reduced picture: its real size is in the library
+			var meta: Dictionary = Library.get_item(asset).get("meta", {})
+			var px := Vector2i(Store.i(meta.get("w", 0)), Store.i(meta.get("h", 0)))
+			if px.x <= 0 or px.y <= 0:
+				px = Vector2i((tex as Texture2D).get_size())
+			status_label.text = "%d × %d px" % [px.x, px.y]
 		else:
 			status_label.text = tr("The image could not be loaded from the library.")
-	Library.request_texture(asset, on_loaded)
+	Library.request_texture(asset, on_loaded, 2048)
 
 
 func _show_handout(h: Dictionary) -> void:

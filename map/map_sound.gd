@@ -21,6 +21,7 @@ var ground := Transform2D.IDENTITY
 
 var _player: AudioStreamPlayer
 var _tween: Tween
+var _fade_goal := -1.0        # where the running / last fade of _player ends (-1 = none yet)
 var _gain := 0.0
 var _muffled := false
 var _manual_on := false
@@ -118,6 +119,8 @@ static func gain_for(d: Dictionary, pos: Vector2, radius_px: float, listeners: P
 			var x := 1.0 - dist / radius_px
 			g = x * x * (3.0 - 2.0 * x)
 			g = 0.08 + 0.92 * g if x > 0.0 else 0.0
+		if g <= best:
+			continue                  # walls only make it quieter: another listener hears it better anyway
 		var muffled := false
 		if bool(d.get("walls", true)) and not segments.is_empty():
 			var crossings := MapGeo.count_crossings(pos, l, segments)
@@ -163,6 +166,7 @@ func stop_now() -> void:
 		_player.queue_free()
 		_player = null
 	_gain = 0.0
+	_fade_goal = -1.0
 	_entered = false
 
 
@@ -219,6 +223,9 @@ func _on_stream(stream: AudioStream, id: String) -> void:
 
 
 func _fade_to(v: float, stop_after: bool) -> void:
+	if is_equal_approx(v, _fade_goal):
+		return                    # on its way or there already
+	_fade_goal = v
 	if _tween != null:
 		_tween.kill()
 	_tween = create_tween()

@@ -11,7 +11,11 @@ extends VBoxContainer
 signal tag_added(tag: String)
 signal tag_removed(tag: String)
 
+const CHIPS_MAX := 40                  # more tags than this (a big selection): the first ones and "+ n more"
+const CHIPS_SLACK := 10                # … but a few more are simply shown
+
 var _tags: Array = []
+var _shown: Dictionary = {}            # tag -> true: the ones to draw ({} = all)
 var _notes: Dictionary = {}            # tag -> extra text shown on the chip (e.g. "3/5")
 var _chips: HFlowContainer
 var _chips_box: Collapsible           # chip row folds away when there are no tags
@@ -36,10 +40,20 @@ func _init() -> void:
 		return _tags.filter(func(t: String) -> bool: return not _notes.has(t)))
 
 
-## notes: optional tag -> short text appended on the chip (used for "on 3 of 5 items").
-func set_tags(tags: Array, notes: Dictionary = {}) -> void:
+## notes: optional tag -> short text appended on the chip (used for "on 3 of 5 items"). weights: optional tag -> number;
+## of very many tags the heaviest are drawn first, the others after a click on "+ n more". get_tags() always knows all.
+func set_tags(tags: Array, notes: Dictionary = {}, weights: Dictionary = {}) -> void:
 	_tags = tags.duplicate()
 	_notes = notes
+	_shown = {}
+	if _tags.size() > CHIPS_MAX + CHIPS_SLACK:
+		var order := range(_tags.size())
+		order.sort_custom(func(a: int, b: int) -> bool:
+			var wa := int(weights.get(_tags[a], 0))
+			var wb := int(weights.get(_tags[b], 0))
+			return wa > wb if wa != wb else a < b)
+		for i: int in order.slice(0, CHIPS_MAX):
+			_shown[_tags[i]] = true
 	_rebuild()
 
 
@@ -62,12 +76,22 @@ func _rebuild(animate: bool = false) -> void:
 		return
 	UI.clear(_chips)
 	_chips_box.set_expanded(true, animate)
+	var hidden := 0
 	for t: String in _tags:
+		if not _shown.is_empty() and not _shown.has(t):
+			hidden += 1
+			continue
 		var text := t
 		if _notes.has(t):
 			text += "  " + str(_notes[t])
 		var b := UI.button(text + "  ×", "", _remove.bind(t), "Chip", tr("Remove tag “%s”") % t)
 		_chips.add_child(b)
+	if hidden > 0:
+		var more := UI.button(tr("+ %d more") % hidden, "", func() -> void:
+			_shown = {}
+			_rebuild.call_deferred(), "Flat", tr("Show all tags"))
+		more.name = "MoreTags"
+		_chips.add_child(more)
 
 
 func _remove(tag: String) -> void:
@@ -87,6 +111,7 @@ func _add(raw: String) -> void:
 		if t.to_lower() == tag.to_lower():
 			if _notes.has(t):               # partially applied tag: apply to all
 				_notes.erase(t)
+				_show(t)
 				_rebuild(true)
 				tag_added.emit(t)
 			return
@@ -96,9 +121,16 @@ func _add(raw: String) -> void:
 			tag = k
 			break
 	_tags.append(tag)
+	_show(tag)
 	TagSuggest.remember("library", [tag])
 	_rebuild(true)
 	tag_added.emit(tag)
+
+
+## A tag the user just added is drawn even when others are folded away.
+func _show(tag: String) -> void:
+	if not _shown.is_empty():
+		_shown[tag] = true
 
 
 func _on_submit(text: String) -> void:

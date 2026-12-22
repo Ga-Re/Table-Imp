@@ -327,7 +327,8 @@ func _test_animation() -> void:
 	view.flush_updates()
 	var n := _node(t)
 	check(n.has_art_animation() and n.is_animated(), "animated art")
-	check(view._anim_tokens.has(n) and view._animated, "MapView animates it (continuous)")
+	check(view._anim_tokens.has(n) and view._token_anim, "MapView animates it")
+	check(view.is_processing() and not (App.get("_continuous") as Dictionary).has("mapview_%d" % view.get_instance_id()), "its clock runs without continuous redraw")
 	var cn: Dictionary = _cond(n, "Restrained")
 	check(not cn.is_empty() and cn["anim"] != null, "animated condition picture")
 	var frames_of: AnimFrames = n._anim
@@ -353,12 +354,12 @@ func _test_animation() -> void:
 	# animations off: frame 0, clock stopped
 	view.set_animations_enabled(false)
 	view.flush_updates()
-	check(n.art_frame() == 0 and int(cn["frame"]) == 0 and not view._animated, "animations off -> frame 0")
+	check(n.art_frame() == 0 and int(cn["frame"]) == 0 and not view._token_anim, "animations off -> frame 0")
 	view._process(0.15)
 	eq(n.art_frame(), 0, "stays on frame 0 while off")
 	view.set_animations_enabled(true)
 	view.flush_updates()
-	check(view._animated, "animations on again")
+	check(view._token_anim, "animations on again")
 	# late frames re-trigger the animated set
 	var lt := _token("Late", [], {"asset_id": "tr_late"})
 	view.add_token(lt)
@@ -385,14 +386,14 @@ func _test_animation() -> void:
 	view.camera.set_view(Vector2(-50000, -50000), keep_z)
 	view.refresh_culling()
 	view.flush_updates()
-	check(not view._animated, "an off-screen animated token does not keep the view continuous")
+	check(not view._token_anim, "an off-screen animated token does not keep the view continuous")
 	view.camera.set_view(keep_c, keep_z)
 	view.refresh_culling()
 	view.flush_updates()
-	check(view._animated, "back on screen -> animated again")
+	check(view._token_anim, "back on screen -> animated again")
 	view.remove_token(str(t["id"]))
 	view.flush_updates()
-	check(not view._animated, "nothing animated after the token left")
+	check(not view._token_anim, "nothing animated after the token left")
 	await frames(1)
 
 
@@ -504,7 +505,7 @@ func _test_library_anim() -> void:
 	var n := _node(t)
 	check(await _wait(func() -> bool: return n.has_art_animation()), "frames arrive from Library.request_anim")
 	view.flush_updates()
-	check(view._anim_tokens.has(n) and view._animated, "late library frames re-trigger the animation set")
+	check(view._anim_tokens.has(n) and view._token_anim, "late library frames re-trigger the animation set")
 	check(n._anim != null and n._anim.frame_count() == 3, "three frames")
 	var first: AnimFrames = n._anim
 	# blend change -> item_changed -> the token reloads (new frames with the blend baked)

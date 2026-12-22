@@ -306,10 +306,18 @@ func ensure_thumb() -> void:
 
 
 func _on_thumb(tex: Texture2D) -> void:
-	if tex == null or _thumb == null:
+	if tex == null:
+		_thumb_requested = false             # asked for again when the card is looked at (MarketThumbs decides when)
+		return
+	if _thumb == null:
 		return
 	_thumb.texture = tex
 	_placeholder.visible = false
+
+
+## The picture as the card shows it (null = none yet).
+func thumb() -> Texture2D:
+	return _thumb.texture if _thumb != null else null
 
 
 ## Corner radius of the card (logical px), as the card's frame draws it.

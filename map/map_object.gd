@@ -14,6 +14,9 @@ var layer_gm_only := false
 ## 0 = shown, 1 = the parent is out of the players' sight (drawn for the GM only, lights not rendered for the TV),
 ## 2 = the parent is hidden / GM only (drawn for the GM only, lights off).
 var attach_state := 0
+## Kept by MapView: the z it was last sorted with, and whether a camera shows it (particles outside the picture rest).
+var sorted_z := 0
+var on_screen := true
 
 var _asset := ""
 var _kind := ""
@@ -29,10 +32,7 @@ func setup(d: Dictionary, p_cell_px: float) -> void:
 	var rebuild := id != _asset or kind != _kind or not is_equal_approx(p_cell_px, cell_px)
 	data = d
 	cell_px = p_cell_px
-	position = Store.v2(d.get("pos", [0, 0]))
-	rotation = deg_to_rad(Store.f(d.get("rotation", 0.0)))
-	var sc := maxf(0.001, Store.f(d.get("scale", 1.0), 1.0))
-	scale = Vector2(-sc if bool(d.get("flip_h", false)) else sc, -sc if bool(d.get("flip_v", false)) else sc)
+	_apply_xform()
 	_apply_modulate()
 	if rebuild:
 		_asset = id
@@ -44,6 +44,25 @@ func setup(d: Dictionary, p_cell_px: float) -> void:
 	_update_occluder()
 	_update_label()
 	queue_redraw()
+
+
+func _apply_xform() -> void:
+	position = Store.v2(data.get("pos", [0, 0]))
+	rotation = deg_to_rad(Store.f(data.get("rotation", 0.0)))
+	var sc := maxf(0.001, Store.f(data.get("scale", 1.0), 1.0))
+	scale = Vector2(-sc if bool(data.get("flip_h", false)) else sc, -sc if bool(data.get("flip_v", false)) else sc)
+
+
+## Only position, rotation, scale or mirroring changed in `data` (MapView.move_items): the node follows, nothing is set
+## up again.
+func apply_pose() -> void:
+	_apply_xform()
+	_update_label()                      # stands level under the picture, so it depends on the pose
+
+
+## How far (map px) anything of a composite can show around its origin: animated sprites, particles, lights.
+func get_reach() -> float:
+	return (composite.get_reach() if composite != null else get_local_bounds().size.length()) * maxf(absf(scale.x), absf(scale.y))
 
 
 ## wave 10 (assets): the canvas label under the picture (data.label; "" = none). A child node, so a hidden item's label

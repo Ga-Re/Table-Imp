@@ -46,6 +46,9 @@ var _tree: Tree
 var _empty: Label
 var _idle: Control
 var _body: VBoxContainer
+var _stale := false                  # the log changed while the panel was hidden
+var _listed: Array = []              # copies of the entries the list was made from
+var _listed_for := ""                # "session/filter" of the list
 
 
 ## Call before adding the panel to the tree (later calls switch the session, not the layout).
@@ -68,6 +71,9 @@ func _ready() -> void:
 	SessionLog.live_changed.connect(_on_live_changed)
 	SessionLog.log_changed.connect(_on_log_changed)
 	Campaigns.changed.connect(_on_campaigns_changed)
+	visibility_changed.connect(func() -> void:
+		if _stale and is_visible_in_tree():
+			_deferred_refresh())
 	_resolve_session()
 	_refresh_all()
 
@@ -269,19 +275,40 @@ func _real_entries() -> int:
 func _fill_tree() -> void:
 	if not _built:
 		return
+	_listed = []
+	_listed_for = ""
 	_tree.clear()
-	var root := _tree.create_item()
+	_tree.create_item()
 	if not _has_session():
 		return
+	_add_rows(SessionLog.entries(campaign_id, session_id), 0)
+
+
+## The log changed: new entries are added to the list; it is built anew only when an entry it shows changed or went
+## (and not at all when the entries are the same, e.g. while the summary is typed).
+func _update_tree() -> void:
+	if not _has_session() or _tree.get_root() == null or _listed_for != "%s/%s" % [session_id, _filter]:
+		_fill_tree()
+		return
 	var all: Array = SessionLog.entries(campaign_id, session_id)
-	var shown := 0
-	for i in range(all.size() - 1, -1, -1):
+	var n := _listed.size()
+	if all.size() < n or all.slice(0, n) != _listed:
+		_fill_tree()
+	elif all.size() > n:
+		_add_rows(all, n)
+
+
+## Rows of the entries from `from` on; the newest is on top.
+func _add_rows(all: Array, from: int) -> void:
+	var root := _tree.get_root()
+	var place := 0
+	for i in range(all.size() - 1, from - 1, -1):
 		var e: Dictionary = all[i]
 		var g := JournalKinds.group(str(e["kind"]))
 		if not _filter.is_empty() and g != _filter:
 			continue
-		shown += 1
-		var it := _tree.create_item(root)
+		var it := _tree.create_item(root, place if from > 0 else -1)
+		place += 1
 		it.set_metadata(0, str(e["id"]))
 		it.set_text(0, JournalStore.clock(e))
 		it.set_custom_color(0, AppTheme.FAINT)
@@ -306,6 +333,9 @@ func _fill_tree() -> void:
 		var gm := bool(e.get("gm_only", false))
 		it.add_button(1, UI.icon("eye-off" if gm else "eye", 15, AppTheme.WARNING if gm else AppTheme.FAINT), 0, false,
 			tr("GM only – click to show it in player recaps") if gm else tr("Visible in player recaps – click to make it GM only"))
+	_listed.append_array(all.slice(from).map(func(e: Dictionary) -> Dictionary: return e.duplicate(true)))
+	_listed_for = "%s/%s" % [session_id, _filter]
+	var shown := root.get_child_count()
 	_count.text = (tr("%d entry") if shown == 1 else tr("%d entries")) % shown
 	_empty.visible = all.is_empty()
 	_empty.text = tr("No entries yet. Pick a tag, type what happened and press Enter.")
@@ -614,12 +644,14 @@ func _on_log_changed(sid: String) -> void:
 
 func _deferred_refresh() -> void:
 	_refresh_queued = false
-	if not is_inside_tree():
+	if not is_visible_in_tree():
+		_stale = true                    # caught up when the tab is shown
 		return
+	_stale = false
 	if _tree.get_edited() != null and _tree.has_focus():
 		return
 	_refresh_header()
-	_fill_tree()
+	_update_tree()
 
 
 func _on_campaigns_changed(kind: String, id: String) -> void:

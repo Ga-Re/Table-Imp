@@ -29,6 +29,9 @@ signal link_clicked(meta: String)
 signal view_changed(view: String)
 
 const SETTING := "md_editor_mode"
+## A longer source text (characters) shows in the preview a moment after the last key, not with every key.
+const LIVE_PREVIEW := 4000
+const PREVIEW_DELAY := 0.2
 
 var text: String:
 	get:
@@ -88,6 +91,7 @@ var _view_buttons: Dictionary = {}
 var _format_buttons: Dictionary = {}
 var _mode_fold: Collapsible
 var _debounce: Timer
+var _preview_timer: Timer
 var _toolbar: HBoxContainer
 var _dirty := false
 var _editable := true
@@ -226,6 +230,11 @@ func _init() -> void:
 	_debounce.wait_time = 0.4
 	_debounce.timeout.connect(_flush)
 	add_child(_debounce)
+	_preview_timer = Timer.new()
+	_preview_timer.one_shot = true
+	_preview_timer.wait_time = PREVIEW_DELAY
+	_preview_timer.timeout.connect(_refresh_preview)
+	add_child(_preview_timer)
 	if _view == "rich":
 		_rich.set_markdown(_pending)
 	else:
@@ -406,11 +415,16 @@ func _on_edit_changed() -> void:
 	_dirty = true
 	_debounce.start()
 	if _view == "markdown" and _mode != "edit":
-		_refresh_preview()
+		if _edit.text.length() <= LIVE_PREVIEW:
+			_refresh_preview()
+		else:
+			_preview_timer.start()
 
 
 func _flush() -> void:
 	_debounce.stop()
+	if not _preview_timer.is_stopped():
+		_refresh_preview()
 	if _dirty:
 		_dirty = false
 		_last_synced = text
@@ -418,6 +432,8 @@ func _flush() -> void:
 
 
 func _refresh_preview() -> void:
+	if _preview_timer != null:
+		_preview_timer.stop()
 	if _preview == null or _view != "markdown" or _mode == "edit":
 		return
 	var bb := Markdown.to_bbcode(_edit.text, {"base_dir": base_dir, "images": "async"})

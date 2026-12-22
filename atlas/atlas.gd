@@ -79,7 +79,11 @@ static var _pushing := false             # writing pages: the notes / wiki signa
 static func bus() -> Bus:
 	if _bus == null:
 		_bus = Bus.new()
-		App.workspace_changed.connect(reread)
+		App.workspace_changed.connect(func() -> void:
+			AtlasVeil.forget()
+			AtlasLandDraw.forget()
+			AtlasLand.forget()
+			reread())
 		Notes.changed.connect(_on_note)
 		Wiki.bus().changed.connect(_on_wiki)
 	return _bus

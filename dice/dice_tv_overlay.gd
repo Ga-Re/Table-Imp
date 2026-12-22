@@ -51,6 +51,7 @@ func _init() -> void:
 
 
 func _ready() -> void:
+	set_process(is_showing())      # Godot switches a node with _process on here, whatever _init said
 	if auto_connect:
 		var h := DiceHub.get_hub()
 		if not h.tv_requested.is_connected(show_result):

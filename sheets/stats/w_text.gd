@@ -36,6 +36,10 @@ func _build() -> void:
 	add_child(_edit)
 
 
+func wants(_keys: Array) -> bool:
+	return true
+
+
 func refresh() -> void:
 	if session == null:
 		return

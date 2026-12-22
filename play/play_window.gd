@@ -44,6 +44,17 @@ var _qr_layer: Painter                   # the players' pairing codes (set_qr_sc
 var _blackout: Painter
 var _calib: Painter
 
+## The players' map picture is rendered only while something on it can have changed (_before_draw), not for every blinking
+## caret of the GM window. HOT: how long it stays live after a known change; LATE: after this time at the latest it is
+## rendered again when the app drew anything, so a change nobody announced shows up too.
+const HOT_MS := 500
+const HOT_FRAMES := 4
+const LATE_MS := 250
+var _hot_until := 0
+var _hot_frames := HOT_FRAMES
+var _drawn_at := -LATE_MS
+var _late: Timer
+
 var _frozen := false
 var _banner := ""
 var _init_rows: Array = []
@@ -53,6 +64,7 @@ var _ready_title := ""
 var _ready_sub := ""
 var _ready_image := ""                   # Library picture behind the pause screen's titles
 var _ready_tex: Texture2D
+var _ready_side := 0                     # long side in px that was asked for
 var _qr_items: Array = []                # [{label, party, tex}]
 var _qr_cache := {}                      # link -> texture
 var _blackout_text := ""
@@ -155,6 +167,10 @@ func _init() -> void:
 	_calib.visible = false
 	size_changed.connect(_relayout)
 	set_process(false)
+	_late = Timer.new()
+	_late.one_shot = true
+	_late.timeout.connect(_on_late)
+	add_child(_late)
 
 
 func _layer(c: Control) -> Control:
@@ -167,7 +183,12 @@ func _ready() -> void:
 	_relayout()
 
 
+func _enter_tree() -> void:
+	RenderingServer.frame_pre_draw.connect(_before_draw)
+
+
 func _exit_tree() -> void:
+	RenderingServer.frame_pre_draw.disconnect(_before_draw)
 	App.set_continuous(_key(), false)
 
 
@@ -218,6 +239,9 @@ func _relayout() -> void:
 	var vs := Vector2i(maxi(2, int(l.x)), maxi(2, int(l.y)))
 	if _vp.size != vs:
 		_vp.size = vs
+		world_changed()
+	if _ready_layer.visible:
+		_load_ready_image()      # a larger display may need a larger picture
 	if _handout.visible:
 		_layout_handout()        # show_handout lays it out for the size of that moment
 	if dice != null and _qr_layer != null and _qr_layer.visible:
@@ -232,20 +256,25 @@ func attach(p_view: MapView, has_map: bool) -> void:
 	if view != null and is_instance_valid(view) and cam != null:
 		view.detach_player_viewport(_vp)
 		cam = null
+	_watch(view, false)
 	view = p_view
+	_watch(view, true)
 	if view != null and has_map:
 		cam = view.attach_player_viewport(_vp)
 		_map_rect.visible = true
 	else:
 		_map_rect.visible = false
 	if cam != null:
+		cam.moved.connect(world_changed)
 		_t_center = cam.get_center()
 		_t_zoom = cam.get_zoom_factor()
+	world_changed()
 
 
 func detach() -> void:
 	if view != null and is_instance_valid(view) and cam != null:
 		view.detach_player_viewport(_vp)
+	_watch(view, false)
 	cam = null
 	view = null
 	_map_rect.visible = false
@@ -327,11 +356,13 @@ func set_frozen(on: bool) -> void:
 			_freeze_rect.texture = ImageTexture.create_from_image(img)
 			_freeze_rect.visible = true
 		fx.modulate.a = 0.0
+		fx.set_covered(true)
 		weather.visible = false   # playint: no weather animation over a frozen picture (and no redraw cost)
 	else:
 		_freeze_rect.visible = false
 		_freeze_rect.texture = null
 		fx.modulate.a = 1.0
+		fx.set_covered(is_covered())
 		_update_weather_visible()
 		if has_map():
 			cam.set_view(_t_center, _t_zoom)
@@ -372,18 +403,79 @@ func _update_cover() -> void:
 	if dice != null and dice.blocked != covered:
 		dice.set_blocked(covered)
 	if fx != null:
-		fx.set_covered(covered)
+		fx.set_covered(covered or _frozen)
 	_update_weather_visible()
 	_update_vp()
 
 
-## The player viewport renders the map world only while somebody can see it (not frozen, not covered).
+## The player viewport renders the map world only while somebody can see it (not frozen, not covered) …
 func _update_vp() -> void:
 	if _vp == null:
 		return
-	var mode := SubViewport.UPDATE_DISABLED if (_frozen or is_covered()) else SubViewport.UPDATE_ALWAYS
+	if _frozen or is_covered():
+		_late.stop()
+		_set_rendering(false)
+	else:
+		world_changed()
+
+
+## … and only while it can have changed. Something on the map changed (signals of the map and of Play, camera, size): the
+## picture is rendered live from now on for HOT_MS. The arguments of the signals do not matter.
+func world_changed(_a: Variant = null, _b: Variant = null, _c: Variant = null, _d: Variant = null) -> void:
+	_hot_until = Time.get_ticks_msec() + HOT_MS
+	_hot_frames = HOT_FRAMES                  # a mask or shadow that is drawn a frame later is still caught
+	if not (_frozen or is_covered()):
+		_set_rendering(true)
+
+
+func _set_rendering(on: bool) -> void:
+	var mode := SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
 	if _vp.render_target_update_mode != mode:
 		_vp.render_target_update_mode = mode
+
+
+## Just before the app draws a frame (in low-processor mode only when something changed somewhere): does the players' map
+## take part? Without an announced change only every LATE_MS; the last such frame is made up for by the timer.
+func _before_draw() -> void:
+	if _frozen or is_covered():
+		return
+	var now := Time.get_ticks_msec()
+	if _is_live(now) or now - _drawn_at >= LATE_MS:
+		_hot_frames = maxi(0, _hot_frames - 1)
+		_drawn_at = now
+		_late.stop()
+		_set_rendering(true)
+	else:
+		_set_rendering(false)
+		if _late.is_stopped():
+			_late.start(maxf(0.01, (LATE_MS - (now - _drawn_at)) / 1000.0))
+
+
+## Known to move: just changed, anything animated in the app (App.set_continuous), a mouse button held (drags, brushes),
+## or the map view stepping its lights, tokens or camera.
+func _is_live(now: int) -> bool:
+	if Input.get_mouse_button_mask() != 0:
+		_hot_until = now + HOT_MS             # what the release does is shown at once as well
+	return now < _hot_until or _hot_frames > 0 or not OS.low_processor_usage_mode \
+			or (view != null and is_instance_valid(view) and view.is_processing())
+
+
+func _on_late() -> void:
+	if not (_frozen or is_covered()):
+		_drawn_at = -LATE_MS
+		_set_rendering(true)                  # asks for a frame
+
+
+func _watch(which: Variant, on: bool) -> void:
+	if not is_instance_valid(which):          # untyped: the view may be freed by now
+		return
+	var v: MapView = which
+	for s: Signal in [v.rebuilt, v.vision_changed, v.token_moved, v.token_rotated, v.token_level_changed, v.door_changed,
+			v.item_bounds_changed, v.roof_changed, v.derived_walls_changed, v.object_state_changed, v.level_changed, v.fog.flushed]:
+		if on and not s.is_connected(world_changed):
+			s.connect(world_changed)
+		elif not on and s.is_connected(world_changed):
+			s.disconnect(world_changed)
 
 
 ## The viewport the players' map picture is rendered into (tests: its update mode).
@@ -434,16 +526,32 @@ func set_ready_screen(on: bool, title_text: String = "", subtitle: String = "", 
 	if image_id != _ready_image:
 		_ready_image = image_id
 		_ready_tex = null
-		if not image_id.is_empty() and Library.has_item(image_id):
-			var me: WeakRef = weakref(self)
-			Library.request_texture(image_id, func(t: Texture2D) -> void:
-				var w := me.get_ref() as PlayWindow
-				if w != null and w._ready_image == image_id:
-					w._ready_tex = t
-					w._ready_layer.queue_redraw())
+		_ready_side = 0
+	_load_ready_image()
 	_ready_layer.visible = on
 	_ready_layer.queue_redraw()
 	_update_cover()   # playgap
+
+
+## The pause picture is loaded ahead (the pause screen appears with it), but not larger than this display shows it.
+func _load_ready_image() -> void:
+	if _ready_image.is_empty() or not Library.has_item(_ready_image):
+		return
+	var meta: Dictionary = Library.get_item(_ready_image).get("meta", {})
+	var l := logical_size()
+	var pic := Vector2(Store.f(meta.get("w", 0.0)), Store.f(meta.get("h", 0.0)))
+	# it fills the screen and is cut where it stands over
+	var need := int(ceilf(maxf(pic.x, pic.y) * maxf(l.x / pic.x, l.y / pic.y))) if pic.x > 0.0 and pic.y > 0.0 else 1 << 20
+	if need <= _ready_side:
+		return
+	_ready_side = need
+	var id := _ready_image
+	var me: WeakRef = weakref(self)
+	Library.request_texture(id, func(t: Texture2D) -> void:
+		var w := me.get_ref() as PlayWindow
+		if w != null and w._ready_image == id and t != null and (w._ready_tex == null or t.get_width() >= w._ready_tex.get_width()):
+			w._ready_tex = t
+			w._ready_layer.queue_redraw(), need if need <= 7680 else 0)
 
 
 ## The players' pairing codes over the whole screen. codes: [{label, link, party}] (Play.player_codes()).
@@ -526,6 +634,7 @@ func show_handout(data: Dictionary) -> void:
 	_layout_handout()
 	if not App.is_headless():
 		_handout.modulate.a = 0.0
+		App.keep_smooth(0.35)
 		var tw := _handout.create_tween()
 		tw.tween_property(_handout, "modulate:a", 1.0, 0.25)
 

@@ -139,32 +139,58 @@ static func scan(picks: Array, overrides: Dictionary = {}) -> Dictionary:
 
 # ================================================================ read
 
-## What a package holds, for the import preview: {ok, error, manifest, files, entries: [{area, id, title, file, existing,
+## What a package holds, for the import preview: {ok, error, manifest, files (DmcPack.Files), entries: [{area, id, title, file, existing,
 ## data, error, note}]} – `existing` = local id of the same entry from an earlier import ("" = new); `error` (translated, ""
 ## = none): the entry cannot be made (a broken sheet template); `note` (translated): an id taken by something else.
 static func inspect(path: String) -> Dictionary:
-	var r := DmcPack.read(path)
+	return _match_entries(_read_entries(path))
+
+
+## inspect() for the dialogs: the package is read on a worker (await).
+static func inspect_async(path: String) -> Dictionary:
+	return _match_entries(await Store.run_async(_read_entries.bind(path), "Package"))
+
+
+## Worker-safe part of inspect(): the package and the data of its entries.
+static func _read_entries(path: String) -> Dictionary:
+	var r := DmcPack.open_pack(path)
 	if not bool(r["ok"]):
 		return r
-	var m: Dictionary = r["manifest"]
+	var files: DmcPack.Files = r["files"]
 	var out: Array = []
-	for e: Variant in m.get("entries", []):
+	for e: Variant in (r["manifest"] as Dictionary).get("entries", []):
 		if not (e is Dictionary):
 			continue
 		var area := str((e as Dictionary).get("area", ""))
 		if not ORDER.has(area):
 			continue
-		var full := DmcPack.json_of(r["files"], str(e.get("file", "")))
+		var full := files.json(str(e.get("file", "")))
 		if full.is_empty() or str(full.get("area", "")) != area:
 			continue
-		var title := str(full.get("title", e.get("title", "")))
-		if area == PkgConditions.AREA:
-			title = PkgConditions.title_of(full)   # review fix B: a rule condition in this app's language
-		out.append({"area": area, "id": str(full.get("id", "")), "title": title, "file": str(e.get("file", "")),
-			"existing": PkgAreas.existing(area, str(m.get("id", "")), str(full.get("id", ""))), "data": full,
-			"error": PkgAreas.entry_error(full), "note": PkgAreas.clash_note(full, str(m.get("id", "")))})
+		out.append({"area": area, "id": str(full.get("id", "")), "title": str(full.get("title", e.get("title", ""))), "file": str(e.get("file", "")), "data": full})
 	r["entries"] = out
 	r["path"] = path
+	return r
+
+
+## Main-thread part of inspect(): what of it is here already.
+static func _match_entries(r: Dictionary) -> Dictionary:
+	if not bool(r.get("ok", false)):
+		return r
+	var pkg_id := str((r["manifest"] as Dictionary).get("id", ""))
+	var known := {}                          # area -> {entry id: local id}: every area is looked through once
+	for e: Dictionary in r["entries"]:
+		var area := str(e["area"])
+		if area == PkgConditions.AREA:
+			e["title"] = PkgConditions.title_of(e["data"])   # review fix B: a rule condition in this app's language
+		if PkgAreas.INDEXED_AREAS.has(area):
+			if not known.has(area):
+				known[area] = PkgAreas.existing_index(area, pkg_id)
+			e["existing"] = str((known[area] as Dictionary).get(str(e["id"]), ""))
+		else:
+			e["existing"] = PkgAreas.existing(area, pkg_id, str(e["id"]))
+		e["error"] = PkgAreas.entry_error(e["data"])
+		e["note"] = PkgAreas.clash_note(e["data"], pkg_id)
 	return r
 
 # ================================================================ install
@@ -174,66 +200,86 @@ static func inspect(path: String) -> Dictionary:
 ## local id still serves the entries that point at it). Sheet templates keep their ids: one that is there is always skipped
 ## (a copy is refused), a broken one fails. -> {ok, made: n, skipped: n, failed: n, entries: [...], notes: [translated]}
 static func install(pre: Dictionary, opts: Dictionary = {}) -> Dictionary:
-	var m: Dictionary = pre.get("manifest", {})
+	return install_job(pre, opts).run()
+
+
+## install() in steps, one entry each (PkgJob: PkgProgress runs it over several frames with a progress window).
+static func install_job(pre: Dictionary, opts: Dictionary = {}) -> PkgJob:
 	var im := new_import(pre, opts)
-	var skip: Dictionary = opts.get("skip", {})
-	var copy: Dictionary = opts.get("copy", {})
-	var made := 0
-	var skipped := 0
-	var failed := 0
-	var done_log: Array = []
-	var notes: Array = []
+	var job := PkgJob.new()
+	job.files = im.files
+	var res := {"ok": true, "made": 0, "skipped": 0, "failed": 0, "entries": [], "notes": []}
+	job.result = res
 	for area: String in ORDER:
 		for e: Dictionary in pre.get("entries", []):
-			if str(e["area"]) != area:
-				continue
-			var eid := str(e["id"])
-			var have := str(e.get("existing", ""))
-			if area == PkgConditions.AREA:
-				have = PkgConditions.existing_in(eid, im.cond_target)   # review fix B: "already there" in the chosen target
-			elif area == PkgCompArt.AREA:
-				have = PkgCompArt.existing_in(e.get("data", {}), im.cond_target)
-			if PkgAreas.KEEP_ID_AREAS.has(area) and not skip.has(eid):
-				if not str(e.get("error", "")).is_empty():
-					failed += 1
-					notes.append(str(e["error"]))
-					continue
-				if not have.is_empty():
-					skipped += 1
-					if copy.has(eid):
-						notes.append(I18n.t("Sheet templates cannot be copied (characters point at them by id). Remove the installed one first."))
-					var note := PkgAreas.clash_note(e["data"], str(m.get("id", "")))
-					if not note.is_empty():
-						notes.append(note)
-					else:
-						done_log.append(log_row(e, have))   # this package's own template: it stays this package's
-					continue
-			if skip.has(eid):
-				if not have.is_empty():
-					_reuse(im, area, eid, have)
-				continue
-			if not have.is_empty() and not copy.has(eid):
-				skipped += 1
-				_reuse(im, area, eid, have)
-				done_log.append(log_row(e, have))
-				continue
-			var id := PkgAreas.import_entry(e["data"], im)
-			if id.is_empty():
-				failed += 1
-				continue
-			made += 1
-			done_log.append(log_row(e, id))
-	PkgWorld.finish(im)
-	if made > 0 or skipped > 0:
-		record(pre, done_log, [])
-	return {"ok": failed == 0, "made": made, "skipped": skipped, "failed": failed, "entries": done_log, "notes": notes}
+			if str(e["area"]) == area:
+				job.steps.append(_install_entry.bind(pre, opts, e, im, res))
+	var log: Array = res["entries"]
+	job.closing.append(PkgWorld.finish.bind(im))
+	for i in job.steps.size():
+		job.closing.append(_hash_row.bind(log, i))
+	job.closing.append(func() -> void:
+		res["ok"] = int(res["failed"]) == 0
+		if int(res["made"]) > 0 or int(res["skipped"]) > 0:
+			record(pre, log, []))
+	return job
+
+
+static func _install_entry(pre: Dictionary, opts: Dictionary, e: Dictionary, im: PkgAreas.Import, res: Dictionary) -> void:
+	var skip: Dictionary = opts.get("skip", {})
+	var copy: Dictionary = opts.get("copy", {})
+	var done_log: Array = res["entries"]
+	var notes: Array = res["notes"]
+	var area := str(e["area"])
+	var eid := str(e["id"])
+	var have := str(e.get("existing", ""))
+	if area == PkgConditions.AREA:
+		have = PkgConditions.existing_in(eid, im.cond_target)   # review fix B: "already there" in the chosen target
+	elif area == PkgCompArt.AREA:
+		have = PkgCompArt.existing_in(e.get("data", {}), im.cond_target)
+	if PkgAreas.KEEP_ID_AREAS.has(area) and not skip.has(eid):
+		if not str(e.get("error", "")).is_empty():
+			res["failed"] += 1
+			notes.append(str(e["error"]))
+			return
+		if not have.is_empty():
+			res["skipped"] += 1
+			if copy.has(eid):
+				notes.append(I18n.t("Sheet templates cannot be copied (characters point at them by id). Remove the installed one first."))
+			var note := PkgAreas.clash_note(e["data"], str((pre.get("manifest", {}) as Dictionary).get("id", "")))
+			if not note.is_empty():
+				notes.append(note)
+			else:
+				done_log.append(log_row(e, have))   # this package's own template: it stays this package's
+			return
+	if skip.has(eid):
+		if not have.is_empty():
+			_reuse(im, area, eid, have)
+		return
+	if not have.is_empty() and not copy.has(eid):
+		res["skipped"] += 1
+		_reuse(im, area, eid, have)
+		done_log.append(log_row(e, have))
+		return
+	var id := PkgAreas.import_entry(e["data"], im)
+	if id.is_empty():
+		res["failed"] += 1
+		return
+	res["made"] += 1
+	done_log.append(log_row(e, id))
+
+
+## The hash of what row i of the log is here now. Taken at the end: an NPC still writes into its page after the page was made.
+static func _hash_row(rows: Array, i: int) -> void:
+	if i < rows.size() and not (rows[i] as Dictionary).has("hash_local"):
+		rows[i]["hash_local"] = PkgAreas.fingerprint(str(rows[i]["area"]), str(rows[i]["local"]))
 
 
 ## The importer of a read package, with its target.
 static func new_import(pre: Dictionary, opts: Dictionary) -> PkgAreas.Import:
 	var m: Dictionary = pre.get("manifest", {})
 	var im := PkgAreas.Import.new()
-	im.files = pre.get("files", {})
+	im.files = pre.get("files")
 	im.manifest = m
 	im.world_id = str(opts.get("world_id", ""))
 	im.campaign_id = str(opts.get("campaign_id", ""))
@@ -261,12 +307,14 @@ static func record(pre: Dictionary, rows: Array, drop: Array) -> void:
 	var m: Dictionary = pre.get("manifest", {})
 	var list := installed().filter(func(p: Dictionary) -> bool: return str(p.get("id", "")) != str(m.get("id", "")))
 	var before: Array = installed().filter(func(p: Dictionary) -> bool: return str(p.get("id", "")) == str(m.get("id", "")))
-	var entries: Array = (before[0].get("entries", []) as Array).duplicate() if not before.is_empty() else []
-	for l: Dictionary in rows:
-		if not l.has("hash_local"):             # taken at the end: an NPC still writes into its page after the page was made
-			l["hash_local"] = PkgAreas.fingerprint(str(l["area"]), str(l["local"]))
-		entries = entries.filter(func(x: Dictionary) -> bool: return not (str(x["entry"]) == str(l["entry"]) and str(x["area"]) == str(l["area"])))
-		entries.append(l)
+	var fresh := {}                              # "area|entry" -> row; a row that comes again takes the later place
+	for i in rows.size():
+		_hash_row(rows, i)
+		var key := "%s|%s" % [rows[i]["area"], rows[i]["entry"]]
+		fresh.erase(key)
+		fresh[key] = rows[i]
+	var entries: Array = (before[0].get("entries", []) as Array).filter(func(x: Dictionary) -> bool: return not fresh.has("%s|%s" % [x["area"], x["entry"]])) if not before.is_empty() else []
+	entries.append_array(fresh.values())
 	entries = entries.filter(func(x: Dictionary) -> bool: return not drop.has(str(x["entry"])))
 	var lic: Dictionary = m.get("license", {}) if m.get("license") is Dictionary else {}
 	var rec := {"id": str(m.get("id", "")), "title": str(m.get("title", "")), "author": str(m.get("author", "")), "version": str(m.get("version", "")),

@@ -37,7 +37,7 @@ static func run() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	await tree.process_frame
 	await FirstRules.install_pending()
-	AppUpdate.clean_leftovers()
+	await AppUpdate.clean_leftovers()
 	var upd := AppUpdate.just_updated()
 	if not upd.is_empty():
 		if bool(upd["ok"]):

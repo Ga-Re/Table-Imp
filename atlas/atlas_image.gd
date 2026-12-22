@@ -5,8 +5,11 @@ extends RefCounted
 
 const MAX_SIDE := 4096
 
+static var _shown: Dictionary = {}      # cache_path() -> WeakRef(texture): every view of a map file shares one texture
+static var _waiting: Dictionary = {}    # cache_path() -> callbacks while the picture is read or rendered
 
-## cb(texture: Texture2D or null), possibly at once.
+
+## cb(texture: Texture2D or null), possibly at once. A map file that was never rendered calls twice: thumbnail, then picture.
 static func request(asset_id: String, cb: Callable) -> void:
 	var it := Library.get_item(asset_id)
 	if it.is_empty():
@@ -21,8 +24,44 @@ static func cache_path(asset_id: String) -> String:
 	return App.cache_dir("atlas").path_join("%s-%d.webp" % [asset_id, FileAccess.get_modified_time(Library.doc_path(asset_id))])
 
 
+## Tells two states of the picture behind an asset apart: a map file that was changed is another picture.
+static func stamp(asset_id: String) -> String:
+	return cache_path(asset_id) if str(Library.get_item(asset_id).get("kind", "")) == "map" else ""
+
+
 static func _map(id: String, cb: Callable) -> void:
 	var file := cache_path(id)
+	var ref: WeakRef = _shown.get(file)
+	var tex: Texture2D = ref.get_ref() if ref != null else null
+	if tex != null:
+		_give(cb, tex)
+		return
+	if not FileAccess.file_exists(file):
+		_thumbnail(id, cb)                   # the small thumbnail first, the sharp picture when it is ready
+	if _waiting.has(file):
+		(_waiting[file] as Array).append(cb)
+		return
+	_waiting[file] = [cb]
+	tex = await _load(id, file)
+	var all: Array = _waiting[file]
+	_waiting.erase(file)
+	for old: String in _shown.keys():
+		if (_shown[old] as WeakRef).get_ref() == null:
+			_shown.erase(old)
+	if tex != null:
+		_shown[file] = weakref(tex)
+	for c: Callable in all:
+		_give(c, tex)
+
+
+static func _thumbnail(id: String, cb: Callable) -> void:
+	Library.request_thumbnail(id, func(tex: Variant) -> void:
+		if tex is Texture2D and (tex as Texture2D).get_width() > 64:      # smaller = only the symbol of the kind
+			_give(cb, tex), 512)
+
+
+## The picture of a map file from the cache, else rendered. null = it cannot be drawn.
+static func _load(id: String, file: String) -> Texture2D:
 	if FileAccess.file_exists(file):
 		var got := {"img": null}
 		await _in_background(func() -> void:
@@ -31,17 +70,10 @@ static func _map(id: String, cb: Callable) -> void:
 				read.generate_mipmaps()
 				got["img"] = read)
 		if got["img"] != null:
-			_give(cb, ImageTexture.create_from_image(got["img"]))
-			return
-	# the small thumbnail first, the sharp picture when it is ready
-	Library.request_thumbnail(id, func(tex: Variant) -> void:
-		if tex is Texture2D and (tex as Texture2D).get_width() > 64:      # smaller = only the symbol of the kind
-			_give(cb, tex), 512)
-	if App.is_headless():
-		return
+			return ImageTexture.create_from_image(got["img"])
 	var img := await render(Library.load_doc(id))
 	if img == null:
-		return
+		return null
 	for old in DirAccess.get_files_at(App.cache_dir("atlas")):
 		if old.begins_with(id + "-"):
 			DirAccess.remove_absolute(App.cache_dir("atlas").path_join(old))
@@ -50,8 +82,8 @@ static func _map(id: String, cb: Callable) -> void:
 		var shown: Image = img.duplicate()
 		shown.generate_mipmaps()
 		out["img"] = shown)
-	_give(cb, ImageTexture.create_from_image(out["img"]))
 	Store.spawn(_save.bind(img, file), "AtlasImage save")
+	return ImageTexture.create_from_image(out["img"])
 
 
 ## Worker: under another name first, so that nobody reads half a file.
@@ -107,6 +139,7 @@ static func render(doc: Dictionary) -> Image:
 	var guard := 0
 	while (MapTextures.is_pending() or guard < 10) and guard < 600:
 		guard += 1
+		App.keep_smooth()
 		await tree.process_frame
 	view.flush_updates()
 	var size := view.get_map_size()

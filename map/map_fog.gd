@@ -80,6 +80,9 @@ var _vis_polys: Array[PackedVector2Array] = []
 var _vis_tris: Array = []                # parallel to _vis_polys: cached {points, indices} (or {})
 ## How often visible areas were burnt into the explored mask (set_visible_polygons with explore; for checks).
 var explore_stamps := 0
+## Number of the present content of the explored mask: every change gives it a new one, never used before by any MapFog.
+var state := 0
+static var _states := 0
 var _stamp_all := true                   # next vision update stamps ALL polygons (after clear / load / reset)
 var _queue: Array[Dictionary] = []
 var _flushing := false
@@ -137,6 +140,7 @@ func configure(p_map_size: Vector2, settings: Dictionary, cell_px: float) -> voi
 		var old_gh := _gh
 		var old_gcell := _gcell
 		map_size = p_map_size
+		_touch()
 		_build_masks(cell_px)
 		if old_img != null:
 			_queue.append({"blend": "mix", "tex": ImageTexture.create_from_image(old_img), "rect": Rect2(Vector2.ZERO, old_size)})
@@ -314,6 +318,7 @@ func set_visible_polygons(polys: Array[PackedVector2Array], explore: bool = true
 	if sp.is_empty():
 		return
 	explore_stamps += 1
+	_touch()
 	_queue.append({"blend": "add", "color": Color(1, 0, 0, 1), "polys": sp, "tris": st})
 	_request_flush()
 
@@ -389,6 +394,7 @@ func reveal_all() -> void:
 func reset() -> void:
 	if _exp_vp == null:
 		return
+	_touch()
 	_queue.clear()
 	_queue.append({"blend": "mix", "color": Color.BLACK, "polys": [MapGeo.rect_polygon(Rect2(Vector2.ZERO, map_size))]})
 	_grid.fill(0)
@@ -400,6 +406,7 @@ func reset() -> void:
 func _manual(poly: PackedVector2Array, reveal: bool) -> void:
 	if poly.size() < 3 or _exp_vp == null:
 		return
+	_touch()
 	if reveal:
 		_queue.append({"blend": "add", "color": Color(0, 1, 0, 1), "polys": [poly]})
 	else:
@@ -503,6 +510,16 @@ func _draw_op(ci: MapDrawNode, op: Dictionary) -> void:
 
 # ================================================================ persistence
 
+func _touch() -> void:
+	_states += 1
+	state = _states
+
+
+## The state an image taken now would show; 0 while stamps are still waiting to be drawn (such an image lacks them).
+func saved_state() -> int:
+	return 0 if is_pending() else state
+
+
 ## Current explored mask (R = vision-explored, G = manual). null in headless mode / before the
 ## first frame. Await `flushed` first if is_pending().
 func get_explored_image() -> Image:
@@ -537,6 +554,7 @@ func set_explored_image(img: Image, saved_size: Vector2 = Vector2.ZERO) -> void:
 	if img == null or img.is_empty() or _exp_vp == null:
 		return
 	var cover := saved_map_size(img, saved_size)
+	_touch()
 	_queue.clear()
 	_queue.append({"blend": "mix", "tex": ImageTexture.create_from_image(img), "rect": Rect2(Vector2.ZERO, cover)})
 	_stamp_all = true
@@ -608,7 +626,7 @@ func snapshot() -> Dictionary:
 	var ops: Array[Dictionary] = []
 	ops.append_array(_inflight)
 	ops.append_array(_queue)
-	return {"img": get_explored_image(), "ops": ops, "grid": _grid.duplicate(), "gw": _gw, "gh": _gh, "gcell": _gcell, "size": map_size}
+	return {"img": get_explored_image(), "state": saved_state(), "ops": ops, "grid": _grid.duplicate(), "gw": _gw, "gh": _gh, "gcell": _gcell, "size": map_size}
 
 
 ## Restore a snapshot() taken for the same map size (after configure()). Vision is re-stamped by the next
@@ -625,5 +643,6 @@ func restore(snap: Dictionary) -> void:
 		_grid = g.duplicate()
 	for op: Dictionary in snap.get("ops", []):
 		_queue.append(op)
+	_touch()
 	_stamp_all = true
 	_request_flush()

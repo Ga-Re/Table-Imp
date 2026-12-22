@@ -733,7 +733,7 @@ static func env_presets() -> Array[Dictionary]:
 
 
 ## Keep only the manually revealed part (G) of an explored-fog mask: what test-dragging tokens
-## explored in the editor (R) must not become the map's initial state. Returns an RGB8 copy.
+## explored in the editor (R) must not become the map's initial state. Returns an RGB8 copy. Works on any thread.
 static func strip_explored(img: Image) -> Image:
 	if img == null or img.is_empty():
 		return img
@@ -742,33 +742,33 @@ static func strip_explored(img: Image) -> Image:
 		out.decompress()
 	out.convert(Image.FORMAT_RGB8)
 	var data := out.get_data()
-	var n := out.get_width() * out.get_height()
-	if n > 6000000:
-		return out
-	for i in n:
-		data[i * 3] = 0
+	for i in range(0, data.size(), 3):
+		data[i] = 0
 	return Image.create_from_data(out.get_width(), out.get_height(), false, Image.FORMAT_RGB8, data)
 
 
 ## Write the manually revealed part of a fog mask as a map's initial fog; nothing revealed = no file. False: failed.
 static func write_start_fog(mask: Image, path: String) -> bool:
-	var img := strip_explored(mask)
-	if img == null or img.is_empty() or manual_fraction(img) <= 0.0:
-		Store.forget_pending(path)
-		return not FileAccess.file_exists(path) or DirAccess.remove_absolute(path) == OK
-	return MapTasks.save_png(img, path, true)
+	return write_fog_jobs([fog_job(mask, path)])
 
 
-## Rough share (0..1) of manually revealed pixels (G channel) in a fog mask.
-static func manual_fraction(img: Image) -> float:
-	if img == null or img.is_empty():
-		return 0.0
-	var small: Image = img.duplicate()
-	if small.is_compressed():
-		small.decompress()
-	small.resize(mini(64, img.get_width()), mini(64, img.get_height()), Image.INTERPOLATE_BILINEAR)
-	var sum := 0.0
-	for y in small.get_height():
-		for x in small.get_width():
-			sum += small.get_pixel(x, y).g
-	return sum / float(small.get_width() * small.get_height())
+## A start fog to write: take it on the main thread (the newest job of a path wins), then write_fog_jobs() on any.
+static func fog_job(mask: Image, path: String) -> Dictionary:
+	return {"img": mask, "path": path, "ticket": MapTasks.png_ticket(path)}
+
+
+## Strip, encode and write start fogs (fog_job()). The masks are only read. False: one of them failed.
+static func write_fog_jobs(jobs: Array) -> bool:
+	var ok := true
+	for j: Dictionary in jobs:
+		var path := str(j["path"])
+		if j["img"] == null:
+			ok = false   # the mask could not be read back: the file stays as it is
+			continue
+		var img := strip_explored(j["img"])
+		if img == null or img.is_empty() or img.get_data().count(0) == img.get_data_size():
+			Store.forget_pending(path)
+			ok = (not FileAccess.file_exists(path) or DirAccess.remove_absolute(path) == OK) and ok
+		else:
+			ok = MapTasks.write_png(img, path, int(j["ticket"]), true) and ok
+	return ok

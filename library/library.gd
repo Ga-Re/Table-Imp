@@ -53,6 +53,8 @@ const _QUERY_CACHE_MAX := 16
 const _THUMB_WORKERS := 4
 const _THUMB_QUEUE_MAX := 800
 const _THUMB_MEM_MAX := 96 * 1024 * 1024
+const _THUMB_DISK_MAX := 500 * 1024 * 1024   # thumbnail files: above this the oldest go at the next start …
+const _THUMB_DISK_KEEP := 400 * 1024 * 1024  # … down to this
 const _THUMB_RETRIES := 3                # a failed thumbnail is tried again (file still being copied, memory pressure …)
 const _THUMB_RETRY_MS := 8000
 const _AUDIO_CACHE_MAX := 24
@@ -105,11 +107,19 @@ var _last_result: Dictionary = {}
 var _video_last_toast := 0
 var _poster_tried: Dictionary = {}     # video item id -> true (lazy poster extraction attempted)
 
-var _tex: Dictionary = {}              # id -> [Texture2D, bytes, tick]
+## Pictures by key (_tex_key): "<id>" = the full picture (at most MAX_TEXTURE_PX), "<id>|<side>" = a smaller one asked for
+## with max_side. Dropping or changing an item goes through _tex_drop(id), which covers all sizes.
+var _tex: Dictionary = {}              # key -> [Texture2D, bytes, tick, has mipmaps]
+const TEXTURE_SIDE_STEP := 512         # max_side is rounded up to a multiple of it
 const TEXTURE_BUDGET_MB := 384
 var _tex_bytes := 0
 var _tex_tick := 0
-var _tex_wait: Dictionary = {}         # id -> [Callable]
+var _tex_wait: Dictionary = {}         # key -> [Callable]
+const _TEX_HIGH_WORKERS := 3           # high-priority loads at the same time (each holds one decoded picture)
+var _tex_jobs: Dictionary = {}         # key -> the load that is on its way (see request_texture)
+var _tex_high: Array = []              # high-priority loads waiting for a worker
+var _tex_high_running := 0
+var _tex_mutex := Mutex.new()          # job.taken
 
 ## Animated pictures (anim/, see request_anim): frames in memory, counted in the same texture budget as _tex.
 ## Longest side of the frames per picture category (request_anim caps the caller's max_side to it).
@@ -129,7 +139,8 @@ var _anim_build_failed: Dictionary = {} # id -> "<path>|<mtime>": building the c
 var _thumb_mem: Dictionary = {}        # key -> [Texture2D, bytes, tick]
 var _thumb_bytes := 0
 var _thumb_wait: Dictionary = {}       # key -> [Callable]
-var _thumb_queue: Array = []           # LIFO of {key, src, cache, bucket, small}
+var _thumb_jobs: Dictionary = {}       # key -> {key, src, cache, bucket, direct, blend, at}: waiting for a worker
+var _thumb_queue: Array = []           # their order: [{at: frame, jobs, next}], see _thumb_take()
 var _thumb_running := 0
 var _thumb_failed: Dictionary = {}     # key -> [attempts, ticks_msec of the last failure]
 var _icon_tiles: Dictionary = {}
@@ -147,6 +158,12 @@ var _grid_wait: Dictionary = {}         # item id -> [Callable] (queued or runni
 var _grid_queue: Array[String] = []     # item ids waiting for a worker
 var _grid_problem: Dictionary = {}      # mapgap-fix r2: item id -> "no_picture" | "unreadable" (last request, not cached)
 var _grid_running := 0
+var _trash_on_worker := not App.is_headless()   # the system trash takes some ms per file (tests delete at once)
+const _TRASH_AT_ONCE := 8                # up to this many files are trashed directly
+var _trash_collect := false              # delete_items() runs: _trash() only notes the paths in _trash_list
+var _trash_list := PackedStringArray()
+var _trash_tasks: Array[int] = []
+
 # wave 11 (fitlibrary-fix): the M6 questions ("Also update the N maps/scenes …") open ONE AT A TIME — a window has one
 # exclusive child (several pictures changed by one import, a chained question). Entries {owner, pic, old, users, done}.
 var _align_asks: Array = []
@@ -306,10 +323,10 @@ func _reload() -> void:
 	_idx.clear(); _search.clear(); _sortkey.clear(); _dirty.clear()
 	_order_keys.clear(); _order_ids.clear(); _order_ok = false; _order_ops.clear()
 	_facet.clear(); _facet_n.clear(); _query_cache.clear()
-	_tex.clear(); _tex_bytes = 0; _tex_wait.clear()
+	_tex.clear(); _tex_bytes = 0; _tex_wait.clear(); _tex_jobs.clear(); _tex_high.clear()
 	_anim.clear(); _anim_bytes = 0; _anim_wait.clear(); _anim_jobs.clear(); _anim_probed.clear(); _anim_building.clear()
 	_anim_build_failed.clear()
-	_thumb_mem.clear(); _thumb_bytes = 0; _thumb_wait.clear(); _thumb_queue.clear(); _thumb_failed.clear()
+	_thumb_mem.clear(); _thumb_bytes = 0; _thumb_wait.clear(); _thumb_jobs.clear(); _thumb_queue.clear(); _thumb_failed.clear()
 	_audio.clear(); _audio_wait.clear()
 	_poster_tried.clear()
 	_map_thumb_pending.clear(); _map_thumb_tried.clear()
@@ -416,6 +433,7 @@ func _load_done(gen: int, cols: Array, order_keys: PackedStringArray, order_ids:
 	_loaded = true
 	loaded.emit()
 	_warm_mask_refs.call_deferred()   # mapgap-fix: worker, see _doc_mask_refs
+	_spawn(_prune_thumbs.bind(App.cache_dir("thumbs"), _THUMB_DISK_MAX, _THUMB_DISK_KEEP), false, "Library thumbnail folder")
 	_emit_changed()
 	var state: Variant = Store.read_json(App.ws("library", "library.json"), {})
 	var have_version := Store.i((state as Dictionary).get("starter_version", 0)) if state is Dictionary else 0
@@ -1298,8 +1316,10 @@ func delete_item(id: String) -> void:
 	delete_items([id])
 
 
+## Many files go to the trash on a worker (joined on quit); the entries are gone at once.
 func delete_items(ids: Array) -> void:
 	var any := false
+	_trash_collect = true
 	var map_docs: Array = []    # mapgap-fix: [{col, id, refs}] – sidecars of all deleted maps are checked in ONE pass
 	for raw in ids:
 		var id := str(raw)
@@ -1337,8 +1357,26 @@ func delete_items(ids: Array) -> void:
 		_mark_dirty(col)
 	if not map_docs.is_empty():
 		_trash_map_sidecars_batch(map_docs)
+	_trash_collect = false
+	var files := _trash_list
+	_trash_list = PackedStringArray()
+	if _trash_on_worker and files.size() > _TRASH_AT_ONCE:
+		_spawn(_trash_files.bind(files, App.is_headless()), false, "Library trash")
+		_trash_tasks.append(_tasks.back())
+	else:
+		_trash_files(files, App.is_headless())
 	if any:
 		_emit_changed()
+
+
+## Worker-safe. The files existed when their entries were deleted, so no new file can take their names before they are gone
+## (_reserve_file); only delete_collection() empties a whole folder and waits for this first.
+static func _trash_files(files: PackedStringArray, for_good: bool) -> void:
+	for p in files:
+		if for_good:
+			Store.remove_recursive(p)
+		else:
+			Store.trash(p)
 
 
 func _file_in_use(col: String, file: String) -> bool:
@@ -1351,10 +1389,10 @@ func _file_in_use(col: String, file: String) -> bool:
 func _trash(path: String) -> void:
 	if not FileAccess.file_exists(path) and not DirAccess.dir_exists_absolute(path):
 		return
-	if App.is_headless():
-		Store.remove_recursive(path)
+	if _trash_collect:
+		_trash_list.append(path)
 	else:
-		Store.trash(path)
+		_trash_files([path], App.is_headless())
 
 
 ## Copy of an item ("… (Kopie)"). Doc kinds are copied into "local"; file kinds share the payload file.
@@ -1508,6 +1546,11 @@ func delete_collection(id: String) -> void:
 	_by_col.erase(id)
 	_facet_n.erase(id)
 	_forget_save(id)
+	for t in _trash_tasks:
+		if _tasks.has(t):
+			WorkerThreadPool.wait_for_task_completion(t)
+			_tasks.erase(t)
+	_trash_tasks.clear()
 	_trash(_root.path_join(id))
 	if id == "local":
 		_by_col["local"] = {}
@@ -2208,28 +2251,47 @@ func _payload_rel(rel: String, prefix: String = "files/") -> String:
 
 ## How many ORIGINAL pixels one texture pixel covers (1.0 unless the image was auto-downscaled
 ## because it exceeds MAX_TEXTURE_PX). Draw size in original px = texture size * texture_scale(id).
-func texture_scale(id: String) -> float:
+## tex: the texture to ask about – needed for one requested with max_side; without it the full picture is meant.
+func texture_scale(id: String, tex: Texture2D = null) -> float:
 	var it := get_item(id)
 	if it.is_empty():
 		return 1.0
 	var meta: Dictionary = it["meta"]
 	var longest := maxf(Store.f(meta.get("w", 0)), Store.f(meta.get("h", 0)))
-	if _tex.has(id) and longest > 0.0:
-		var t: Texture2D = _tex[id][0]
+	if (tex != null or _tex.has(id)) and longest > 0.0:
+		var t: Texture2D = tex if tex != null else _tex[id][0]
 		return longest / float(maxi(1, maxi(t.get_width(), t.get_height())))
 	return maxf(1.0, longest / float(MAX_TEXTURE_PX))
 
 
-func _tex_store(id: String, img: Image) -> Texture2D:
+## Cache key for a picture at most max_side px: the plain id (full picture) when no limit is given, the picture is not
+## bigger anyway, or the full picture is there or on its way already.
+func _tex_key(it: Dictionary, max_side: int) -> String:
+	var id := str(it.get("id", ""))
+	if max_side <= 0:
+		return id
+	var side := ceili(float(max_side) / TEXTURE_SIDE_STEP) * TEXTURE_SIDE_STEP
+	var meta: Dictionary = it["meta"]
+	var longest := maxf(Store.f(meta.get("w", 0)), Store.f(meta.get("h", 0)))
+	if side >= MAX_TEXTURE_PX or (longest > 0.0 and longest <= side) or _tex.has(id) or _tex_wait.has(id):
+		return id
+	return "%s|%d" % [id, side]
+
+
+static func _tex_side(key: String) -> int:
+	return int(key.get_slice("|", 1)) if key.contains("|") else MAX_TEXTURE_PX
+
+
+func _tex_store(key: String, img: Image) -> Texture2D:
 	var tex := ImageTexture.create_from_image(img)
 	if tex == null:
 		return null
-	_tex_drop(id)
+	_tex_drop_key(key)
 	var bytes := int(img.get_width() * img.get_height() * 4 * 1.34)
 	_tex_tick += 1
-	_tex[id] = [tex, bytes, _tex_tick, img.has_mipmaps()]
+	_tex[key] = [tex, bytes, _tex_tick, img.has_mipmaps()]
 	_tex_bytes += bytes
-	_evict_budget(id, "")
+	_evict_budget(key, "")
 	return tex
 
 
@@ -2256,7 +2318,7 @@ func _evict_budget(keep_tex: String, keep_anim: String) -> void:
 		if is_anim:
 			_anim_drop(oldest)
 		else:
-			_tex_drop(oldest)
+			_tex_drop_key(oldest)
 
 
 ## The texture memory limit in MB (setting "library_texture_budget_mb", default 384).
@@ -2265,14 +2327,17 @@ func texture_budget_mb() -> int:
 	return int(Store.f(v, TEXTURE_BUDGET_MB)) if v != null else TEXTURE_BUDGET_MB
 
 
-## Is the picture of `id` in the texture cache?
-func is_texture_cached(id: String) -> bool:
-	return _tex.has(id)
+## Is the picture of `id` in the texture cache, so that request_texture(id, cb, max_side) answers at once?
+func is_texture_cached(id: String, max_side: int = 0) -> bool:
+	if max_side <= 0 or _tex.has(id):
+		return _tex.has(id)
+	var it := get_item(id)
+	return not it.is_empty() and _tex.has(_tex_key(it, max_side))
 
 
-## Does anything but the cache still hold the texture of `id` (a map node, a preview …)?
-func _tex_in_use(id: String) -> bool:
-	var t: Texture2D = _tex[id][0]
+## Does anything but the cache still hold the texture `key` (a map node, a preview …)?
+func _tex_in_use(key: String) -> bool:
+	var t: Texture2D = _tex[key][0]
 	return t.get_reference_count() > 2          # the cache's own reference + this variable
 
 
@@ -2281,7 +2346,7 @@ func drop_unused_textures() -> int:
 	var before := _tex_bytes + _anim_bytes
 	for k: String in _tex.keys():
 		if not _tex_in_use(k):
-			_tex_drop(k)
+			_tex_drop_key(k)
 	for k: String in _anim.keys():
 		if not _anim_in_use(k):
 			_anim_drop(k)
@@ -2298,16 +2363,24 @@ func drop_unused_textures_soon() -> void:
 	drop_unused_textures()
 
 
+## Forget the item's picture in every size (deleted, changed blend …).
 func _tex_drop(id: String) -> void:
-	if _tex.has(id):
-		_tex_bytes -= int(_tex[id][1])
-		_tex.erase(id)
+	_tex_drop_key(id)
+	for k: String in _tex.keys():
+		if k.begins_with(id + "|"):
+			_tex_drop_key(k)
 
 
-func _tex_hit(id: String) -> Texture2D:
+func _tex_drop_key(key: String) -> void:
+	if _tex.has(key):
+		_tex_bytes -= int(_tex[key][1])
+		_tex.erase(key)
+
+
+func _tex_hit(key: String) -> Texture2D:
 	_tex_tick += 1
-	_tex[id][2] = _tex_tick
-	return _tex[id][0]
+	_tex[key][2] = _tex_tick
+	return _tex[key][0]
 
 
 ## True if the cached texture of `id` was created WITH a mip chain. Decide by this, not by
@@ -2337,16 +2410,30 @@ func get_texture(id: String) -> Texture2D:
 	var img := LibImport.load_image(path)
 	if img == null:
 		return null
-	LibImport.fit_image(img, MAX_TEXTURE_PX)
-	_bake_still(img, _blend_snapshot(it))
-	if not img.is_compressed():
-		img.generate_mipmaps()
+	_tex_prepare(img, MAX_TEXTURE_PX, _blend_snapshot(it))
 	return _tex_store(id, img)
+
+
+## From the decoded picture to what the card takes (worker-safe): size, blend, RGBA8 (the card has no RGB8; converted here,
+## not during the upload on the main thread), mipmaps.
+static func _tex_prepare(img: Image, side: int, blend: Dictionary) -> void:
+	LibImport.fit_image(img, side)
+	_bake_still(img, blend)
+	if img.is_compressed():
+		return
+	if img.get_format() == Image.FORMAT_RGB8:
+		img.convert(Image.FORMAT_RGBA8)
+	img.generate_mipmaps()
 
 
 ## Asynchronous texture load: decodes on a worker thread, then calls cb.call(texture_or_null) on the main thread.
 ## Concurrent requests for the same item share one decode. Cache hits call cb immediately.
-func request_texture(id: String, cb: Callable) -> void:
+## max_side: for viewers and previews – a picture whose longer side is at most this (rounded up to TEXTURE_SIDE_STEP) and
+##   which is cached beside the full one. The full picture comes instead when it is loaded anyway, so never derive the
+##   original size from the texture (texture_scale(id, tex) tells it). 0 = full (at most MAX_TEXTURE_PX).
+## high_priority: only for pictures of a visible map – they do not wait for imports and thumbnails, _TEX_HIGH_WORKERS at a
+##   time. Also speeds up a load that was asked for without it before.
+func request_texture(id: String, cb: Callable, max_side: int = 0, high_priority: bool = false) -> void:
 	if _tex.has(id):
 		cb.call(_tex_hit(id))
 		return
@@ -2355,41 +2442,83 @@ func request_texture(id: String, cb: Callable) -> void:
 	if path.is_empty():
 		cb.call(null)
 		return
-	if _tex_wait.has(id):
-		(_tex_wait[id] as Array).append(cb)
+	var key := _tex_key(it, max_side)
+	if _tex.has(key):
+		cb.call(_tex_hit(key))
 		return
-	_tex_wait[id] = [cb]
-	var blend := _blend_snapshot(it)
-	_spawn(_tex_thread.bind(id, path, _gen, blend), false, "Library texture")
+	if _tex_wait.has(key):
+		(_tex_wait[key] as Array).append(cb)
+		if high_priority:
+			_tex_hurry(_tex_jobs[key])
+		return
+	_tex_wait[key] = [cb]
+	var job := {"key": key, "id": id, "path": path, "gen": _gen, "blend": _blend_snapshot(it), "high": false, "taken": false}
+	_tex_jobs[key] = job
+	if high_priority:
+		_tex_hurry(job)
+	else:
+		_spawn(_tex_thread.bind(job), false, "Library texture")
 
 
-func _tex_thread(id: String, path: String, gen: int, blend: Dictionary = {}) -> void:
-	var img := LibImport.load_image(path)
+## Queue a load with high priority. It may wait in the low-priority queue as well: whichever task comes first does the work
+## (job.taken), the other one does nothing.
+func _tex_hurry(job: Dictionary) -> void:
+	if bool(job["high"]):
+		return
+	job["high"] = true
+	_tex_high.append(job)
+	_tex_pump()
+
+
+func _tex_pump() -> void:
+	while _tex_high_running < _TEX_HIGH_WORKERS and not _tex_high.is_empty():
+		_tex_high_running += 1
+		_spawn(_tex_high_thread.bind(_tex_high.pop_front()), true, "Library texture")
+
+
+func _tex_high_thread(job: Dictionary) -> void:
+	_tex_thread(job)
+	_tex_high_done.call_deferred()
+
+
+func _tex_high_done() -> void:
+	_tex_high_running -= 1
+	_tex_pump()
+
+
+func _tex_thread(job: Dictionary) -> void:
+	_tex_mutex.lock()
+	var mine := not bool(job["taken"])
+	job["taken"] = true
+	_tex_mutex.unlock()
+	if not mine:
+		return
+	var img := LibImport.load_image(str(job["path"]))
 	if img != null:
-		LibImport.fit_image(img, MAX_TEXTURE_PX)
-		_bake_still(img, blend)
-		if not img.is_compressed():
-			img.generate_mipmaps()
-	call_deferred("_tex_done", id, img, gen, ImageBlend.hash_of(blend))
+		_tex_prepare(img, _tex_side(str(job["key"])), job["blend"])
+	_tex_done.call_deferred(job, img)
 
 
-func _tex_done(id: String, img: Image, gen: int, blend_hash: String = "") -> void:
-	if gen != _gen:
+func _tex_done(job: Dictionary, img: Image) -> void:
+	if int(job["gen"]) != _gen:
 		return
-	var cbs: Array = _tex_wait.get(id, [])
-	_tex_wait.erase(id)
+	var key := str(job["key"])
+	var id := str(job["id"])
+	var cbs: Array = _tex_wait.get(key, [])
+	_tex_wait.erase(key)
+	_tex_jobs.erase(key)
 	var tex: Texture2D = null
-	if _tex.has(id):
-		tex = _tex_hit(id)
+	if _tex.has(key):
+		tex = _tex_hit(key)
 	elif img != null and _items.has(id):
-		if blend_hash == ImageBlend.hash_of(blend_of(id)):
-			tex = _tex_store(id, img)
+		if ImageBlend.hash_of(job["blend"]) == ImageBlend.hash_of(blend_of(id)):
+			tex = _tex_store(key, img)
 		else:
 			# the blend changed meanwhile (gate A1): every waiting caller – also those who asked after set_blend and
 			# joined this load – gets the picture with the CURRENT blend, loaded again
 			for cb: Callable in cbs:
 				if cb.is_valid():
-					request_texture(id, cb)
+					request_texture(id, cb, _tex_side(key) if key != id else 0, bool(job["high"]))
 			return
 	for cb: Callable in cbs:
 		if cb.is_valid():
@@ -2807,6 +2936,7 @@ func _thumb_key(it: Dictionary, bucket: int) -> String:
 ## Asynchronous thumbnail (disk cached). cb.call(texture_or_null). Works for every kind (maps/composites
 ## get a rendered or representative thumbnail, sounds an icon). Cache hits call cb immediately;
 ## under heavy scrolling old queued requests are dropped (cb gets null — just ask again when visible).
+## Order: the newest frame first, within one frame in the order of the calls: ask for the visible rows first.
 func request_thumbnail(id: String, cb: Callable, size: int = 128) -> void:
 	var it := get_item(id)
 	if it.is_empty():
@@ -2841,18 +2971,22 @@ func request_thumbnail(id: String, cb: Callable, size: int = 128) -> void:
 			return
 	if _thumb_wait.has(key):
 		(_thumb_wait[key] as Array).append(cb)
+		if _thumb_jobs.has(key):
+			_thumb_enqueue(_thumb_jobs[key])      # looked at again: it moves up
 		return
 	_thumb_wait[key] = [cb]
 	var meta: Dictionary = it["meta"]
 	var small := maxi(Store.i(meta.get("w", 0)), Store.i(meta.get("h", 0)))
-	_thumb_queue.append({
+	_thumb_enqueue({
 		"key": key, "src": src, "bucket": bucket,
 		"cache": App.cache_dir("thumbs").path_join(key.left(2)).path_join(key + ".webp"),
 		"direct": small > 0 and small <= bucket and src.get_extension().to_lower() != "svg",
 		"blend": _blend_snapshot(it),
 	})
-	while _thumb_queue.size() > _THUMB_QUEUE_MAX:
-		var old: Dictionary = _thumb_queue.pop_front()
+	while _thumb_jobs.size() > _THUMB_QUEUE_MAX:
+		var old := _thumb_drop()
+		if old.is_empty():
+			break
 		var cbs: Array = _thumb_wait.get(old["key"], [])
 		_thumb_wait.erase(old["key"])
 		for c: Callable in cbs:
@@ -2924,6 +3058,8 @@ func _render_map_thumb(id: String) -> void:
 	if it.is_empty() or str(it["kind"]) != "map":
 		return
 	var meta: Dictionary = it["meta"]
+	if not str(meta.get("thumb_asset", "")).is_empty() and str(meta.get("thumb_src", "")) != "auto":
+		return                          # it has a background picture (_meta_from_doc) and no drawn one to drop
 	var doc := load_doc(id)
 	if doc.is_empty():
 		return
@@ -2940,7 +3076,7 @@ func _render_map_thumb(id: String) -> void:
 	var script: Script = load(_MAP_THUMB_SCRIPT)
 	if script == null:
 		return
-	var ctx: Dictionary = script.call("prepare", self, doc)
+	var ctx: Dictionary = script.call("prepare", self, doc, true)
 	ctx["script"] = script
 	var rev := int(_map_thumb_rev.get(id, 0)) + 1
 	_map_thumb_rev[id] = rev
@@ -2981,6 +3117,9 @@ func _map_thumb_done(id: String, rev: int, tmp: String, out: String, exact: bool
 	if not out.begins_with(col_dir + "/"):
 		return
 	var meta: Dictionary = it["meta"]
+	if not str(meta.get("thumb_stamp", "")).is_empty():        # the small files of the picture it replaces
+		for b in THUMB_BUCKETS:
+			DirAccess.remove_absolute(thumb_cache_path(id, b))
 	meta["thumb_file"] = out.substr(col_dir.length() + 1)
 	meta["thumb_src"] = "editor" if exact else "auto"
 	meta["thumb_stamp"] = "%d-%d" % [Time.get_unix_time_from_system(), rev]
@@ -3313,10 +3452,56 @@ func _poster_done(id: String, path: String, size: Vector2i, gen: int) -> void:
 
 
 func _thumb_pump() -> void:
-	while _thumb_running < _THUMB_WORKERS and not _thumb_queue.is_empty():
-		var job: Dictionary = _thumb_queue.pop_back()      # newest first: what the user looks at now
+	while _thumb_running < _THUMB_WORKERS and not _thumb_jobs.is_empty():
+		var job := _thumb_take()
+		if job.is_empty():
+			return
 		_thumb_running += 1
 		_spawn(_thumb_thread.bind(job, _gen), false, "Library thumbnail")
+
+
+## Put a thumbnail job into the batch of this frame. A job that waits in an older batch moves here (its old place is skipped:
+## job.at no longer names that batch).
+func _thumb_enqueue(job: Dictionary) -> void:
+	var now := Engine.get_process_frames()
+	if int(job.get("at", -1)) == now:
+		return
+	if _thumb_queue.is_empty() or int(_thumb_queue.back()["at"]) != now:
+		_thumb_queue.append({"at": now, "jobs": [], "next": 0})
+	job["at"] = now
+	(_thumb_queue.back()["jobs"] as Array).append(job)
+	_thumb_jobs[job["key"]] = job
+
+
+## The next job: the newest batch (what the user looks at now) from its beginning – a list asks from top to bottom.
+func _thumb_take() -> Dictionary:
+	while not _thumb_queue.is_empty():
+		var b: Dictionary = _thumb_queue.back()
+		var jobs: Array = b["jobs"]
+		while int(b["next"]) < jobs.size():
+			var job: Dictionary = jobs[b["next"]]
+			b["next"] += 1
+			if int(job["at"]) == int(b["at"]):
+				_thumb_jobs.erase(job["key"])
+				if _thumb_jobs.is_empty():
+					_thumb_queue.clear()
+				return job
+		_thumb_queue.pop_back()
+	return {}
+
+
+## The job to give up when too many wait: the last of the oldest batch.
+func _thumb_drop() -> Dictionary:
+	while not _thumb_queue.is_empty():
+		var b: Dictionary = _thumb_queue.front()
+		var jobs: Array = b["jobs"]
+		while jobs.size() > int(b["next"]):
+			var job: Dictionary = jobs.pop_back()
+			if int(job["at"]) == int(b["at"]):
+				_thumb_jobs.erase(job["key"])
+				return job
+		_thumb_queue.pop_front()
+	return {}
 
 
 ## Worker: load the cached thumbnail or build (and cache) it. Pure Image work, no GPU.
@@ -3379,6 +3564,25 @@ static func make_thumbnail_image(src: String, cache_path: String, bucket: int, d
 		elif not FileAccess.file_exists(path):
 			_save_thumb(img, path)
 	return out
+
+
+## Worker, once after loading: keep the thumbnail folder in bounds. One that is still needed is simply made again.
+static func _prune_thumbs(dir: String, limit: int, keep: int) -> void:
+	var files: Array = []
+	var total := 0
+	for p in Store.walk(dir):
+		var fa := FileAccess.open(p, FileAccess.READ)
+		var size := fa.get_length() if fa != null else 0
+		total += size
+		files.append([FileAccess.get_modified_time(p), size, p])
+	if total <= limit:
+		return
+	files.sort()
+	for f: Array in files:
+		if total <= keep or Store.quitting():
+			return
+		if DirAccess.remove_absolute(str(f[2])) == OK:
+			total -= int(f[1])
 
 
 static func _save_thumb(img: Image, path: String) -> void:

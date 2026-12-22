@@ -17,6 +17,7 @@ const POLL_SECONDS := 2.0
 var _baseline: Dictionary = {}      # name -> true (present when watching started)
 var _candidates: Dictionary = {}    # name -> {size, stable}
 var _reported: Dictionary = {}      # name -> true
+var _last := PackedStringArray()     # names of the last poll
 var _started := false
 
 
@@ -31,6 +32,7 @@ func begin(names: PackedStringArray) -> void:
 	_reported.clear()
 	for n in names:
 		_baseline[n] = true
+	_last = names
 	_started = true
 
 
@@ -38,6 +40,7 @@ func reset() -> void:
 	_baseline.clear()
 	_candidates.clear()
 	_reported.clear()
+	_last = PackedStringArray()
 	_started = false
 
 
@@ -57,6 +60,9 @@ func update(names: PackedStringArray, size_of: Callable) -> PackedStringArray:
 	if not _started:
 		begin(names)
 		return ready
+	if _candidates.is_empty() and names == _last:
+		return ready                       # nothing came or went, and no file is still growing
+	_last = names
 	var present := {}
 	var temps: Array[String] = []
 	var new_temp := false
@@ -103,15 +109,25 @@ func _has_temp_sibling(name: String, temps: Array[String]) -> bool:
 ## Entries of a folder for update(): visible files + directories that look like browser temp bundles.
 static func list_dir(path: String) -> PackedStringArray:
 	var out := PackedStringArray()
-	if path.is_empty() or not DirAccess.dir_exists_absolute(path):
+	var d := DirAccess.open(path) if not path.is_empty() and DirAccess.dir_exists_absolute(path) else null
+	if d == null:
 		return out
-	for f in DirAccess.get_files_at(path):
-		if not f.begins_with("."):
-			out.append(f)
-	for d in DirAccess.get_directories_at(path):
-		if is_temp(d):
-			out.append(d)
+	d.list_dir_begin()
+	var n := d.get_next()
+	while not n.is_empty():
+		if is_temp(n) if d.current_is_dir() else not n.begins_with("."):
+			out.append(n)
+		n = d.get_next()
 	return out
+
+
+## list_dir() of several folders on a worker: folder -> names.
+static func list_dirs(paths: Array) -> Dictionary:
+	return await Store.run_async(func() -> Dictionary:
+		var out := {}
+		for p: String in paths:
+			out[p] = list_dir(p)
+		return out, "Watched folders")
 
 
 static func file_size(path: String) -> int:

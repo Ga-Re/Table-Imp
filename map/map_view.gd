@@ -202,10 +202,18 @@ var _anim_objects: Array[MapObject] = []
 var _anim_tokens: Array[MapToken] = []   # token art package: tokens with animated art / condition pictures
 var _players: Array[Dictionary] = []     # [{vp: WeakRef, cam: MapCamera}]
 
+## Seconds a view stays hidden until it gives up its picture buffers, and the size that is left then.
+const REST_AFTER := 180.0
+const REST_SIZE := Vector2i(16, 16)
+var _rest_timer: Timer
+var _resting := false
+
 var _dirty := 0
 var _flush_queued := false
 var _animated := false
+var _token_anim := false             # an animated token / condition picture is on screen
 var _video_on := false               # a video background is on screen and playing
+var _video_fast := false             # one of them has more frames per second than App.AMBIENT_FPS
 var _time := 0.0
 ## Vision recomputes of this view (diagnostics / tests: visual-only token refreshes must not add to it).
 var vision_updates := 0
@@ -260,6 +268,7 @@ var _mouse := Vector2.ZERO
 var _level_cache: Dictionary = {}    # level id -> {fog: MapFog.snapshot(), terrain: Image, terrain_touched, cave: Image, cave_touched}
 var _fog_base := ""                  # fog_load() / fog_save() path of the first level (others: MapLevels.level_file)
 var _fog_saved_size := Vector2.ZERO
+var _fog_files: Dictionary = {}      # file -> [MapFog.saved_state() written to it, file time] (_fog_file_current)
 var _ghost: MapLevelGhost
 var _ghost_under: Node2D
 var _ghost_over: Node2D
@@ -365,6 +374,10 @@ func _init() -> void:
 	_cave_timer.wait_time = 0.25
 	_cave_timer.timeout.connect(refresh_cave_walls)
 	add_child(_cave_timer)
+	_rest_timer = Timer.new()
+	_rest_timer.one_shot = true
+	_rest_timer.timeout.connect(_rest_viewport)
+	add_child(_rest_timer)
 	_grid = MapGrid.new()
 	(_bands["map"] as Node2D).add_child(_grid)
 	_lights_root = Node2D.new()
@@ -425,8 +438,12 @@ func _enter_tree() -> void:
 	var cs := get_node_or_null("/root/ConditionStore")
 	if cs != null and cs.has_signal("changed") and not cs.is_connected("changed", _on_conditions_changed):
 		cs.connect("changed", _on_conditions_changed)
-	if not _images.is_empty():
-		_dirty |= D_CULL             # video backgrounds resume
+	if not _doc.is_empty():
+		_dirty |= D_CULL             # video backgrounds and particles resume
+	if is_visible_in_tree():
+		_on_shown_changed()
+	else:
+		_on_shown_changed.call_deferred()     # the timer is not in the tree yet
 	if _cam_anim:
 		App.set_continuous(_key() + "_cam", true)
 	if _dirty != 0 and not _flush_queued:
@@ -444,6 +461,7 @@ func _exit_tree() -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_VISIBILITY_CHANGED and is_inside_tree():
+		_on_shown_changed()
 		_refresh_continuous()
 		_invalidate(D_CULL)
 	elif what == NOTIFICATION_PREDELETE:
@@ -458,9 +476,55 @@ func _key() -> String:
 	return "mapview_%d" % get_instance_id()
 
 
+## Is the map shown somewhere: in this view, or on the player display?
+func is_shown() -> bool:
+	return is_inside_tree() and (is_visible_in_tree() or not _players.is_empty())
+
+
+## A view nobody has looked at for REST_AFTER seconds gives up its picture buffers (about 76 MB in a large window, plus the
+## copy the fog reads): the viewport shrinks to a few px and gets its size back before the view is shown again.
+func _rest_viewport() -> void:
+	if is_visible_in_tree() or not is_inside_tree():
+		return
+	_resting = true
+	_viewport.size = REST_SIZE
+	camera.refresh()
+
+
+func _wake_viewport() -> void:
+	_rest_timer.stop()
+	if not _resting:
+		return
+	_resting = false
+	_on_resized()
+	# "when visible" draws only from the second frame on; the buffer is empty now, so the first frame draws it too
+	var mode := _viewport.render_target_update_mode
+	if mode != SubViewport.UPDATE_WHEN_VISIBLE:
+		return
+	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	for i in 2:
+		await get_tree().process_frame
+		if not is_inside_tree():
+			break
+	if _viewport.render_target_update_mode == SubViewport.UPDATE_ALWAYS:
+		_viewport.render_target_update_mode = mode
+
+
+## The view was hidden or shown.
+func _on_shown_changed() -> void:
+	if not is_inside_tree():
+		return
+	if is_visible_in_tree():
+		_wake_viewport()
+		for n: MapImage in _images.values():
+			n.hurry()                    # asked for while hidden and still waiting: now it comes first
+		return
+	_rest_timer.start(REST_AFTER)
+
+
 func _on_resized() -> void:
 	var s := Vector2i(maxi(2, int(size.x)), maxi(2, int(size.y)))
-	if _viewport.size != s:
+	if _viewport.size != s and not _resting:
 		_viewport.size = s
 	_tex_rect.size = size
 	camera.refresh()
@@ -556,6 +620,7 @@ func rebuild() -> void:
 		nodes.clear()
 	_drag.clear()
 	vision.clear()
+	MapAssets.share_docs(true)           # every copy of an asset shares one read of its document
 	_read_basics()
 	_build_background()
 	_apply_environment()
@@ -579,6 +644,7 @@ func rebuild() -> void:
 		_put_token(d, false)
 	_sort_tokens()
 	_put_all_runtime()
+	MapAssets.share_docs(false)
 	_attach_any = _scan_attachments()
 	for d in _arr("lights"):
 		_put_light(d)
@@ -622,51 +688,98 @@ func update_item(kind: String, id: String) -> void:
 	if d.is_empty():
 		remove_item(kind, id)
 		return
-	match kind:
-		"image":
-			_put_image(d)
-		"object":
-			_put_object(d, true)
-			_refresh_object_sound(id)
-			_invalidate(D_LIGHTS | D_SOUND | D_VISION)
-			_after_pose_change(d)
-		"drawing":
-			_put_drawing(d)
-		"token":
-			# token art package: only the look changed (conditions, HP, art, name …) -> light refresh, no vision work
-			var tn: MapToken = _tokens.get(id)
-			# review fix C: the node must also stand where the data says (a move / undo writes pos in place)
-			if tn != null and is_instance_valid(tn) and is_same(tn.data, d) and tn.cell_px == _cell \
-					and tn.layout_key == MapToken.layout_sig(d) and not _drag.has(id) \
-					and tn.position.is_equal_approx(Store.v2(d.get("pos", [0, 0]))):
-				_refresh_token_node(tn)
-				return
-			_put_token(d, true)
-			_invalidate(D_LIGHTS | D_SOUND | D_VISION | D_TOKENS)
-			_after_pose_change(d)
-		"runtime":
-			_put_runtime(d, true)
-			_invalidate(D_LIGHTS | D_SOUND | D_VISION)
-			_after_pose_change(d)
-		"light":
-			_put_light(d)
-			_invalidate(D_LIGHTS | D_GIZMOS | D_VISION)
-		"sound":
-			_put_sound(d)
-			_invalidate(D_LIGHTS | D_SOUND | D_GIZMOS)
-		"wall":
-			_put_wall_occluder(d)
-			_invalidate(D_WALLS)
-		"region", "note", "stair":
-			_invalidate(D_GIZMOS)
-		"path", "shape", "water", "roof", "label", "trace":
-			_put_decor(kind, d, true)
-			_decor_changed(kind, id, d)
+	_refresh_items(kind, [d])
 
 
 ## Same as update_item(); for readability at call sites that just appended to the document.
 func add_item(kind: String, id: String) -> void:
 	update_item(kind, id)
+
+
+## Create the nodes of many new items at once (dictionaries of the document, already appended to it): no search per item,
+## every touched parent is sorted once. Same result as add_item() for each of them in this order.
+func add_items(kind: String, items: Array) -> void:
+	MapAssets.share_docs(true)
+	_refresh_items(kind, items)
+	MapAssets.share_docs(false)
+
+
+## Many items were only moved, rotated or scaled (dictionaries of the document, by reference): the existing nodes get the
+## new pose, without a search and without looking at the drawing order. Items that changed otherwise need update_item().
+func move_items(kind: String, items: Array) -> void:
+	_refresh_items(kind, items, true)
+
+
+## The work behind update_item() / add_items() / move_items(): refresh the nodes of these dictionaries, then sort each
+## parent that needs it once, then let attached items follow.
+func _refresh_items(kind: String, items: Array, moved_only: bool = false) -> void:
+	var posed: Array = []                # items whose attachments may have to follow
+	var shapes := {}                     # asset id -> sound blocker shapes
+	var resort := {}                     # parents whose order may have changed
+	var tokens := false
+	for v: Variant in items:
+		if not (v is Dictionary):
+			continue
+		var d: Dictionary = v
+		var id := str(d.get("id", ""))
+		match kind:
+			"image":
+				_put_image(d)
+			"object", "runtime":
+				var o: MapObject = (_objects if kind == "object" else _runtime_nodes).get(id)
+				if moved_only and o != null and is_same(o.data, d):
+					o.apply_pose()
+				elif kind == "object":
+					if _put_object(d, false):
+						resort[_objects[id].get_parent()] = true
+				elif _put_runtime(d, false):
+					resort[_runtime_nodes[id].get_parent()] = true
+				if kind == "object":
+					_refresh_object_sound(id, shapes)
+					o = _objects[id]
+				# a plain picture that only moved carries no light and no sound
+				_invalidate((D_CULL if moved_only and o != null and o.composite == null else D_LIGHTS) | D_SOUND | D_VISION)
+				posed.append(d)
+			"drawing":
+				_put_drawing(d)
+			"token":
+				# token art package: only the look changed (conditions, HP, art, name …) -> light refresh, no vision work
+				var tn: MapToken = _tokens.get(id)
+				# review fix C: the node must also stand where the data says (a move / undo writes pos in place)
+				if tn != null and is_instance_valid(tn) and is_same(tn.data, d) and tn.cell_px == _cell \
+						and tn.layout_key == MapToken.layout_sig(d) and not _drag.has(id) \
+						and tn.position.is_equal_approx(Store.v2(d.get("pos", [0, 0]))):
+					_refresh_token_node(tn)
+					continue
+				_put_token(d, false)
+				tokens = true
+				_invalidate(D_LIGHTS | D_SOUND | D_VISION | D_TOKENS)
+				posed.append(d)
+			"light":
+				_put_light(d)
+				_invalidate(D_LIGHTS | D_GIZMOS | D_VISION)
+			"sound":
+				_put_sound(d)
+				_invalidate(D_LIGHTS | D_SOUND | D_GIZMOS)
+			"wall":
+				_put_wall_occluder(d)
+				_invalidate(D_WALLS)
+			"region", "note", "stair":
+				_invalidate(D_GIZMOS)
+			"path", "shape", "water", "roof", "label", "trace":
+				_put_decor(kind, d, false)
+				if kind != "trace" and not moved_only:
+					resort[(_decor[kind][id] as Node).get_parent()] = true
+				_decor_changed(kind, id, d)
+	for parent: Node2D in resort:
+		if _decor.has(kind):
+			_sort_decor(parent)
+		else:
+			_sort_obj_parent(parent)
+	if tokens:
+		_sort_tokens()
+	if not posed.is_empty():
+		_after_pose_changes(posed)
 
 
 ## Remove the visual of an item that was erased from the document.
@@ -711,8 +824,21 @@ func _remove_node(kind: String, id: String) -> void:
 
 ## Refresh many items of one kind at once (ids may contain erased items).
 func update_items(kind: String, ids: Array) -> void:
-	for id in ids:
-		update_item(kind, str(id))
+	if ids.size() < 4:
+		for id in ids:
+			update_item(kind, str(id))
+		return
+	var by_id := {}
+	for d: Dictionary in (_runtime if kind == "runtime" else _arr(ALL_ARRAYS.get(kind, ""))):
+		if not by_id.has(str(d.get("id", ""))):
+			by_id[str(d.get("id", ""))] = d
+	var list: Array = []
+	for id: Variant in ids:
+		if by_id.has(str(id)):
+			list.append(by_id[str(id)])
+		else:
+			remove_item(kind, str(id))
+	_refresh_items(kind, list)
 
 
 ## After changing doc.grid (cell size changes rebuild everything that is sized in cells).
@@ -1266,7 +1392,8 @@ func _put_image(d: Dictionary) -> void:
 		_setup_helper()   # wave 11: the helper grid covers pictures moved past the map edge
 
 
-func _put_object(d: Dictionary, sort: bool) -> void:
+## -> true when its place in the drawing order may have changed (new, another parent, another z); sort = settle that now.
+func _put_object(d: Dictionary, sort: bool) -> bool:
 	var id := str(d.get("id", ""))
 	var n: MapObject = _objects.get(id)
 	if n == null:
@@ -1282,11 +1409,13 @@ func _put_object(d: Dictionary, sort: bool) -> void:
 		var layer := _layer_for(str(d.get("layer", "objects")), "objects")
 		parent = layer["obj"]
 	n.layer_gm_only = _object_layer_gm(d)   # layersplay-fix: + its fixed layer hidden from the players
+	var order := n.get_parent() != parent or n.sorted_z != Store.i(d.get("z", 0))
 	_place(n, parent)
 	n.setup(d, _cell)
 	n.visible = not _group_off(d)
-	if sort:
+	if sort and order:
 		_sort_obj_parent(parent)
+	return order
 
 
 func _sort_objects(layer: Dictionary) -> void:
@@ -1300,22 +1429,34 @@ func _sort_all_objects() -> void:
 		_sort_obj_parent(_free[f])
 
 
+## Children of an object parent by z, equal z in their present order.
 func _sort_obj_parent(parent: Node2D) -> void:
 	var kids := parent.get_children()
+	var zs := PackedInt64Array()
+	zs.resize(kids.size())
 	var sorted := true
-	for i in range(1, kids.size()):
-		if Store.i((kids[i] as MapObject).data.get("z", 0)) < Store.i((kids[i - 1] as MapObject).data.get("z", 0)):
+	for i in kids.size():
+		var o: MapObject = kids[i]
+		zs[i] = Store.i(o.data.get("z", 0))
+		o.sorted_z = zs[i]
+		if i > 0 and zs[i] < zs[i - 1]:
 			sorted = false
-			break
 	if sorted:
 		return
 	var order: Array = range(kids.size())
-	order.sort_custom(func(a: int, b: int) -> bool:
-		var za := Store.i((kids[a] as MapObject).data.get("z", 0))
-		var zb := Store.i((kids[b] as MapObject).data.get("z", 0))
-		return za < zb if za != zb else a < b)
-	for i in order.size():
-		parent.move_child(kids[order[i]], i)
+	order.sort_custom(func(a: int, b: int) -> bool: return zs[a] < zs[b] if zs[a] != zs[b] else a < b)
+	# only the nodes that stand in the wrong place are moved; one that went from the bottom to the top goes in one step
+	var lo := 0
+	while order[lo] == lo:
+		lo += 1
+	var hi := order.size() - 1
+	while order[hi] == hi:
+		hi -= 1
+	if order[hi] == lo:
+		parent.move_child(kids[lo], hi)
+	for i in range(lo, hi + 1):
+		if parent.get_child(i) != kids[order[i]]:
+			parent.move_child(kids[order[i]], i)
 
 
 func _put_drawing(d: Dictionary) -> void:
@@ -1339,6 +1480,7 @@ func _put_token(d: Dictionary, sort: bool) -> void:
 	n.show_name = show_token_names
 	n.show_hp = show_token_hp
 	n.show_conditions = show_token_conditions
+	n.urgent_art = is_shown()            # its first pictures are asked for before it hangs in the tree
 	n.setup(d, _cell)
 	_apply_darkvision(n)
 	_place(n, _token_parent(n))
@@ -1920,14 +2062,15 @@ func set_animations_enabled(on: bool) -> void:
 	_invalidate(D_CULL)
 
 
-## P8: the particles of composites (fire, smoke, sparks …) run their own process: with animations off they are frozen
-## at their current frame (process disabled — emitting and the switch state stay as they are). Called again after the
-## composites were collected (a composite built while animations are off is frozen at once).
+## P8: the particles of composites (fire, smoke, sparks …) run their own process: with animations off, and while no
+## camera shows them (outside the picture, view hidden), they are frozen at their current frame (process disabled —
+## emitting and the switch state stay as they are) and go on from there. The one place that decides it: called again
+## after the composites were collected (a composite built while animations are off is frozen at once) and by the culling.
 func _freeze_particles() -> void:
-	var mode := Node.PROCESS_MODE_INHERIT if animations_enabled else Node.PROCESS_MODE_DISABLED
 	for o in _anim_objects:
 		if not is_instance_valid(o) or o.composite == null:
 			continue
+		var mode := Node.PROCESS_MODE_INHERIT if animations_enabled and o.on_screen else Node.PROCESS_MODE_DISABLED
 		for p in o.composite.particles:
 			if is_instance_valid(p) and p.process_mode != mode:
 				p.process_mode = mode
@@ -2104,6 +2247,14 @@ func _view_rects() -> Array[Rect2]:
 	return rects
 
 
+## Like _view_rects(), but without the GM's own view while it is hidden: what somebody really sees.
+func _shown_rects() -> Array[Rect2]:
+	var rects := _view_rects()
+	if not is_inside_tree() or not is_visible_in_tree():
+		rects.remove_at(0)
+	return rects
+
+
 ## Re-evaluate which lights are on screen and which may cast shadows. Called automatically when
 ## a camera of this view (or an attached player viewport) moves.
 func refresh_culling() -> void:
@@ -2137,11 +2288,16 @@ func _update_culling() -> void:
 			if is_instance_valid(l) and l.is_animated():
 				_animated = true
 				break
-	if not _animated and animations_enabled:
-		for o in _anim_objects:
-			if is_instance_valid(o) and o.is_animated():
-				_animated = true
-				break
+	var shown := _shown_rects()
+	for o in _anim_objects:
+		if not is_instance_valid(o):
+			continue
+		var reach := o.get_reach()
+		var area := Rect2(o.global_position - Vector2(reach, reach), Vector2(reach, reach) * 2.0)
+		o.on_screen = shown.any(func(vr: Rect2) -> bool: return vr.intersects(area))
+		if not _animated and animations_enabled and o.on_screen and o.is_animated():
+			_animated = true
+	_freeze_particles()
 	_update_token_animation(rects)
 	_update_videos()
 	_update_water(rects)
@@ -2152,17 +2308,10 @@ func _update_culling() -> void:
 ## their layer is visible and they are on screen (or their audio track is wanted).
 func _update_videos() -> void:
 	_video_on = false
+	_video_fast = false
 	if _images.is_empty():
 		return
-	var gm_shown := is_inside_tree() and is_visible_in_tree()
-	var rects: Array[Rect2] = []
-	if gm_shown:
-		rects.append(camera.get_view_rect())
-	for p in _players:
-		# integrate (wave 8, playgap request): untyped until checked — a freed player camera must not log every frame
-		var c: Variant = p["cam"]
-		if is_instance_valid(c) and (c as MapCamera).is_inside_tree():
-			rects.append((c as MapCamera).get_view_rect())
+	var rects := _shown_rects()
 	var shown := is_inside_tree() and not rects.is_empty()
 	for n: MapImage in _images.values():
 		if not is_instance_valid(n) or not n.is_video():
@@ -2179,6 +2328,7 @@ func _update_videos() -> void:
 		n.set_video_playing(visible_now and (on_screen or n.wants_audio()))
 		if on_screen and n.is_video_playing():
 			_video_on = true
+			_video_fast = _video_fast or n.get_video().get_fps() > App.AMBIENT_FPS + 0.5
 
 
 func set_video_paused(on: bool) -> void:
@@ -2193,15 +2343,19 @@ func is_video_playing() -> bool:
 
 func _refresh_continuous() -> void:
 	var shown := is_visible_in_tree() or not _players.is_empty()
-	var on := (_animated or _video_on or _water_on) and shown and is_inside_tree()
-	App.set_continuous(_key(), on)
-	set_process(on or _cam_anim)
+	var here := shown and is_inside_tree()
+	var on := (_animated or _video_on or _water_on) and here
+	# all of this is decoration (App.AMBIENT_FPS); only a video with more frames than that needs the full rate
+	App.set_continuous(_key(), on, not _video_fast)
+	# animated token pictures alone need no continuous redraw: a picture that changes asks for its own
+	set_process(on or _cam_anim or (_token_anim and here))
 
 
 ## Animated token art / condition pictures: animations off -> first frame; else the clock runs while one of them is
 ## on screen (GM camera or a player camera). Off-screen ones are advanced along (cheap: a texture swap only when the
 ## frame index changes) so they are right when they scroll in.
 func _update_token_animation(rects: Array[Rect2]) -> void:
+	_token_anim = false
 	if not animations_enabled:
 		for t in _anim_tokens:
 			if is_instance_valid(t):
@@ -2216,20 +2370,20 @@ func _update_token_animation(rects: Array[Rect2]) -> void:
 		var box := Rect2(t.global_position - Vector2(r, r), Vector2(r, r) * 2.0)
 		for vr in rects:
 			if vr.intersects(box):
-				_animated = true
+				_token_anim = true
 				return
 
 
 func _process(delta: float) -> void:
 	if _cam_anim:
 		_step_camera(delta)
-	if _animated and (is_visible_in_tree() or not _players.is_empty()):
+	if (_animated or _token_anim) and (is_visible_in_tree() or not _players.is_empty()):
 		_time += delta
 		for l in _plain_lights:
 			if is_instance_valid(l):
 				l.advance(_time)
 		for o in _anim_objects:
-			if is_instance_valid(o):
+			if is_instance_valid(o) and o.on_screen:
 				o.advance(_time)
 		for t in _anim_tokens:
 			if is_instance_valid(t):
@@ -2541,31 +2695,70 @@ func fog_reset() -> void:
 ## Save / restore the explored mask as PNG (one file per scene; path chosen by the caller).
 ## async_save = true: PNG encoding on a worker (autosave; `done(ok)` on the main thread), returns
 ## false at once if there is nothing to save. Save synchronously on stop / quit.
+## An autosave leaves out every level whose explored fog is what its file already holds (no reading back from the GPU, no
+## writing; done(true) follows all the same). A synchronous save always writes all of them.
 func fog_save(path: String, async_save: bool = false, done: Callable = Callable()) -> bool:
 	if not MapLevels.is_multi(_doc):
 		var single := MapLevels.level_file(path, MapLevels.active_id(_doc))
+		var rev := fog.saved_state()
 		if async_save:
-			return fog.save_png_async(single, done)
+			if _fog_file_current(single, rev):
+				if done.is_valid():
+					done.call_deferred(true)
+				return true
+			return fog.save_png_async(single, _on_fog_written.bind({single: rev}, done))
 		return fog.save_png(single)
 	# wave 7 (levels): one file per level (MapLevels.level_file); the shown level + every level whose mask is
 	# cached in memory (visited this session). Levels never shown keep their files untouched.
 	_fog_base = path
 	var jobs: Array = []
-	var img := fog.get_explored_image()
-	if img != null:
-		jobs.append([img, MapLevels.level_file(path, MapLevels.active_id(_doc))])
+	var revs := {}                       # file -> state of the fog written to it
+	var skipped := false
+	var shown_file := MapLevels.level_file(path, MapLevels.active_id(_doc))
+	if async_save and _fog_file_current(shown_file, fog.saved_state()):
+		skipped = true
+	else:
+		var img := fog.get_explored_image()
+		if img != null:
+			jobs.append([img, shown_file])
+			revs[shown_file] = fog.saved_state()
 	for lid: String in _level_cache:
 		var snap: Dictionary = (_level_cache[lid] as Dictionary).get("fog", {})
 		if MapLevels.has(_doc, lid) and lid != MapLevels.active_id(_doc) and snap.get("img") is Image:
-			jobs.append([(snap["img"] as Image).duplicate(), MapLevels.level_file(path, lid)])
+			var file := MapLevels.level_file(path, lid)
+			var rev2 := int(snap.get("state", 0))
+			if async_save and _fog_file_current(file, rev2):
+				skipped = true
+				continue
+			jobs.append([(snap["img"] as Image).duplicate(), file])
+			revs[file] = rev2
 	if jobs.is_empty():
-		return false
+		if skipped and done.is_valid():
+			done.call_deferred(true)
+		return skipped
 	for j: Array in jobs:
 		j.append(MapTasks.png_ticket(str(j[1])))
 	if async_save:
-		MapTasks.spawn(_save_fog_jobs.bind(jobs, done), "MapView level fog save")
+		MapTasks.spawn(_save_fog_jobs.bind(jobs, _on_fog_written.bind(revs, done)), "MapView level fog save")
 		return true
 	return _save_fog_jobs(jobs, Callable())
+
+
+## Does the file hold exactly this state of the fog (MapFog.saved_state()), written by this view and not touched since?
+func _fog_file_current(file: String, state: int) -> bool:
+	var e: Array = _fog_files.get(file, [])
+	return state != 0 and not e.is_empty() and int(e[0]) == state and FileAccess.file_exists(file) \
+			and FileAccess.get_modified_time(file) == int(e[1])
+
+
+func _on_fog_written(ok: bool, revs: Dictionary, done: Callable) -> void:
+	for file: String in revs:
+		if ok:
+			_fog_files[file] = [revs[file], FileAccess.get_modified_time(file)]
+		else:
+			_fog_files.erase(file)
+	if done.is_valid():
+		done.call(ok)
 
 
 static func _save_fog_jobs(jobs: Array, done: Callable) -> bool:
@@ -2705,6 +2898,7 @@ func move_token(id: String, pos: Vector2, animate: bool = false) -> void:
 	if animate and is_inside_tree() and not App.is_headless() and t.position.distance_to(pos) > 1.0:
 		var tw := t.create_tween()
 		tw.tween_property(t, "position", pos, 0.14).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		App.keep_smooth(0.3)
 	else:
 		t.position = pos
 	_invalidate(D_VISION | D_SOUND | D_TOKENS | D_CULL)
@@ -2735,11 +2929,11 @@ func drag_token(id: String, map_pos: Vector2, snap_to_grid: bool = true) -> Vect
 	var p := MapGeo.snap_center(map_pos, get_grid(), Store.f(t.data.get("size", 1.0), 1.0)) if snap_to_grid else map_pos
 	var moved := not t.position.is_equal_approx(p)
 	t.position = p
-	_drag_children(id, p)
+	var heard := _drag_children(id, p) or t.is_listener()
 	if moved:
 		# sight / light look ahead, and the map's sounds get louder and quieter as the listeners move
 		var flags := D_VISION if live_drag_vision and fog.enabled and fog.uses_vision() else 0
-		if live_drag_vision and not _all_sounds.is_empty():
+		if live_drag_vision and heard and not _all_sounds.is_empty():
 			flags |= D_SOUND
 		if flags != 0:
 			_drag_look(flags)
@@ -2855,11 +3049,12 @@ func _runtime_here(d: Dictionary) -> bool:
 	return lv.is_empty() or lv == MapLevels.active_id(_doc)
 
 
-func _put_runtime(d: Dictionary, sort: bool) -> void:
+## -> true when its place in the drawing order may have changed, see _put_object().
+func _put_runtime(d: Dictionary, sort: bool) -> bool:
 	var id := str(d.get("id", ""))
 	if not _runtime_here(d):
 		_remove_node("runtime", id)
-		return
+		return false
 	var n: MapObject = _runtime_nodes.get(id)
 	if n == null:
 		n = MapObject.new()
@@ -2870,12 +3065,14 @@ func _put_runtime(d: Dictionary, sort: bool) -> void:
 	if not ["map", "prop", "mount", "character", "attachment", "note"].has(f):
 		f = "prop"
 	var parent: Node2D = _free[f]
+	var order := n.get_parent() != parent or n.sorted_z != Store.i(d.get("z", 0))
 	_place(n, parent)
 	n.layer_gm_only = _band_gm(f)   # layersplay-fix: its fixed layer hidden from the players -> lights off
 	n.setup(d, _cell)
 	n.visible = not _group_off(d)
-	if sort:
+	if sort and order:
 		_sort_obj_parent(parent)
+	return order
 
 # ---------------------------------------------------------------- attachments (MapAttach)
 
@@ -2926,17 +3123,25 @@ func _scan_attachments() -> bool:
 	return false
 
 
-## An item was moved / rotated (update_item): a child stores its new offset, a parent pulls its children along.
-func _after_pose_change(d: Dictionary) -> void:
-	if MapAttach.is_attached(d):
-		_attach_any = true
+## Items were moved / rotated (update_item …): a child stores its new offset, a parent pulls its children along. One after
+## the other in the given order; what does not change on the way (the items, who is a parent) is looked up once.
+func _after_pose_changes(items: Array) -> void:
+	for d: Dictionary in items:
+		if MapAttach.is_attached(d):
+			_attach_any = true
 	if not _attach_any:
 		return
 	var pool := _attach_pool()
-	if MapAttach.is_attached(d):
-		var parent: Dictionary = MapAttach.index(pool).get(MapAttach.parent_id(d), {})
-		MapAttach.refresh_offset(d, parent)
-	_follow_children(str(d.get("id", "")), pool)
+	var idx := MapAttach.index(pool)
+	var parents := {}
+	for it: Dictionary in pool:
+		if MapAttach.is_attached(it):
+			parents[MapAttach.parent_id(it)] = true
+	for d: Dictionary in items:
+		if MapAttach.is_attached(d):
+			MapAttach.refresh_offset(d, idx.get(MapAttach.parent_id(d), {}))
+		if parents.has(str(d.get("id", ""))):
+			_follow_children(str(d.get("id", "")), pool)
 
 
 ## Move the children of a parent to their places (doc + nodes).
@@ -2968,9 +3173,11 @@ func _repose(c: Dictionary) -> void:
 
 
 ## While a token is dragged (visual only), its children follow visually; the documents change on the drop.
-func _drag_children(pid: String, pos: Vector2) -> void:
+## -> true when one of them hears or makes sounds.
+func _drag_children(pid: String, pos: Vector2) -> bool:
 	if not _attach_any:
-		return
+		return false
+	var heard := false
 	var pool := _attach_pool()
 	var t: MapToken = _tokens.get(pid)
 	var pp := MapAttach.pose(t.data) if t != null else {"rot": 0.0}   # wave 10: scale / flip of the parent too
@@ -2980,6 +3187,11 @@ func _drag_children(pid: String, pos: Vector2) -> void:
 		var n: Node2D = _tokens.get(cid, _objects.get(cid, _runtime_nodes.get(cid)))
 		if n != null:
 			n.position = (poses[cid] as Dictionary)["pos"]
+			if n is MapToken:
+				heard = heard or (n as MapToken).is_listener()
+			elif n is MapObject and (n as MapObject).composite != null:
+				heard = heard or not (n as MapObject).composite.sounds.is_empty()
+	return heard
 
 
 ## Attach an item to a parent (token / object / runtime item of the shown level) at their current poses.
@@ -3067,8 +3279,12 @@ func get_center() -> Vector2:
 	return camera.get_center()
 
 
+## The part of the map this control shows; also right while its viewport rests (then the camera knows only a few px).
 func get_view_rect() -> Rect2:
-	return camera.get_view_rect()
+	if not _resting:
+		return camera.get_view_rect()
+	var s := size.max(Vector2(2, 2)) / camera.get_zoom_factor()
+	return Rect2(camera.get_center() - s * 0.5, s)
 
 
 ## Control-local position -> map px.

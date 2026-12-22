@@ -33,6 +33,8 @@ const HIDDEN_AREAS := [["world_maps", "World maps", "map"], ["notes", "Notes", "
 const WORLD_AREAS := ["world", "pages", "world_maps", "maps", "campaign", "notes", "designs", "calendars"]
 ## Areas whose entries keep their id (others point at them by id): no copies, a clash with another package is skipped.
 const KEEP_ID_AREAS := ["sheets"]
+## Areas whose things remember the package entry they came from (existing_index).
+const INDEXED_AREAS := ["monsters", "npcs", "characters", "roll_tables", "encounter_tables", "travel", "world", "world_maps", "pages", "notes", "maps", "campaign"]
 ## Keys of `sheet` that hold play state: cleared when a character is exported (a pregenerated character starts fresh).
 const SHEET_RUNTIME := {"slots_used": {}, "pact_used": 0, "hit_dice_spent": {}, "resources": {}, "swaps": {}, "mapped": {}}
 ## Action kinds of an NPC that make sense in another workspace (the others point at places, scenes and notes of this one).
@@ -112,7 +114,7 @@ class Export extends RefCounted:
 
 ## What the import knows: the files of the package, the pictures already imported, ids already given, the target.
 class Import extends RefCounted:
-	var files: Dictionary = {}
+	var files: DmcPack.Files = null
 	var manifest: Dictionary = {}
 	var world_id := ""
 	var campaign_id := ""
@@ -120,6 +122,14 @@ class Import extends RefCounted:
 	var assets: Dictionary = {}          # "media/…" -> new library id
 	var remap: Dictionary = {}           # "lib:<old>" -> "lib:<new>"
 	var tmp_dir := ""
+	var _ref_misses: Dictionary = {}     # "ref/…" not found -> number of library items then (searched again when it changes)
+
+	## A file of the package that can be read; file_bytes() right after it unpacks nothing again.
+	func has_file(rel: String) -> bool:
+		return files != null and files.has_file(rel)
+
+	func file_bytes(rel: String) -> PackedByteArray:
+		return files.bytes(rel) if files != null else PackedByteArray()
 
 	func prov(entry_id: String) -> Dictionary:
 		return {"id": str(manifest.get("id", "")), "entry": entry_id, "title": str(manifest.get("title", "")), "version": str(manifest.get("version", ""))}
@@ -130,15 +140,23 @@ class Import extends RefCounted:
 		if rel.begins_with("doc/"):
 			return str(remap.get("doc:" + rel.trim_prefix("doc/"), ""))
 		if rel.begins_with("ref/"):
+			if assets.has(rel):
+				return str(assets[rel])
+			if int(_ref_misses.get(rel, -1)) == Library.item_count():
+				return ""
 			var info: Dictionary = (manifest.get("refs", {}) as Dictionary).get(rel, {}) if manifest.get("refs") is Dictionary else {}
 			for it: Dictionary in Library.all_items():
 				if str(it.get("name", "")) == str(info.get("name", "-")) and str(it.get("kind", "")) == str(info.get("kind", "")):
+					assets[rel] = str(it["id"])
 					return str(it["id"])
+			_ref_misses[rel] = Library.item_count()
 			return ""
-		if rel.is_empty() or not files.has(rel):
+		if rel.is_empty():
 			return ""
 		if assets.has(rel):
 			return str(assets[rel])
+		if not has_file(rel):
+			return ""
 		var info: Dictionary = (manifest.get("media", {}) as Dictionary).get(rel, {}) if manifest.get("media") is Dictionary else {}
 		var name := Store.safe_filename(str(info.get("name", rel.get_file().get_basename())))
 		if name.is_empty():
@@ -148,7 +166,7 @@ class Import extends RefCounted:
 		var f := FileAccess.open(path, FileAccess.WRITE)
 		if f == null:
 			return ""
-		f.store_buffer(files[rel])
+		f.store_buffer(file_bytes(rel))
 		f.close()
 		var lic: Dictionary = manifest.get("license", {}) if manifest.get("license") is Dictionary else {}
 		var src := {"author": str(manifest.get("author", "")), "license": str(lic.get("spdx", lic.get("name", ""))),
@@ -324,48 +342,64 @@ static func export_entry(area: String, id: String, ex: Export) -> Dictionary:
 
 # ================================================================ import
 
-## The local id of what an earlier import of the same package made from this entry ("" = none).
+## The local id of what an earlier import of the same package made from this entry ("" = none). Many entries of one area:
+## existing_index().
 static func existing(area: String, pkg_id: String, entry_id: String) -> String:
 	if area == PkgTemplates.AREA:
 		return PkgTemplates.existing(pkg_id, entry_id)
 	if area == PkgConditions.AREA:
 		return PkgConditions.existing(entry_id)
-	if area == PkgCompArt.AREA:
-		return ""                              # decided per import target (Packages: PkgCompArt.existing_in)
-	if WORLD_AREAS.has(area):
-		return PkgWorld.existing(area, pkg_id, entry_id) if not area in ["designs", "calendars"] else ""
-	var same := func(p: Variant) -> bool: return p is Dictionary and str((p as Dictionary).get("id", "")) == pkg_id and str((p as Dictionary).get("entry", "")) == entry_id
+	if area == "sheets":
+		# ids are kept: an installed template of that id is "already there", whichever package (or file) brought it
+		return entry_id if SheetPacks.is_installed(entry_id) else ""
+	if INDEXED_AREAS.has(area):
+		return str(existing_index(area, pkg_id).get(entry_id, ""))
+	return ""                                  # comp_art: decided per import target (PkgCompArt.existing_in); designs, calendars
+
+
+## {entry id: local id} of everything earlier imports of the package made in one of INDEXED_AREAS (of doubles the first).
+static func existing_index(area: String, pkg_id: String) -> Dictionary:
+	var out := {}
+	var note := func(p: Variant, local: String) -> void:
+		if p is Dictionary and str((p as Dictionary).get("id", "")) == pkg_id:
+			var entry := str((p as Dictionary).get("entry", ""))
+			if not out.has(entry):
+				out[entry] = local
 	match area:
-		"monsters":
+		"monsters", "maps":
+			var kinds: Array = ["creature"] if area == "monsters" else PkgWorld.DOC_KINDS
 			for it: Dictionary in Library.all_items():
-				if str(it.get("kind", "")) == "creature" and same.call((it.get("source", {}) as Dictionary).get("package")):
-					return str(it["id"])
+				if kinds.has(str(it.get("kind", ""))):
+					note.call((it.get("source", {}) as Dictionary).get("package"), str(it["id"]))
 		"npcs":
 			for n: Dictionary in NpcStore.list():
-				if same.call(n.get("package")):
-					return str(n["id"])
+				note.call(n.get("package"), str(n["id"]))
 		"characters":
 			for c: Dictionary in Campaigns.list_characters():
-				if same.call(c.get("package")):
-					return str(c["id"])
+				note.call(c.get("package"), str(c["id"]))
 		"roll_tables":
 			for t: Dictionary in GenTables.list():
-				if same.call(t.get("package")):
-					return str(t["id"])
+				note.call(t.get("package"), str(t["id"]))
 		"encounter_tables":
 			for t: Dictionary in EncounterTables.list():
-				if same.call(t.get("package")):
-					return str(t["id"])
+				note.call(t.get("package"), str(t["id"]))
 		"travel":
 			for c: Dictionary in Campaigns.list_campaigns():
 				for e: Dictionary in AtlasMeet.list(str(c["id"])):
-					if same.call(e.get("package")):
-						return "%s/%s" % [c["id"], e["id"]]
-		"sheets":
-			# ids are kept: an installed template of that id is "already there", whichever package (or file) brought it
-			if SheetPacks.is_installed(entry_id):
-				return entry_id
-	return ""
+					note.call(e.get("package"), "%s/%s" % [c["id"], e["id"]])
+		"world", "world_maps":
+			for w: Dictionary in Wiki.worlds():
+				note.call(w.get("package"), str(w["id"]))
+		"campaign":
+			for c: Dictionary in Campaigns.list_campaigns():
+				note.call(c.get("package"), str(c["id"]))
+		"pages", "notes":                          # one mark "<package>:<entry>"
+			var mark := pkg_id + ":"
+			for n: Dictionary in Notes.list_notes("*"):
+				var m := str((n.get("extra", {}) as Dictionary).get("dmc_pkg", ""))
+				if m.begins_with(mark) and not out.has(m.substr(mark.length())):
+					out[m.substr(mark.length())] = str(n["id"])
+	return out
 
 
 ## Why an entry of a read package cannot be made here (translated; "" = it can) – shown in the import preview.
@@ -390,6 +424,12 @@ static func clash_note(entry: Dictionary, pkg_id: String) -> String:
 		var p := Packages.installed_of(str(rec["package_id"]))
 		from = I18n.t("from %s##origin") % str(p.get("title", "")) if not str(p.get("title", "")).is_empty() else I18n.t("from another package")
 	return I18n.t("Template %s is already installed (%s).") % [str(entry.get("id", "")), from]
+
+
+## The preview picture of a sheet template entry, as SheetPacks.install_entry wants it: {rel: bytes}.
+static func _preview_file(d: Dictionary, im: Import) -> Dictionary:
+	var rel := str(d.get("preview", ""))
+	return {rel: im.file_bytes(rel)} if im.has_file(rel) else {}
 
 
 ## Make the entry here, with new ids. -> the new local id ("" = could not).
@@ -481,7 +521,7 @@ static func import_entry(entry: Dictionary, im: Import) -> String:
 			EncounterTables.save(t)
 			return str(t["id"])
 		"sheets":
-			var r := SheetPacks.install_entry(d, im.files, str(im.manifest.get("id", "")))
+			var r := SheetPacks.install_entry(d, _preview_file(d, im), str(im.manifest.get("id", "")))
 			return str(r["id"]) if bool(r["ok"]) else ""
 		"travel":
 			if im.campaign_id.is_empty():
@@ -614,7 +654,7 @@ static func update_entry(entry: Dictionary, im: Import, local_id: String) -> boo
 			EncounterTables.save(t)
 			return true
 		"sheets":
-			var r := SheetPacks.install_entry(d, im.files, str(im.manifest.get("id", "")))
+			var r := SheetPacks.install_entry(d, _preview_file(d, im), str(im.manifest.get("id", "")))
 			return bool(r["ok"])
 		"travel":
 			var cid := local_id.get_slice("/", 0)

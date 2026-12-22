@@ -509,10 +509,12 @@ static func _pending_news() -> void:
 ## open task is joined on quit (App calls join_tasks()). Never hand un-waited tasks to the pool directly:
 ## un-waited lambdas leak their captures and crash the engine on exit (perf review P3/P4).
 ## `job` runs on a worker thread: no scene tree access, hand results back with call_deferred.
-static func spawn(job: Callable, description: String = "") -> int:
+## high_priority: only for short work somebody is waiting for at the table (sight, pictures of the visible map): it does not
+## queue behind imports, syncs and thumbnails, which share the few low-priority threads (about 30 % of all).
+static func spawn(job: Callable, description: String = "", high_priority: bool = false) -> int:
 	var id := WorkerThreadPool.add_task(func() -> void:
 		job.call()
-		Store._reap.call_deferred(), false, description)
+		Store._reap.call_deferred(), high_priority, description)
 	_tasks.append(id)
 	return id
 
@@ -532,13 +534,13 @@ static func join_tasks() -> void:
 ## Runs `job` on the WorkerThreadPool and waits for its result without blocking frames:
 ##     var r: Dictionary = await Store.run_async(func() -> Dictionary: return parse(path), "parse")
 ## The task is joined like every spawn()ed one; when the app quits meanwhile, the job is finished and the caller does not go
-## on. The job must not use nodes (they may be freed while it runs). Called on a worker thread it runs the job directly.
-static func run_async(job: Callable, description: String = "") -> Variant:
+## on. high_priority: see spawn(). The job must not use nodes (they may be freed while it runs). Called on a worker thread it runs the job directly.
+static func run_async(job: Callable, description: String = "", high_priority: bool = false) -> Variant:
 	var tree := Engine.get_main_loop() as SceneTree
 	if tree == null or OS.get_thread_caller_id() != OS.get_main_thread_id():
 		return job.call()
 	var box := {}
-	var id := spawn(func() -> void: box["r"] = job.call(), description)
+	var id := spawn(func() -> void: box["r"] = job.call(), description, high_priority)
 	while _tasks.has(id):
 		_reap()
 		if _tasks.has(id):

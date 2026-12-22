@@ -1168,7 +1168,7 @@ func _build_multi() -> void:
 		if int(tag_n[t]) < n:
 			notes[t] = "%d/%d" % [int(tag_n[t]), n]
 	var tags := LibTagEditor.new()
-	tags.set_tags(names, notes)
+	tags.set_tags(names, notes, tag_n)
 	tags.tag_added.connect(func(t: String) -> void:
 		_guard = true
 		Library.add_tags(ids, [t])

@@ -14,6 +14,10 @@ func _build() -> void:
 	add_child(_flow)
 
 
+func wants(_keys: Array) -> bool:
+	return true
+
+
 func refresh() -> void:
 	if session == null or _flow == null or PeopleUtil.has_focus_inside(_flow):
 		return

@@ -196,6 +196,8 @@ func _ready() -> void:
 	CampaignCalendar.bus().time_advanced.connect(CampaignRules.on_time)
 	scene_changed.connect(PlayLevels.on_scene_changed)   # levels-fix: a peek never outlives its scene
 	handout_shown.connect(journal.on_handout)
+	get_tree().root.focus_entered.connect(_on_main_focus)
+	get_tree().root.focus_exited.connect(_on_main_focus)
 	_holder = Control.new()
 	_holder.name = "ViewHolder"
 	_holder.visible = false
@@ -948,12 +950,12 @@ func _write_state(st: Dictionary) -> bool:
 ## on the main thread); stop / scene switch / quit save synchronously after pending async saves.
 func _save_fog(async_save: bool = true) -> void:
 	_fog_timer.stop()
+	if not async_save and _fog_saving > 0:
+		MapTasks.join_all()        # also when nothing is new: the next scene may read these very files
 	if not _fog_dirty or _map.is_empty() or view == null or App.is_headless():
 		return
 	PlayLevels.sync_tv_fog()   # playgap: the party level's fog explored on the TV during a GM peek is saved too
 	if not async_save:
-		if _fog_saving > 0:
-			MapTasks.join_all()
 		if view.fog_save(fog_path()):
 			_fog_dirty = false
 		return
@@ -1195,10 +1197,15 @@ func reload_map_live(force: bool = false) -> bool:
 	merge_library_edits(st, old_lib, fresh.duplicate(true), prefer)
 	var shown := MapLevels.active_id(_map)
 	var fog_snap := view.fog.snapshot()
-	# the explored fog of every level goes through its file (the live view forgets hidden levels on set_map)
+	# the live view forgets the hidden levels on set_map: their explored fog is kept here and handed back below. The
+	# files are written beside it on a worker.
+	var level_fog := {}
+	for lid0 in MapLevels.ids(_map):
+		if lid0 != shown:
+			level_fog[lid0] = view.level_fog_snapshot(lid0)
 	if not App.is_headless():
 		_fog_dirty = true
-		_save_fog(false)
+		_save_fog(true)
 	var cam_c := view.get_center()
 	var cam_z := view.get_zoom()
 	var los_was := los
@@ -1239,6 +1246,8 @@ func reload_map_live(force: bool = false) -> bool:
 	view.fog_load(fog_path(), Store.v2(st.get("fog_size"), Vector2.ZERO) if st.get("fog_size") is Array else Vector2.ZERO)
 	if MapLevels.active_id(_map) == shown and not fog_snap.is_empty():
 		view.fog.restore(fog_snap)   # the live mask (also in headless runs, where no file is written)
+	for lid0: String in level_fog:
+		view.set_level_fog(lid0, level_fog[lid0])   # nothing for a level that was never shown: it still has its file
 	if not los_was:
 		set_los(false)
 	view.set_view(cam_c, cam_z)
@@ -1539,13 +1548,15 @@ func _on_language_changed() -> void:
 
 func _refresh_video() -> void:
 	var has_video := false
+	var ambient := true                       # up to 30 pictures per second the app may draw at that rate
 	if _running and not _map.is_empty() and (_view_visible or window != null):
 		for img in _map.get("images", []):
 			var it: Dictionary = Library.get_item(str((img as Dictionary).get("asset_id", "")))
 			if str(it.get("kind", "")) == "video":
 				has_video = true
-				break
-	App.set_continuous("play_video", has_video)
+				var fps := Store.f((it.get("meta", {}) as Dictionary).get("fps", 0.0))
+				ambient = ambient and fps > 0.0 and fps <= App.AMBIENT_FPS + 0.5
+	App.set_continuous("play_video", has_video, ambient)
 
 # ================================================================ tokens
 
@@ -2656,6 +2667,8 @@ func _open_window(preview_size: Vector2i) -> void:
 	elif _win_mode == "fullscreen":
 		w.mode = Window.MODE_FULLSCREEN
 	w.show()
+	_pace_window(w)
+	_wire_window(w)
 	w.close_requested.connect(_on_window_close_requested)
 	w.size_changed.connect(_on_window_resized)
 	w.attach(PlayLevels.tv_view(), has_map())   # playgap: during a GM peek the party's level (live)
@@ -2744,10 +2757,36 @@ func _on_window_resized() -> void:
 			set_calibration_screen(true)).call_deferred()
 
 
+## With the signals of the map itself (PlayWindow.attach): after these the players' map picture is drawn anew.
+func _wire_window(w: PlayWindow) -> void:
+	for s: Signal in [state_changed, scene_changed, tokens_changed, item_state_changed, fog_edited, map_reloaded, map_picture_changed,
+			tv_changed, items.changed, Library.item_changed]:
+		s.connect(w.world_changed)
+
+
+## The main window alone waits for its screen's refresh: a slower TV would hold up the GM's view as well. While the main
+## window is not drawn (minimized, fully covered, on another Space) nothing else sets the pace, so the player display does.
+func _pace_window(w: PlayWindow) -> void:
+	var mode := pace_mode(get_tree().root.mode == Window.MODE_MINIMIZED, DisplayServer.window_can_draw(DisplayServer.MAIN_WINDOW_ID))
+	if DisplayServer.window_get_vsync_mode(w.get_window_id()) != mode:
+		DisplayServer.window_set_vsync_mode(mode, w.get_window_id())
+
+
+static func pace_mode(main_minimized: bool, main_draws: bool) -> DisplayServer.VSyncMode:
+	return DisplayServer.VSYNC_ENABLED if main_minimized or not main_draws else DisplayServer.VSYNC_DISABLED
+
+
+## The main window came to the front or lost the focus: sooner than the watch timer.
+func _on_main_focus() -> void:
+	if window != null:
+		_pace_window(window)
+
+
 func _watch_window() -> void:
 	if window == null:
 		_watch_timer.stop()
 		return
+	_pace_window(window)
 	if _win_mode == "preview":
 		return
 	if DisplayServer.get_screen_count() <= _win_screen or not window.visible:

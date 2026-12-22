@@ -67,8 +67,9 @@ static var _renaming := false
 static var _to_adopt: Dictionary = {}     # note ids to join the wiki (deferred, see _adopt_later)
 static var _rev := 0                      # counts changes of the notes (see revision())
 static var _world_rev := 0                # counts changes of the world files (see world_revision())
-static var _pages_cache: Dictionary = {}  # world id -> [frame, revision, pages] (see _world_pages)
-static var _title_cache: Dictionary = {}  # world id -> [frame, revision, {lower title: page id}]
+static var _pages_cache: Dictionary = {}  # world id -> [Notes.revision, revision, pages] (see _world_pages)
+static var _title_cache: Dictionary = {}  # world id -> [Notes.revision, revision, {lower title: page id}]
+static var _known_writes := 0             # wiki.json files written (see known_stamp)
 static var _known_cache: Dictionary = {}  # campaign id -> [frame, file time, data of wiki.json, workspace]
 
 
@@ -553,16 +554,15 @@ static func pages(wid: String, kind_key: String = "") -> Array:
 	return all.filter(func(n: Dictionary) -> bool: return want.has(kind_of(n)))
 
 
-## The pages of a world, kept while the notes do not change and for one frame at most (a note file changed outside
-## the app shows the next frame). Never change the array: pages() gives copies.
+## The pages of a world, kept while the notes do not change (Notes.revision also counts files changed outside the app,
+## once they are noticed). Never change the array: pages() gives copies.
 static func _world_pages(wid: String) -> Array:
 	bus()
-	var frame := Engine.get_process_frames()
 	var hit: Array = _pages_cache.get(wid, [])
-	if not hit.is_empty() and int(hit[0]) == frame and int(hit[1]) == _rev:
+	if not hit.is_empty() and int(hit[0]) == Notes.revision and int(hit[1]) == _rev:
 		return hit[2]
 	var list := Notes.list_notes("*").filter(func(n: Dictionary) -> bool: return world_id_of(n) == wid)
-	_pages_cache[wid] = [frame, _rev, list]
+	_pages_cache[wid] = [Notes.revision, _rev, list]
 	return list
 
 
@@ -599,15 +599,14 @@ static func unique_title(wid: String, title: String, except_id: String = "") -> 
 static func find(wid: String, title: String) -> String:
 	var want := NotesOps.link_title(title).strip_edges().to_lower()
 	bus()
-	var frame := Engine.get_process_frames()
 	var hit: Array = _title_cache.get(wid, [])
-	if hit.is_empty() or int(hit[0]) != frame or int(hit[1]) != _rev:
+	if hit.is_empty() or int(hit[0]) != Notes.revision or int(hit[1]) != _rev:
 		var map := {}
 		for p: Dictionary in _world_pages(wid):
 			var t := str(p["title"]).strip_edges().to_lower()
 			if not map.has(t):
 				map[t] = str(p["id"])
-		hit = [frame, _rev, map]
+		hit = [Notes.revision, _rev, map]
 		_title_cache[wid] = hit
 	return str((hit[2] as Dictionary).get(want, ""))
 
@@ -734,8 +733,9 @@ static func _on_note_changed(id: String) -> void:
 		return
 	_renaming = true
 	var new_title := str(n["title"])
+	notice_outside(world_id_of(n))
 	for p: Dictionary in pages(world_id_of(n)):
-		if str(p["id"]) == id:
+		if str(p["id"]) == id or not _points_at(p, old, id):
 			continue
 		var full := Notes.get_note(str(p["id"]))
 		var touched := false
@@ -765,6 +765,25 @@ static func _on_note_changed(id: String) -> void:
 			Notes.save_note(full)
 	_renaming = false
 	bus().changed.emit(world_id_of(n))
+
+
+## Does a page (list entry) name the title in a field or its text, or link to the page's id?
+static func _points_at(p: Dictionary, title: String, id: String) -> bool:
+	var low := title.to_lower()
+	var is_it := func(x: Variant) -> bool: return x is String and str(x).begins_with("[[") and _title_of_link(str(x)).to_lower() == low
+	var extra: Dictionary = p["extra"]
+	for key: Variant in extra:
+		if not str(key).begins_with("dmc_") and ((extra[key] as Array).any(is_it) if extra[key] is Array else is_it.call(extra[key])):
+			return true
+	var body := WikiText.body_of(p)
+	return NotesOps.links_to(body, title) or body.contains("/" + id + ")")
+
+
+## Pages whose files changed outside the app get their new entry now (for work on all pages by their list entries).
+static func notice_outside(wid: String) -> void:
+	for p: Dictionary in pages(wid):
+		if FileAccess.get_modified_time(str(p["path"])) != int(p["mtime"]):
+			Notes.get_note(str(p["id"]))
 
 
 ## The text with every typed link to page `id` showing `title`.
@@ -883,7 +902,14 @@ static func _known_data(cid: String) -> Dictionary:
 	return data
 
 
+## What tells two states of a campaign's wiki.json apart (its file time and how often it was written here).
+static func known_stamp(cid: String) -> Array:
+	_known_data(cid)
+	return [(_known_cache.get(cid, [0, -1]) as Array)[1], _known_writes]
+
+
 static func _write_known(cid: String, file: Dictionary) -> void:
+	_known_writes += 1
 	Store.write_json(_known_path(cid), file)
 	_known_cache.erase(cid)
 

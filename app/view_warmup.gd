@@ -3,8 +3,9 @@ extends RefCounted
 ## Package 3: the code of the heavy views is translated the first time they open (Play ~0.7 s, map editor ~0.55 s,
 ## campaigns ~0.5 s). After the first frame the window asks for it in the background, so opening a view later does not
 ## wait. A view opened before that is ready waits at most as long as without warming up.
-## One script after the other, the view used last and the wiki first: asked for all at once, a click during the first
-## seconds waited behind the whole queue (~2 s instead of the ~0.5 s its own view takes).
+## One script after the other, what the start screen opens first (_first_first): asked for all at once, a click during the
+## first seconds waited behind the whole queue (~2 s instead of the ~0.5 s its own view takes). At an app start it begins
+## while the app icon is still shown; raise() moves the view the pointer is on to the front.
 ## If loading in the background fails, the remaining scripts are loaded one at a time on the main thread, and only while
 ## nobody is using the app (no input for a second).
 
@@ -67,17 +68,32 @@ static func start(paths: PackedStringArray = PackedStringArray()) -> void:
 	_collect_step()
 
 
-## The view used last, then the wiki and the character sheet, then the rest as listed.
+## With the start screen: what its tiles and buttons open (campaign, play, world). Then the view used last, the wiki and
+## the character sheet, then the rest as listed.
 static func _first_first(paths: PackedStringArray) -> Array[String]:
 	var out: Array[String] = []
 	var last := str(Views.get_def(str(App.get_setting("last_app_view", ""))).get("script", ""))
-	for p: String in [last, "res://wiki/wiki_view.gd", "res://people/character_sheet.gd"]:
+	var first: Array[String] = []
+	if bool(App.get_setting("start_screen", true)):
+		first.append_array(["res://campaign/campaign_view.gd", "res://play/play_view.gd", "res://world/world_view.gd"])
+	first.append_array([last, "res://wiki/wiki_view.gd", "res://people/character_sheet.gd"])
+	for p in first:
 		if paths.has(p) and not out.has(p):
 			out.append(p)
 	for p in paths:
 		if not out.has(p):
 			out.append(p)
 	return out
+
+
+## The pointer is on something that opens this view: its script is the next one asked for (nothing to do when it is loaded
+## or on its way).
+static func raise(view_id: String) -> void:
+	var p := str(Views.get_def(view_id).get("script", ""))
+	var i := _queue.find(p)
+	if i > 0:
+		_queue.remove_at(i)
+		_queue.push_front(p)
 
 
 ## Ask for the next script when none is on its way.

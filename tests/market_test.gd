@@ -1468,6 +1468,7 @@ func test_multi_file_downloads() -> void:
 	# the image went into the package's own collection under its own name
 	var col: String = Downloads.package_collection("mf:tavern")
 	check(not col.is_empty(), "multi: package collection created")
+	await Library.wait_idle()      # the starter content is still being made: on a busy machine that takes longer than the wait below
 	check(await _wait_for(func() -> bool: return Library.query({"collection": col}).size() >= 1, 8.0), "multi: file imported into the package collection")
 	var names: Array = []
 	for it: Dictionary in Library.query({"collection": col}):

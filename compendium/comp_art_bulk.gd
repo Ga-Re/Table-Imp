@@ -7,7 +7,8 @@ extends RefCounted
 ##   CompArtBulk.open(owner, type, target)          pick a folder, then the check list (type "" = every type)
 ##   CompArtBulk.files(dir) -> PackedStringArray     picture files of a folder and its subfolders
 ##   CompArtBulk.plan(paths, types, world, skip_done) -> {matches: [{path, id, name, type, field}], unmatched: [path]}
-##   CompArtBulk.apply(matches, target, all_names) -> int       number of pictures assigned
+##   CompArtBulk.apply(matches, target, all_names) -> int       number of pictures assigned (blocks: tests, a few files)
+##   await CompArtBulk.run(owner, matches, target, all_names) -> int     the same in the background, with progress and Cancel
 ##
 ## Matching: the file name without extension, lower case, "_" "-" "." as spaces, a trailing number and the words
 ## "token" / "portrait" / "icon" / "art" dropped, must equal an entry's name or English name; a name that itself ends in a
@@ -95,6 +96,7 @@ static func plan(paths: Array, types: Array = [], world := "-", skip_done := tru
 	var matches: Array = []
 	var unmatched: Array = []
 	var taken := {}
+	var layers := CompArt.layers(world)
 	for p: Variant in paths:
 		var path := str(p)
 		var parsed := parse_name(path)
@@ -122,7 +124,7 @@ static func plan(paths: Array, types: Array = [], world := "-", skip_done := tru
 		var slot := CompArt.name_key(row) + "#" + field
 		if taken.has(slot):
 			continue
-		if skip_done and not str(CompArt.art_of_row(row, world).get(field, "")).is_empty():
+		if skip_done and not str(CompArt.art_of_row(row, world, false, layers).get(field, "")).is_empty():
 			continue
 		taken[slot] = true
 		matches.append({"path": path, "id": str(row["id"]), "name": str(row["name"]), "type": str(row["type"]), "field": field})
@@ -144,30 +146,110 @@ static func _cond_key(row: Dictionary) -> String:
 
 ## Import the files into the Library and assign them. all_names = for every entry of the name (default of the dialog).
 static func apply(matches: Array, target := "", all_names := true) -> int:
-	var n := 0
+	var ids := {}                         # path -> library item id
 	for m: Variant in matches:
-		if not (m is Dictionary):
+		if m is Dictionary:
+			var it := Library.import_file(str(m["path"]), {"category": _category(m)})
+			if not it.is_empty():
+				ids[str(m["path"])] = str(it["id"])
+	return assign(matches, ids, target, all_names)
+
+
+static func _category(m: Dictionary) -> String:
+	var field := str(m["field"])
+	return "token" if field == "token_asset" else ("portrait" if field == "portrait_asset" else CompArtBar._category_for(str(m["type"])))
+
+
+## Assigns pictures that are in the Library: ids = {path: item id}; matches without one are left out.
+static func assign(matches: Array, ids: Dictionary, target := "", all_names := true) -> int:
+	var n := 0
+	var arts: Array = []
+	for m: Variant in matches:
+		var id := str(ids.get(str((m as Dictionary)["path"]), "")) if m is Dictionary else ""
+		if id.is_empty() or str(Library.get_item(id).get("kind", "")) != "image":
 			continue
 		var field := str(m["field"])
-		var is_cond := field.begins_with("cond_")
-		var cat := "token" if field == "token_asset" else ("portrait" if field == "portrait_asset" else CompArtBar._category_for(str(m["type"])))
-		var it := Library.import_file(str(m["path"]), {"category": cat})
-		if it.is_empty() or str(it.get("kind", "")) != "image":
-			continue
-		if is_cond:
+		if not field.begins_with("cond_"):
+			arts.append([str(m["id"]), {field: id}])
+		elif target.is_empty() or not Wiki.get_world(target).is_empty():
 			# a condition's pictures live in the condition catalogue (global or the world)
-			if target.is_empty() or not Wiki.get_world(target).is_empty():
-				var patch := {"picture": {"asset_id": str(it["id"])}}
-				if field == "cond_badge":
-					patch = {"badge": {"asset_id": str(it["id"])}}
-				elif field == "cond_art":
-					patch = {"art": {"asset_id": str(it["id"]), "placement": str(m.get("placement", "under"))}}
-				ConditionStore.set_def(target, str(m["key"]), patch)
-				n += 1
-			continue
-		if CompArt.set_art(str(m["id"]), {field: str(it["id"])}, target, all_names):
+			var patch := {"picture": {"asset_id": id}}
+			if field == "cond_badge":
+				patch = {"badge": {"asset_id": id}}
+			elif field == "cond_art":
+				patch = {"art": {"asset_id": id, "placement": str(m.get("placement", "under"))}}
+			ConditionStore.set_def(target, str(m["key"]), patch)
 			n += 1
-	return n
+	return n + (CompArt.set_many(arts, target, all_names) if not arts.is_empty() else 0)
+
+
+## Files per background import: Cancel works between two of them.
+const CHUNK := 10
+static var _requests := 0
+
+
+## apply() without blocking: the Library imports on a worker, a window shows the progress (for more than CHUNK files) and
+## can cancel. All pictures are assigned at the end in one go – after Cancel those that were imported until then.
+## -1 = the workspace was changed meanwhile or the library refused the files: nothing is assigned.
+static func run(owner: Node, matches: Array, target := "", all_names := true) -> int:
+	var by_category := {}
+	for m: Dictionary in matches:
+		(by_category.get_or_add(_category(m), []) as Array).append(str(m["path"]))
+	var chunks: Array = []                # [category, paths]
+	for cat: String in by_category:
+		for at in range(0, (by_category[cat] as Array).size(), CHUNK):
+			chunks.append([cat, PackedStringArray((by_category[cat] as Array).slice(at, at + CHUNK))])
+	var state := {"cancel": false}
+	var bar: ProgressBar = null
+	var label: Label = null
+	var d: AcceptDialog = null
+	if matches.size() > CHUNK:
+		label = UI.label(I18n.t("Importing … %d of %d") % [0, matches.size()])
+		bar = ProgressBar.new()
+		bar.max_value = matches.size()
+		bar.show_percentage = false
+		bar.custom_minimum_size = UI.sv(360, 8)
+		d = UI.dialog(owner, I18n.t("Assign pictures from a folder"), UI.vbox([label, bar], 10), Callable(), I18n.t("Cancel"), 420.0)
+		d.name = "ArtBulkProgress"
+		var stop := func() -> void: state["cancel"] = true
+		d.confirmed.connect(stop)
+		d.canceled.connect(stop)
+	var ws := App.workspace
+	var ids := {}
+	var done := 0
+	for c: Array in chunks:
+		if bool(state["cancel"]):
+			break
+		var r := await _import_chunk(c[1], str(c[0]), ws)
+		if r.is_empty():
+			if is_instance_valid(d):
+				d.queue_free()
+			return -1
+		ids.merge(r["path_ids"])
+		done += (c[1] as PackedStringArray).size()
+		if is_instance_valid(d):
+			bar.value = done
+			label.text = I18n.t("Importing … %d of %d") % [done, matches.size()]
+	if is_instance_valid(d):
+		d.queue_free()
+	return assign(matches, ids, target, all_names)
+
+
+## One background import: its result, {} when it will never come (another workspace, quitting, read-only library).
+static func _import_chunk(paths: PackedStringArray, category: String, ws: String) -> Dictionary:
+	_requests += 1
+	var rid := "comp-art-%d" % _requests
+	var box := {}
+	var got := func(res: Dictionary) -> void:
+		if str(res.get("request_id", "")) == rid:
+			box["r"] = res
+	Library.import_finished.connect(got)
+	Library.import_paths(paths, {"category": category, "silent": true, "request_id": rid})
+	if not Library.broken_collections().has("local"):      # read-only: nothing comes (import_paths said so)
+		while not box.has("r") and App.workspace == ws and not Store.quitting():
+			await (Engine.get_main_loop() as SceneTree).process_frame
+	Library.import_finished.disconnect(got)
+	return box.get("r", {}) if App.workspace == ws else {}
 
 
 ## Pick a folder, then show the check list.
@@ -230,7 +312,9 @@ static func show_plan(owner: Node, dir: String, type := "", target := "") -> Acc
 		for cb: Variant in state["boxes"]:
 			if is_instance_valid(cb) and (cb as CheckBox).button_pressed:
 				chosen.append((cb as CheckBox).get_meta("match"))
-		var n := apply(chosen, target, bool(state["all"]))
+		var n := await run(owner, chosen, target, bool(state["all"]))
+		if n < 0:
+			return
 		App.toast((I18n.t("%d picture assigned.") if n == 1 else I18n.t("%d pictures assigned.")) % n, "success" if n > 0 else "info"), I18n.t("Assign"), 580.0, 0.0)
 	d.name = "ArtBulk"
 	return d

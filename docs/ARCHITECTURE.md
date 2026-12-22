@@ -44,13 +44,13 @@ other modules. If you need a foundation change, work around it and say so in you
 | `core/store.gd` `Store` | JSON/text atomic IO, dirs, `new_id()`, `slugify`, `trash`, converters `v2/arr/points/color/color_str/i/f` |
 | – reading | `Store.read_text_checked(path)` → `{ok, text, error}`: never write a file back when `ok` is false. `Store.read_failed(path)` after `read_json` = the file exists but is empty, damaged or unreadable |
 | – writing | `write_json` / `write_text` / `write_bytes` / `write_guarded` → bool. With `retry` (default on for JSON and text) a failed write of a workspace file is kept, shown as one notice and tried again; pass `false` where the caller reports the failure or takes it back. `forget_pending` / `move_pending` before a direct delete / after a direct rename |
-| – tasks | `Store.spawn(job)`, `await Store.run_async(job)`: joined on quit. Long jobs check `Store.quitting()` between files. `MapTasks` (map/) only for map work: the editor joins it when it saves. PNG masks and fog: `MapTasks.save_png` / `write_png` (atomic, newest wins) |
+| – tasks | `Store.spawn(job)`, `await Store.run_async(job)`: joined on quit; last argument `high_priority` only for short work somebody waits for. Long jobs check `Store.quitting()` between files. `MapTasks` (map/) only for map work: the editor joins it when it saves. PNG masks and fog: `MapTasks.save_png` / `write_png` (atomic, newest wins) |
 | `core/safe_zip.gd` `SafeZip` | every ZIP the app writes: checked, then renamed over the target; always call `finish()` |
 | `core/models.gd` `Model` | **Schema source of truth**: factories for every document (campaign, session, scene, handout, encounter_entry, player, character, library_item, map, grid, map_image, map_object, wall, light, sound, token, region, drawing, map_note, composite, component, creature), constants (wall presets, sense levels, door states), `Model.fill()` |
-| `core/app.gd` `App` (autoload) | `workspace`, `App.ws(...)`, `cache_dir()`, `get_setting/set_setting`, `navigate(view, args)`, `toast(text, kind)`, `set_continuous(key, on)`, `is_headless()` |
-| `core/http.gd` `Http` (autoload) | `await Http.fetch(url, opts)`, `Http.json(res)`, `Http.text(res)`, `await Http.get_json(url)` — polite per-host delay |
+| `core/app.gd` `App` (autoload) | `workspace`, `App.ws(...)`, `cache_dir()`, `get_setting/set_setting`, `navigate(view, args)`, `toast(text, kind)`, `set_continuous(key, on, ambient)`, `keep_smooth(seconds)` (§4b), `is_headless()` |
+| `core/http.gd` `Http` (autoload) | `await Http.fetch(url, opts)`, `Http.json(res)`, `Http.text(res)`, `await Http.get_json(url)` — polite per-host delay. `picture: true` = the pictures' own, faster queue per host (`picture_wait_ms(url)`); `max_bytes` breaks a larger answer off |
 | `core/campaigns.gd` `Campaigns` (autoload) | CRUD + cache for campaigns / sessions / scenes / players / characters, `changed(kind, id)` |
-| `core/notes.gd` `Notes` (autoload) | Markdown notes with frontmatter (`dmc_id`…), `list_notes`, `get_note`, `create_note`, `save_note`, `delete_note`, `parse`, `compose`, `rescan`. `save_note` → bool; `get_note` → {} for an unreadable file; `blank` = true on a note whose file is empty now (take nothing over from it); `unreadable_files()` |
+| `core/notes.gd` `Notes` (autoload) | Markdown notes with frontmatter (`dmc_id`…), `list_notes`, `get_note`, `create_note`, `save_note`, `delete_note`, `parse`, `compose`, `rescan`. `save_note` → bool; `get_note` → {} for an unreadable file; `blank` = true on a note whose file is empty now (take nothing over from it); `unreadable_files()`. `revision` grows with every change of the index (for caches). `list_notes()` gives shared entries: read only |
 | `ui/ui.gd` `UI` | factories: labels, buttons, inputs, layout, `header`, `empty_state`, `form_row`, dialogs (`confirm`, `prompt`, `dialog`, `alert`, `pick_file`, `context_menu`), `icon(name)`; wave 8: `option_set_items(o, items, selected)` (refill an OptionButton in place), `cmd_pressed(e)`, `is_cmd_key(e, key, shift, alt)`, `is_duplicate_key(e)`, `reveal(path)` (show in Finder; not `OS.shell_show_in_file_manager`) — every Cmd shortcut tests EXACT modifiers (⌘D ≠ ⌘⇧D) |
 | `ui/theme.gd` `AppTheme` | colors (`AppTheme.ACCENT`, `SURFACE2`, …), `AppTheme.sb()` styleboxes, type variations; real bold/italic theme fonts (`AppTheme.styled/is_bold/is_italic`, wave 8) |
 | `ui/markdown.gd` `Markdown` | `Markdown.to_bbcode(md)`, `Markdown.summary(md)` |
@@ -90,7 +90,39 @@ You may ADD public methods/signals; never remove or change existing signatures.
   animated must call `App.set_continuous("key", true)` while visible/active and `false` afterwards.
   Lists with many entries: `ItemList`/`Tree` for a few thousand rows (they lay out ALL rows again on every row change);
   the library (100,000+ entries) uses `LibGrid` (library/lib_grid.gd, only visible rows exist) + lazy thumbnails; never build
-  thousands of Control nodes. Debounce search inputs and saves. Pause processing when hidden.
+  thousands of Control nodes. Debounce search inputs and saves. Pause processing when hidden. More in §4b.
+
+## 4b. Speed: shared rules (December 2026)
+
+* **Redraw.** `App.set_continuous(key, on, true)` = *ambient*, decoration only (flicker, water, weather, video up to 30 fps):
+  while nothing else moves the app draws 30 pictures per second. One key without `ambient` lifts that for the whole app, so
+  use a separate key for camera glides and the like. Input in any window gives the full rate by itself; a tween or glide that
+  starts without input, and loops that build something over frames, call `App.keep_smooth(seconds)`. Godot switches `_process`
+  on when a node becomes ready: call `set_process(false)` in `_ready()`, not only in `_init()`.
+* **Player display.** `PlayWindow` renders the map only while it can have changed. Code that changes the map without one of the
+  signals in `PlayWindow._watch` / `Play._wire_window` calls `PlayWindow.world_changed()` (else the display follows up to 250 ms
+  late). Clouds and fog: `FxLowPass` (half resolution); `WeatherFx.frozen` = standing still.
+* **Map.** Many items at once: `MapView.add_items / update_items / move_items(kind, items)` (documents by reference; `move_items`
+  only after position, rotation, scale or mirroring). Sight is kept per source: walls and doors change only through
+  `MapVision.set_walls()` / `update_walls()`. A view hidden for 3 minutes shrinks its viewport: use `view.size` and
+  `view.get_view_rect()`, never the size of `get_map_viewport()` or the camera's own rect.
+* **Editors.** `MapEditorView.doc_rev` for caches over the document, `notify_moved()` for pure moves. `EdHistory` keeps 200 steps
+  and about 128 MB (at least 5 steps); large pictures go in as `EdFogShot`, single values with `add_value()`.
+* **Pictures.** `Library.request_texture(id, cb, max_side, high_priority)`: pass `max_side` when the original pixels are not needed
+  (take the original size from the item's meta, not from the texture); high priority only for a visible map.
+  `request_thumbnail`: newest frame first, within a frame in the order of the calls, so ask for visible rows first. Behind the
+  start screen: `StartMap.map_side(screen)`, the same in every place (one decode). Files: `RichImage.texture_async(path, small)`.
+* **Wiki.** What an entry shows must report its change through a signal in `wiki/wiki_stamp.gd` or a revision
+  (`WikiStamp.touch()` where there is none), else the page stays old. Settings that only remember a place: `WikiStamp.PLACES`.
+  A cache per card or row holds everything its picture depends on, also of a Library item with the same id.
+* **Packages.** Open with `DmcPack.open_pack()` (pictures stay in the ZIP), read and import through `PkgProgress.inspect() / run()`
+  (`PkgJob` = small steps); `LibBusy` = modal progress window. Many deleted files go to the trash in one worker task.
+* **Character sheets.** A widget that shows notes or `sheet.text.*` overrides `wants()`; a view kind that overrides `hook()` calls
+  `catch_up()` first; what decides the rows of `SheetAddPanel` belongs into `_row_inputs()`.
+* **Start.** `ViewWarmup.raise(view_id)` puts the code of a view first. The start screen is rebuilt once at the end of the frame
+  after a change: code and tests wait one frame.
+* **After an `await`** a node may be freed. Godot refuses a freed object for a typed parameter and the coroutine ends there: check
+  `is_instance_valid()` before the call, or leave the parameter untyped and check inside.
 
 ## 5. Rendering contract (map engine, relevant for map/, editor/, asset_editor/, play/)
 

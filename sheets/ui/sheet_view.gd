@@ -14,6 +14,7 @@ var place := "edit"
 var kind := "paper"
 var _widgets: Array[SheetWidget] = []
 var _boxes: Array[Dictionary] = []      # {node: template section/widget dict, ctl: Control}
+var _missed := false                    # the session changed while the sheet window was closed (hidden)
 
 
 ## Texts here are translated where they are made (I18n.t); Godot's automatic translation stays off below this node, so
@@ -58,6 +59,7 @@ func refresh(keys: Array = []) -> void:
 
 ## A host test hook from the widgets (first non-null), else null.
 func hook(hook_name: String) -> Object:
+	catch_up()
 	for w: SheetWidget in _widgets:
 		if is_instance_valid(w):
 			var o := w.hook(hook_name)
@@ -139,6 +141,17 @@ func _update_visibility() -> void:
 		(_boxes[i]["ctl"] as Control).visible = _shown(_boxes[i]["node"])
 
 
+## Shows what changed while the sheet window was closed (SheetWindow, before it is shown again).
+func catch_up() -> void:
+	if _missed:
+		_missed = false
+		refresh([])
+
+
 func _on_session_changed(keys: Array) -> void:
+	var win: Window = get_window() if is_inside_tree() else null
+	if win is SheetWindow and not win.visible:
+		_missed = true
+		return
 	if is_inside_tree() or not is_queued_for_deletion():
 		refresh(keys)

@@ -102,6 +102,8 @@ func run() -> void:
 	while pb.get_frame() == f0 and Time.get_ticks_msec() - t < 3000:
 		await get_tree().process_frame
 	check(pb.get_frame() != f0, "frames advance inside the map")
+	check(int(pb.get("_st_new_images")) == 0, "a new frame updates the texture instead of replacing it")
+	check(pb.has_mipmaps() and node.get_children().filter(func(c2: Node) -> bool: return c2 is Sprite2D).all(func(c3: Sprite2D) -> bool: return c3.texture_filter == CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS), "and the mipmaps are used")
 
 	# global pause
 	view.video_paused = true

@@ -23,6 +23,7 @@ extends RefCounted
 ##   picture(id, world) -> String        the picture to show for the entry (monsters: portrait, else token picture)
 ##   has(id, world) -> bool
 ##   set_art(id, patch, target, all_names)   patch fields "" / {} remove that field; an empty art removes the record
+##   set_many([[id, patch], …], target, all_names) -> int     the same for many entries: one write, one signal
 ##   clear(id, target, all_names)
 ##   own(id, target) -> {art, by}        what the target itself stores for the entry (reset / origin display)
 ##   twins(id) -> int                    other active entries with the same name key
@@ -97,19 +98,26 @@ static func art(id: String, world := "") -> Dictionary:
 	return art_of_row(Compendium.get_row(id), world)
 
 
+## Where pictures are looked up for `world`, first to last: [[data, from]]. Lists read it once and hand it to art_of_row()
+## for every row (each look at a world checks its file on disk). Only for the moment: never keep it.
+static func layers(world := "") -> Array:
+	var out: Array = []
+	var wid := _world(world)
+	if not wid.is_empty():
+		out.append([world_data(wid), "world"])
+	out.append([global_data(), "global"])
+	return out
+
+
 ## art() for a row at hand (lists: no second index lookup). monster: the row is a monster's even if it says no type.
-static func art_of_row(row: Dictionary, world := "", monster := false) -> Dictionary:
+## at_hand: layers(world) of a list ([] = read here).
+static func art_of_row(row: Dictionary, world := "", monster := false, at_hand: Array = []) -> Dictionary:
 	var out := {"asset_id": "", "portrait_asset": "", "token_asset": "", "token_crop": {}, "from": "", "by": ""}
 	if row.is_empty():
 		return out
 	var id := str(row["id"])
 	var nk := name_key(row)
-	var wid := _world(world)
-	var layers: Array = []                # [data, from]
-	if not wid.is_empty():
-		layers.append([world_data(wid), "world"])
-	layers.append([global_data(), "global"])
-	for l: Array in layers:
+	for l: Array in (at_hand if not at_hand.is_empty() else layers(world)):
 		var data: Dictionary = l[0]
 		for by: String in ["id", "name"]:
 			var rec: Variant = (data["ids"] as Dictionary).get(id) if by == "id" else (data["names"] as Dictionary).get(nk)
@@ -184,12 +192,36 @@ static func twins(id: String) -> int:
 ## (the name record; the entry's own id record of the target is dropped so the name record shows).
 ## Returns false when the entry or the target world does not exist.
 static func set_art(id: String, patch: Dictionary, target := "", all_names := false) -> bool:
-	var row := Compendium.get_row(id)
-	if row.is_empty():
-		return false
+	return set_many([[id, patch]], target, all_names) == 1
+
+
+## set_art() for many entries: [[entry id, patch]]. Written once at the end, one changed("") for all. Returns how many were
+## set (unknown entries are skipped; 0 when the target world does not exist).
+static func set_many(list: Array, target := "", all_names := false) -> int:
 	var data := _edit(target)
 	if data.is_empty():
-		return false
+		return 0
+	var rows: Array[Dictionary] = []
+	for e: Array in list:
+		var row := Compendium.get_row(str(e[0]))
+		if not row.is_empty():
+			_put(data, row, e[1], target, all_names)
+			rows.append(row)
+	if rows.is_empty():
+		return 0
+	_save(target)
+	if rows.size() == 1:
+		_notify(rows[0], all_names)
+	else:
+		rev += 1
+		hub().changed.emit("")
+		if rows.any(func(row: Dictionary) -> bool: return str(row["type"]) == "monster"):
+			TokenArt.notify("enemy", "")
+	return rows.size()
+
+
+static func _put(data: Dictionary, row: Dictionary, patch: Dictionary, target: String, all_names: bool) -> void:
+	var id := str(row["id"])
 	var table: Dictionary = data["names"] if all_names else data["ids"]
 	var key := name_key(row) if all_names else id
 	var rec: Dictionary = (table[key] as Dictionary).duplicate(true) if table.get(key) is Dictionary else {}
@@ -220,9 +252,6 @@ static func set_art(id: String, patch: Dictionary, target := "", all_names := fa
 		(data["ids"] as Dictionary).erase(id)
 	if target.is_empty() and str(row["type"]) == "monster":
 		EnemyDB.drop_legacy_art(id)
-	_save(target)
-	_notify(row, all_names)
-	return true
 
 
 ## Removes what the target stores for the entry (all_names: the name record too).

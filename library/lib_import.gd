@@ -1253,8 +1253,14 @@ static func load_image(path: String) -> Image:
 	return img
 
 
+## Above this size fit_image() ends with the bilinear filter: LANCZOS needs several times the picture's memory (10200x6600 ->
+## 8192: about 940 MB) and three times as long, and the ratio left is below 2.
+const LANCZOS_MAX := 2048
+
+
 ## Shrink so that the longer side is <= max_dim (in place). Returns the applied scale divisor.
-static func fit_image(img: Image, max_dim: int) -> float:
+## best: the sharper filter at every size (a picture that is written to a file for good).
+static func fit_image(img: Image, max_dim: int, best: bool = false) -> float:
 	var longest := maxi(img.get_width(), img.get_height())
 	if longest <= max_dim:
 		return 1.0
@@ -1266,7 +1272,8 @@ static func fit_image(img: Image, max_dim: int) -> float:
 	longest = maxi(img.get_width(), img.get_height())
 	if longest > max_dim:
 		var k := float(max_dim) / float(longest)
-		img.resize(maxi(1, roundi(img.get_width() * k)), maxi(1, roundi(img.get_height() * k)), Image.INTERPOLATE_LANCZOS)
+		img.resize(maxi(1, roundi(img.get_width() * k)), maxi(1, roundi(img.get_height() * k)),
+			Image.INTERPOLATE_LANCZOS if best or max_dim <= LANCZOS_MAX else Image.INTERPOLATE_BILINEAR)
 	return orig / float(maxi(img.get_width(), img.get_height()))
 
 

@@ -171,7 +171,7 @@ func _stale_cards() -> void:
 		return {"ok": false}
 	var inst: MarketThumbs = MarketThumbs._i()
 	var holders: Array[Node] = []
-	for i in MarketThumbs.MAX_PARALLEL + 4:
+	for i in MarketThumbs.MAX_PER_HOST + 4:
 		var n := Holder.new()
 		holders.append(n)
 		MarketThumbs.request_card("https://example.org/stale-%d.png" % i, 1.5, 0.05, n.on_tex)
@@ -184,7 +184,7 @@ func _stale_cards() -> void:
 	for u: String in inst._card_want:
 		if u.contains("/stale-"):
 			wants += 1
-	check(wants <= MarketThumbs.MAX_PARALLEL, "only the pictures already loading keep their card wishes (%d)" % wants)
+	check(wants <= MarketThumbs.MAX_PER_HOST, "only the pictures already loading keep their card wishes (%d)" % wants)
 	await get_tree().create_timer(0.8).timeout
 	MarketListing.http_fetch = old_fetch
 	MarketListing.offline = old_offline

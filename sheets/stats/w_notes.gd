@@ -24,6 +24,10 @@ func _build() -> void:
 	add_child(editor)
 
 
+func wants(_keys: Array) -> bool:
+	return true
+
+
 func refresh() -> void:
 	if session == null or editor == null:
 		return

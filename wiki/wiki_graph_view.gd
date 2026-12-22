@@ -32,6 +32,7 @@ var _drag_moved := false
 var _panning := false
 var _ticks := 0
 var _fitted := false
+var _src: Array = []                     # nodes and edges as set_data() got them
 var _job: Dictionary = {}                # {ids, task, out}: the step a worker computes now
 
 
@@ -44,6 +45,12 @@ func _init() -> void:
 
 ## data: WikiGraphData.build(); saved: {id: Vector2} kept positions (fixed). Pages shown before keep their place.
 func set_data(data: Dictionary, saved: Dictionary = {}) -> void:
+	if _fitted and not compact and _same(data, saved):
+		if not nodes.has(selected):
+			selected = ""
+		queue_redraw()
+		return
+	_src = [data.get("nodes", []), data.get("edges", [])]
 	_drop_job()
 	var old := nodes
 	nodes = {}
@@ -74,6 +81,16 @@ func set_data(data: Dictionary, saved: Dictionary = {}) -> void:
 	if not _fitted or compact:
 		_fitted = false
 	queue_redraw()
+
+
+## The pages and connections shown already, each kept position in its place: the layout goes on (or rests) as it is.
+func _same(data: Dictionary, saved: Dictionary) -> bool:
+	if nodes.is_empty() or _src != [data.get("nodes", []), data.get("edges", [])]:
+		return false
+	for id: Variant in saved:
+		if nodes.has(id) and (not bool(nodes[id]["fixed"]) or not (nodes[id]["pos"] as Vector2).is_equal_approx(saved[id])):
+			return false
+	return true
 
 
 ## Run the layout `steps` times at once (tests, first view).
@@ -260,6 +277,7 @@ func _draw() -> void:
 				near[str(e["a"])] = true
 	var font := get_theme_font("font", "Label")
 	var fs := maxi(9, int(get_theme_font_size("font_size", "Label") * (0.72 if compact else 0.85)))
+	var seen := Rect2(Vector2.ZERO, size)
 	for e: Dictionary in edges:
 		var a: Dictionary = nodes.get(str(e["a"]), {})
 		var b: Dictionary = nodes.get(str(e["b"]), {})
@@ -268,13 +286,15 @@ func _draw() -> void:
 		var on := focus.is_empty() or str(e["a"]) == focus or str(e["b"]) == focus
 		var pa := _to_screen(a["pos"])
 		var pb := _to_screen(b["pos"])
+		var label := str(e.get("label", ""))
+		if not seen.intersects(Rect2(pa, pb - pa).abs().grow(maxf(fs * 2.0, label.length() * fs * 0.5 + 4.0))):
+			continue                             # outside
 		var col := Color(AppTheme.MUTED, 0.75 if on else 0.15)
 		var dashed := bool(e.get("link", false)) or str(a["state"]) == "rumour" or str(b["state"]) == "rumour"
 		if dashed:
 			draw_dashed_line(pa, pb, Color(col, col.a * 0.8), 1.0, 5.0)
 		else:
 			draw_line(pa, pb, col, 1.6 if on and not focus.is_empty() else 1.2, true)
-		var label := str(e.get("label", ""))
 		if show_labels and not label.is_empty() and not compact and (not focus.is_empty() and on or _zoom >= 0.9 and focus.is_empty()):
 			var mid := (pa + pb) / 2.0
 			var w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1).x
@@ -284,6 +304,9 @@ func _draw() -> void:
 		var n: Dictionary = nodes[id]
 		var p := _to_screen(n["pos"])
 		var r := _radius(n) * clampf(_zoom, 0.6, 1.4)
+		if not seen.intersects(Rect2(p, Vector2.ZERO).grow_individual(maxf(r * 2.0, str(n["title"]).length() * fs * 0.5) + 6.0, r * 2.0 + 6.0,
+				maxf(r * 2.0, str(n["title"]).length() * fs * 0.5) + 6.0, r * 2.0 + fs * 2.0 + 6.0)):
+			continue
 		var dim := not focus.is_empty() and not near.has(id)
 		var alpha := 0.28 if dim else (0.55 if str(n["state"]) == "rumour" else 1.0)
 		var d := maxf(12.0, snappedf(r * 2.2, 4.0))
@@ -362,15 +385,17 @@ func _gui_input(e: InputEvent) -> void:
 			_drag_moved = true
 			_ticks = 0
 			set_process(true)
+			queue_redraw()
 		elif _panning:
 			_off += mm.relative
+			queue_redraw()
 		else:
 			var h := node_at(mm.position)
 			if h != _hover:
 				_hover = h
 				mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if not h.is_empty() else Control.CURSOR_ARROW
 				tooltip_text = str(nodes[h]["title"]) if not h.is_empty() else ""
-		queue_redraw()
+				queue_redraw()
 		return
 	var mg := e as InputEventMagnifyGesture
 	if mg != null:

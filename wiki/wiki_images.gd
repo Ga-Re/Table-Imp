@@ -28,6 +28,12 @@ static func list(n: Dictionary) -> Array:
 	return out
 
 
+## How many pictures the entry names, those whose file is missing too.
+static func count_named(n: Dictionary) -> int:
+	var more: Variant = Wiki.field(n, KEY)
+	return int(not str(Wiki.field(n, "image")).strip_edges().is_empty()) + ((more as Array).size() if more is Array else 0)
+
+
 static func _parse(n: Dictionary, raw: String) -> Dictionary:
 	var v := raw.strip_edges()
 	var wiki := v.begins_with("[[") or v.begins_with("![[")
@@ -96,16 +102,47 @@ static func set_caption(n: Dictionary, index: int, caption: String) -> void:
 		_store(n, items)
 
 
-## Add picture files to an entry (the first one of an entry without any becomes its main picture). -> how many.
-static func take_files(id: String, files: PackedStringArray) -> int:
-	var n := 0
-	for f in files:
-		if not Notes.IMAGE_EXTS.has(f.get_extension().to_lower()):
-			continue
-		var note := Notes.get_note(id)
-		if not note.is_empty() and (add(note, f) if not list(note).is_empty() else Wiki.set_image(note, f)):
-			n += 1
-	return n
+## Add picture files to an entry (the first one of an entry without any becomes its main picture). They are read, made
+## smaller and copied in the background; the entry is read and saved once, after all of them. before: called right before
+## that (unsaved text goes first); after(stored: int): called at the end. Both may belong to a node that is gone by then.
+static func take_files(id: String, files: PackedStringArray, before: Callable = Callable(), after: Callable = Callable()) -> void:
+	var pics := Array(files).filter(func(f: String) -> bool: return Notes.IMAGE_EXTS.has(f.get_extension().to_lower()))
+	var note := Notes.get_note(id)
+	var paths: Array = []
+	if not note.is_empty() and not pics.is_empty():
+		var r: Variant = await Store.run_async(func() -> Array:
+			var out: Array = []
+			for f: String in pics:
+				if Store.quitting():
+					break
+				var got := Notes.add_attachment_ex(note, f, "", {"shrink": true})
+				if bool(got["ok"]):
+					out.append(str(got["path"]))
+			return out, "wiki pictures")
+		if r is Array:
+			paths = r
+	if before.is_valid():
+		before.call()
+	var n := attach(id, paths)
+	if after.is_valid():
+		after.call(n)
+
+
+## Stored picture files (absolute) become the entry's last pictures. -> how many.
+static func attach(id: String, paths: Array) -> int:
+	var n := Notes.get_note(id)
+	if n.is_empty() or paths.is_empty():
+		return 0
+	var links := paths.map(func(p: String) -> String: return Notes.relative_link(Notes.note_dir(n), p))
+	if list(n).is_empty():
+		Wiki.set_field(n, "image", links.pop_front(), links.is_empty())
+		if links.is_empty():
+			return 1
+	var items := list(n)
+	for l: String in links:
+		items.append({"link": l, "caption": ""})
+	_store(n, items)
+	return paths.size()
 
 
 ## The cover of an entry: {file} or {asset} (library id), {} = none.
@@ -128,10 +165,10 @@ static func cover(n: Dictionary) -> Dictionary:
 	return {"file": str(more[0]["file"])} if not more.is_empty() else {}
 
 
-## Fill a TextureRect with a cover ({file} / {asset}).
+## Fill a TextureRect with a cover ({file} / {asset}); size: the longer side needed (pixels).
 static func load_into(tr_: TextureRect, c: Dictionary, size: int = 512) -> void:
 	if c.has("file"):
-		tr_.texture = RichImage.texture_async(str(c["file"]))
+		tr_.texture = RichImage.texture_async(str(c["file"]), size <= RichImage.SMALL_PX)
 	elif c.has("asset"):
 		var ref: WeakRef = weakref(tr_)
 		Library.request_thumbnail(str(c["asset"]), func(t: Variant) -> void:

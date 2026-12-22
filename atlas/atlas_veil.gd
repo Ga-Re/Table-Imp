@@ -8,6 +8,7 @@ extends RefCounted
 ## map document, the caller then saves.
 
 const SIDE := 1024
+const BRUSH := 96                         # larger brushes are this one (radius in pixels) made bigger
 const SIGHT := 0.015                      # how far the party sees at first: share of the width of the picture
 
 static var _shared: Dictionary = {}      # "cid/map" -> {data, img, tex}
@@ -130,6 +131,11 @@ static func settle(cid: String, map_id: String) -> void:
 		(_shared[key] as Dictionary)["data"] = "?"
 
 
+## Another workspace: the pictures of its maps go.
+static func forget() -> void:
+	_shared.clear()
+
+
 ## How much is uncovered at a point, 0..1.
 static func explored(cid: String, m: Dictionary, pos: Vector2) -> float:
 	var img: Image = _entry(cid, m)["img"]
@@ -144,6 +150,11 @@ static func _brush(r: int, cover: bool) -> Image:
 		if _brushes.size() > 24:
 			_brushes.clear()
 		var d := r * 2 + 1
+		if r > BRUSH:                        # pixel by pixel a large one takes too long
+			var big: Image = _brush(BRUSH, cover).duplicate()
+			big.resize(d, d, Image.INTERPOLATE_BILINEAR)
+			_brushes[key] = big
+			return big
 		var bytes := PackedByteArray()
 		bytes.resize(d * d * 4)
 		var c := 0 if cover else 255

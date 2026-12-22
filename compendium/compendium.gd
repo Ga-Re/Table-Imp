@@ -1678,12 +1678,14 @@ static func read_package_file(path: String) -> Variant:
 ## "twins" lists the enabled SRD sources of the same system in another language (both on = every entry twice) – the
 ## user decides which stay active (choose_active()).
 ## origin: "file" (picked by the user) | "official" (downloaded from the app's repository).
+## data: the file's content when the caller has read it already (read_package_file).
 ## Returns {ok, id, name, error (translated), replaced (bool), twins: [{id, name}], switched_off: [] (kept for callers)}.
-func install_package(path: String, origin: String = "file") -> Dictionary:
-	var data: Variant = await _in_thread(read_package_file.bind(path))
+func install_package(path: String, origin: String = "file", data: Variant = null) -> Dictionary:
+	if data == null:
+		data = await _in_thread(read_package_file.bind(path))
 	if data == null:
 		return _pkg_fail(PACKAGE_ERRORS[6])
-	var err := validate_package(data)
+	var err: String = await _in_thread(validate_package.bind(data))
 	if not err.is_empty():
 		return _pkg_fail(err)
 	var pkg: Dictionary = data
@@ -1714,11 +1716,28 @@ func install_package(path: String, origin: String = "file") -> Dictionary:
 	man["enabled"] = bool((_manifests[id] as Dictionary).get("enabled", true)) if replaced else true
 	if replaced and (_manifests[id] as Dictionary).get("switched_off") is Array:
 		man["switched_off"] = (_manifests[id] as Dictionary)["switched_off"]      # an update keeps what to switch on again
-	# normalized entries: ids of this source, defaults filled; ids that do not fit get one from the (English) name
+	var dir := _cache_dir(id)
+	var res: Dictionary = await _in_thread(_write_package.bind(id, dir, str(man["system"]), str(man["license"]), pkg["entries"]))
+	if not bool(res["ok"]):
+		return _pkg_fail(PACKAGE_ERRORS[7], id)
+	if not Store.write_json(_sources_dir().path_join(id + ".json"), man, true, false):
+		return _pkg_fail(PACKAGE_ERRORS[7], id)
+	_manifests[id] = man
+	_status.erase(id)
+	_results.erase(id)
+	res["lang"] = str(man["language"])
+	_install_result(id, dir, res, {"fetched_at": int(Time.get_unix_time_from_system()), "package_version": man["package_version"], "origin": man["provider"], "errors": []})
+	var twins: Array = [] if replaced else twins_of(id)
+	changed.emit()
+	return {"ok": true, "id": id, "name": str(man["name"]), "error": "", "replaced": replaced, "twins": twins, "switched_off": []}
+
+
+## Worker: a package's entries into the cache – ids of this source, defaults filled; ids that do not fit get one from the
+## (English) name. -> _write_cache()
+static func _write_package(id: String, dir: String, system: String, license: String, entries: Array) -> Dictionary:
 	var by_type := {}
 	var seen := {}
-	var license := str(man["license"])
-	for v: Variant in pkg["entries"]:
+	for v: Variant in entries:
 		var e: Dictionary = (v as Dictionary).duplicate(true)
 		var type := str(e["type"])
 		var eid := str(e.get("id", ""))
@@ -1733,7 +1752,7 @@ func install_package(path: String, origin: String = "file") -> Dictionary:
 		seen[eid] = true
 		e["id"] = eid
 		e["source"] = id
-		e["system"] = str(man["system"])
+		e["system"] = system
 		e["name"] = str(e["name"]).strip_edges()
 		e["name_local"] = str(e.get("name_local", e["name"]))
 		e["summary"] = str(e.get("summary", "")) if e.get("summary") != null else ""
@@ -1747,20 +1766,7 @@ func install_package(path: String, origin: String = "file") -> Dictionary:
 		if not by_type.has(type):
 			by_type[type] = []
 		(by_type[type] as Array).append(e)
-	var dir := _cache_dir(id)
-	var res: Dictionary = await _in_thread(_write_cache.bind(id, dir, by_type))
-	if not bool(res["ok"]):
-		return _pkg_fail(PACKAGE_ERRORS[7], id)
-	if not Store.write_json(_sources_dir().path_join(id + ".json"), man, true, false):
-		return _pkg_fail(PACKAGE_ERRORS[7], id)
-	_manifests[id] = man
-	_status.erase(id)
-	_results.erase(id)
-	res["lang"] = str(man["language"])
-	_install_result(id, dir, res, {"fetched_at": int(Time.get_unix_time_from_system()), "package_version": man["package_version"], "origin": man["provider"], "errors": []})
-	var twins: Array = [] if replaced else twins_of(id)
-	changed.emit()
-	return {"ok": true, "id": id, "name": str(man["name"]), "error": "", "replaced": replaced, "twins": twins, "switched_off": []}
+	return _write_cache(id, dir, by_type)
 
 
 ## Failed install result; err is an English catalog key.

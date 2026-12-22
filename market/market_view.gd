@@ -16,6 +16,8 @@ const RAIL_W := 256.0
 const DETAIL_W := 344.0
 const NARROW_W := 1000.0
 const CARD_GAP := 12.0
+const INSTALLED_DELAY := 0.3
+const MEMORY_SECONDS := 60.0
 const BOOKMARKS_AFTER := 12
 const CARD_MIN_W := 168.0
 const CARD_MAX_W := 320.0
@@ -46,6 +48,13 @@ var _preview_idx := 0
 var _dl_checks: Dictionary = {}        # url -> CheckBox (detail pane)
 var _dl_files: Dictionary = {}         # url -> file entry of the selected package (detail pane)
 var _file_meta: Dictionary = {}        # url -> [Label, base text] (detail pane, live job status)
+var _file_rows: Dictionary = {}        # url -> [row, file, direct, installed] (detail pane)
+var _badges: HFlowContainer            # detail pane: price, licence, … and last the "Installed" badge
+var _state_badge: Control
+var _updates_btn: Button               # "Get updates (n)"
+var _rest_box: VBoxContainer           # "n of m files installed." + "Get the remaining files"
+var _new_only_btn: Button              # chip "Not installed"
+var _installed_dirty: Dictionary = {}  # package ids whose installed files changed since they were last shown
 var _dl_btn: Button                    # "Download & import (n files)"
 var _shown_ids: Array[String] = []
 var _cards: Dictionary = {}            # package id -> MarketCard
@@ -85,6 +94,8 @@ var _add_source_btn: Button            # "Add source …" in the Sources tab
 var _search_timer: Timer
 var _thumb_timer: Timer
 var _watch_timer: Timer
+var _installed_timer: Timer            # one update of badges and file rows for many finished files
+var _memory_timer: Timer               # the pictures leave the memory a while after the marketplace was left
 var _audio: MarketAudioPreview
 var _watchers: Dictionary = {}         # folder -> MarketFolderWatch
 var _watch_pkg: Dictionary = {}        # package the next browser download belongs to
@@ -111,7 +122,9 @@ func _ready() -> void:
 	_audio.changed.connect(_update_play_button)
 	_search_timer = _make_timer(SEARCH_DEBOUNCE, true, _apply_search)
 	_thumb_timer = _make_timer(0.08, true, _request_visible_thumbs)
-	_watch_timer = _make_timer(MarketFolderWatch.POLL_SECONDS, false, _watch_poll)
+	_watch_timer = _make_timer(MarketFolderWatch.POLL_SECONDS, false, _watch_poll_soon)
+	_installed_timer = _make_timer(INSTALLED_DELAY, true, _show_installed)
+	_memory_timer = _make_timer(MEMORY_SECONDS, true, MarketThumbs.clear_memory)
 	_build()
 	_reload_sources()
 	Downloads.installed_changed.connect(_on_installed_changed)
@@ -433,6 +446,8 @@ func _update_tab_titles() -> void:
 
 func _on_visibility_changed() -> void:
 	if is_visible_in_tree():
+		_memory_timer.stop()
+		_show_installed()
 		if _grid_dirty:
 			_refresh_grid()
 		_refresh_scope(false)
@@ -440,6 +455,7 @@ func _on_visibility_changed() -> void:
 		_sources_page.auto_update()
 	elif _audio != null:
 		_audio.stop()
+		_memory_timer.start()
 
 
 func _on_workspace_changed() -> void:
@@ -887,6 +903,9 @@ func _server_query(src: Dictionary) -> String:
 
 ## Make sure every source in scope has its first page (for the current query).
 func _refresh_scope(force: bool) -> void:
+	if force:
+		MarketThumbs.forget_failures()
+		_thumb_timer.start()
 	if _gallery_mode():
 		if force and _gallery != null:
 			_gallery.reload()
@@ -1434,10 +1453,23 @@ func _select_package(pkg: Dictionary) -> void:
 
 
 func _on_installed_changed(pid: String) -> void:
-	if _cards.has(pid):
-		(_cards[pid] as MarketCard).refresh_installed()
-	if str(_selected.get("id", "")) == pid:
-		_show_detail()
+	_installed_dirty[pid] = true
+	if is_visible_in_tree() and _installed_timer.is_stopped():
+		_installed_timer.start()             # hidden: _on_visibility_changed() catches up
+
+
+## Shows what was installed meanwhile: badges of the cards, and in the detail pane only what changed (ticks and scroll
+## position stay).
+func _show_installed() -> void:
+	if _installed_dirty.is_empty():
+		return
+	var pids := _installed_dirty
+	_installed_dirty = {}
+	for pid: String in pids:
+		if _cards.has(pid):
+			(_cards[pid] as MarketCard).refresh_installed()
+	if pids.has(str(_selected.get("id", ""))) and is_instance_valid(_badges):
+		_update_detail_installed()
 
 
 ## A download host turned out to allow only browser downloads (Cloudflare & co.): cards and the
@@ -1456,7 +1488,7 @@ func _on_review_requested(job: Dictionary) -> void:
 	var src := _source(str((job.get("package", {}) as Dictionary).get("source_id", "")))
 	var keep := str(src.get("name", "")) if not src.is_empty() and str(src.get("repo", "")).is_empty() else ""
 	_review_open = true
-	var d := MarketUnpackDialog.open(self, str(job["title"]), LibUnpack.analyze(str(job["dest"])), keep, func(rules: Array, remember: bool) -> void:
+	var d := MarketUnpackDialog.open(self, str(job["title"]), Downloads.analysis(job), keep, func(rules: Array, remember: bool) -> void:
 		_review_open = false
 		Downloads.finish_review(id, rules, remember)
 		if remember:
@@ -1509,6 +1541,12 @@ func _clear_detail() -> void:
 	_dl_checks.clear()
 	_dl_files.clear()
 	_file_meta.clear()
+	_file_rows.clear()
+	_badges = null
+	_state_badge = null
+	_updates_btn = null
+	_rest_box = null
+	_new_only_btn = null
 	_dl_btn = null
 	_preview_rect = null
 	_preview_label = null
@@ -1583,19 +1621,10 @@ func _show_detail() -> void:
 		badges.add_child(MarketCard.badge(lic_badge, MarketCard.license_color(pkg)))
 	if not str(pkg.get("version", "")).is_empty():
 		badges.add_child(MarketCard.badge(tr("Version %s") % str(pkg["version"]), AppTheme.SURFACE3, AppTheme.MUTED))
-	var file_updates: Array = Downloads.updated_files(pkg)
 	if pkg.has("patron_only") and bool(pkg["patron_only"]):
 		badges.add_child(MarketCard.badge(tr("Patreon supporters only"), AppTheme.SURFACE3, AppTheme.WARNING.lightened(0.2), "lock"))
-	if Downloads.is_installed(pid):
-		var iv: String = Downloads.installed_version(pid)
-		var update := (not iv.is_empty() and not str(pkg.get("version", "")).is_empty() and iv != str(pkg["version"])) or not file_updates.is_empty()
-		if update and iv.is_empty():
-			iv = "?"
-		badges.add_child(MarketCard.badge(tr("Update available (installed: %s)") % iv if update else tr("Installed"), AppTheme.WARNING.darkened(0.4) if update else AppTheme.SUCCESS.darkened(0.2), AppTheme.TEXT, "refresh-cw" if update else "check"))
-	if badges.get_child_count() > 0:
-		_detail_body.add_child(badges)
-	else:
-		badges.queue_free()
+	_badges = badges
+	_detail_body.add_child(badges)
 
 	# ---- actions
 	var actions := UI.vbox([], 6)
@@ -1605,9 +1634,9 @@ func _show_detail() -> void:
 		if via_browser:
 			_dl_btn.tooltip_text = tr("The files open in your browser and are imported as soon as they are in your Downloads folder")
 		actions.add_child(_dl_btn)
-		if not file_updates.is_empty():
-			var upd := UI.button(tr("Get updates (%d)") % file_updates.size(), "refresh-cw", _download_updates, "", tr("Download only the files that have a newer version"))
-			actions.add_child(upd)
+		_updates_btn = UI.button("", "refresh-cw", _download_updates, "", tr("Download only the files that have a newer version"))
+		actions.add_child(_updates_btn)
+	_update_state(pkg)
 	var audio_url := _audio_url(pkg)
 	var row2 := UI.hbox([], 6)
 	if not audio_url.is_empty() and via_browser:
@@ -1783,9 +1812,11 @@ func _build_files(pkg: Dictionary, direct: Array) -> void:
 				if counts.has(t):
 					tools.add_child(_file_tool("%s (%d)" % [MarketPkg.file_type_label(t), counts[t]], tr("Select only these files"),
 						func() -> void: _select_files(func(d: Dictionary) -> bool: return str(d.get("type", "other")) == t)))
-		if not installed.is_empty():
-			tools.add_child(_file_tool(tr("Not installed"), tr("Select the files that are not installed yet"),
-				func() -> void: _select_files(func(d: Dictionary) -> bool: return not installed.has(MarketPkg.file_key(d)))))
+		_new_only_btn = _file_tool(tr("Not installed"), tr("Select the files that are not installed yet"), func() -> void:
+			var inst: Dictionary = Downloads.installed_files(pid)
+			_select_files(func(d: Dictionary) -> bool: return not inst.has(MarketPkg.file_key(d))))
+		_new_only_btn.visible = not installed.is_empty()
+		tools.add_child(_new_only_btn)
 		list.add_child(tools)
 	var shown := 0
 	for d: Dictionary in all:
@@ -1793,21 +1824,95 @@ func _build_files(pkg: Dictionary, direct: Array) -> void:
 			list.add_child(UI.muted(tr("… and %d more files") % (all.size() - shown)))
 			break
 		shown += 1
-		list.add_child(_file_row(d, direct_urls.has(str(d["url"])), bool(sel.get(str(d["url"]), false)), installed.has(MarketPkg.file_key(d)), jobs_by_url.get(str(d["url"]), {})))
-	# installed state + fetch the rest later
+		list.add_child(_file_row(d, direct_urls.has(str(d["url"])), bool(sel.get(str(d["url"]), false)), installed, jobs_by_url.get(str(d["url"]), {})))
+	_rest_box = UI.vbox([], 6)                # installed state + fetch the rest later
+	list.add_child(_rest_box)
+	_update_rest(direct, installed)
+	var title := tr("Files (%d)") % all.size()
+	_detail_body.add_child(UI.fold(title, list, true))
+	_update_dl_button()
+
+
+## "Installed" / "Update available" badge and "Get updates (n)" of the detail pane.
+func _update_state(pkg: Dictionary) -> void:
+	var pid := str(pkg.get("id", ""))
+	var updates: Array = Downloads.updated_files(pkg)
+	if _state_badge != null:
+		_badges.remove_child(_state_badge)
+		_state_badge.queue_free()
+		_state_badge = null
+	if Downloads.is_installed(pid):
+		var iv: String = Downloads.installed_version(pid)
+		var update := (not iv.is_empty() and not str(pkg.get("version", "")).is_empty() and iv != str(pkg["version"])) or not updates.is_empty()
+		if update and iv.is_empty():
+			iv = "?"
+		_state_badge = MarketCard.badge(tr("Update available (installed: %s)") % iv if update else tr("Installed"), AppTheme.WARNING.darkened(0.4) if update else AppTheme.SUCCESS.darkened(0.2), AppTheme.TEXT, "refresh-cw" if update else "check")
+		_badges.add_child(_state_badge)
+	_badges.visible = _badges.get_child_count() > 0
+	if _updates_btn != null:
+		_updates_btn.visible = not updates.is_empty()
+		_updates_btn.text = tr("Get updates (%d)") % updates.size()
+
+
+## "n of m files installed." while part of the package is installed.
+func _update_rest(direct: Array, installed: Dictionary) -> void:
+	UI.clear(_rest_box)
 	var n_inst := 0
 	for d: Dictionary in direct:
 		if installed.has(MarketPkg.file_key(d)):
 			n_inst += 1
 	var missing := direct.size() - n_inst
-	if n_inst > 0 and missing > 0:
-		var info := UI.muted(tr("%d of %d files installed.") % [n_inst, direct.size()], true)
+	_rest_box.visible = n_inst > 0 and missing > 0
+	if _rest_box.visible:
+		_rest_box.add_child(UI.muted(tr("%d of %d files installed.") % [n_inst, direct.size()], true))
 		var rest := UI.button(tr("Get the remaining %d file(s)") % missing, "download", _download_missing, "", tr("Download and import the files of this package that are not in the library yet"))
 		rest.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-		list.add_child(UI.vbox([info, rest], 6))
-	var title := tr("Files (%d)") % all.size()
-	_detail_body.add_child(UI.fold(title, list, true))
+		_rest_box.add_child(rest)
+
+
+## Files of the shown package were installed: their rows, the badges and the count. A file that just arrived is unticked;
+## when nothing is missing any more, the usual preselection comes back.
+func _update_detail_installed() -> void:
+	var pkg := _selected
+	_update_state(pkg)
+	var installed: Dictionary = Downloads.installed_files(str(pkg.get("id", "")))
+	for url: String in _file_rows:
+		var row: Array = _file_rows[url]
+		var d: Dictionary = row[1]
+		var now := installed.has(MarketPkg.file_key(d))
+		if now and not bool(row[3]):
+			var box: Control = row[0]
+			var head: Control = box.get_child(0)
+			box.remove_child(head)
+			head = _installed_head(head)
+			box.add_child(head)
+			box.move_child(head, 0)
+		var meta: Array = _file_meta[url]
+		var base := _file_info(d, bool(row[2]), installed)
+		if now and (not bool(row[3]) or base != str(meta[1])) and _dl_checks.has(url):
+			(_dl_checks[url] as CheckBox).set_pressed_no_signal(false)       # it, or its newer version, just arrived
+		row[3] = now
+		if base != str(meta[1]):
+			var label: Label = meta[0]
+			if label.text == str(meta[1]):
+				label.text = base
+			label.tooltip_text = base
+			meta[1] = base
+	var direct := MarketPkg.selectable_files(pkg)
+	if _new_only_btn != null:
+		_new_only_btn.visible = not installed.is_empty()
+	if _rest_box != null:
+		_update_rest(direct, installed)
+	if not _dl_checks.is_empty() and direct.all(func(d: Dictionary) -> bool: return installed.has(MarketPkg.file_key(d))) \
+			and _dl_checks.values().all(func(c: CheckBox) -> bool: return not c.button_pressed):
+		var sel := MarketPkg.default_selection(pkg, installed)
+		for url: String in _dl_checks:
+			(_dl_checks[url] as CheckBox).set_pressed_no_signal(bool(sel.get(url, false)))
 	_update_dl_button()
+
+
+func _installed_head(head: Control) -> Control:
+	return UI.hbox([head, MarketCard.badge(tr("Installed"), AppTheme.SUCCESS.darkened(0.2), AppTheme.TEXT, "check")], 6)
 
 
 func _file_tool(text: String, tip: String, cb: Callable) -> Button:
@@ -1818,7 +1923,7 @@ func _file_tool(text: String, tip: String, cb: Callable) -> Button:
 	return b
 
 
-func _file_row(d: Dictionary, direct: bool, selected: bool, installed: bool, job: Dictionary = {}) -> Control:
+func _file_row(d: Dictionary, direct: bool, selected: bool, installed: Dictionary, job: Dictionary = {}) -> Control:
 	var url := str(d["url"])
 	var name := MarketPkg.file_name(d)
 	var head: Control
@@ -1846,28 +1951,10 @@ func _file_row(d: Dictionary, direct: bool, selected: bool, installed: bool, job
 		var ic := UI.icon_rect("lock", 14, AppTheme.MUTED)
 		ic.tooltip_text = tr("Only available through the website (sign-in / purchase)")
 		head = UI.hbox([ic, nl], 6)
-	if installed:
-		var row := UI.hbox([head, MarketCard.badge(tr("Installed"), AppTheme.SUCCESS.darkened(0.2), AppTheme.TEXT, "check")], 6)
-		head = row
-	var parts := PackedStringArray()
-	# a placeholder name (Patreon names its files itself) is not shown
-	if MarketPkg.file_name(d) != str(d.get("filename", "")) and not bool(d.get("name_unknown", false)):
-		parts.append(str(d.get("filename", "")))
-	parts.append(MarketPkg.file_type_label(str(d.get("type", "other"))))
-	if int(d.get("size", 0)) > 0:
-		parts.append(Store.human_size(float(d["size"])))
-	if not str(d.get("version", "")).is_empty() and not MarketPkg.file_name(d).contains(str(d["version"])):
-		parts.append("v" + str(d["version"]))
-	var old_v: String = Downloads.file_update(str(_selected.get("id", "")), d)
-	if not old_v.is_empty():
-		parts.append(tr("Update available: v%s (installed v%s)") % [str(d.get("version", "?")), old_v])
-	if not direct:
-		parts.append(tr("browser only"))
-	elif Downloads.file_needs_browser(_selected, d):
-		parts.append(tr("via browser"))
-	elif not MarketPkg.importable(str(d.get("filename", ""))):
-		parts.append(tr("stays in the downloads folder"))
-	var base := " · ".join(parts)
+	var is_inst := installed.has(MarketPkg.file_key(d))
+	if is_inst:
+		head = _installed_head(head)
+	var base := _file_info(d, direct, installed)
 	var meta := UI.label(base, "Small")
 	meta.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	meta.add_theme_color_override("font_color", AppTheme.MUTED)
@@ -1887,7 +1974,32 @@ func _file_row(d: Dictionary, direct: bool, selected: bool, installed: bool, job
 	indent.add_theme_constant_override("margin_left", UI.s(28))
 	if not job.is_empty():
 		_show_file_job(job)
-	return UI.vbox([head, indent], 2)
+	var row := UI.vbox([head, indent], 2)
+	_file_rows[url] = [row, d, direct, is_inst]
+	return row
+
+
+## "name · type · size · version …" below a file's name.
+func _file_info(d: Dictionary, direct: bool, installed: Dictionary) -> String:
+	var parts := PackedStringArray()
+	# a placeholder name (Patreon names its files itself) is not shown
+	if MarketPkg.file_name(d) != str(d.get("filename", "")) and not bool(d.get("name_unknown", false)):
+		parts.append(str(d.get("filename", "")))
+	parts.append(MarketPkg.file_type_label(str(d.get("type", "other"))))
+	if int(d.get("size", 0)) > 0:
+		parts.append(Store.human_size(float(d["size"])))
+	if not str(d.get("version", "")).is_empty() and not MarketPkg.file_name(d).contains(str(d["version"])):
+		parts.append("v" + str(d["version"]))
+	var old_v: String = Downloads.file_update_in(installed, d)
+	if not old_v.is_empty():
+		parts.append(tr("Update available: v%s (installed v%s)") % [str(d.get("version", "?")), old_v])
+	if not direct:
+		parts.append(tr("browser only"))
+	elif Downloads.file_needs_browser(_selected, d):
+		parts.append(tr("via browser"))
+	elif not MarketPkg.importable(str(d.get("filename", ""))):
+		parts.append(tr("stays in the downloads folder"))
+	return " · ".join(parts)
 
 
 func _on_job_updated(job: Dictionary) -> void:
@@ -2115,6 +2227,8 @@ func _show_preview() -> void:
 	var quick: Texture2D = MarketThumbs.cached(url)
 	if quick == null:
 		quick = MarketThumbs.cached(str(_selected.get("thumbnail_url", "")))
+	if quick == null and _cards.has(str(_selected.get("id", ""))):
+		quick = (_cards[str(_selected["id"])] as MarketCard).thumb()
 	rect.texture = quick
 	MarketThumbs.request(url, _on_preview_tex.bind(rect, previews, url))     # method: dropped when the view is freed
 
@@ -2278,14 +2392,31 @@ func _pick_inbox() -> void:
 	UI.pick_file(self, chosen, "dir", [], tr("Choose inbox folder"))
 
 
-func _watch_poll() -> void:
+var _listing := false                  # a worker reads the watched folders
+
+## The timer's poll: the folders are listed on a worker (see Downloads._browser_poll_soon).
+func _watch_poll_soon() -> void:
+	if not _watch_active():
+		_update_watch()
+		return
+	if _listing or _watchers.is_empty():
+		return
+	_listing = true
+	var listed: Dictionary = await MarketFolderWatch.list_dirs(_watchers.keys())
+	if is_instance_valid(self):
+		_listing = false
+		_watch_poll(listed)
+
+
+## listed: folder -> names (missing ones are listed here).
+func _watch_poll(listed: Dictionary = {}) -> void:
 	if not _watch_active():
 		_update_watch()
 		return
 	var added := false
 	for dir: String in _watchers:
 		var w: MarketFolderWatch = _watchers[dir]
-		var ready := w.update(MarketFolderWatch.list_dir(dir), func(n: String) -> int: return MarketFolderWatch.file_size(dir.path_join(n)))
+		var ready := w.update(listed[dir] if listed.has(dir) else MarketFolderWatch.list_dir(dir), func(n: String) -> int: return MarketFolderWatch.file_size(dir.path_join(n)))
 		for n in ready:
 			if Downloads.waits_for(n) or Downloads.took_browser_file(dir.path_join(n)):
 				continue                 # a browser-only download picks it up itself

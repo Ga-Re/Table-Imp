@@ -104,6 +104,7 @@ func show_start() -> void:
 		canvas.set_session(null)
 		components.set_session(null)
 		inspector.set_session(null)
+		session.close()
 		session = null
 	_editor.visible = false
 	start.visible = true
@@ -126,6 +127,7 @@ func open_asset(id: String) -> bool:
 		doc = Model.composite(str(item.get("name", tr("New asset"))))
 	doc["name"] = str(item.get("name", doc.get("name", "")))
 	_item_id = id
+	var old := session
 	session = AssetSession.new()
 	session.load(doc)
 	session.changed.connect(_on_session_changed)
@@ -137,6 +139,8 @@ func open_asset(id: String) -> bool:
 	canvas.set_session(session)
 	components.set_session(session)
 	inspector.set_session(session)
+	if old != null:
+		old.close()
 	_name.text = str(session.doc.get("name", ""))
 	_update_history()
 	_update_save_state()
@@ -246,10 +250,13 @@ func _on_library_changed() -> void:
 	if not _item_id.is_empty() and not Library.has_item(_item_id):
 		# deleted elsewhere (library view): nothing left to save into
 		_item_id = ""
+		var old := session
 		session = null
 		canvas.set_session(null)
 		components.set_session(null)
 		inspector.set_session(null)
+		if old != null:
+			old.close()
 		_editor.visible = false
 		start.visible = true
 		start.refresh()

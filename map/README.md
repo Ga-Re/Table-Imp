@@ -46,6 +46,8 @@ The document stays the single source of truth: **mutate the dictionary, then not
 
 ```gdscript
 doc["walls"].append(w);  view.add_item("wall", w.id)       # == update_item
+view.add_items("object", new_dicts)      # many new ones, already in the doc: no search, each layer sorted once
+view.move_items("object", dicts)         # only position / rotation / scale / mirroring changed (group drag, nudge)
 w["points"][1] = [x, y]; view.update_item("wall", w.id)    # cheap, safe to call on every mouse move
 doc["walls"].erase(w);   view.remove_item("wall", w.id)    # (update_item of an erased id also removes)
 view.rebuild()                                              # after bulk changes / undo of many things
@@ -175,7 +177,13 @@ signal door_changed(id: String, state: int)        view.set_light_enabled(light_
   `PointLight2D`s with generated radial textures (bright plateau → dim falloff, optional cone).
   Animations `torch flicker pulse candle magic lightning` are noise driven; the view requests
   continuous redraw (`App.set_continuous`) only while animated lights/objects are on screen and the
-  view (or a player viewport) is shown.
+  view (or a player viewport) is shown. It is an ambient key (`App.AMBIENT_FPS`); camera glides use a key of their own
+  with the full rate, and so does a video with more frames than that. Animated tokens / condition pictures alone need no
+  key: their clock runs in `_process`, a changed picture asks for its own redraw.
+* Particles outside every camera, or of a hidden view, rest (`MapObject.on_screen`, `_freeze_particles()` is the one
+  place that decides it; `MapComposite.get_reach()` is the generous size of what can show).
+* A view hidden for `REST_AFTER` seconds shrinks its viewport and gets the size back when it is shown again. Use
+  `view.size`, never the viewport size, for what the view shows.
 * Performance: lights outside every camera are disabled; at most `view.max_shadow_lights` (16)
   lights nearest to the view centers cast shadows. Big images are sliced into ≤ 2048 px chunks.
 
@@ -187,7 +195,9 @@ transparent, one-way via `dir`, LIMITED/terrain blocks at the second crossing, P
 by `threshold` cells), clipped to `vision.range` (0 = unlimited).
 If `environment.darkness > 0` and `global_light == false`: visible = LOS ∩ (light areas ∪ darkvision
 circle ∪ 0.75 cell around the token); light areas respect walls on the `light` channel and cones.
-Results are cached per source and recomputed only when a source moves or walls/doors/lights change.
+Results are cached per source and recomputed only when a source moves or walls/doors/lights change. The line of sight
+(the sweep over the walls) has its own cache: a moved light only cuts it with the lit areas again. Whatever changes walls
+must go through `MapVision.set_walls()` or `update_walls()`, which drop it.
 
 Fog states: unexplored (opaque `fog.unexplored`), explored (dimmed by `fog.explored_alpha`, slightly
 desaturated), visible (clear), soft edges. Players get the opaque version, the GM a tint
@@ -248,7 +258,7 @@ token_node.art_texture()   token_node.art_frame()   token_node.condition_nodes()
 * **Animated art:** an `asset_id` that `MapAssets.is_animated()` shows its still at once, then the frames of
   `Library.request_anim(id, 384)` (held by the token so the Library never evicts them). MapView animates tokens like
   composites: collected in `_collect_emitters()` (and again when frames arrive later: signal `MapToken.anim_changed`),
-  the clock runs (`_update_culling` → continuous) while an animated token is on a GM or player camera, `_process`
+  the clock runs (`_update_culling` → `_process`) while an animated token is on a GM or player camera, `_process`
   calls `MapToken.advance(t)`, which swaps a texture only when a frame index changes. Animations off (quick bar): every
   animated token and condition picture shows frame 0.
 * **Round portrait crop:** `art_crop {x, y, zoom}` (optional token key, see `TokenArt`) draws the picture as a disc

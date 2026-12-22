@@ -5,11 +5,13 @@ extends RefCounted
 ##   MarketThumbs.request(url, func(tex: Texture2D) -> void: …)     # tex == null on failure
 ##   MarketThumbs.request_card(url, aspect, radius_frac, cb)         # the same, cut to a card and with rounded top corners
 ##
-## * bounded concurrency (MAX_PARALLEL requests at a time, newest request first so the cards that
-##   just scrolled into view win),
+## * bounded concurrency (MAX_PARALLEL at a time, MAX_PER_HOST of them from one website, so a slow or busy one does not
+##   hold up the others; newest request first so the cards that just scrolled into view win),
 ## * images are decoded and downscaled on WorkerThreadPool and stored as WebP in
 ##   <workspace>/cache/market/thumbs (pruned to DISK_MAX_FILES, oldest first),
-## * small in-memory LRU of textures,
+## * small in-memory LRU of textures (MEM_MAX, MEM_BYTES; clear_memory() when the marketplace was left),
+## * a picture that failed is asked for again after RETRY_MS or a refresh (forget_failures()), except when it does not exist
+##   or is no picture,
 ## * honours MarketListing.offline (cache only).
 ## * SVG bodies from the network are untrusted: they are only handed to the engine's SVG
 ##   rasteriser after `svg_check()` proved them well-formed (truncated / malformed SVG crashes
@@ -17,9 +19,14 @@ extends RefCounted
 ## * every pool task is joined (`_join_tasks`) so that no finished task keeps its bound image /
 ##   body alive and nothing is left running at shutdown (`MarketThumbs.shutdown()`).
 
-const MAX_PARALLEL := 4
+const MAX_PARALLEL := 8
+const MAX_PER_HOST := 4
+## A website whose next picture would wait longer than this (it answered "too many requests") is left out for the moment.
+const HOST_WAIT_MS := 400
+const RETRY_MS := 30000
 const MAX_PX := 640
 const MEM_MAX := 240
+const MEM_BYTES := 32 * 1024 * 1024    # plain and card pictures each; cards that show a picture hold it themselves
 const DISK_MAX_FILES := 2000
 const MAX_BYTES := 16 * 1024 * 1024
 ## Untrusted SVG limits (bytes of markup, number of elements, raster edge in px).
@@ -35,7 +42,10 @@ var _order: Array[String] = []         # LRU, oldest first
 var _waiting: Dictionary = {}          # url -> Array[Callable]
 var _queue: Array[String] = []
 var _active := 0
-var _failed: Dictionary = {}           # url -> true (this session)
+var _failed: Dictionary = {}           # url -> ticks_msec from which it may be asked for again (-1 = not in this session)
+var _hosts: Dictionary = {}            # url waiting or loading -> its host ("" = from the disk)
+var _per_host: Dictionary = {}         # host -> running requests
+var _waking := false
 var _pruned := false
 var _tasks: Array[int] = []            # WorkerThreadPool task ids not joined yet
 # card pictures (package 3): cut to the card and with rounded top corners on a worker, so a card needs no clipping
@@ -107,6 +117,20 @@ static func cache_path(url: String) -> String:
 	return cache_dir().path_join(url.sha1_text() + ".webp")
 
 
+## The user refreshed: pictures that could not be loaded are tried again.
+static func forget_failures() -> void:
+	_i()._failed.clear()
+
+
+## Free the pictures kept in memory (they are read from the disk cache when they are needed again).
+static func clear_memory() -> void:
+	if _inst != null:
+		_inst._mem.clear()
+		_inst._order.clear()
+		_inst._card_mem.clear()
+		_inst._card_order.clear()
+
+
 ## Forget queued requests nobody waits for any more (e.g. after the grid was rebuilt).
 static func drop_stale() -> void:
 	_i()._drop_stale()
@@ -143,8 +167,17 @@ func _join_tasks(wait: bool) -> void:
 	_tasks = keep
 
 
+func _is_failed(url: String) -> bool:
+	if not _failed.has(url):
+		return false
+	if int(_failed[url]) < 0 or Time.get_ticks_msec() < int(_failed[url]):
+		return true
+	_failed.erase(url)
+	return false
+
+
 func _request(url: String, cb: Callable) -> void:
-	if url.is_empty() or _failed.has(url):
+	if url.is_empty() or _is_failed(url):
 		cb.call(null)
 		return
 	if _mem.has(url):
@@ -160,12 +193,14 @@ func _request(url: String, cb: Callable) -> void:
 			_queue.append(url)
 		return
 	_waiting[url] = [cb]
+	var on_disk := url.begins_with("/") or url.begins_with("file://") or FileAccess.file_exists(cache_path(url))
+	_hosts[url] = "" if on_disk else MarketDlProto.host_of(url)
 	_queue.append(url)
 	_pump()
 
 
 func _request_card(url: String, aspect: float, radius_frac: float, cb: Callable) -> void:
-	if url.is_empty() or _failed.has(url):
+	if url.is_empty() or _is_failed(url):
 		cb.call(null)
 		return
 	var key := "%s#%.4f#%.4f" % [url, aspect, radius_frac]
@@ -202,11 +237,7 @@ func _card_done(key: String, img: Image) -> void:
 	_join_tasks(false)
 	var tex: Texture2D = ImageTexture.create_from_image(img) if img != null and not img.is_empty() else null
 	if tex != null:
-		_card_mem[key] = tex
-		_card_order.erase(key)
-		_card_order.append(key)
-		while _card_order.size() > MEM_MAX:
-			_card_mem.erase(_card_order.pop_front())
+		_keep(_card_mem, _card_order, key, tex)
 	var cbs: Array = _card_waiting.get(key, [])
 	_card_waiting.erase(key)
 	for cb: Callable in cbs:
@@ -221,6 +252,7 @@ func _drop_stale() -> void:
 			keep.append(url)
 		else:
 			_waiting.erase(url)
+			_hosts.erase(url)
 			for w: Array in _card_want.get(url, []):
 				_card_waiting.erase(w[0])
 			_card_want.erase(url)
@@ -231,7 +263,7 @@ func _drop_stale() -> void:
 # its own callbacks; its plain request only carries _noop).
 func _url_wanted(url: String) -> bool:
 	for cb: Callable in _waiting.get(url, []):
-		if cb.is_valid() and not (cb.get_object() == self and cb.get_method() == &"_noop"):
+		if _is_plain(cb):
 			return true
 	for w: Array in _card_want.get(url, []):
 		for cb: Callable in _card_waiting.get(w[0], []):
@@ -240,14 +272,50 @@ func _url_wanted(url: String) -> bool:
 	return false
 
 
+# A living request for the picture itself (not the _noop of a card).
+func _is_plain(cb: Callable) -> bool:
+	return cb.is_valid() and not (cb.get_object() == self and cb.get_method() == &"_noop")
+
+
 func _pump() -> void:
 	if not _pruned:
 		_pruned = true
 		_spawn(_prune_disk.bind(cache_dir()))
-	while _active < MAX_PARALLEL and not _queue.is_empty():
-		var url: String = _queue.pop_back()
+	while _active < MAX_PARALLEL:
+		var at := _next()
+		if at < 0:
+			return
+		var url: String = _queue[at]
+		_queue.remove_at(at)
 		_active += 1
+		var host := str(_hosts.get(url, ""))
+		if not host.is_empty():
+			_per_host[host] = int(_per_host.get(host, 0)) + 1
 		_load(url)
+
+
+# The newest queued picture whose website is free (-1 = none now; a paused website wakes the queue again).
+func _next() -> int:
+	var pause := -1
+	for i in range(_queue.size() - 1, -1, -1):
+		var host := str(_hosts.get(_queue[i], ""))
+		if host.is_empty():
+			return i
+		if int(_per_host.get(host, 0)) >= MAX_PER_HOST:
+			continue
+		var wait := Http.picture_wait_ms(_queue[i])
+		if wait <= HOST_WAIT_MS:
+			return i
+		pause = wait if pause < 0 else mini(pause, wait)
+	if pause >= 0 and not _waking:
+		_waking = true
+		(Engine.get_main_loop() as SceneTree).create_timer(pause / 1000.0).timeout.connect(_wake)
+	return -1
+
+
+func _wake() -> void:
+	_waking = false
+	_pump()
 
 
 func _load(url: String) -> void:
@@ -263,17 +331,18 @@ func _load(url: String) -> void:
 			_done(url, null)
 		return
 	if MarketListing.offline or not MarketDlProto.parse_url(url)["ok"]:
-		_done(url, null, false)
+		_done(url, null, 0)
 		return
-	var topts := {"timeout": 20.0, "headers": ["Accept: image/*"]}
+	var topts := {"picture": true, "timeout": 20.0, "max_bytes": MAX_BYTES, "headers": ["Accept: image/*"]}
 	var res: Dictionary
 	if MarketListing.http_fetch.is_valid():
 		res = await MarketListing.http_fetch.call(url, topts)       # tests: no network
 	else:
 		res = await Http.fetch(url, topts)
 	var body: PackedByteArray = res.get("body", PackedByteArray())
-	if not bool(res.get("ok", false)) or body.is_empty() or body.size() > MAX_BYTES:
-		_done(url, null)
+	var too_large := bool(res.get("too_large", false)) or body.size() > MAX_BYTES
+	if not bool(res.get("ok", false)) or body.is_empty() or too_large:
+		_done(url, null, -1 if int(res.get("code", 0)) in [404, 410] or too_large else RETRY_MS)
 		return
 	_spawn(_decode_bytes.bind(url, body, path))
 
@@ -283,8 +352,8 @@ func _load(url: String) -> void:
 func _decode_file(url: String, path: String) -> void:
 	var img := Image.new()
 	if img.load(path) != OK or img.is_empty():
-		DirAccess.remove_absolute(path)
-		_done.call_deferred(url, null)
+		DirAccess.remove_absolute(path)            # a damaged copy: the next request fetches it again
+		_done.call_deferred(url, null, 0)
 		return
 	_done.call_deferred(url, img)
 
@@ -526,28 +595,32 @@ static func _prune_disk(dir: String) -> void:
 
 # ---- main thread
 
-func _done(url: String, img: Image, remember_failure: bool = true) -> void:
+# retry_ms: when a picture that failed may be asked for again: -1 = not in this session, 0 = at once.
+func _done(url: String, img: Image, retry_ms: int = -1) -> void:
 	_join_tasks(false)
 	_active = maxi(0, _active - 1)
-	var tex: Texture2D = null
-	if img != null and not img.is_empty():
-		tex = ImageTexture.create_from_image(img)
-	# card pictures waiting for this image are cut on a worker (the plain texture is kept for previews)
+	var host := str(_hosts.get(url, ""))
+	_hosts.erase(url)
+	if not host.is_empty():
+		_per_host[host] = int(_per_host.get(host, 1)) - 1
+		if int(_per_host[host]) <= 0:
+			_per_host.erase(host)
+	var loaded := img != null and not img.is_empty()
+	# card pictures waiting for this image are cut on a worker
 	for want: Array in _card_want.get(url, []):
-		if img != null and not img.is_empty():
+		if loaded:
 			_spawn(_round_task.bind(str(want[0]), img, float(want[1]), float(want[2])))
 		else:
 			_card_done(str(want[0]), null)
 	_card_want.erase(url)
-	if tex != null:
-		_mem[url] = tex
-		_touch(url)
-		while _order.size() > MEM_MAX:
-			_mem.erase(_order.pop_front())
-	elif remember_failure:
-		_failed[url] = true
 	var cbs: Array = _waiting.get(url, [])
 	_waiting.erase(url)
+	var tex: Texture2D = null
+	if loaded and cbs.any(_is_plain):              # the plain picture only when someone asked for it
+		tex = ImageTexture.create_from_image(img)
+		_keep(_mem, _order, url, tex)
+	elif not loaded and retry_ms != 0:
+		_failed[url] = -1 if retry_ms < 0 else Time.get_ticks_msec() + retry_ms
 	for cb: Callable in cbs:
 		if cb.is_valid():          # bound methods of freed nodes are invalid (lambdas are not: use methods)
 			cb.call(tex)
@@ -557,3 +630,19 @@ func _done(url: String, img: Image, remember_failure: bool = true) -> void:
 func _touch(url: String) -> void:
 	_order.erase(url)
 	_order.append(url)
+
+
+# Newest at the end of `order`; the oldest go beyond MEM_MAX or MEM_BYTES.
+func _keep(mem: Dictionary, order: Array[String], key: String, tex: Texture2D) -> void:
+	mem[key] = tex
+	order.erase(key)
+	order.append(key)
+	var bytes := 0
+	for i in range(order.size() - 1, -1, -1):
+		var t: Texture2D = mem[order[i]]
+		bytes += t.get_width() * t.get_height() * 4
+		if order.size() - i > MEM_MAX or (bytes > MEM_BYTES and i < order.size() - 1):
+			for old in order.slice(0, i + 1):
+				mem.erase(old)
+			order.assign(order.slice(i + 1))
+			return

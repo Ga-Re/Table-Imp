@@ -5,6 +5,7 @@ extends Window
 ## A plain, NON-exclusive Window (transient to the main window, UI.sv(1200, 760)) – not UI.dialog, which builds an exclusive
 ## AcceptDialog that frees itself on close: the map and the initiative stay usable while the sheet is open. One window per
 ## character is kept in a static map; closing only hides it, so opening the same character again reuses it (and its view).
+## While it is hidden its view does not follow the session; it catches up when it is shown again (SheetView.catch_up).
 ##
 ## The view kind comes from the place's setting ("sheet_view_play" for place "play", "sheet_view_edit" for "edit") and is
 ## rebuilt live when that setting changes. The window holds the character's SheetSession (the same live session every other
@@ -118,6 +119,7 @@ func show_sheet() -> bool:
 		_stale = true
 	if _stale or view == null or not is_instance_valid(view) or _view_kind != view_kind():
 		_build_view()
+	view.catch_up()
 	_update_title()
 	if not visible:
 		var want := _fitted(size)

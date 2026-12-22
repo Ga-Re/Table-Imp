@@ -9,6 +9,7 @@ extends RefCounted
 const MAX_PX := 2048
 
 static var _held: Dictionary = {}        # "cid/map" -> view before the journey that is being shown right now
+static var _revs: Dictionary = {}        # "cid/map" -> [what the picture shows, its revision]
 
 
 ## Campaign whose maps this device may see ("" = none): the running one; a character link also outside of a game its own.
@@ -78,8 +79,15 @@ static func _pic(asset: String) -> String:
 static func revision(cid: String, m: Dictionary) -> String:
 	var id := str(m["id"])
 	var shown := func(list: Array) -> Array: return list.filter(func(r: Dictionary) -> bool: return bool(r["shown"]))
-	return str([m["asset_id"], str(Library.get_item(str(m["asset_id"])).get("updated", "")), AtlasVeil.is_on(m), AtlasVeil.of(m).get("data", "") if AtlasVeil.is_on(m) else "",
-		shown.call(AtlasLand.regions_of(cid, id)), shown.call(AtlasLand.routes_of(cid, id)), m["tv_names"], m["labels"]]).md5_text().left(12)
+	var what := [m["asset_id"], str(Library.get_item(str(m["asset_id"])).get("updated", "")), AtlasVeil.is_on(m), AtlasVeil.of(m).get("data", "") if AtlasVeil.is_on(m) else "",
+		shown.call(AtlasLand.regions_of(cid, id)), shown.call(AtlasLand.routes_of(cid, id)), m["tv_names"], m["labels"]]
+	# asked for with every push to every phone: the text and its checksum are made only when something differs
+	var key := "%s/%s" % [cid, id]
+	var last: Array = _revs.get(key, [])
+	if last.is_empty() or last[0] != what:
+		last = [what.duplicate(true), str(what).md5_text().left(12)]
+		_revs[key] = last
+	return last[1]
 
 
 ## The map a device asks for, {} = it may not have it.
@@ -94,8 +102,20 @@ static func allowed_map(map_id: String, character_id: String, role: String) -> D
 static func allowed_picture(asset: String, character_id: String, role: String) -> bool:
 	if asset.is_empty():
 		return false
-	for m: Dictionary in state(character_id, role)["maps"]:
-		if str((m["party"] as Dictionary).get("pic", "")) == asset or (m["places"] as Array).any(func(p: Dictionary) -> bool: return str(p.get("pic", "")) == asset):
+	if _pic(asset).is_empty():
+		return false
+	var cid := campaign_for(character_id, role)
+	for m: Dictionary in released(cid):
+		var id := str(m["id"])
+		if AtlasWalk.is_walking(cid, id):            # view() holds back what the TV has not shown yet
+			var v := view(cid, m)
+			if str((v["party"] as Dictionary).get("pic", "")) == asset or (v["places"] as Array).any(func(p: Dictionary) -> bool: return str(p.get("pic", "")) == asset):
+				return true
+			continue
+		var st := Atlas.state(cid)
+		if str(st["party_asset"]) == asset and str((st["party"] as Dictionary).get("map_id", "")) == id:
+			return true
+		if Atlas.places_of(cid, id).any(func(p: Dictionary) -> bool: return str(p["icon_asset"]) == asset and Atlas.status(p) == "known"):
 			return true
 	return false
 

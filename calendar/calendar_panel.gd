@@ -35,6 +35,7 @@ var _wrap_hint: Label
 var _preview_holder: Control
 var _preview: WeatherFx
 var _pending := false
+var _stale := false                      # the calendar changed while the panel was hidden
 var _pending_def: Dictionary = {}
 var _def_timer: Timer
 ## Setup edit session (CampaignCalendar.definition_anchor): from the first setup edit until the "Calendar setup" fold
@@ -78,6 +79,7 @@ func setup(cid: String) -> void:
 	_last_now_day = CalendarDef.day_of_minute(t)
 	_build()
 	CampaignCalendar.bus().changed.connect(_on_changed)
+	visibility_changed.connect(_on_shown)
 
 
 func _exit_tree() -> void:
@@ -231,13 +233,21 @@ func _on_changed(cid: String) -> void:
 	_pending = true
 	(func() -> void:
 		_pending = false
-		if is_inside_tree():
-			_refresh()).call_deferred()
+		if is_visible_in_tree():
+			_refresh()
+		else:
+			_stale = is_inside_tree()).call_deferred()      # a hidden tab catches up when it is shown
+
+
+func _on_shown() -> void:
+	if _stale and is_visible_in_tree():
+		_refresh()
 
 
 func _refresh() -> void:
 	if campaign_id.is_empty():
 		return
+	_stale = false
 	var now_day := CalendarDef.day_of_minute(CampaignCalendar.now(campaign_id))
 	if now_day != _last_now_day:
 		# follow the clock when the user was looking at "today"
