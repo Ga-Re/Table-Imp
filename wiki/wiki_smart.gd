@@ -6,7 +6,7 @@ extends RefCounted
 ##
 ## Storage: the world file (Wiki.get_world / Wiki.save_world), key "smart_folders":
 ##   [{id, name, category (category id, WikiTpl.categories), icon ("" = DEFAULT_ICON), rules, sort ("az" | "recent"),
-##     campaigns ("current": the world + the current campaign, "all": the world + every campaign of the world), created,
+##     color ("" = the accent colour; only stored when set), campaigns ("current": the world + the current campaign, "all": the world + every campaign of the world), created,
 ##     missing (only when needed), origin (only on a carried copy)}]
 ##   in the order they were made (list() keeps it; an undone delete puts a folder back at its place).
 ##   missing: rule values that name a page or campaign this world does not have (a folder that came along with a template
@@ -380,6 +380,18 @@ static func icon_of(folder: Dictionary) -> String:
 	return i if not i.is_empty() else DEFAULT_ICON
 
 
+static func color_of(folder: Dictionary) -> Color:
+	return WikiLook.color_or(folder.get("color", ""), AppTheme.ACCENT)
+
+
+static func set_look(wid: String, id: String, icon: String, color: String) -> void:
+	var f := get_folder(wid, id)
+	if not f.is_empty():
+		f["icon"] = icon
+		f["color"] = color
+		save_folder(wid, f)
+
+
 static func _index(store: Array, id: String) -> int:
 	for i in store.size():
 		if store[i] is Dictionary and str((store[i] as Dictionary).get("id", "")) == id:
@@ -399,6 +411,8 @@ static func clean(f: Variant) -> Dictionary:
 	var out := {"id": str(d.get("id", "")).strip_edges(), "name": _name(d.get("name", "")), "category": str(d.get("category", "")).strip_edges(),
 		"icon": str(d.get("icon", "")).strip_edges(), "rules": clean_group(d.get("rules", {})), "sort": sort if SORTS.has(sort) else "az",
 		"campaigns": "all" if str(d.get("campaigns", "")) == "all" else "current", "created": str(d.get("created", ""))}
+	if not WikiLook.clean_color(d.get("color", "")).is_empty():
+		out["color"] = str(d["color"])
 	if d.get("missing") is Dictionary and not (d["missing"] as Dictionary).is_empty():
 		var miss := _clean_missing(d["missing"], out["rules"])
 		if not miss.is_empty():

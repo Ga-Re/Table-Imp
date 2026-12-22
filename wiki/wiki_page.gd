@@ -1,10 +1,12 @@
 class_name WikiPage
 extends VBoxContainer
 ## A wiki entry by its template (plan docs/PLAN-wiki-merge.md §4.2–4.4), to read and to edit in place:
-##   header chips: template (colour, symbol; menu: change template, edit template) · applies to (world / campaign; moves
+##   head in the template's colour (WikiPageParts): applies to (world / campaign; moves
 ##   the file) · what the players of the current campaign know (unknown | rumour + what they heard | known) · map · ⋯
-##   title, short description, tags · tabs of the template (hidden ones left out; counts of computed lists) and own tabs
-##   (below "%% dmc:tabs %%") · the sections of the tab · a profile box (picture + the short fields) beside them.
+##   the template's symbol, category and name (menu: change template, edit template), title, short description, states
+##   (quest status, attitude …) as pills, tags · tabs of the template (hidden ones left out; counts of computed lists) and own tabs
+##   (below "%% dmc:tabs %%") · the sections of the tab · a column beside them: the picture in its own format, the
+##   short fields, the entries around it (foldable; folded it is not worked out).
 ## Edit mode: inputs for every field (select fields: WikiSelect), Markdown editors for text sections, editors for
 ## checklists, wares and relations, "+ Tab". Saves by itself (0.6 s) and on flush().
 ## Players' view (players = campaign id): unknown → nothing; rumour → the title and what they heard; known → everything
@@ -14,13 +16,16 @@ signal open_page(id: String)
 signal saved
 signal edit_template(key: String)
 signal menu_requested
+signal edit_requested
 
 const CharacterSheet := preload("res://people/character_sheet.gd")
 const NpcPanel := preload("res://people/npc_panel.gd")
 const SAVE_DELAY := 0.6
-const INFO_W := 270.0
 const GM_TINT := Color("#d4a44c")
 const OWN := "own:"
+const SHORT_TEXT := 420                  # longest text (characters) that shows as a tile beside others
+const MAX_TILES := 60                    # more entries in a list than this: plain rows without pictures
+const AROUND_OPEN := "wiki_around_open"  # setting: the diagram "Around it" is unfolded
 const SHOWN := "shown"                   # meta of a number field's LineEdit: the text it was given (unchanged = not read back)
 const NOTED := "noted"                   # meta of a number field's LineEdit: the texts it put into the note (a correction replaces them)
 
@@ -45,6 +50,7 @@ var _values: Dictionary = {}             # select field key -> refs (edit mode)
 var _texts: Dictionary = {}              # section key | "own:<name>" -> MarkdownEditor
 var _lists: Dictionary = {}              # section key -> Array (checklist / wares / relations rows being edited)
 var _sheet: Control
+var _todo: Array = []                     # [WeakRef TextureRect, page id, func when there is a picture]: tiles still without their picture
 var _body_box: VBoxContainer
 var _from_timer := false                 # save_now() runs from the timer (the GM may still be typing)
 
@@ -53,6 +59,7 @@ func _init() -> void:
 	add_theme_constant_override("separation", UI.s(10))
 	_timer = Timer.new()
 	_timer.one_shot = true
+	set_process(false)
 	_timer.wait_time = SAVE_DELAY
 	_timer.timeout.connect(func() -> void:
 		_from_timer = true
@@ -85,6 +92,7 @@ func _clear() -> void:
 	_texts.clear()
 	_lists.clear()
 	_sheet = null
+	_todo.clear()
 	_title_edit = null
 	_summary_edit = null
 	_tags_edit = null
@@ -100,12 +108,12 @@ func _build() -> void:
 	tpl = WikiTpl.get_tpl(wid, Wiki.kind_of(note))
 	_ctx = WikiSource.Ctx.new(wid, cid, note, tpl)
 	var state := Wiki.known(players, str(note["id"])) if not players.is_empty() else "known"
-	add_child(_header(state))
 	if not players.is_empty() and state != "known":
+		add_child(_header())
 		_players_limited(state)
 		_loading = false
 		return
-	add_child(_titles())
+	add_child(_head())
 	var tabs := _tabs()
 	if tab.is_empty() or not tabs.any(func(t: Array) -> bool: return str(t[0]) == tab):
 		tab = str(tabs[0][0]) if not tabs.is_empty() else ""
@@ -121,14 +129,13 @@ func _build() -> void:
 			add_child(profile)
 	else:
 		var side := UI.vbox([], 12)
-		side.size_flags_horizontal = Control.SIZE_SHRINK_END
 		if profile != null:
 			side.add_child(profile)
 		var near := _neighbours() if not editing else null
 		if near != null:
 			side.add_child(near)
 		if side.get_child_count() > 0:
-			add_child(UI.hbox([_body_box, side], 18))
+			add_child(WikiPageParts.Columns.new().setup(_body_box, side))
 		else:
 			side.free()                          # never in the tree: nothing else would free it
 			add_child(_body_box)
@@ -149,15 +156,54 @@ func _color() -> Color:
 	return Color(str(tpl.get("color", WikiTpl.DEFAULT_COLOR)))
 
 
-func _header(state: String) -> Control:
-	var row := UI.hbox([], 6)
-	var tb := UI.button(_t(str(tpl.get("label", ""))), str(tpl.get("icon", "file-text")), _template_menu, "Chip",
+func _icon() -> String:
+	var i := str(tpl.get("icon", ""))
+	return i if not i.is_empty() else "file-text"
+
+
+## The head: what applies to the entry, the template's symbol, category and name, title, states and tags on a wash of
+## the template's colour.
+func _head() -> Control:
+	var h := WikiPageParts.Head.new()
+	h.name = "PageHead"
+	h.color = _color()
+	var pad := UI.s(10 if compact else 14)
+	for side: String in ["left", "right", "top", "bottom"]:
+		h.add_theme_constant_override("margin_" + side, pad)
+	h.add_theme_constant_override("margin_left", pad + UI.s(6))
+	var titles := _titles()
+	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(UI.vbox([_header(), UI.hbox([WikiPageParts.emblem(_icon(), _color(), 40 if compact else 60), titles], 14)], 10))
+	return h
+
+
+## "PEOPLE · NPC", the menu of the template.
+func _template_button() -> Control:
+	var cat := WikiSmart.category_label(wid, WikiTpl.category_of(wid, Wiki.kind_of(note)))
+	var label := _t(str(tpl.get("label", "")))
+	var tb := UI.button((cat + "  ·  " + label if not cat.is_empty() and cat != label else label).to_upper(), "chevron-down" if players.is_empty() else "", _template_menu, "Flat",
 		_t("Template of this entry"))
-	tb.add_theme_color_override("font_color", _color())
-	tb.add_theme_color_override("icon_normal_color", _color())
+	tb.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	tb.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	tb.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	tb.add_theme_font_size_override("font_size", UI.s(12))
+	tb.add_theme_constant_override("icon_max_width", UI.s(12))
+	for st: String in ["normal", "disabled", "hover", "pressed"]:
+		var box := AppTheme.sb(Color(_color(), 0.0 if st in ["normal", "disabled"] else 0.15), 4, Color.TRANSPARENT, 0, 4, 1)
+		box.content_margin_left = 0.0
+		tb.add_theme_stylebox_override(st, box)
+	for c: String in ["font_color", "font_disabled_color", "font_hover_color", "font_pressed_color", "icon_normal_color", "icon_hover_color", "icon_pressed_color"]:
+		tb.add_theme_color_override(c, _color())
 	tb.name = "TemplateChip"
 	tb.disabled = not players.is_empty()
-	row.add_child(tb)
+	return tb
+
+
+func _header() -> Control:
+	var row := UI.flow([], 6)
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var right := UI.hbox([], 6)
+	right.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	var camp := str(note.get("campaign", ""))
 	var scope_text := _t("World") if camp.is_empty() else str(Campaigns.get_campaign(camp).get("name", _t("Campaign")))
 	var sb := UI.button(scope_text, "globe" if camp.is_empty() else "scroll", _scope_menu, "Chip", _t("Applies to: the whole world or one campaign"))
@@ -167,18 +213,15 @@ func _header(state: String) -> Control:
 	row.add_child(sb)
 	if players.is_empty() and not cid.is_empty() and Wiki.world_of(cid).get("id", "") == wid:
 		row.add_child(_knowledge())
-	row.add_child(UI.spacer())
 	var spot := WikiText.marker(note)
 	if not spot.is_empty() and not str(spot["cid"]).is_empty():
-		row.add_child(UI.icon_button("map", _t("Show on the map"), func() -> void:
+		right.add_child(UI.icon_button("map", _t("Show on the map"), func() -> void:
 			App.navigate("campaigns", {"campaign_id": spot["cid"] if players.is_empty() else players, "tab": "atlas", "place_id": spot["place_id"]})))
 	if players.is_empty():
 		var more := UI.icon_button("ellipsis", _t("More about this entry"), func() -> void: menu_requested.emit())
 		more.name = "PageMenu"
-		row.add_child(more)
-	if not players.is_empty() and state == "known":
-		pass
-	return row
+		right.add_child(more)
+	return UI.hbox([row, right], 6)
 
 
 ## unknown | rumour | known for the current campaign; a rumour gets a line for what the players heard.
@@ -283,8 +326,36 @@ func _players_limited(state: String) -> void:
 
 # ================================================================ title, summary, tags
 
+## The fields that tell a state (quest status, attitude, threat …): {field key: [text, colour, label]}, read mode only.
+func _states() -> Dictionary:
+	var out := {}
+	if editing:
+		return out
+	for f: Dictionary in tpl.get("fields", []):
+		var key := str(f["key"])
+		if not WikiPageParts.STATE_KEYS.has(key):
+			continue
+		var v := ""
+		if str(f["type"]) == "scale":
+			v = str(Wiki.field(note, key))
+		elif str(f["type"]) == "select":
+			var refs := WikiSource.read(_ctx, note, f)
+			if refs.size() == 1 and str(refs[0]).begins_with("opt/"):
+				v = str(refs[0]).substr(4)
+		if not WikiPageParts.TONES.has(v):
+			continue
+		var l := _field_view(f) as Control
+		var text := (l as Label).text if l is Label else ((l.get_child(0) as Label).text if l != null and l.get_child_count() > 0 and l.get_child(0) is Label else "")
+		if l != null:
+			l.free()
+		if not text.is_empty():
+			out[key] = [text, WikiPageParts.tone(v), _t(str(f["label"]))]
+	return out
+
+
 func _titles() -> Control:
 	var box := UI.vbox([], 4)
+	box.add_child(_template_button())
 	if editing:
 		_title_edit = UI.line_edit(_t("Title"), str(note["title"]))
 		_title_edit.name = "TitleEdit"
@@ -310,15 +381,20 @@ func _titles() -> Control:
 	box.add_child(title)
 	var summary := str(Wiki.field(note, "summary")).strip_edges()
 	if not summary.is_empty():
-		var s := _plain(UI.muted(summary, true))
+		var s := _plain(UI.paragraph(summary))
+		s.add_theme_color_override("font_color", AppTheme.TEXT.lerp(AppTheme.MUTED, 0.5))
 		box.add_child(s)
 	var tags: Array = note.get("tags", [])
-	if not tags.is_empty():
+	var states := _states()
+	if not tags.is_empty() or not states.is_empty():
 		var chips: Array = []
+		for k: String in states:
+			var st: Array = states[k]
+			var p := WikiPageParts.pill("%s: %s" % [st[2], st[0]], st[1])
+			p.name = "State_" + k
+			chips.append(p)
 		for t: Variant in tags:
-			var l := _plain(UI.label("#" + str(t), "Small"))
-			l.add_theme_color_override("font_color", AppTheme.MUTED)
-			chips.append(l)
+			chips.append(WikiPageParts.pill("#" + str(t), AppTheme.MUTED))
 		box.add_child(UI.flow(chips, 8))
 	return box
 
@@ -347,14 +423,14 @@ func _tabs() -> Array:
 
 
 func _tab_bar(tabs: Array) -> Control:
-	var row := UI.hbox([], 4)
+	var row := UI.flow([], 4)                 # no room: the rest goes to a second line
 	row.name = "Tabs"
 	var group := ButtonGroup.new()
 	for t: Array in tabs:
 		var key := str(t[0])
 		var label := str(t[1])
 		var n := _tab_count(key)
-		var b := UI.button(label + ("  %d" % n if n > 0 else ""), "", func() -> void:
+		var b := UI.button(label + ("  %d" % n if n > 0 else ""), str(WikiPageParts.TAB_ICONS.get(key, "bookmark" if bool(t[2]) else "file-text")), func() -> void:
 			if tab != key:
 				_collect_texts()
 				tab = key
@@ -363,6 +439,10 @@ func _tab_bar(tabs: Array) -> Control:
 		b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		b.toggle_mode = true
 		b.button_group = group
+		b.add_theme_constant_override("icon_max_width", UI.s(15))
+		b.add_theme_color_override("icon_normal_color", AppTheme.MUTED)
+		for c: String in ["icon_pressed_color", "icon_hover_color", "icon_hover_pressed_color"]:
+			b.add_theme_color_override(c, _color())
 		b.set_pressed_no_signal(key == tab)
 		if editing and bool(t[2]):
 			b.gui_input.connect(func(e: InputEvent) -> void:
@@ -375,10 +455,7 @@ func _tab_bar(tabs: Array) -> Control:
 		row.add_child(add)
 		var hide := UI.icon_button("eye-off", _t("Hide tabs of the template on this entry"), _hide_tabs_menu, 14)
 		row.add_child(hide)
-	var s := UI.scroll(row, true)
-	s.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	s.custom_minimum_size.y = UI.s(36)
-	return s
+	return row
 
 
 func _tab_count(key: String) -> int:
@@ -401,6 +478,7 @@ func _rebuild_tab() -> void:
 	_texts.clear()
 	_lists.clear()
 	_sheet = null
+	_todo.clear()
 	_fill_tab()
 	var bar := find_child("Tabs", true, false)
 	if bar != null:
@@ -491,19 +569,63 @@ func _fill_tab() -> void:
 	if tab.begins_with(OWN):
 		var name := tab.substr(OWN.length())
 		var text := WikiSections.tab_text(note, name).strip_edges()
+		if not editing:
+			text = _without_secret(text)
 		if editing:
 			_body_box.add_child(_text_editor(tab, text, 320))
 		else:
-			_body_box.add_child(_rich(text) if not text.is_empty() else UI.muted(_t("Nothing written yet."), true))
+			_body_box.add_child(_rich(text) if not text.is_empty() else _nothing("bookmark", _t("Nothing written yet.")))
 		return
 	var any := false
+	var short: Array = []                    # short texts in a row (appearance, personality, goals …): tiles side by side
 	for s: String in WikiTpl.sections_in(tpl, tab):
 		var c := _section(s)
-		if c != null:
-			_body_box.add_child(c)
-			any = true
+		if c == null:
+			continue
+		any = true
+		if not editing and s.begins_with("f:") and str(WikiTpl.find_field(tpl, s.substr(2)).get("type", "")) == "longtext" \
+				and WikiSections.get_text(str(note.get("body", "")), s, tpl).length() <= SHORT_TEXT:
+			short.append(c)
+			continue
+		_add_short(short)
+		_body_box.add_child(c)
+	_add_short(short)
 	if not any:
-		_body_box.add_child(UI.muted(_t("Nothing written yet. “Edit” opens the fields and texts.") if players.is_empty() else _t("Nothing the players may read yet."), true))
+		_body_box.add_child(_nothing(str(WikiPageParts.TAB_ICONS.get(tab, _icon())),
+			_t("Nothing written yet. “Edit” opens the fields and texts.") if players.is_empty() else _t("Nothing the players may read yet.")))
+
+
+func _add_short(list: Array) -> void:
+	if list.size() == 1:
+		_body_box.add_child(list[0])
+	elif list.size() > 1:
+		var flow := UI.flow([], 10)
+		flow.name = "ShortTexts"
+		for c: Control in list:
+			var p := UI.panel(c, "")
+			p.add_theme_stylebox_override("panel", AppTheme.frame(AppTheme.SURFACE2, 8, Color(_color(), 0.25), 1, 14, 10))
+			p.custom_minimum_size.x = UI.s(220)
+			p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			flow.add_child(p)
+		_body_box.add_child(flow)
+	list.clear()
+
+
+## An empty tab: its symbol, a line of text and the way to write something.
+func _nothing(icon: String, text: String) -> Control:
+	if compact or editing:
+		return UI.muted(text, true)
+	var l := UI.muted(text, true)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var ic := UI.icon_rect(icon, 40, Color(_color(), 0.55))
+	ic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var box := UI.vbox([ic, l], 10)
+	box.name = "EmptyTab"
+	if players.is_empty():
+		var b := UI.button(_t("Edit"), "pencil", func() -> void: edit_requested.emit())
+		b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		box.add_child(b)
+	return UI.margin(box, 12, 36)
 
 
 ## One section (null = nothing to show).
@@ -543,10 +665,11 @@ func _section(s: String) -> Control:
 		content = _computed(s)
 	if content == null:
 		return null
-	var head := UI.hbox([_plain(UI.label(_t(WikiTpl.section_label(tpl, s)).to_upper(), "Small"))], 6)
+	var title := _t(WikiTpl.section_label(tpl, s))
+	var tint := GM_TINT if s == "secret" else _color()
+	var head := WikiPageParts.head(title, WikiPageParts.section_icon(s), tint)
 	if s == "secret":
-		head.add_child(UI.icon_rect("lock", 12, GM_TINT))
-		(head.get_child(0) as Label).add_theme_color_override("font_color", GM_TINT)
+		(head.get_child(1) as Label).add_theme_color_override("font_color", GM_TINT)
 	elif players.is_empty() and not cid.is_empty() and Wiki.known(cid, id) != "unknown" and s != "secret":
 		var held := Wiki.is_held(cid, id, s)
 		var eye := UI.icon_button("eye-off" if held else "eye", _t("Held back: the players do not see this part yet") if held else _t("The players see this part (click to hold it back)"),
@@ -557,7 +680,7 @@ func _section(s: String) -> Control:
 		if held:
 			eye.modulate = Color(1, 1, 1, 0.6)
 		head.add_child(eye)
-	var box := UI.vbox([head, content], 6)
+	var box := UI.vbox([head, content], 8)
 	box.name = "Section_" + s.replace(":", "_")
 	if s == "secret":
 		var p := UI.panel(box, "")
@@ -575,9 +698,18 @@ func _text_section(s: String, min_h: float) -> Control:
 		return _text_editor(s, text, min_h)
 	if text.is_empty():
 		return null
-	if s == "body" and not players.is_empty():
-		text = Wiki.strip_gm(text)
-	return _rich(text)
+	if s != "secret":
+		text = _without_secret(text)
+	return _rich(text) if not text.is_empty() else null
+
+
+## A text to read without the GM's callouts: the players never get one, the GM reads the secret in its own section (in
+## older notes it stands inside the last section or tab).
+func _without_secret(text: String) -> String:
+	if not players.is_empty():
+		return Wiki.strip_gm(text)
+	var secret := Wiki.gm_text(text)
+	return Wiki.with_gm_text(text, "") if not secret.is_empty() and secret == Wiki.gm_text(str(note.get("body", ""))) else text
 
 
 func _text_editor(key: String, text: String, min_h: float) -> MarkdownEditor:
@@ -671,7 +803,9 @@ func _checklist(s: String) -> Control:
 		return box
 	if items.is_empty():
 		return null
-	var out := UI.vbox([], 2)
+	var ticked := func(list: Array) -> int: return list.filter(func(x: Dictionary) -> bool: return bool(x["done"])).size()
+	var bar := WikiPageParts.progress(ticked.call(items), items.size(), _color())
+	var out := UI.vbox([bar], 4)
 	for i in items.size():
 		var it: Dictionary = items[i]
 		var idx := i
@@ -681,6 +815,8 @@ func _checklist(s: String) -> Control:
 			n["body"] = WikiSections.set_text(str(n["body"]), s, WikiSections.toggle(cur, idx, on), tpl)
 			Notes.save_note(n)
 			note = n
+			var after := WikiSections.checklist(WikiSections.get_text(str(n["body"]), s, tpl))
+			WikiPageParts.set_progress(bar, ticked.call(after), after.size())
 			saved.emit())
 		cb.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		cb.disabled = not players.is_empty()
@@ -727,14 +863,23 @@ func _wares(s: String) -> Control:
 		return box
 	if rows.is_empty():
 		return null
-	var grid := UI.grid(3, [])
-	grid.add_theme_constant_override("h_separation", UI.s(18))
-	for h: String in ["Item##wares", "Price##wares", "Qty##wares"]:
-		grid.add_child(_plain(UI.label(_t(h), "Small")))
-	for r: Dictionary in rows:
+	var table := UI.vbox([], 0)
+	table.name = "Wares"
+	for i in range(-1, rows.size()):
+		var cells: Array = []
 		for k: String in ["item", "price", "qty"]:
-			grid.add_child(_plain(UI.label(str(r.get(k, "")))))
-	return grid
+			var head: String = {"item": "Item##wares", "price": "Price##wares", "qty": "Qty##wares"}[k]
+			var l := _plain(UI.label(_t(head), "Small")) if i < 0 else _plain(UI.label(str((rows[i] as Dictionary).get(k, ""))))
+			if k == "item":
+				_wrap(l)
+			else:
+				l.custom_minimum_size.x = UI.s(80 if k == "price" else 56)
+				l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			cells.append(l)
+		var line := UI.panel(UI.hbox(cells, 12), "")
+		line.add_theme_stylebox_override("panel", AppTheme.sb(Color(_color(), 0.16) if i < 0 else Color(AppTheme.TEXT, 0.045 if i % 2 == 0 else 0.0), 4, Color.TRANSPARENT, 0, 12, 6))
+		table.add_child(line)
+	return table
 
 
 func _relations() -> Control:
@@ -808,29 +953,125 @@ func _relations() -> Control:
 
 
 func _relation_rows(list: Array, reverse: bool) -> Control:
-	var box := UI.vbox([], 2)
+	var tiles: Array = []
 	for r: Dictionary in list:
 		var id := str(r.get("id", ""))
 		if not players.is_empty() and (id.is_empty() or Wiki.known(players, id) == "unknown"):
 			continue
 		var name := str(r.get("title", r.get("name", "")))
-		var row := UI.hbox([UI.min_size(_plain(UI.muted(WikiRelations.label(str(r["kind"])))), 130), _chip(name, id)], 8)
-		if not str(r.get("note", "")).is_empty():
-			row.add_child(_plain(UI.muted("– " + str(r["note"]))))
-		if reverse:
-			row.tooltip_text = _t("Named on “%s”") % name
-		box.add_child(row)
-	return box
+		var p := _ctx.page_of(id) if not id.is_empty() else {}
+		var sub := WikiRelations.label(str(r["kind"])) + (" – " + str(r["note"]) if not str(r.get("note", "")).is_empty() else "")
+		tiles.append(_entry_tile({"id": id, "title": name, "kind": Wiki.kind_of(p) if not p.is_empty() else "", "sub": sub},
+			_t("Named on “%s”") % name if reverse else ""))
+	return _tiles(tiles)
 
 
 func _computed(s: String) -> Control:
 	var rows := WikiComputed.rows(_ctx, note, s, not players.is_empty())
 	if rows.is_empty():
 		return UI.muted(_t("Gathered by itself from the other entries – nothing here yet."), true) if editing else null
+	if s == "timeline":
+		return _timeline(rows)
 	return _row_list(rows)
 
 
+## Events by year along a line.
+func _timeline(rows: Array) -> Control:
+	var box := UI.vbox([], 6)
+	box.name = "Timeline"
+	for i in rows.size():
+		var r: Dictionary = (rows[i] as Dictionary).duplicate()
+		var rail := WikiPageParts.Rail.new()
+		rail.color = _color()
+		rail.first = i == 0
+		rail.last = i == rows.size() - 1
+		var year := _plain(UI.label(str(r["sub"]) if not str(r["sub"]).is_empty() else "–", "Bold"))
+		year.add_theme_color_override("font_color", _color())
+		year.custom_minimum_size.x = UI.s(48)
+		year.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		r["sub"] = str(Wiki.field(_ctx.page_of(str(r["id"])), "summary")).strip_edges()
+		box.add_child(UI.hbox([year, rail, _entry_tile(r)], 8))
+	return box
+
+
+func _tiles(list: Array) -> Control:
+	var flow := UI.flow(list, 8)
+	flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return flow
+
+
+## Another entry as a tile: its picture (else its template's symbol), title and a line below. row: {id, title, kind, sub}.
+func _entry_tile(r: Dictionary, tip: String = "") -> Button:
+	var id := str(r["id"])
+	var t := WikiTpl.get_tpl(wid, str(r["kind"])) if not str(r["kind"]).is_empty() else {}
+	var color := Color(str(t.get("color", WikiTpl.DEFAULT_COLOR))) if not t.is_empty() else AppTheme.MUTED
+	var icon := str(t.get("icon", "")) if not t.is_empty() else "circle-help"
+	var b := Button.new()
+	b.name = "Entry_" + (id if not id.is_empty() else "none")
+	b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	b.set_meta("title", str(r["title"]))
+	b.tooltip_text = tip if not tip.is_empty() else (_t("Open “%s”") % str(r["title"]) if not id.is_empty() else _t("No page with this title yet"))
+	for st: Array in [["normal", 0.0, 0.18], ["hover", 0.14, 0.6], ["pressed", 0.22, 0.8], ["disabled", 0.0, 0.1]]:
+		b.add_theme_stylebox_override(st[0], AppTheme.frame(AppTheme.SURFACE2.lerp(color, st[1]), 8, Color(color, st[2]), 1, 6, 6))
+	b.disabled = id.is_empty()
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if not id.is_empty() else Control.CURSOR_ARROW
+	var pic := Panel.new()
+	pic.custom_minimum_size = UI.sv(40, 40)
+	pic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	pic.add_theme_stylebox_override("panel", AppTheme.sb(AppTheme.SURFACE2.lerp(color, 0.22), 6))
+	var sym := CenterContainer.new()
+	sym.add_child(UI.icon_rect(icon if not icon.is_empty() else "file-text", 20, color))
+	pic.add_child(UI.full_rect(sym))
+	if not id.is_empty():
+		var tr_ := TextureRect.new()
+		tr_.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr_.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		pic.add_child(UI.full_rect(tr_))
+		_todo.append([weakref(tr_), id, func() -> void:
+			pic.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
+			sym.visible = false])
+		set_process(true)
+	var texts := UI.vbox([], 0)
+	texts.alignment = BoxContainer.ALIGNMENT_CENTER
+	texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for line: Array in [[str(r["title"]), ""], [str(r.get("sub", "")), "Small"]]:
+		if str(line[0]).is_empty():
+			continue
+		var l := _plain(UI.label(line[0], line[1]))
+		l.clip_text = true
+		l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		texts.add_child(l)
+	var inner := UI.full_rect(UI.margin(UI.hbox([pic, texts], 10), 8, 6))
+	b.add_child(inner)
+	for c: Node in [inner] + inner.find_children("*", "Control", true, false):
+		(c as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.custom_minimum_size = UI.sv(210, 54)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if not id.is_empty():
+		b.pressed.connect(func() -> void: open_page.emit(id))
+	return b
+
+
+## The pictures of the tiles come a few at a time (an entry's file is read for each).
+func _process(_d: float) -> void:
+	var until := Time.get_ticks_usec() + 3000
+	while not _todo.is_empty() and Time.get_ticks_usec() < until:
+		var t: Array = _todo.pop_front()
+		var tr_ := (t[0] as WeakRef).get_ref() as TextureRect
+		if tr_ == null or tr_.is_queued_for_deletion():
+			continue
+		var n := Notes.get_note(str(t[1]))
+		var cover := WikiImages.cover(n) if not n.is_empty() else {}
+		if not cover.is_empty():
+			WikiImages.load_into(tr_, cover, 128)
+			(t[2] as Callable).call()
+	if _todo.is_empty():
+		set_process(false)
+
+
 func _row_list(rows: Array) -> Control:
+	if rows.size() <= MAX_TILES:
+		return _tiles(rows.map(func(r: Dictionary) -> Control: return _entry_tile(r)))
 	var box := UI.vbox([], 2)
 	for r: Dictionary in rows:
 		var t := WikiTpl.get_tpl(wid, str(r["kind"])) if not str(r["kind"]).is_empty() else {}
@@ -1035,14 +1276,31 @@ func _party() -> Control:
 	t.open_page.connect(func(id: String) -> void: open_page.emit(id))
 	return t
 
-## A small graph of the entries around this one (1 or 2 steps), null = it has no neighbours.
+## The entries around this one (1 or 2 steps) as a small graph; null = it has no neighbours. Folded, only its heading is
+## there and nothing is worked out or drawn.
 func _neighbours() -> Control:
+	var open := bool(App.get_setting(AROUND_OPEN, true))
 	var steps := clampi(int(App.get_setting("wiki_neighbours", 1)), 1, 2)
-	var data := WikiGraphData.build(wid, {"cid": players, "center": str(note["id"]), "radius": steps})
-	if (data["edges"] as Array).is_empty():
+	var data := WikiGraphData.build(wid, {"cid": players, "center": str(note["id"]), "radius": steps}) if open else {}
+	if open and (data["edges"] as Array).is_empty():
 		return null
+	var fold := UI.button(_t("Around it"), "chevron-down" if open else "chevron-right", Callable(), "Flat",
+		_t("Fold the diagram: it is not worked out then") if open else _t("Show the diagram of the entries around this one"))
+	fold.name = "AroundFold"
+	fold.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	fold.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	fold.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var head := UI.hbox([UI.icon_rect("waypoints", 15, _color()), fold], 6)
+	var box := UI.vbox([head], 6)
+	var p := UI.panel(UI.margin(box, WikiPageParts.SIDE_PAD), "Card")
+	p.name = "Around"
+	fold.pressed.connect(func() -> void:
+		App.set_setting(AROUND_OPEN, not open)
+		_swap_neighbours.call_deferred(p))
+	if not open:
+		return p
 	var g := WikiGraphPanel.new(true)
-	g.custom_minimum_size = UI.sv(INFO_W, 230)
+	g.custom_minimum_size.y = UI.s(260)
 	g.open_page.connect(func(id: String) -> void: open_page.emit(id))
 	g.selected.connect(func(id: String) -> void:
 		if id != str(note["id"]):
@@ -1050,13 +1308,25 @@ func _neighbours() -> Control:
 	g.show_world(wid, players, str(note["id"]), steps, data)
 	var pick := UI.option([[_t("1 step"), 1], [_t("2 steps"), 2]], steps, func(v: Variant) -> void:
 		App.set_setting("wiki_neighbours", int(v))
-		_rebuild_keep())
+		_swap_neighbours.call_deferred(p))
 	pick.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	var head := UI.hbox([UI.icon_rect("waypoints", 15, AppTheme.ACCENT), UI.label(_t("Around it"), "Bold"), UI.spacer(), pick], 6)
-	var p := UI.panel(UI.margin(UI.vbox([head, g], 6), 10), "Card")
-	p.custom_minimum_size.x = UI.s(INFO_W)
-	p.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	head.add_child(pick)
+	box.add_child(g)
 	return p
+
+
+## Only the diagram is made again (folded, unfolded, other steps).
+func _swap_neighbours(old: Control) -> void:
+	if not is_instance_valid(old) or old.is_queued_for_deletion() or note.is_empty():
+		return
+	var side := old.get_parent()
+	var now := _neighbours()
+	if now == null:                          # unfolded, but it has no connections: say so once
+		now = UI.panel(UI.margin(UI.muted(_t("Nothing is connected with this entry yet."), true), WikiPageParts.SIDE_PAD), "Card")
+	side.add_child(now)
+	side.move_child(now, old.get_index())
+	side.remove_child(old)
+	old.queue_free()
 
 
 # ================================================================ profile box
@@ -1085,33 +1355,38 @@ func _profile() -> Control:
 				WikiImages.remove(Notes.get_note(str(note["id"])), 0)
 				saved.emit()
 				_rebuild_keep(), 13)], 4))
-	var grid := GridContainer.new()
-	grid.columns = 2 if not editing else 1
-	grid.add_theme_constant_override("h_separation", UI.s(10))
-	grid.add_theme_constant_override("v_separation", UI.s(4 if not editing else 2))
+	var rows := UI.vbox([], 0 if not editing else 2)
+	rows.name = "Fields"
+	var states := _states()                   # shown in the head already
 	for f: Dictionary in tpl.get("fields", []):
-		if WikiTplStd.SECTION_TYPES.has(str(f["type"])):
+		if WikiTplStd.SECTION_TYPES.has(str(f["type"])) or states.has(str(f["key"])):
 			continue
 		if editing:
-			grid.add_child(_plain(UI.label(_t(str(f["label"])), "Small")))
-			grid.add_child(_field_input(f))
+			rows.add_child(_plain(UI.label(_t(str(f["label"])), "Small")))
+			rows.add_child(_field_input(f))
 			continue
 		var value := _field_view(f)
 		if value == null:
 			continue
-		grid.add_child(_plain(UI.muted(_t(str(f["label"])))))
-		grid.add_child(value)
-	if grid.get_child_count() > 0:
-		box.add_child(grid)
+		var label := _wrap(_plain(UI.muted(_t(str(f["label"])))))
+		label.size_flags_stretch_ratio = 0.62
+		label.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var line := UI.panel(UI.hbox([label, value], 10), "")
+		var sb := AppTheme.sb(Color.TRANSPARENT, 0, Color.TRANSPARENT, 0, 2, 6)
+		if rows.get_child_count() > 0:
+			sb.border_width_top = maxi(1, UI.s(1))
+			sb.border_color = Color(AppTheme.TEXT, 0.09)
+		line.add_theme_stylebox_override("panel", sb)
+		rows.add_child(line)
+	if rows.get_child_count() > 0:
+		box.add_child(rows)
 	else:
-		grid.free()
+		rows.free()
 	if box.get_child_count() == 0:
 		box.free()
 		return null
-	var p := UI.panel(UI.margin(box, 12), "Card")
-	if not compact:
-		p.custom_minimum_size.x = UI.s(INFO_W if not editing else INFO_W + 40)
-		p.size_flags_horizontal = Control.SIZE_SHRINK_END
+	var p := UI.panel(UI.margin(box, WikiPageParts.SIDE_PAD), "Card")
 	p.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	return p
 
@@ -1207,34 +1482,33 @@ func _field_input(f: Dictionary) -> Control:
 			return le
 
 
+## The main picture, whole and in its own format, as wide as the column.
 func _picture() -> Control:
-	var tr_ := TextureRect.new()
-	tr_.custom_minimum_size = UI.sv(INFO_W - 24, 190)
-	tr_.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	tr_.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	tr_.clip_contents = true
 	var file := Wiki.image_path(note)
-	if not file.is_empty():
-		tr_.texture = RichImage.texture_async(file)
-		return tr_
 	var asset := ""
-	var kind := Wiki.kind_of(note)
-	if kind in ["npc", "enemy"]:
-		var npc := NpcStore.get_npc(str(Wiki.field(note, "dmc_npc")))
-		asset = str(npc.get("portrait_asset", "")) if not npc.is_empty() else str(Wiki.field(note, "dmc_portrait"))
-	elif kind == "pc":
-		var ch := _character()
-		asset = PeopleUtil.picture_of(ch) if not ch.is_empty() else ""
-	if asset.is_empty():
-		tr_.free()
-		return null
-	tr_.custom_minimum_size.y = UI.s(220)
-	var ref: WeakRef = weakref(tr_)
+	if file.is_empty():
+		var kind := Wiki.kind_of(note)
+		if kind in ["npc", "enemy"]:
+			var npc := NpcStore.get_npc(str(Wiki.field(note, "dmc_npc")))
+			asset = str(npc.get("portrait_asset", "")) if not npc.is_empty() else str(Wiki.field(note, "dmc_portrait"))
+		elif kind == "pc":
+			var ch := _character()
+			asset = PeopleUtil.picture_of(ch) if not ch.is_empty() else ""
+		if asset.is_empty():
+			return null
+	var pic := WikiPageParts.Picture.new()
+	pic.name = "Picture"
+	pic.max_h = UI.s(360) if compact else 0.0
+	if not file.is_empty():
+		pic.set_format(Vector2(RichImage.header_size(file)))
+		pic.show_texture(RichImage.texture_async(file))
+		return pic
+	var ref: WeakRef = weakref(pic)
 	Library.request_thumbnail(asset, func(t: Variant) -> void:
-		var r := ref.get_ref() as TextureRect
+		var r := ref.get_ref() as WikiPageParts.Picture
 		if r != null and t is Texture2D:
-			r.texture = t, 512)
-	return tr_
+			r.show_texture(t), 512)
+	return pic
 
 
 func _picture_menu() -> void:
@@ -1331,10 +1605,15 @@ func _take_picture(path: String) -> void:
 
 ## A page as a chip: click opens it (no page: dimmed).
 func _chip(title: String, id: String) -> Control:
-	var b := UI.button(title, "", func() -> void:
+	var p := _ctx.page_of(id) if not id.is_empty() else {}
+	var t := WikiTpl.get_tpl(wid, Wiki.kind_of(p)) if not p.is_empty() else {}
+	var b := UI.button(title, str(t.get("icon", "")), func() -> void:
 		if not id.is_empty():
 			open_page.emit(id), "Chip", _t("Open “%s”") % title if not id.is_empty() else _t("No page with this title yet"))
 	b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	if not t.is_empty():
+		b.add_theme_constant_override("icon_max_width", UI.s(13))
+		b.add_theme_color_override("icon_normal_color", Color(str(t.get("color", WikiTpl.DEFAULT_COLOR))))
 	if id.is_empty():
 		b.modulate = Color(1, 1, 1, 0.55)
 	elif not players.is_empty() and Wiki.known(players, id) == "rumour":

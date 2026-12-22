@@ -76,7 +76,17 @@ func _build() -> void:
 	_name = UI.line_edit(I18n.t("e.g. NPCs in Neverwinter"), str(draft["name"]), func(v: String) -> void: draft["name"] = v)
 	_name.name = "Name"
 	_name.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	add_child(UI.form_row(I18n.t("Name"), _name))
+	_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var look := UI.icon_button(WikiSmart.icon_of(draft), I18n.t("Symbol and colour …"), Callable(), 18)
+	look.name = "Look"
+	look.add_theme_color_override("icon_normal_color", WikiSmart.color_of(draft))
+	look.pressed.connect(func() -> void:
+		WikiLook.pick(self, str(draft["name"]), str(draft["icon"]), str(draft.get("color", "")), WikiSmart.DEFAULT_ICON, AppTheme.ACCENT, func(icon: String, color: String) -> void:
+			draft["icon"] = icon
+			draft["color"] = color
+			look.icon = UI.icon(WikiSmart.icon_of(draft), 18)
+			look.add_theme_color_override("icon_normal_color", WikiSmart.color_of(draft))))
+	add_child(UI.form_row(I18n.t("Name"), UI.hbox([look, _name], 6)))
 	var cat_control: Control
 	if fixed_category:
 		cat_control = UI.label(WikiSmart.category_label(wid, str(draft["category"])))

@@ -218,7 +218,7 @@ func _node(it: TreeItem) -> Dictionary:
 		var up := it
 		while up.get_parent() != null and up.get_parent() != _root():
 			up = up.get_parent()
-		n["color"] = AppTheme.ACCENT if kind == "smart" else up.get_meta("color", AppTheme.MUTED)
+		n["color"] = it.get_meta("color", AppTheme.ACCENT) if kind == "smart" or bool(it.get_meta("own_color", false)) else up.get_meta("color", AppTheme.MUTED)
 		n["icon"] = str(it.get_meta("icon", "folder"))
 	return n
 
@@ -516,7 +516,7 @@ func _tile(n: Dictionary) -> Button:
 		f.custom_minimum_size = UI.sv(40, PIC_H)
 		f.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		f.symbol_name = str(n["icon"])
-		if n["kind"] != "folder":
+		if n["kind"] != "folder" or str(n["icon"]) != "folder":
 			f.symbol = UI.icon(str(n["icon"]), 13, (n["color"] as Color).lightened(0.15))
 		for p: Dictionary in _inside(n["item"], []):
 			f.add_child(_pic(p, 10, 10, 4, 14))

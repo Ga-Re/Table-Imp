@@ -15,9 +15,9 @@ static var test_pointer: Variant = null
 const BAR_W := 44.0
 const GRIP_W := 12.0
 const MIN_W := 230.0
-const MAX_W := 900.0
+const MAX_W := 4000.0                  # in practice the window sets the limit (_free_px)
 ## The content keeps at least this width (logical px).
-const CONTENT_MIN := 420.0
+const CONTENT_MIN := 320.0
 ## Slid out over the content it may leave less of it free.
 const FLY_MIN := 90.0
 const PIN_TIME := 0.32
@@ -170,7 +170,13 @@ func _get_minimum_size() -> Vector2:
 
 ## Width of the panel now, px (a small window leaves the content its room).
 func panel_px() -> float:
-	return minf(UI.s(width), maxf(UI.s(MIN_W), size.x - UI.s(lerpf(FLY_MIN, CONTENT_MIN, _dock))))
+	return minf(UI.s(width), _free_px())
+
+
+## The widest it can be now: beside the content that keeps its room, slid out nearly the whole width.
+func _free_px() -> float:
+	var keep := maxf(UI.s(CONTENT_MIN), _content.get_combined_minimum_size().x + UI.s(GRIP_W)) if _content != null else float(UI.s(CONTENT_MIN))
+	return maxf(UI.s(MIN_W), size.x - lerpf(UI.s(FLY_MIN), keep, _dock))
 
 
 func _notification(what: int) -> void:
@@ -221,7 +227,7 @@ func _on_grip(e: InputEvent) -> void:
 			changed.emit()
 		_grip.queue_redraw()
 	elif e is InputEventMouseMotion and _drag:
-		width = (_drag_w + get_global_mouse_position().x - _drag_at) / maxf(UI.scale, 0.01)
+		width = minf(_drag_w + get_global_mouse_position().x - _drag_at, _free_px()) / maxf(UI.scale, 0.01)
 
 # ================================================================ sliding out
 

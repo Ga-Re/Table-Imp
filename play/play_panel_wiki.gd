@@ -110,7 +110,7 @@ func fill_smart(box: VBoxContainer, cid: String, wid: String) -> void:
 		b.set_meta("smart_folder", id)
 		var count := UI.muted(str(pages.size()))
 		count.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-		box.add_child(UI.hbox([b, UI.icon_rect(WikiSmart.icon_of(f), 14, AppTheme.MUTED), count], 6))
+		box.add_child(UI.hbox([b, UI.icon_rect(WikiSmart.icon_of(f), 14, WikiSmart.color_of(f)), count], 6))
 		if open:
 			var list := UI.vbox([], 2)
 			for p: Dictionary in pages.slice(0, FOLDER_ROWS):

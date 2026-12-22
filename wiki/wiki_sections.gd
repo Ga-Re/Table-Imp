@@ -168,9 +168,13 @@ static func get_text(body: String, key: String, tpl: Dictionary) -> String:
 ## The body with a section set (text "" removes the heading of a field section). "body" keeps the GM callouts and the
 ## keyed sections; a new field section goes after the last keyed one (before the own tabs).
 static func set_text(body: String, key: String, text: String, tpl: Dictionary) -> String:
-	if key == "secret":
-		return Wiki.with_gm_text(body, text)
 	var parts := split(body)
+	if key == "secret":
+		if text.strip_edges().is_empty() or not Wiki.gm_text(body).is_empty():
+			return Wiki.with_gm_text(body, text)
+		# a new one stands before the first heading: at the end it would belong to the last section or own tab
+		parts["intro"] = Wiki.with_gm_text(str(parts["intro"]), text)
+		return join(parts)
 	var t := text.strip_edges()
 	if key == "body":
 		var gm := _gm_blocks(str(parts["intro"]))

@@ -635,7 +635,7 @@ func refresh() -> void:
 		_note(g, _label(str(cat["label"])), rows.size(), str(look.get("icon", "folder")), Color(str(look.get("color", WikiTpl.DEFAULT_COLOR))))
 		g.set_selectable(0, false)
 		g.set_custom_color(0, AppTheme.MUTED)
-		g.set_icon(0, UI.icon(str(_tpl(str(keys[0])).get("icon", "folder")) if not keys.is_empty() else "folder", 14, AppTheme.MUTED))
+		g.set_icon(0, UI.icon(str(_tpl(str(keys[0])).get("icon", "folder")) if not keys.is_empty() else "folder", 15, Color(str(look.get("color", WikiTpl.DEFAULT_COLOR)))))
 		if not keys.is_empty() and view_cid.is_empty():
 			g.add_button(0, UI.icon("plus", 14, AppTheme.MUTED), 1, false, I18n.t("New entry in this category"))
 		for s: Array in smart:
@@ -727,9 +727,13 @@ func _fill_folders(g: TreeItem, cat_id: String, rows: Array, narrowed: bool) -> 
 		var it := _tree.create_item(parent)
 		var meta := META_FOLDER + cat_id + "|" + rel
 		it.set_text(0, "%s  %d" % [str(e["name"]), int(e["total"])])
-		it.set_icon(0, UI.icon("folder", 14, AppTheme.MUTED))
+		var look := WikiLook.of_folder(wid, cat_id, rel)
+		var symbol := str(look["icon"]) if not str(look["icon"]).is_empty() else "folder"
+		var tint := WikiLook.color_or(look["color"], AppTheme.MUTED)
+		it.set_icon(0, UI.icon(symbol, 15, tint))
 		it.set_metadata(0, meta)
-		_note(it, str(e["name"]), int(e["total"]), "folder", AppTheme.MUTED)
+		_note(it, str(e["name"]), int(e["total"]), symbol, tint)
+		it.set_meta("own_color", not str(look["color"]).is_empty())
 		it.set_meta("locked", bool(e.get("locked", false)))
 		if bool(e.get("locked", false)):
 			it.set_tooltip_text(0, I18n.t("This folder holds the folder of a world: its name and place stay."))
@@ -757,9 +761,9 @@ func _smart_row(g: TreeItem, f: Dictionary, pages: Array) -> void:
 	var it := _tree.create_item(g)
 	var meta := META_SMART + str(f["id"])
 	it.set_text(0, "%s  %d" % [str(f["name"]), pages.size()])
-	it.set_icon(0, UI.icon(WikiSmart.icon_of(f), 14, AppTheme.ACCENT))
+	it.set_icon(0, UI.icon(WikiSmart.icon_of(f), 15, WikiSmart.color_of(f)))
 	it.set_metadata(0, meta)
-	_note(it, str(f["name"]), pages.size(), WikiSmart.icon_of(f), AppTheme.ACCENT)
+	_note(it, str(f["name"]), pages.size(), WikiSmart.icon_of(f), WikiSmart.color_of(f))
 	# the rules name GM fields and the texts the GM searches for: the players' view shows only the name
 	it.set_tooltip_text(0, WikiSmart.describe(wid, f) if view_cid.is_empty() else str(f["name"]))
 	for p: Dictionary in pages:
@@ -1069,6 +1073,10 @@ func menu_items(meta: String) -> Array:
 			items.append([I18n.t("Edit …"), "settings", func() -> void: _edit_smart(id)])
 			items.append([I18n.t("Rename …"), "pencil", func() -> void:
 				UI.prompt(self, I18n.t("Rename folder"), I18n.t("Name"), str(f["name"]), func(name: String) -> void: rename_smart(id, name))])
+			items.append([I18n.t("Symbol and colour …"), "palette", func() -> void:
+				WikiLook.pick(self, str(f["name"]), str(f["icon"]), str(f.get("color", "")), WikiSmart.DEFAULT_ICON, AppTheme.ACCENT, func(icon: String, color: String) -> void:
+					WikiSmart.set_look(wid, id, icon, color)
+					refresh_soon())])
 			items.append([I18n.t("Duplicate"), "copy", func() -> void: duplicate_smart(id)])
 			items.append([I18n.t("Delete"), "trash-2", func() -> void: delete_smart(id)])
 			items.append(null)
@@ -1086,6 +1094,11 @@ func menu_items(meta: String) -> Array:
 			if not locked:
 				items.append([I18n.t("Rename …"), "pencil", func() -> void:
 					UI.prompt(self, I18n.t("Rename folder"), I18n.t("Name"), rel.get_file(), func(name: String) -> void: rename_folder(cat, rel, name))])
+			var look := WikiLook.of_folder(wid, cat, rel)
+			items.append([I18n.t("Symbol and colour …"), "palette", func() -> void:
+				WikiLook.pick(self, rel.get_file(), str(look["icon"]), str(look["color"]), "folder", AppTheme.MUTED, func(icon: String, color: String) -> void:
+					WikiLook.set_folder(wid, cat, rel, icon, color)
+					refresh_soon())])
 			items.append([I18n.t("Show in Finder"), "folder-open", func() -> void:
 				OS.shell_show_in_file_manager(WikiFolders.path_for_finder(wid, cat, rel, cid, scope()))])
 			if not locked:

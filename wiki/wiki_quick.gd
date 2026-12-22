@@ -230,7 +230,7 @@ static func folder_row(wid: String, cid: String, f: Dictionary) -> Dictionary:
 	var count := I18n.t("1 entry") if n == 1 else I18n.t("%d entries") % n
 	return {"kind": "smart", "id": str(f["id"]), "title": str(f["name"]),
 		"sub": "%s · %s · %s" % [I18n.t("Smart folder"), WikiSmart.category_label(wid, str(f["category"])), count],
-		"icon": WikiSmart.icon_of(f), "color": AppTheme.ACCENT, "snippet": WikiSmart.describe(wid, f, 90), "count": n}
+		"icon": WikiSmart.icon_of(f), "color": WikiSmart.color_of(f), "snippet": WikiSmart.describe(wid, f, 90), "count": n}
 
 
 static func _snippet(text: String, word: String) -> String:

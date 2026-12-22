@@ -41,7 +41,7 @@ const MERGE_ONLY_KINDS := ["pc", "party"]
 ## template (location, region, note, an own x_… template …) was written by the merge or an app version after it.
 const OLD_KINDS := ["place", "npc", "quest", "questline", "faction", "item", "event", "deity"]
 ## Keys of a world file that only the merge (step 5) or an app version after it writes.
-const MERGE_ONLY_WORLD_KEYS := ["categories", "templates_v2", "templates_on", "smart_folders"]
+const MERGE_ONLY_WORLD_KEYS := ["categories", "templates_v2", "templates_on", "smart_folders", "folder_looks"]
 ## Words after a number that multiply it ("1,2 Mio.", "12k", "12 Tsd.", "2 billion"); lower case, without the dot. A
 ## bare "m" is not one ("3 m" is three metres); an upper-case "M" right after the number is ("3M", MILLION_MARK).
 const MULTIPLIERS := {"k": 1000, "tsd": 1000, "tausend": 1000, "thousand": 1000, "thousands": 1000,

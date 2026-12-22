@@ -268,7 +268,7 @@ func _fill_folder() -> void:
 		_body.add_child(UI.muted(tr("Missing smart folder"), true))
 		return
 	_title.text = str(f["name"])
-	_icon.texture = UI.icon(WikiSmart.icon_of(f), 16, AppTheme.ACCENT)
+	_icon.texture = UI.icon(WikiSmart.icon_of(f), 16, WikiSmart.color_of(f))
 	var cid := _cid()
 	if cid.is_empty() or str(Wiki.world_of(cid).get("id", "")) != folder_wid:
 		cid = WorldContext.campaign_id(folder_wid)

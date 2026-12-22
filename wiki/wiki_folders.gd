@@ -239,7 +239,10 @@ static func rename(wid: String, cat_id: String, rel: String, new_name: String, c
 		return false
 	if new_rel.to_lower() != str(e["rel"]).to_lower() and index.has(new_rel.to_lower()):
 		return false
-	return _move_paths(e, new_rel)
+	if not _move_paths(e, new_rel):
+		return false
+	WikiLook.moved(wid, cat_id, str(e["rel"]), new_rel)
+	return true
 
 
 ## Is every place of folder entry e (tree()) called exactly name on disk (a rename to it changes nothing)? An entry
@@ -263,7 +266,10 @@ static func move_folder(wid: String, cat_id: String, rel: String, to_parent_rel:
 	var new_rel := _join(parent, str(e["name"]))
 	if index.has(new_rel.to_lower()):
 		return ""
-	return new_rel if _move_paths(e, new_rel) else ""
+	if not _move_paths(e, new_rel):
+		return ""
+	WikiLook.moved(wid, cat_id, from, new_rel)
+	return new_rel
 
 
 ## Remove the folder `rel` everywhere (scope): its pages and sub-folders move one level up (a sub-folder whose name is
@@ -319,6 +325,7 @@ static func delete(wid: String, cat_id: String, rel: String, cid: String, scope:
 			if not _disk_child(camp, parent, name).is_empty():
 				back = _free_name(camp, parent, name, reserved)
 			NotesOps.rename_folder(camp, tmp, back)
+	WikiLook.dissolved(wid, cat_id, str(e["rel"]))
 	return moved
 
 

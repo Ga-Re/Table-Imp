@@ -34,6 +34,7 @@ var _view_opt: OptionButton
 var _phones: CheckButton
 var _list: WikiList
 var _side: AppSidePane
+var _crumb_scroll: ScrollContainer
 var _side_badge: Label
 var _back: Button
 var _fwd: Button
@@ -113,10 +114,18 @@ func _ready() -> void:
 	var home := UI.icon_button("house", tr("Start page of the world"), func() -> void: _open_page(""))
 	_crumb = UI.hbox([], 4)
 	_crumb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_crumb.clip_contents = true
+	# a long path must not widen the page (the side panel would lose its width): it scrolls, the entry itself in sight
+	_crumb_scroll = UI.scroll(_crumb, true)
+	_crumb_scroll.name = "Crumbs"
+	_crumb_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	_crumb_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_crumb_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_crumb_scroll.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_crumb_scroll.get_h_scroll_bar().changed.connect(func() -> void:
+		_crumb_scroll.set_deferred("scroll_horizontal", int(_crumb_scroll.get_h_scroll_bar().max_value)))
 	_edit_btn = UI.button(tr("Edit"), "pencil", _toggle_edit, "", tr("Edit the entry here (fields, texts, tabs)"))
 	_edit_btn.name = "EditButton"
-	var bar := UI.hbox([_back, _fwd, home, UI.sep(true), _crumb, _edit_btn], 6)
+	var bar := UI.hbox([_back, _fwd, home, UI.sep(true), _crumb_scroll, _edit_btn], 6)
 	_home = WikiHome.new()
 	_home.open_page.connect(_open_page)
 	_home.new_page.connect(_new_page)
@@ -124,6 +133,9 @@ func _ready() -> void:
 	_page.open_page.connect(_open_page)
 	_page.saved.connect(func() -> void: _queue_refresh())
 	_page.menu_requested.connect(_page_menu)
+	_page.edit_requested.connect(func() -> void:
+		if not _editing:
+			_toggle_edit())
 	_page.edit_template.connect(_edit_template)
 	_gallery = WikiGallery.new()
 	_gallery.visible = false
@@ -511,7 +523,10 @@ func _fill_crumb() -> void:
 	for p: Dictionary in chain:
 		_crumb.add_child(UI.icon_rect("chevron-right", 12, AppTheme.FAINT))
 		var id := str(p["id"])
-		var b := UI.button(str(p["title"]), "", func() -> void: _open_page(id), "Flat")
+		var t := WikiTpl.get_tpl(_wid, Wiki.kind_of(p))
+		var b := UI.button(str(p["title"]), str(t.get("icon", "")), func() -> void: _open_page(id), "Flat")
+		b.add_theme_constant_override("icon_max_width", UI.s(15))
+		b.add_theme_color_override("icon_normal_color", Color(str(t.get("color", WikiTpl.DEFAULT_COLOR))))
 		b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		_crumb.add_child(b)
 
