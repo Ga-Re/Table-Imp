@@ -90,7 +90,6 @@ All standard files are in [`assets/`](assets/README.md): replace a file to swap 
   ```sh
   tools/check.sh                       # compile every script
   tools/check.sh "notes/" notes        # compile a folder + smoke-test a view
-  tools/godot.sh -s res://tools/test.gd -- res://tests/wiki_test.gd   # one test file
   python3 tools/i18n_scan.py wiki      # missing German translations of a module
   tools/shot.sh settings /tmp/settings.png  # screenshot of a view
   ```
@@ -109,8 +108,8 @@ All standard files are in [`assets/`](assets/README.md): replace a file to swap 
 ## Licence
 
 Table Imp is free software under the [GNU General Public License v3.0](LICENSE). Third-party material (Godot Engine,
-Lucide and Phosphor icons, the heading fonts of the designs, sounds from the Nature Sounds Pack by Antoinemax (CC BY 4.0), SRD 5.2.1 item names,
-libarchive test files) is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Lucide and Phosphor icons, the heading fonts of the designs, sounds from the Nature Sounds Pack by Antoinemax (CC BY 4.0), SRD 5.2.1 item names)
+is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 Rules content is loaded at runtime from the sources you enable and keeps its own licence. Assets from the marketplace
 keep the licences of their creators; the origin is stored with every library entry.
 

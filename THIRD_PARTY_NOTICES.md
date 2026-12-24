@@ -68,11 +68,6 @@ The generator `tools/rules/build_rules.py` reads SRD data from copies of the
 [5e-bits 5e-database](https://github.com/5e-bits/5e-database) project in `tools/rules/src/` (MIT License);
 only its SRD content is used, not its code.
 
-## libarchive test files
-
-The small RAR / 7z files in `tests/fixtures/archives/` are from the test suite of
-[libarchive](https://github.com/libarchive/libarchive), BSD 2-Clause License.
-
 ## Trademarks
 
 Obsidian is a trademark of its owner. Table Imp only uses the name to label the sync target that works with it; the

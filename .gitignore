@@ -16,14 +16,9 @@ docs/design-preview/
 # macOS
 .DS_Store
 
-# Saved third-party web pages used by local tests only, and local research probes
-tests/fixtures/fa/
-tests/market_w6_test.gd*
-tests/market_fix_w6_test.gd*
-tests/market_shot_w6.gd*
-tests/market_shot_fix_w6.gd*
-tests/integrate_w6_tour.gd*
-tests/research_*
+# Test scripts and measuring tools stay local
+tests/
+tools/perf.sh
 
 # internal plans and design notes stay local
 docs/superpowers/
