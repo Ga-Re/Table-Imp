@@ -9,7 +9,7 @@ extends RefCounted
 ##   flow_sound(sound_id)                 flow_map_sound(map_sound_id)  (optional; else flow_sound(map_sound_id))
 ##   flow_light(light_id, on)             flow_door(door_id, state)       flow_trap(fx, trigger, token)
 ##   flow_group_appears(group_id)         flow_start_combat(trigger)      flow_reveal_area(area_id)
-##   flow_gm_note(text)
+##   flow_gm_note(text)                   flow_weather(kind, way, only_scene)
 ##   flow_confirm(trigger, token, on_yes: Callable, on_later: Callable, on_never: Callable)   # mode "confirm"
 ##   flow_due(trigger, token)             (optional) a manual-mode trigger's condition happened: highlight its button
 ##
@@ -223,6 +223,8 @@ func run_effect(fx: Dictionary, t: Dictionary = {}, token: Dictionary = {}) -> b
 			return _call("flow_reveal_area", [str(fx.get("area_id", ""))])
 		"gm_note":
 			return _call("flow_gm_note", [str(fx.get("text", ""))])
+		"weather":
+			return _call("flow_weather", [str(fx.get("kind", "")), str(fx.get("way", "slow")), bool(fx.get("only_scene", false))])
 	return false
 
 

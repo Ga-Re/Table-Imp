@@ -1,6 +1,6 @@
 class_name SheetTemplates
 extends RefCounted
-## Registry of sheet templates: the built-ins (read-only, res://sheets/core/templates/<id>.json) and the templates installed
+## Registry of sheet templates: the built-ins (read-only, res://assets/data/sheets/<id>.json) and the templates installed
 ## in the workspace (<workspace>/sheets/*.json). The registry only READS the workspace folder; installing, updating and
 ## removing files is SheetPacks' job (sheets/packs).
 ##
@@ -15,7 +15,7 @@ extends RefCounted
 ## changed the folder) and emits SheetTemplates.bus().changed.
 
 const BUILTIN := ["dnd5e-2024", "dnd5e-2014", "free"]
-const BUILTIN_DIR := "res://sheets/core/templates"
+const BUILTIN_DIR := "data/sheets"         # in assets/
 ## rules id -> built-in template of those rules (anything else -> "free")
 const BUILTIN_FOR_RULES := {"dnd5e-2024": "dnd5e-2024", "dnd5e-2014": "dnd5e-2014", "": "free"}
 const SETTING_PREFIX := "sheet_template_"
@@ -86,7 +86,8 @@ static func list(rules_id := "*") -> Array[Dictionary]:
 
 ## The built-in template of a rule set ("free" for "" and for every rule set without its own built-in).
 static func builtin_for(rules_id: String) -> String:
-	return str(BUILTIN_FOR_RULES.get(rules_id, "free"))
+	var id := str(BUILTIN_FOR_RULES.get(rules_id, "free"))
+	return id if get_template(id) != null else "free"        # its file is damaged
 
 
 ## Template for NEW characters of a rule set: setting "sheet_template_<rules>" ("sheet_template_free" for rules "") when
@@ -120,8 +121,7 @@ static func builtin_data(id: String) -> Dictionary:
 	if not BUILTIN.has(id):
 		return {}
 	if not _builtin_raw.has(id):
-		var d: Variant = Store.read_json(BUILTIN_DIR.path_join(id + ".json"), {})
-		_builtin_raw[id] = d if d is Dictionary else {}
+		_builtin_raw[id] = AppAssets.data(AppAssets.at(BUILTIN_DIR).path_join(id + ".json"))
 	return (_builtin_raw[id] as Dictionary).duplicate(true)
 
 

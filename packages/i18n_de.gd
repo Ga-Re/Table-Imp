@@ -166,4 +166,7 @@ const DATA := {
 	"Importing “%s” …": "„%s“ wird importiert …",
 	"Updating “%s” …": "„%s“ wird aktualisiert …",
 	"%d files of the package could not be read (was it moved or changed?).": "%d Dateien des Pakets konnten nicht gelesen werden (wurde es verschoben oder geändert?).",
+	# library folders in a package
+	"Include folder names": "Ordnernamen mitgeben",
+	"The names of your library folders go into the package, so that its pictures and maps are sorted the same way elsewhere. Switch it off to keep the names to yourself.": "Die Namen deiner Bibliotheksordner kommen mit ins Paket, damit Bilder und Karten anderswo genauso einsortiert sind. Schalte es aus, wenn die Namen bei dir bleiben sollen.",
 }

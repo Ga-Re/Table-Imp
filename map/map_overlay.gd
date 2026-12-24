@@ -36,6 +36,7 @@ extends RefCounted
 ##   MapOverlay.orphans(base, ov) -> Array            # [{level, key, kind, id, what: "change" | "level"}]
 ##   MapOverlay.origin(index, level, key, item) -> "map" | "scene" | "changed"
 ##   MapOverlay.removed(base, edited) -> Array        # map items the scene removed [{level, key, kind, id, item, index}]
+##   MapOverlay.native_first                          # the fast comparison (performance package 5): see below
 
 const VERSION := 1
 const FILE := "map_overlay.json"
@@ -591,8 +592,19 @@ static func _array_diff(b: Array, e: Array) -> Dictionary:
 	return out
 
 
+## Performance package 5: almost every item of a scene's document is an untouched deep copy of its map item (compose()
+## copies the base, apply() copies it again), and comparing all of them field by field in script took 50 ms on a map with
+## 4000 objects, at every save. So the engine's own deep comparison is asked first: it is exact and strict about types
+## (1 is not 1.0, NaN is not NaN), which means whatever it calls equal is also equal for same() and needs no patch. What
+## it does not call equal goes through the plain comparison as before, so the result is the same in every case.
+## false = the plain comparison alone: the reference the tests compare the fast one with (tests/overlay_fast_test.gd).
+static var native_first := true
+
+
 ## Field patch from b to e: changed / new fields (deep copies), null for fields e no longer has.
 static func dict_patch(b: Dictionary, e: Dictionary) -> Dictionary:
+	if native_first and b == e:
+		return {}
 	var p := {}
 	for k: Variant in e:
 		if not b.has(k) or not same(b[k], e[k]):
@@ -737,7 +749,7 @@ static func origin(idx: Dictionary, level: String, key: String, item: Dictionary
 	var b: Variant = ((idx.get(level, {}) as Dictionary).get(key, {}) as Dictionary).get(str(item.get("id", "")))
 	if not (b is Dictionary):
 		return "scene"
-	return "map" if same(b, item) else "changed"
+	return "map" if (native_first and (b as Dictionary) == item) or same(b, item) else "changed"
 
 
 ## The base item of a map item ({} = the scene added it).

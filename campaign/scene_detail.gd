@@ -380,17 +380,60 @@ func _map_created(item: Dictionary, map_item: Dictionary) -> void:
 		App.toast(tr("Could not create a map from “%s”.") % item.get("name", tr("file")), "error")
 		return
 	_set_map(str(map_item["id"]))
+	var host: Control = view if view != null and is_instance_valid(view) else self
+	var mid := str(map_item["id"])
+	if not MapPrep.has_prep(item):
+		# prepare map: the work belongs on the picture (grid, zones, walls); Done asks to add it to this new map
+		var text: String = tr("Map “%s” created. Prepare grid, walls and doors now?") % map_item["name"]
+		var guess := MapProps.is_grid_guess(item) and not MapFit.has_align(item)
+		if guess:
+			text += " " + tr("The grid is hidden, its size is only a guess (step 1).")
+		LibActionBanner.show_on(host, text, tr("Prepare map …"), func() -> void:
+			if view != null and is_instance_valid(view):
+				view.flush()
+			prepare_new_map(host, str(item["id"]), mid, guess), 12.0, "wand-sparkles")
+		return
+	if MapFit.has_align(item) or not MapProps.is_grid_guess(item):
+		LibActionBanner.show_on(host, tr("Map “%s” created with what you prepared on the picture.") % map_item["name"], tr("Open in map editor"),
+			func() -> void: App.navigate("map_editor", {"map_id": mid}), 12.0, "map")
+		return
 	var msg: String = (tr("Map “%s” created from the video. Set up grid and walls in the map editor.") if kind == "video" else tr("Map “%s” created from the image. Set up grid and walls in the map editor.")) % map_item["name"]
 	# integrate (wave 8): an estimated cell size is not shown as a grid — say why
 	if MapProps.is_grid_guess(item) and not MapFit.has_align(item):
 		msg += " " + tr("The cell size is only estimated, so the grid stays hidden until you align the map (“Align map …”).")
 	# fitlibrary (wave 11, M4): the new map can be aligned right away — the map editor opens the alignment tool on it
-	var mid := str(map_item["id"])
-	var host: Control = view if view != null and is_instance_valid(view) else self
 	LibActionBanner.show_on(host, msg, tr("Align map …"), func() -> void:
 		if view != null and is_instance_valid(view):
 			view.flush()
 		LibAlignDialog.open_map_editor(mid))
+
+
+## Prepare map: the window for the picture a scene's map was just made from. The questions after Done bring grid and walls
+## into the map. `hidden_grid`: the map hides its grid because the cell size was only a guess — once the map took over the
+## new alignment, the grid is shown.
+static func prepare_new_map(owner: Node, pic_id: String, mid: String, hidden_grid: bool) -> LibPrepareDialog:
+	var dlg := LibPrepareDialog.open_item(owner, pic_id)
+	if dlg != null and hidden_grid:
+		dlg.done.connect(func(_id: String) -> void:
+			# waits behind the questions of the window, which are queued right after this signal
+			(func() -> void: Library.queue_question(func(next: Callable) -> void:
+				show_aligned_grid(mid, pic_id)
+				next.call({}))).call_deferred())
+	return dlg
+
+
+## Show the hidden grid of map `mid` if its background has the picture's alignment. false = nothing to do.
+static func show_aligned_grid(mid: String, pic_id: String) -> bool:
+	var pic := Library.get_item(pic_id)
+	var doc := Library.load_doc(mid)
+	if doc.is_empty() or not MapFit.has_align(pic) or not (doc.get("grid") is Dictionary) or doc["grid"].get("visible", true) != false:
+		return false
+	var bg := MapProps.background(doc)
+	var p := MapFit.ppc(MapFit.record(pic))
+	if str(bg.get("asset_id", "")) != pic_id or not Vector2(Store.f(bg.get("ppc", 0)), Store.f(bg.get("ppc_y", 0))).is_equal_approx(p.snappedf(0.0001)):
+		return false                    # "Not now": the map keeps its guess
+	doc["grid"]["visible"] = true
+	return Library.save_doc(mid, doc)
 
 
 func _set_map(id: String) -> void:
@@ -1101,6 +1144,18 @@ func _build_notes(box: VBoxContainer) -> void:
 			CampaignUi.open_note(str(_note["id"])), "Flat")
 	box.add_child(CampaignUi.card(tr("Scene note"), UI.vbox([
 		UI.muted(tr("Your GM notes for this scene: secrets, NPC motives, checks, loot. Only visible to you."), true), _note_ed], 8), [open], "notebook-pen"))
+	# loot (December 2026): the scene's treasure — a loot table rolled in Play with "Scene treasure"
+	var loot_items: Array = [[tr("No treasure"), ""]]
+	for lt: Dictionary in LootTables.list():
+		loot_items.append([str(lt["name"]), str(lt["id"])])
+	var loot_opt := UI.option(loot_items, str(doc.get("loot_table", "")), func(v: Variant) -> void:
+		doc["loot_table"] = str(v)
+		changed(true))
+	loot_opt.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	loot_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(CampaignUi.card(tr("Treasure of the scene"), UI.vbox([
+		UI.muted(tr("A chest, a hoard, a reward: choose a loot table. In Play “Scene treasure” (Generators tab) rolls it. Loot of single monsters comes from their own tables."), true),
+		loot_opt], 8), [UI.button(tr("Loot tables"), "external-link", func() -> void: App.navigate("generators", {"tab": "loot", "table_id": str(doc.get("loot_table", ""))}), "Flat")], "crown"))
 	_notes_box = UI.vbox([], 6)
 	box.add_child(CampaignUi.card(tr("More notes"), _notes_box, [UI.button(tr("New note"), "plus", _new_note)], "file-text"))
 	_sync_primary_note()

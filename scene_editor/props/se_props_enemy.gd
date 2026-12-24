@@ -50,6 +50,13 @@ func build() -> void:
 	f.spin_int(I18n.t("HP"), "hp", 0, 9999)
 	f.spin_int(I18n.t("Max. HP"), "hp_max", 0, 9999)
 	f.spin_int(I18n.t("AC"), "ac", 0, 99)
+	fold(f, I18n.t("Loot"), I18n.t("only this scene"), false)
+	var loot_items: Array = [[I18n.t("Like its type"), ""], [I18n.t("Nothing"), LootTables.NONE]]
+	for lt: Dictionary in LootTables.list():
+		loot_items.append([str(lt["name"]), str(lt["id"])])
+	var lo := f.option(I18n.t("Drops"), "loot_table", loot_items)
+	lo.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	lo.tooltip_text = I18n.t("What this figure drops when it is looted in Play. “Like its type”: the monster's table or a rule; without one it drops nothing.")
 	fold(f, I18n.t("Token"), "", false)
 	picture_rows(f, I18n.t("Use the type's picture"))   # token art (A3): own picture + back to the source's
 	f.spin(I18n.t("Size"), "size", 0.25, 12.0, 0.25, I18n.t(" cells"))

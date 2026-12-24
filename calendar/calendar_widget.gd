@@ -218,7 +218,7 @@ static func tooltip_text_for(cid: String) -> String:
 
 ## calgap-fix C3: where the campaign's weather is shown while its scene runs in Play: "on" (drawn on the TV),
 ## "indoors" (the shown level does not get the weather: indoor or without time of day), "off" (TV weather switched
-## off), "" (nothing of this campaign runs / no player window logic available).
+## off), "scene" / "none" (map weather: the scene has weather of its own / none), "" (nothing of this campaign runs / no player window logic available).
 static func tv_state(cid: String) -> String:
 	var tree := Engine.get_main_loop() as SceneTree
 	var play: Node = tree.root.get_node_or_null("Play") if tree != null else null
@@ -229,6 +229,11 @@ static func tv_state(cid: String) -> String:
 		return ""
 	if not PlaySky.weather_tv_enabled():
 		return "off"
+	var mw: PlayWeather = play.get("weather")
+	if mw.owns():
+		if mw.source != "calendar":
+			return "scene" if mw.source == "scene" else "none"
+		return "on" if mw.reaches_players() else "roofed"
 	if (sky as PlaySky).weather_on_tv():
 		return "on"
 	return "indoors"
@@ -241,7 +246,13 @@ static func tv_text(cid: String) -> String:
 		"indoors":
 			return I18n.t("Not on the TV: the shown level is indoors or does not follow the time of day.")
 		"off":
-			return I18n.t("Weather on the TV is switched off (Play → TV).")
+			return I18n.t("Weather on the TV is switched off (Play → Weather).")
+		"roofed":
+			return I18n.t("Not on the TV: the shown level has no open sky.")
+		"scene":
+			return I18n.t("The running scene has its own weather (Play → Weather).")
+		"none":
+			return I18n.t("The running scene shows no weather (Play → Weather).")
 	return ""
 
 
@@ -275,6 +286,32 @@ func _menu() -> void:
 	UI.context_menu(self, menu_items())
 
 
+## Weather kinds for the campaign (radio marks: the weather now), new random weather, and in Play a flash and the tab.
+func weather_items() -> Array:
+	var cid := campaign_id
+	var w := CampaignCalendar.weather_state(cid)
+	var now := WeatherKinds.shown_kind(w) if bool(w.get("enabled", true)) else ""
+	if str(w.get("state", "")) == "wind" and now == "clouds":
+		now = ""                  # "Windy" is none of the kinds
+	var items: Array = []
+	for kind: String in WeatherKinds.KINDS:
+		items.append([WeatherKinds.label(kind), WeatherKinds.icon(kind), func() -> void: _set_kind(kind), {"checked": kind == now, "radio": true}])
+	items.append(null)
+	items.append([tr("New weather"), "shuffle", func() -> void: CampaignCalendar.reroll_weather(cid)])
+	if not tv_state(cid).is_empty():
+		var play := get_tree().root.get_node("Play")
+		if bool(play.call("has_map")):
+			items.append([tr("Flash!"), "zap", func() -> void: play.call("flash_lightning")])
+		items.append([tr("All weather settings …"), "sliders-horizontal", func() -> void: App.navigate("play", {"tab": "weather"})])
+	return items
+
+
+func _set_kind(kind: String) -> void:
+	CampaignCalendar.set_kind(campaign_id, kind)
+	if tv_state(campaign_id) in ["scene", "none"]:
+		App.toast(tr("Changed in the calendar. The running scene does not follow it (Play → Weather)."), "info")
+
+
 ## Entries of the rest / date menu; the quick advance buttons come first while they are hidden.
 func menu_items() -> Array:
 	var cid := campaign_id
@@ -283,6 +320,7 @@ func menu_items() -> Array:
 		items.append([tr("+10 min"), "clock", func() -> void: _advance(10)])
 		items.append([tr("+1 h"), "clock", func() -> void: _advance(60)])
 		items.append(null)
+	var weather: Array = [[tr("Weather"), "cloud-rain", weather_items()]] if CampaignSettings.module_on(cid, "weather") else []
 	return items + [
 		[CampaignRules.rest_label(cid, false), "hourglass", func() -> void: CampaignCalendar.short_rest(cid)],
 		[CampaignRules.rest_label(cid, true), "tent", func() -> void: CampaignCalendar.long_rest(cid)],
@@ -290,7 +328,7 @@ func menu_items() -> Array:
 		[tr("+1 day"), "sunrise", func() -> void: CampaignCalendar.advance(cid, CalendarDef.MIN_PER_DAY)],
 		null,
 		[tr("Set date & time …"), "calendar", func() -> void: CalendarUi.set_date_dialog(self, cid)],
-		[tr("New weather"), "shuffle", func() -> void: CampaignCalendar.reroll_weather(cid)],
+	] + weather + [
 		[tr("Open calendar"), "external-link", _open],
 	]
 

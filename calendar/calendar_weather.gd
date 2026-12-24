@@ -11,7 +11,8 @@ extends RefCounted
 ## moment it was set; while the chain stays in that state the GM's type (snow stays snow) and intensity apply.
 ##
 ## A weather dictionary: {state, intensity 0..1, temp (°C), wind 0..1, step, season, climate,
-##   override (step key of the GM override driving the chain, "" = generated), forced (GM state still unchanged)}.
+##   override (step key of the GM override driving the chain, "" = generated), forced (GM state still unchanged)}
+## and, only while the GM's state lasts and has one, variant ("heat", "hail", "blizzard", "sandstorm": WeatherKinds).
 
 const STEP_MIN := 240
 const REGEN := 0.12
@@ -343,8 +344,16 @@ static func at(ctx: Dictionary, t: int) -> Dictionary:
 		state = "rain"
 	if state == "snow":
 		temp = minf(temp, 0.5 if forced else 1.0)
-	elif forced and state == "rain":
+	elif forced and state in ["rain", "storm"]:      # a cold storm would be a blizzard, not what the GM chose
 		temp = maxf(temp, 1.0)
+	var variant := str(override.get("variant", ""))
+	match variant:
+		"heat":
+			temp = maxf(temp, 30.0)
+		"blizzard":
+			temp = minf(temp, -8.0)
+		"sandstorm":
+			temp = maxf(temp, 22.0)
 	var u := rnd(seed, n, 4)
 	var intensity := 0.0
 	match state:
@@ -366,9 +375,12 @@ static func at(ctx: Dictionary, t: int) -> Dictionary:
 			wind = 0.05
 		"rain", "snow":
 			wind = 0.2 + 0.4 * rnd(seed, n, 5)
-	return {"state": state, "intensity": snappedf(intensity, 0.01), "temp": snappedf(temp, 0.1), "wind": snappedf(clampf(wind, 0.0, 1.0), 0.01),
+	var out := {"state": state, "intensity": snappedf(intensity, 0.01), "temp": snappedf(temp, 0.1), "wind": snappedf(clampf(wind, 0.0, 1.0), 0.01),
 		"step": n, "season": season, "climate": climate,
 		"override": str(ch["override_step"]) if bool(ch["has_override"]) else "", "forced": forced}
+	if not variant.is_empty():
+		out["variant"] = variant
+	return out
 
 # ================================================================ mappings
 

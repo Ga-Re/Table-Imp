@@ -208,6 +208,9 @@ func _begin_transform(mode: String, p: Vector2) -> void:
 	ed.hist.begin(I18n.t("Rotate") if mode == "rotate" else I18n.t("Scale##verb"))
 	for e: Dictionary in items:
 		ed.hist.touch(str(e["kind"]), str(e["id"]))
+	# performance package 2: sight waits like in a move (EdMoveFollow) — turning three player characters worked their
+	# real sight out at every step (15 to 25 ms) and explored the fog along the way
+	ed.follow.begin()
 	ed.refresh_hint()
 
 
@@ -250,17 +253,22 @@ func apply_transform(value: float, flip: Vector2i = Vector2i.ONE) -> void:
 		ed.notify_items(_xf["items"])
 
 
-## apply_transform() for mouse steps: on slow maps the steps are spaced out (MapEditorView.live_ready); the last one is
-## applied at the latest on release.
+## apply_transform() for mouse steps: steps that alone are dearer than a frame (EdMoveFollow.DEAR_MS) are spaced out
+## (MapEditorView.live_ready); the last one is applied at the latest on release. Performance package 2: cheaper steps
+## are all shown — the frame and its handles stand on the items, so a step left out is a frame that does not follow.
+## Sight is not part of the step: it is held from the start of the gesture (_begin_transform) and follows as a look
+## ahead with its own pacing (EdMoveFollow.look: shown, nothing explored); the real sight comes with the end.
 func _live_transform(value: float, flip: Vector2i = Vector2i.ONE) -> void:
 	if not ed.live_ready():
 		_xf["pending"] = [value, flip]
 		return
 	_xf.erase("pending")
+	ed.follow.hold()
 	var t := Time.get_ticks_usec()
 	apply_transform(value, flip)
 	view.flush_updates()
-	ed._pace_live(t)
+	ed._pace_live(t, EdMoveFollow.DEAR_MS)
+	ed.follow.look()
 
 
 ## interact (D4): uniform factor + flip of a scale-handle drag at `p` against the grabbed corner (frame axes).
@@ -289,6 +297,7 @@ func end_transform() -> void:
 		_mode = ""
 		_xf = {}
 		ed.hist.commit()
+		ed.follow.end()   # sight is real again, once, where the items stand now
 		ed.refresh_hint()
 
 # ---------------------------------------------------------------- wave 11 (fiteditor): "Align map …"
@@ -326,6 +335,7 @@ func on_press(p: Vector2, m: Dictionary) -> void:
 	_pending_single = {}
 	if aligning():   # wave 11: the alignment session has the map input (MapFitHost); nothing else happens here
 		return
+	end_transform()   # a rotate / scale whose release was lost ends where it stands (undo step closed, sight let go)
 	if _rot.press(p):
 		_mode = "token_rot"
 		ed.refresh_hint()
@@ -493,6 +503,7 @@ func cancel() -> bool:
 			_mode = ""
 			_xf = {}
 			ed.hist.rollback()
+			ed.follow.end()   # taken back: the sight of before, nothing explored
 			return true
 		"token_rot":
 			_mode = ""

@@ -204,6 +204,14 @@ static func _idle_step() -> void:
 
 
 ## Work for a quiet moment after the scripts are loaded (caches the first click would otherwise build).
+## Quiet = no key, click, wheel, drag or gesture for IDLE_MS (note_input) and nothing moving at full rate (App.is_calm).
+## One job costs one long frame (a hidden view built ahead: 45 to 145 ms on a large map's editor, measured in
+## performance package 5), so it must not fall into a drag, a pan or a glide: it waits, however long that takes. A view
+## that is opened before its job ran is simply built then, as without warming up.
+## Decoration (ambient keys: flickering lights, weather) does not hold a job back, or the views would never be built
+## ahead on such a map: about a second after the last input the jobs run, and the decoration misses a few frames once
+## per job (measured: turns of 33 to 125 ms). A key that is not ambient holds them back for as long as it is on, so
+## such a key must end when its movement ends (the start screen's tile under a resting pointer once did not).
 static func when_idle(job: Callable) -> void:
 	_jobs.append(job)
 	if _jobs.size() == 1:
@@ -215,7 +223,7 @@ static func _job_step() -> void:
 	if tree == null or _jobs.is_empty():
 		return
 	tree.create_timer(0.25).timeout.connect(func() -> void:
-		if not _jobs.is_empty() and done() and Time.get_ticks_msec() - _last_input_ms >= IDLE_MS:
+		if not _jobs.is_empty() and done() and Time.get_ticks_msec() - _last_input_ms >= IDLE_MS and App.is_calm():
 			var job: Callable = _jobs.pop_front()
 			if job.is_valid():
 				job.call()

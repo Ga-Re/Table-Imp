@@ -7,7 +7,7 @@
 | `rich_markdown.gd` | `RichMarkdown` | Markdown parser + serializer (`parse`, `serialize`, `parse_inline`, `inline_md`, `compute_numbers`) |
 | `rich_document.gd` | `RichDocument` | Blocks + link table + selection + undo; every editing operation (headless-testable) |
 | `rich_editor.gd` | `RichEditor` | The Control: layout (TextParagraph per block, cached), drawing of visible blocks, caret overlay, mouse/keyboard/IME, scrolling, images |
-| `rich_icons.gd` | `RichIcons` | Toolbar icons missing in `ui/icon_data.gd` |
+| `rich_icons.gd` | `RichIcons` | Toolbar icons that are not interface icons (`assets/icons/richtext`) |
 
 `MarkdownEditor` (ui/markdown_editor.gd) hosts a `RichEditor` as its default view and a CodeEdit + preview as the "Markdown" view.
 

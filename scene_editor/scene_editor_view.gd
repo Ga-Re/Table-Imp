@@ -45,7 +45,7 @@ const PANEL_W := 368.0
 const PANEL_MIN_W := 300.0
 ## scene.json keys the scene editor writes (see edit_record()).
 const RECORD_KEYS: Array[String] = ["groups", "start_points", "party_order", "triggers", "combat_music", "music_autostart",
-	"npc_ids", "encounter", "playlist", "ambience", "handouts"]
+	"npc_ids", "encounter", "playlist", "ambience", "handouts", "weather"]
 ## Kinds the select tool never picks here: the map's structure (a door is picked as "door").
 const STRUCT_KINDS: Array[String] = ["wall", "path", "shape", "water", "roof", "label", "drawing", "trace", "image", "stair"]
 ## State actions of MAP items (MapView.get_actions ids; "switch_on:" / "switch_off:" prefixes for object switches).
@@ -72,6 +72,7 @@ const SCENE_TOOLS: Array[Dictionary] = [
 	{"id": "states", "title": "Doors & lights", "label": "Doors & lights", "key": KEY_T, "icon": "door-open"},
 	{"id": "fog", "title": "Fog at the start", "label": "Fog at the start", "key": KEY_F, "icon": "cloud-fog"},
 	{"id": "music", "title": "Music & sound", "label": "Music & sound", "key": KEY_M, "icon": "music"},
+	{"id": "weather", "title": "Weather at the start", "label": "Weather", "key": KEY_W, "icon": "cloud-rain"},
 	{"id": "note", "title": "Note pin", "label": "Note pin", "key": KEY_K, "icon": "map-pin"},
 	{"id": "testfig", "title": "Test figure", "label": "Test figure", "key": KEY_X, "icon": "person-standing"},
 	# package P6: the test run — no rail row, no key (the top bar's "Test run" switches to it)
@@ -82,7 +83,7 @@ const SCENE_GROUPS: Array[Dictionary] = [
 	{"id": "furnish", "title": "Furnish##rail", "icon": "boxes", "tools": ["asset"]},
 	{"id": "flow", "title": "Flow##rail", "icon": "zap", "tools": ["flow", "area"]},
 	{"id": "map", "title": "Map in this scene", "icon": "map", "tools": ["states", "fog"]},
-	{"id": "mood", "title": "Mood##rail", "icon": "music", "tools": ["music"]},
+	{"id": "mood", "title": "Mood##rail", "icon": "music", "tools": ["music", "weather"]},
 	{"id": "notes", "title": "Notes##rail", "icon": "map-pin", "tools": ["note"]},
 	{"id": "check", "title": "Check##rail", "icon": "person-standing", "tools": ["testfig"]},
 ]
@@ -385,6 +386,20 @@ func _build_hint_chip() -> void:
 	_chip.position = UI.sv(12, 12)
 	_chip.visible = false
 	map_host.add_child(_chip)
+	for c: Control in [map_host, _chip, _level_bar()]:
+		if c != null:
+			c.resized.connect(_place_hint_chip)
+
+
+func _level_bar() -> Control:
+	return map_host.find_child("LevelBar", true, false) as Control
+
+
+## On a narrow canvas the chip goes below the level bar, never over it.
+func _place_hint_chip() -> void:
+	var bar := _level_bar()
+	var meets := bar != null and bar.visible and UI.s(12) + _chip.size.x + UI.s(8) > bar.position.x
+	_chip.position = Vector2(UI.s(12), bar.position.y + bar.size.y + UI.s(8) if meets else UI.s(12))
 
 
 ## The hint chip of the active tool: {title, text, color?} from tool.chip() (the tool's title alone otherwise).
@@ -404,6 +419,7 @@ func _sync_hint_chip() -> void:
 	var busy := _banner != null and _banner.visible
 	_chip.visible = has_map() and not busy and not _chip_title.text.is_empty()
 	_chip.reset_size()
+	_place_hint_chip()
 
 
 ## The hint chip as shown ({title, text}; tests).
@@ -457,12 +473,16 @@ func open_map(id: String) -> bool:
 func open_scene(sid: String) -> bool:
 	_end_simulation()   # package P6: test figure out / test run restored before the document is saved and replaced
 	var sc := Campaigns.find_scene(sid)
-	if not sc.is_empty() and SceneMigration.on_open_enabled() and SceneMigration.scene_needs_migration(sc):
+	var seen := {}   # performance package 5: the map file the check read, when it is clean (not read a second time)
+	if not sc.is_empty() and SceneMigration.on_open_enabled() and SceneMigration.scene_needs_migration(sc, seen):
 		if scene.active() and not doc.is_empty() and (dirty or fog_dirty or _record_dirty()):
 			save_sync()
 		if not dirty and not fog_dirty:   # still unsaved: the migration would be overwritten, it runs the next time
 			SceneMigration.on_open(sc)
-	return super.open_scene(sid)
+	scene.just_read = seen
+	var ok := super.open_scene(sid)
+	scene.just_read = {}
+	return ok
 
 
 ## The open scene's map file was saved elsewhere since it was opened here (map editor, "Edit the map ↗"), or the scene

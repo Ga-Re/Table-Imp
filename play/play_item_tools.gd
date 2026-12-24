@@ -18,6 +18,8 @@ extends RefCounted
 
 const ROTATE_STEP := 15.0
 
+## The size handles of the selected token are drawn (off in the walk tool: a click means a figure or the ground there).
+var show_token_handles := true
 var view: MapView
 ## "" | "press" | "move" | "rotate" | "scale" | "token_scale"
 var mode := ""
@@ -48,6 +50,9 @@ var dup_on_drag := false
 var _dup_batch := false
 var _tok_follow: Dictionary = {}
 var link_plan: Dictionary = {}
+## performance package 4: the possible parents of the pressed item, collected once per move (MapLinkDrop.parents_for):
+## the live feedback asked the whole map at every pointer step. The drop searches anew (PlayItems.after_item_drop).
+var _among: Dictionary = {}
 ## wave 12 (multiselect): the press was a ⇧click (it adds to the selection) — its release opens no menu
 var _no_menu := false
 
@@ -295,6 +300,7 @@ func _motion_move(pos: Vector2, free_snap: bool) -> void:
 				mode = ""
 				return
 		_capture(_movers())
+		_among = MapLinkDrop.parents_for(view, "runtime", d)
 	moved = true
 	var p := pos - _grab
 	if not free_snap and not (str(d.get("frame", "")) in ["attachment", "note"]):
@@ -320,7 +326,7 @@ func _motion_move(pos: Vector2, free_snap: bool) -> void:
 		ex[k] = true
 	for k2: String in _tok_follow:
 		ex[k2] = true
-	link_plan = MapLinkDrop.plan(view, "runtime", d, p, ex)   # linking (D15): live feedback
+	link_plan = MapLinkDrop.plan(view, "runtime", d, p, ex, _among)   # linking (D15): live feedback
 
 
 ## Items a move drags along: the pressed one plus the other unlocked selected items (no child of a moved parent: it
@@ -538,6 +544,7 @@ func release(_pos: Vector2) -> bool:
 	_end_dup()
 	_tok_follow.clear()
 	link_plan = {}
+	_among = {}
 	_starts.clear()
 	_poses.clear()
 	return false
@@ -568,6 +575,7 @@ func cancel() -> void:
 	mode = ""
 	item_id = ""
 	link_plan = {}
+	_among = {}
 	_reset_followers()
 	_tok_follow.clear()
 	if _dup_batch:   # ⌥drag cancelled: the copies go again
@@ -614,7 +622,7 @@ func draw(ci: MapDrawNode, px: float) -> void:
 			var b := view.item_bounds("runtime", id)
 			_lock_badge(ci, Vector2(b.end.x, b.position.y), px)
 	var th := token_handles()
-	if not th.is_empty() and mode != "move":
+	if not th.is_empty() and mode != "move" and show_token_handles:
 		for c: Vector2 in th["corners"]:
 			_square(ci, c, px, accent if mode == "token_scale" else Color.WHITE)
 	if mode == "move":

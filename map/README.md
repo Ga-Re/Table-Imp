@@ -7,8 +7,12 @@ live play incl. the player TV window (`play/`). Everything here is plain GDScrip
 |---|---|---|
 | `map_view.gd` | `MapView` (Control) | the view: SubViewport + World2D, camera, document rendering, updates, hit-testing, vision/fog, tokens, doors, sound, state |
 | `map_camera.gd` | `MapCamera` (Camera2D) | camera of a map viewport (GM view + every player viewport) |
+| `map_inner_scale.gd` | `MapInnerScale` (static) | inner resolution of a view's own picture: fewer pixels, the same geometry |
 | `map_geo.gd` | `MapGeo` (static) | pure geometry: wall segments, visibility polygon, snapping, cells, measurement |
-| `map_vision.gd` | `MapVision` | cached party vision (LOS ∩ light/darkvision when darkness applies) |
+| `map_vision.gd` | `MapVision` | cached party vision (LOS ∩ light/darkvision when darkness applies); several sources at once on worker threads (§6a) |
+| `map_sight_jobs.gd` | `MapSightJobs` | the job queue behind `MapVision`: per sight source one job in flight plus the newest waiting request (§6a) |
+| `map_walls.gd` | `MapWalls` | the blocking segments of the walls kept per wall: a wall changed in place works only its own pieces out again (§5a) |
+| `map_wall_gizmos.gd` | `MapWallGizmos` (Node2D) | the GM's wall gizmo layer, one canvas item per wall (§5a) |
 | `map_fog.gd` | `MapFog` (Node2D) | 3-state fog: explored + visible masks, composite shader, manual tools, PNG save/restore |
 | `map_light.gd` | `MapLight` (Node2D) | PointLight2D with generated bright/dim/cone textures + animations |
 | `map_sound.gd` / `map_audio.gd` | `MapSound`, `MapAudio` | positional emitter; runtime audio buses, global volume/mute |
@@ -20,12 +24,14 @@ live play incl. the player TV window (`play/`). Everything here is plain GDScrip
 | `map_draw_node.gd` | `MapDrawNode` | Node2D with a `draw_fn(node)` callable (handy for tool gizmos) |
 | `map_decor.gd` | `MapDecor` (Node2D) | base node of drawn content (wave 3): `setup`, `get_bounds`, `get_outline`, `contains` |
 | `map_path.gd` / `map_shape.gd` / `map_water.gd` / `map_roof.gd` / `map_label.gd` / `map_trace.gd` | `MapPath`, `MapShape`, `MapWater`, `MapRoof`, `MapLabel`, `MapTrace` | nodes of the kinds `path shape water roof label trace` |
+| `map_route.gd` | `MapRoute` | walking routes of figures around walls, closed doors, prepared rock and enemies; group formations; speed mark (`split`); is a way still open (`check`). Cached walk grid, built on a worker. API in the file head; `MapPath` is the drawn road, not this |
+| `map_weather.gd` | `MapWeather` | map weather of a view (`MapView.weather`, null until `set_weather_on(true)`; only Play): places `WeatherLayer` in the bands, `LAYER_WEATHER` (16) = the GM's half. See `weather/README.md` |
 | `map_path_mesh.gd` | `MapPathMesh` (static) | curve smoothing, strip mesh with round joints, arc-length helpers |
 | `map_mask_layer.gd` | `MapMaskLayer` (Node2D) | chunked CPU-painted image layer with dirty-region upload, PNG io |
 | `map_terrain.gd` / `map_cave.gd` | `MapTerrain`, `MapCave` | terrain splat map (6 slots + base), cave mask with organic rim |
 | `terrain_airbrush.gd` | `TerrainAirbrush` | gradual (time-based) terrain brush stroke on float tiles (§20) |
 | `map_contour.gd` / `map_raster.gd` | `MapContour`, `MapRaster` (static) | marching squares + simplification → walls; polygon rasteriser, brushes |
-| `map_textures.gd` | `MapTextures` (static) | built-in procedural textures + library texture resolver |
+| `map_textures.gd` | `MapTextures` (static) | textures of the app (`assets/textures`, generated ones as fallback) + library texture resolver |
 | `map_items.gd` | `MapItems` (static) | uniform data access for the new kinds: create / find / hit / bounds / move / rotate / scale / clone |
 | `map_build.gd` / `map_prefab.gd` | `MapBuild`, `MapPrefab` (static) | building, scatter, curved wall generators; prefab capture / stamp / storage |
 | `i18n_de.gd` | — | German translations of the module |
@@ -58,6 +64,11 @@ Non-item parts: `update_grid()`, `update_environment()`, `update_fog_settings()`
 `update_layers()` (after ANY change to `doc.layers`: order, visible, locked, gm_only, add/remove).
 Expensive consequences (wall segments, vision, fog, sound volumes, light culling, gizmos) are
 coalesced and run once per frame; `flush_updates()` forces them (tests, or before reading results).
+The GM gizmos are four draw layers (regions, walls + doors + sound blockers, light / sound / stair marks, notes).
+`D_GIZMOS` draws all four again; a change that touches one of them asks only for it (`D_GIZMO_WALLS` = EVERY wall
+again: walls added or removed, a rebuild; `D_GIZMO_MARKS` after a light or sound change) — on a big map all walls
+cost about 9 ms and the marks 5 to 8 ms, in every frame of a drag. The wall layer is one canvas item per wall
+(`MapWallGizmos`, §5a): a wall changed in place or a door that opens draws only itself again.
 
 ## 2. Scene structure and layers
 
@@ -128,7 +139,7 @@ view.overlay.add_child(g)                  # g.queue_redraw() on change / on vie
 
 ```gdscript
 view.pick(map_pos, kinds := [], opts := {}) -> Array[Dictionary]   # topmost first: [{kind, id}]
-view.pick_first(map_pos, kinds := [], opts := {}) -> Dictionary    # {} if nothing
+view.pick_first(map_pos, kinds := [], opts := {}) -> Dictionary    # {} if nothing; the same walk as pick(), left at the first hit
 view.pick_rect(rect, kinds := [], opts := {}) -> Array[Dictionary] # marquee
 view.token_at(map_pos) -> String        view.door_at(map_pos) -> String (wall id of a door badge)
 view.item_bounds(kind, id) -> Rect2     view.item_outline(kind, id) -> PackedVector2Array
@@ -184,8 +195,58 @@ signal door_changed(id: String, state: int)        view.set_light_enabled(light_
   place that decides it; `MapComposite.get_reach()` is the generous size of what can show).
 * A view hidden for `REST_AFTER` seconds shrinks its viewport and gets the size back when it is shown again. Use
   `view.size`, never the viewport size, for what the view shows.
+* **Inner resolution** (`view.set_inner_scale(f, exact)`, `inner_scale()`, `render_size()`; Settings → "Graphics &
+  performance" → Main view → Resolution, set by `GfxSettings` for the editors' and Play's view only). Below 1 the
+  view's own viewport gets `size × f` pixels, its `size_2d_override` stays the control's size (stretched) and the
+  picture is enlarged again (`MapInnerScale.fit`, the one place). The camera reads the viewport's visible rect, which
+  is the control's size, so `screen_to_map`, `map_to_screen`, `get_view_rect`, `get_px_size`, picking, snapping, gizmo
+  sizes and every tool are unchanged and exact at every factor; panels and menus are not part of the picture. Marks
+  that are drawn into the map (walls, light rings, selection frames, names) get softer with it. Player viewports,
+  exports and previews have their own viewports and never see the factor. Nothing in `map/`, `editor/` or `weather/`
+  may read the viewport's pixel size for geometry (none does). At 1 every property is as it was. A new factor creates
+  the render target anew (about one frame), so it is set by a setting, never per frame. Test:
+  `tests/gfx_effects_test.gd` (A).
 * Performance: lights outside every camera are disabled; at most `view.max_shadow_lights` (16)
-  lights nearest to the view centers cast shadows. Big images are sliced into ≤ 2048 px chunks.
+  lights cast shadows. While the budget holds every shadow light the players' cameras see, those come first, nearest
+  to those cameras' centers, and the GM's own part gets what is left: a move of the GM's camera then never gives or
+  takes a shadow on the players' picture. Where the players see more than the budget holds (a display that shows the
+  whole map), the nearest to any camera's center get it, so the part the GM works in keeps its shadows; what that
+  changes for the players is told (`players_light_changed`). `view.players_shadows_first = true` puts the players
+  first there as well (their picture then never depends on the GM's camera; the GM's own part may be left without
+  shadows). Big images are sliced into ≤ 2048 px chunks.
+
+## 5a. A wall changed in place (performance package 4)
+
+`update_item("wall", id)` / `move_items("wall", …)` of a wall that already exists (a point dragged, a sense, the
+direction, `closed`, a door's points) no longer rebuilds every wall in all four channels:
+
+* `MapWalls` (`view._wallc`) keeps the segments per wall. `_patch_walls()` works only the changed walls out again and
+  joins the lists anew — the SAME lists as `MapGeo.wall_segments()` over all walls, in the same order
+  (`tests/wall_patch_test.gd` compares all four channels, sight, blocked moves and what a listener hears against a twin
+  view that rebuilds everything, after every one of 110 random changes, with and without darkness).
+* It does not trust the ids it is told alone: every wall is compared with the copy taken when its segments were made
+  (`MapWalls.verify`), so a wall somebody changed without `update_item` is found as the full rebuild found it.
+* What is no simple change answers `{}` and rebuilds everything as before: a wall added, removed or moved in the list, a
+  wall that became a door or stopped being one. `remove_item`, paths with a wall preset, the cave and `rebuild()` ask
+  for the full rebuild (`D_WALLS`) directly.
+* Sight: `MapVision.update_walls(sight, light, area)` with the box around the old and the new points — only sources
+  whose line of sight reaches it are worked out again, IN THE SAME FLUSH (not in the background: after a wall edit sight
+  is exact at once, as it was). That also holds when a door changes in the same flush or before the sight is worked
+  out (`view._exact_vision`): the door alone would let its sources wait for the background, the wall's sources must
+  not wait with them. During a look ahead (a wall dragged in the scene editor) those sources are worked out in that
+  look, never shown with the wall where it was.
+* `walls_rev` rises when a blocking piece changed (routes: `MapRoute`, `PlayWalk`), not for a wall that only got another
+  name. A door STATE never raised it (routes follow `door_changed`).
+* **Never change a segment list or a segment dictionary that was handed out** (`view.wall_segments()`, `vision.
+  sight_segments`): replace the list. Sight jobs on worker threads read the lists they were given; `MapWalls` and
+  `MapView._joined()` always make new arrays.
+* Gizmos: `MapWallGizmos` (`view._walls_draw`): `refresh(ids)` draws these walls again (and the door badges when a door
+  is among them), `refresh_blockers()` the sound blockers of placed composites, `refresh_all()` everything. Counters
+  `walls_drawn / blockers_drawn / badges_drawn` for tests.
+* `view.wall_patch = false` is the old behaviour (every wall change = full rebuild): the reference of the tests.
+
+Measured on the stress map (300 walls of 10 points; `tests/review_perf_p4.gd`, `tests/review_perf_drag.gd` line
+"1 wall"): see `docs/PLAN-performance.md`, package 4.
 
 ## 6. Vision and fog of war
 
@@ -203,6 +264,67 @@ Fog states: unexplored (opaque `fog.unexplored`), explored (dimmed by `fog.explo
 desaturated), visible (clear), soft edges. Players get the opaque version, the GM a tint
 (`fog.gm_alpha`). Modes (`fog.mode`): `vision` (party vision only), `manual` (GM reveals only — works
 without any vision source, for physical minis), `both`. Manually revealed areas are always clear.
+
+### 6a. Sight off the frame (performance package 4)
+
+One line of sight on a wall-heavy map costs about 7 ms; six figures moved together cost 41 to 49 ms in every frame
+of the drag. Since package 4:
+
+* **The real sight** (`compute(…)` outside a drag: the end of a move, a figure moved by a rule, a door after its job)
+  is worked out before the call returns, as always. From `parallel_from` (2) sources that need a new line of sight on,
+  they are worked out side by side on `WorkerThreadPool` and joined in the same call (the main thread takes its
+  share and never waits for a job no thread has begun). Same pure functions, same order of the pictures: polygons,
+  `new_indices()`, explored fog and `vision_changed` are exactly those of the frame-only code.
+* **A look ahead** (`compute(…, ahead = true)`: `hold_sight` + `look_ahead()` in the editors, `drag_token` in Play)
+  with at least `ahead_from` (2) moved sources hands them to `MapSightJobs`: per source at most ONE job in flight plus
+  the newest waiting request. `poll_background()` takes results over — in the look itself (`MapView._update_vision`),
+  and once per frame in `MapView._watch_vision` for the frames in which nobody looks (the pointer rests): during a
+  hold that asks for one look at the end of the frame, so a frame never pays two looks. One moved source is worked
+  out in the frame as before (a job would only add a frame of delay).
+* **How many at once.** Of the look-ahead jobs at most `MapSightJobs.at_once` are on the pool at the same time (a
+  quarter of the processors, 1 to 4: two on a machine with 10); the other sources wait for their turn, a source that
+  just got a result goes to the back, and a request that still waits is replaced by the newer one for its source.
+  Six jobs in every frame kept six threads busy all the time and took the main and render thread's cores as soon as
+  a job lasted longer than a frame (a warm or busy machine, darkness with many lights). With six moved figures each
+  gets a new picture every third frame; two or three get one every frame or two. Doors (`defer`) and the real sight
+  are not limited. `at_once = 0` switches the limit off.
+* **Darkness with carried lights.** A light that moves changes what every source near it sees. In such a look ahead
+  the sources that stand still go to the background together with the moved ones; their job gets the line of sight
+  they already have and works out its lit parts only. Every light polygon is made ONCE for all jobs of one
+  `compute()` (`MapVision.Lit`, behind locks: the first job that needs a light makes it, a job that needs it
+  meanwhile takes other lights first and then waits for that thread). With fewer than `ahead_from` moved sources
+  everything stays in the frame as before.
+* **What a source may show meanwhile in a look ahead**: only a complete, true picture of a place it stood at in this
+  gesture, with the walls, range, darkvision, bounds, darkness and SET of lights of now (`ctx` in its cache entry).
+  When one of those changed — a lamp switched off, daylight, a wall — the source is worked out in that very call.
+  `ahead_lag = false` is the strict variant: a result is only shown when it is for the place that is wanted now (then
+  nothing arrives during a fast, continuous motion; kept as a switch).
+* **What the real sight may keep**: nothing but its own picture. A source waits for the background only when a door
+  changed under it AND the picture it holds was worked out for exactly the place, range and lights asked for now
+  (`was` in its cache entry, set by `update_walls()`). A source that holds the picture of another place — the lagging
+  look ahead of a gesture that ends in this call, a drop whose own trigger switches a door — is worked out in the
+  call; otherwise that picture would be shown as its sight, told (`vision_changed`) and burnt into the explored fog.
+* **A gesture that is taken back** (Esc, a refused move): the real sight finds every source at the place and with the
+  lights of before the gesture and takes the pictures the last real sight held (`_real`) instead of working them out
+  again behind the jobs the gesture left on the pool. They count as new for the explored fog, like the pictures the
+  frame-only code works out there. Any change of walls, doors or ground empties that store. `vision.keep_real =
+  false` works them out again (the twin of the tests).
+* **Walls and doors**: `set_walls()` / `update_walls()` raise the vision's `_epoch` and drop EVERY job; a result of an
+  older epoch is never taken over. A closing door cuts its shadow out of the shown pictures in the same call
+  (`close_door`), also during a hold (the view does not hold that back). Too dark is allowed, too much visible never.
+* **Jobs read only what they were given**: a deep copy of their source and lights, and segment lists that are copied
+  once per epoch and made read-only (`_job_inputs`). The work is `MapVision.job_work` (static, pure).
+* `clear()` (another map, another level, `rebuild()`) and leaving the tree drop all jobs; the view waits at most for the
+  rest of jobs a thread has already begun.
+* A pool task nobody needs any more (a dropped job, a job the main thread did first) must still be waited for once:
+  `MapSightJobs.reap()` does that for those that are through — at every `compute()`, `finish_all()`, `poll()` and
+  `clear()`, so they do not pile up while figures are only moved. Such a job holds neither inputs nor result
+  (`MapSightJobs.spent`).
+* Switches: `view.sight_jobs = false` (look aheads in the frame), `vision.parallel_from = 0` (real sight in a row),
+  `vision.keep_real = false` = the frame-only code, the twin of `tests/sight_jobs_test.gd`. Tests hold results back with `vision.jobs().hold = true`
+  and let them go in any order with `release(slot)`. Counters: `vision.jobs_taken / jobs_dropped`,
+  `MapSightJobs.started / delivered / replaced / dropped`.
+* `vision.busy()` is true while a job is in flight (the players' picture gate of Play keeps the picture live then).
 
 ```gdscript
 view.set_fog_enabled(on)            view.set_fog_mode("manual" | "vision" | "both")
@@ -229,9 +351,14 @@ headless mode (no renderer). After `set_map()` call `fog_load()` to restore a sc
 ```gdscript
 view.add_token(token_dict)          view.remove_token(id)        view.update_token(id)
 view.move_token(id, map_pos, animate := false)                   # doc + node + vision + sound
+view.flush_walls()                 # like flush_updates(), but only when walls or doors changed (way finding: no sight recompute)
+view.step_token(id, map_pos)        # only the drawn figure moves on (PlayWalk between two move_token calls): no document, no signals
 view.begin_token_drag(id) -> bool   # false if missing / locked
 view.drag_token(id, map_pos, snap_to_grid := true) -> Vector2    # visual only, returns snapped pos
 view.end_token_drag(id, commit := true, check_walls := false) -> bool
+view.hold_sight(on)                 # an editor moves items and writes the document at every step: sight waits …
+view.look_ahead() -> bool           # … until the host asks: a look ahead (nothing explored, nobody told, live_drag_vision)
+view.sight_waits() / is_sight_held()   # hold_sight(false) works the real sight out once; rebuild() ends a hold
 view.get_token_node(id) -> MapToken   view.token_ids() -> PackedStringArray
 signal token_moved(id: String, from: Vector2, to: Vector2)
 view.show_token_names / show_token_hp / show_token_conditions    # set before set_map / update
@@ -314,6 +441,13 @@ light culling automatically. For a 1:1 physical grid on a TV use
 `cam.set_view(center, screen_px_per_inch / doc.grid.px)`. `view.set_player_preview(true)` shows the
 player rendering inside the GM view. **Note:** the map world is `view.get_map_world()` —
 `get_world_2d()` is a native CanvasItem method and returns the app window's world.
+
+For a display that renders only when its picture can have changed (play/README, "When the player display is drawn"):
+`view.players_animation()` says what is animated in front of the players' cameras alone (`PLAYERS_STILL`, `PLAYERS_AMBIENT`
+= decoration, `PLAYERS_FAST` = a video above 30 frames per second), as fresh as the culling; `players_light_changed` tells
+when a light in their part was switched by the culling or got or lost its shadow; `token_look_changed` tells when tokens
+were only redrawn where they stand (hit points, conditions, name, art, a condition picture), which none of the other
+signals does.
 
 ## 10. Runtime state
 
@@ -564,6 +698,13 @@ MapItems.add(doc, "path", p); view.add_item("path", p["id"])
 ```
 
 ## 18. Textures — MapTextures
+
+**Files.** The built-in textures are pictures: `assets/textures/<category>/<key>.png`. A swapped file counts at the next start;
+a missing or broken one is replaced by the generated picture (`generate(key)`, exactly what `tools/build_textures.gd` wrote).
+Any other `.png` / `.webp` / `.jpg` in such a folder is a further texture, key `<category>/<file name>` (stored in `builtin`
+like the others), offered in the editor at once. Optional `<file name>.json`: `{"en": "Moss", "de": "Moos", "tile_cells": 5,
+"path_width": 1, "ground": "grass"}`. Larger pictures are read at 2048 px. All entries: `MapTextures.defs()`; pixels:
+`MapTextures.image(key)`.
 
 ```gdscript
 const BUILTIN                      # key -> {label, category, tile_cells | path_width, …}
@@ -1224,6 +1365,18 @@ Tests: `tests/layersedit_test.gd` (headless), windowed pixel test `tests/layerse
   with "visible".
 * **`MapLinkDrop`** (D15): `plan(view, kind, d, pos, exclude) -> {action keep | detach | ride | attach, parent, target}`,
   `target_at`, `on_parent`, `frame_of`, `entry_of`, `plan_text`, `draw(ci, view, plan, px)`.
+  Performance package 4: a search leaves out the objects that do not name the wanted fixed layer in their own `frame`
+  field before asking for their layer (`quick_skip`; an object stands on mount / character / attachment / note only
+  through that field) — the lookup of the sub-layer of each of 4 000 objects was the whole cost. No spatial index: the
+  answers come from the same loop in the same order. `MapLinkDrop.whole_map = true` is the old search, kept as the
+  reference of `tests/link_search_test.gd` (28 000 questions over grids, after insert / move / delete / undo, hidden
+  and locked layers, levels). Should a rule ever ask for a sub-layer's fixed layer, `quick_skip` answers false there.
+  Performance package 2: for the live feedback of a drag collect `parents_for(view, kind, d)` ONCE when the drag begins
+  and pass it as the last argument `among` of `plan` / `target_at` (0.02 ms instead of 6 ms per step on a map with
+  4 000 objects; same answers, `tests/drag_follow_test.gd` part E). A drop asks `parents_for` anew, once per fixed layer
+  of the dragged items (the whole map as it is at the drop, not the list of the drag), and hands it to `plan` for each
+  item — 34 figures put down together cost about 7 ms instead of a quarter of a second. Play's drop (`after_token_drop`)
+  still calls `plan` without it.
 * **`MapClipboard`**: `put(entries, source, cell_px)`, `has_items()`, `entries(kinds)`, `anchor`, `place(list, at,
   target_cell)`, `renew_ids`, `os_image()`, `image_to_object(img, center, cell_px)`, `source()`, `cell_px()`, `clear()`.
 * **Outliner**: item nodes may carry `squad` (label suffix + flag button → `source.toggle(node, "squad")`).
@@ -1287,7 +1440,7 @@ Tests: `tests/layersedit_test.gd` (headless), windowed pixel test `tests/layerse
   crossing / iso vertex / hex centre) and `cell_polygon(cell, grid)` for every type; `MapProps.grid_period("iso")` = (w,
   w/2); `MapProps.item_grid_type(item)`, `item_hex_type` reads an explicit type first; `MapGrid` shader type 3 (unknown
   types draw squares, `MapGrid.type_index`). Snapping / arrows / tokens / doors on iso are step 6.
-* **Tool layer + helper grid** (`MapView`): `LAYER_TOOL` (8), `GM_VIEW_MASK` (the GM view: 1|2|8), `LOUPE_MASK` (1|2);
+* **Tool layer + helper grid** (`MapView`): `LAYER_TOOL` (8), `GM_VIEW_MASK` (the GM view: 1|2|8|16), `LOUPE_MASK` (1|2);
   `tool_overlay` (child of `overlay` on LAYER_TOOL: never on the TV, never in a loupe viewport). `set_grid_helper(on, {in_loupe,
   color, width_px, grid, cover})`, `is_grid_helper_on()`, `get_grid_helper()`, `refresh_grid_helper(cover)`: a forced-visible,
   unshaded, hairline (screen px, `MapGrid.setup_helper`) GM-only grid over the map AND every picture past its edge; while it
@@ -1341,7 +1494,8 @@ Host-independent pieces the editor, Play and the library dialog (steps 3–5) bu
   beside its focus (kept below the bar), bar at the top; INPUT FIRST through `view.gui_input` (the signal runs before
   MapView's own handling; accepted events never reach the host's tools); `handle_key(e)` for hosts whose keys arrive
   elsewhere. opts: `apply_pose` (default: writes the view's map image `target.id` in place), `options`, `on_option`,
-  `on_grid_type`, `grid_type_reason`, `show_grid_type`, `color`, `helper_color`. Signal `finished(ok, result)`;
+  `on_grid_type`, `grid_type_reason`, `show_grid_type`, `color`, `helper_color`, `embedded` (no Back / Next / Done / Cancel
+  in the bar: the window around it drives the session), `extra` (a control added to the bar). Signal `finished(ok, result)`;
   `stop()` removes every GM part.
 * Tests: `tests/fitsession_test.gd` (291 checks), windowed TV pixel test `tests/fitsession_pixel_shot.gd`, screenshot
   driver `tests/fitsession_shot.gd`, test host `tests/fitsession_host.gd` (generated square / hex / iso sample pictures).
@@ -1493,3 +1647,80 @@ workspace, with a backup: it moves their tokens / free areas into the scenes, sc
 
 Tests: tests/overlay_test.gd (pure), tests/sceneedit_test.gd (scene overlay saving). Editor side: editor/README "Wave 12" (history: the
 map editor's old scene mode) and scene_editor/README (the scene editor that replaced it).
+
+## 47. Prepare map: zones and walls on a library picture
+
+The window is in library/ (README "Prepare map"); the data and the maths are here, static and headless-safe.
+
+* **`MapPrep`** (`map_prep.gd`) — what is stored on a picture: the record `docs/<id>.json` and the zone mask
+  `docs/<id>.zones.png` (RGB8, R = kind, G = 255 where unsure, long side ≤ 1024), counts in `meta.prep`, `meta.prepared = 1`.
+  Points are ORIGINAL picture px. Kinds: Not set, Outside, Interior, Rock, Covered, Breakthrough (`KINDS`).
+  * `save(id, record, mask, align_rec, ground)` writes once, with one `item_changed`; `clear(id)`; `load_record` / `load_mask`.
+  * `add_to(doc, item, img)` puts the walls into a map made from the picture. Call it AFTER the picture has its final
+    pose, once, in every place that builds a map from a picture. Not in `MapFit.wrap_doc` (returns early without a
+    record) and not in `MapView.set_map` (finished maps would get them again).
+  * Wall ids come from the record and never change: door states are saved by wall id.
+  * A wall made here carries `"prep": "<picture id>:<fingerprint>"`. While it fits, nobody edited the wall and a later
+    revision may replace it.
+  * The map picture remembers in `prep_seen` which record walls it already got (`mark_seen` / `seen`), so a wall deleted in the
+    map is not offered again. Whoever adds walls with `build_walls` calls `mark_seen`.
+  * A changed generated wall keeps in `from` the borders it was made from; `regenerate` makes no second wall there.
+  * `damaged(id)` = "" | "walls" | "zones" | "all"; a readable half stays usable, an unreadable file is set aside as
+    `.corrupt-…` before the next save. `has_files(item)`: any prepared data, also on pictures that are no map (copy, delete).
+  * Drafts (`save_draft` / `load_draft` / `drop_draft`) are in `library/prep_drafts/`; nothing else reads them.
+  * Zones and passages are only stored: maps get the walls, a passage is the gap in them.
+* **`ZoneOps`** (`zone_ops.gd`) — mask maths in TEXELS: paint, areas, wand, `walls_from_zones`, `regenerate` (keeps
+  hand-made walls and all openings).
+* **`ZoneMaskLayer`** (`zone_mask_layer.gd`) — draws the mask (tint, borders, hatching where unsure, selection).
+  `set_tints(colors)`: other colours than the zones' (index = number in the mask, up to 127).
+  Put it in with `MapView.add_below_gizmos(node)`: under walls and door badges. `on_map(color)`: a design colour readable on maps.
+* **`ZoneSuggest`** (`zone_suggest.gd`, with `ZoneSeg` and `ZoneKinds`) — the suggestion: `run(img)` on a worker, `to_mask()`.
+  No network. It gives "none" when it finds nothing usable, and never suggests Breakthrough.
+* Tests: `tests/map_prep_test.gd`, `tests/zone_ops_test.gd`, `tests/zone_suggest_test.gd`; screenshots
+  `tests/zone_mask_shot.gd`.
+
+## 48. Grounds: what figures walk on, and how it sounds
+
+* **`GroundKinds`** (`ground_kinds.gd`) — the grounds: 12 built-in keys + own ones per workspace (`library/grounds.json`):
+  `all`, `get_ground`, `create`, `change`, `remove`, `reset`; `rev` goes up with every change. Step sounds: files in
+  `assets/sounds/steps/<key>/` (see `assets/sounds/README.md`) and Library sounds; `sounds_of(key)` gives refs for
+  `load_sound(ref, cb)`. `texture_ground(item)` → `{key, guess}` for Library textures (`meta.ground`, else guessed from name,
+  tags and own folder with `LibFolderSuggest`), `set_texture_ground`, `of_source({asset_id, builtin})`.
+* **On a picture** (`MapPrep`): `load_ground(id)` = `{base, table, mask}`, saved with `save(…, ground)` (null = leave as it
+  is, `{}` = none). Mask `docs/<id>.ground.png`: as the zone mask, so `ZoneOps` works on it; R = number in `table`
+  (`GroundKinds.number_in(table, key)`, 1 … 127), 0 = `base`, G = 255 = only a guess, does not count. Independent of the
+  zones: only grounds → `has_record()` and `has_ground()`, but not `has_prep()` (no badge, no filter).
+* **`GroundMap`** (`ground_map.gd`) — `at(view, map_pos)` → key or "": topmost visible road / floor shape / water, object
+  with a ground set by hand, cave floor, terrain, prepared picture; last `doc.environment.ground`. `weather_ground` = hook
+  for snow cover. `picture_at(view, pos)` = the picture to prepare when nothing is known there. Masks and hand-set grounds are
+  cached until the entry is saved: `MapPrep.forget(id)` (every `Library.save_item`) calls `GroundMap.forget(id)`.
+* **Packages:** own grounds named by a map, a level, a texture or a prepared picture travel in the manifest (`grounds`:
+  table rows with name, symbol, colour; no sounds); only those that are needed and do not exist yet are made (`GroundKinds.adopt`).
+* **`PlaySteps`** (`play/play_steps.gd`) plays them while figures walk.
+* **Where it is set:** step 4 of "Prepare map", Library detail pane, "Grounds & footsteps" (library/README, "Ground"); ground of a
+  map or level: map settings → Size & levels (`EdMapPanel.set_ground`, one undo step).
+* Tests: `tests/ground_test.gd`, `tests/ground_ui_test.gd`.
+
+## Comparing a scene with its map file fast — `MapOverlay.native_first` (performance package 5, December 2026)
+
+`MapOverlay.diff()` and `origin()` compare every item of the shown document with the map file's item, field by field
+(`dict_patch` / `same`). For a scene on a 4000-object map that was 50 ms per call, and the scene editor asks on every save
+(`SeSceneState.current()`: 55 ms) and for every list of changed items (`changed_items()`: 44 ms).
+
+* **The rule.** Two items that Godot's own `==` calls equal (deep, exact about the kind of every value: 1 is not 1.0, an
+  array is not a packed array) are also the same for `same()` and give an empty `dict_patch()`. `tests/overlay_fast_test.gd`
+  (A) holds that for random values and nesting. So `dict_patch()` and `origin()` ask `==` first and only compare field by
+  field when it says "not equal". Almost every item of a scene is untouched, so almost every item ends there.
+* **Nothing else changed.** Whatever `==` cannot decide (a figure added in this session has whole numbers where the file
+  has decimals; lists that only differ in kind) falls through to the comparison that was there before. The result, and
+  the bytes of the saved `map_overlay.json`, are the same (`tests/scene_save_paths_test.gd` compares the files of both
+  ways after every save).
+* **The reference stays.** `MapOverlay.native_first = false` switches the shortcut off: the plain comparison as before
+  the package. Tests run long random sequences in both ways (edits, removals, groups, levels, undo back to "unchanged",
+  redo) and compare `diff()`, `origin()` of every item, `removed()` and, through a real `SceneEditorView`, `current()`,
+  `changed_items()`, `changed_states()` and `removed_items()`. Never set it to false in the app.
+* **Measured** on the stress scene (20 calls each, three rounds, both ways in turns in one run): `current()` 54 to 57 ms
+  → 8.2 to 8.9 ms, `MapOverlay.diff` 51 to 53 → 5.4 to 5.8 ms, `changed_items()` 43 to 46 → 3.8 to 4.1 ms, the scene
+  editor's autosave on the main thread 55 → 10.5 ms. What is left of `current()`: the walk over all items (5.5 ms) and
+  the MD5 of the map file (2.3 ms; not cached on purpose: it is how a map file changed outside is noticed).
+* Driver: `tools/perf.sh res://tests/review_perf_save_load.gd 300 P5_PARTS=state`.

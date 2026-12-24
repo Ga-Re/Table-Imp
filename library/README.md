@@ -5,6 +5,7 @@ presets, composite assets, creatures, handouts. Plain files in the workspace:
 
 ```
 <workspace>/library/library.json                               {starter_version}
+<workspace>/library/folders.json                               the user's own folders (LibFolders), guarded (.lastgood)
 <workspace>/library/collections/<collection_id>/collection.json {id, name, description, source, created, items:[item,…]}
 <workspace>/library/collections/<collection_id>/files/…         binary payloads (folder structure of the import is kept)
 <workspace>/library/collections/<collection_id>/docs/<item_id>.json   map / composite / creature / light documents
@@ -18,6 +19,13 @@ workspace), one per imported pack (`dd-…` for Dungeondraft packs, slug of the 
 |---|---|
 | `library.gd` | autoload `Library`: index, queries, payload access, caches, import jobs |
 | `lib_import.gd` | `LibImport`: importers (image, audio, folder, zip, `.dungeondraft_pack`, Universal VTT), guessing helpers |
+| `lib_folders.gd` | `LibFolders` (`Library.folders`): the user's own folders – tree, places of the items, operations with undo |
+| `lib_folder_suggest.gd` | `LibFolderSuggest`: which folders a list of items could go into (pure, German + English word lists) |
+| `lib_folder_tree.gd` | `LibFolderTree`: categories with the own folders as a tree (rail, pickers, dialogs) |
+| `lib_folder_ops.gd` | `LibFolderOps`: folder dialogs, message with "Undo", steps for ⌘Z / ⇧⌘Z, import options of a folder |
+| `lib_folder_button.gd` | `LibFolderButton`: folder drop-down for narrow lists |
+| `lib_folder_suggest_panel.gd` | `LibFolderSuggestPanel`: window "Suggested folders" |
+| `lib_folder_offer.gd` | `LibFolderOffer`: the quiet line above the grid (first offer, after an import) |
 | `lib_starter.gd` | `LibStarter`: procedural starter content |
 | `lib_textures.gd` | `LibTextures`: seamless procedural textures (terrain, paths, patterns, roofs) for the starter content |
 | `i18n_de.gd` | German translations of the module (English is the source language) |
@@ -26,6 +34,8 @@ workspace), one per imported pack (`dd-…` for Dungeondraft packs, slug of the 
 | `asset_picker.gd` | `AssetPicker.pick()`: modal chooser |
 | `library_view.gd` | main view `library` |
 | `lib_detail.gd`, `lib_previews.gd`, `tag_editor.gd`, `creature_editor.gd` | detail pane, light / map previews, tag chip editor, creature stat block dialog |
+| `prep/`, `lib_prep_update.gd` | "Prepare map …": the window and its steps, the question for maps that use the picture (see "Prepare map") |
+| `lib_grounds_panel.gd` | `LibGroundsPanel`: "Grounds & footsteps" (sounds, volume, colours, own grounds; see "Ground") |
 | `lib_map_thumb.gd` | `LibMapThumb`: CPU raster thumbnail of drawn maps (no background image) |
 
 ## Library (autoload)
@@ -68,6 +78,9 @@ creature type and environments), `collection`, `favorite` (bool), `untagged` (bo
 (`"name"` default, natural order | `"newest"` | `"updated"` | `"kind"` | `"cr"` | `"xp"`), `any` (Array of
 sub-filters, OR-combined, each merged with the other keys — e.g.
 `{"any": [{"kind": "map"}, {"kind": "image", "category": "map_image"}]}`).
+
+`folder` = an own folder (id or Array of ids, sub-folders included; `LibFolders.NONE` = items in no folder; `""` is ignored),
+`folder_only: true` = without the sub-folders.
 
 **Bestiary filter keys** (only creature items match as soon as one of them is given):
 
@@ -314,8 +327,10 @@ var show_toolbar: bool = true
 var show_tags: bool = true      # "Tags" dropdown
 var show_import: bool = false   # "Importieren …" button
 var import_opts: Dictionary     # passed to Library.import_paths() by the import button
+var folder_mode: String = "button"  # own folders: drop-down below the toolbar while there are some | "off"
 var list: LibGrid               # the grid
 
+func set_folder(folder: String) -> void     func get_folder() -> String   # "" | folder id | LibFolders.NONE, on top of `filter`
 func set_tags(tags: Array) -> void          func get_tags() -> Array
 func set_text(text: String) -> void         func get_text() -> String
 func set_favorites_only(on: bool) -> void
@@ -350,7 +365,8 @@ AssetPicker.pick(self, {"kind": "map"}, func(item: Dictionary) -> void: use(item
 ```
 
 Modal dialog around an `AssetBrowser` (search, tags, import button; double click or "Auswählen").
-It attaches to the owner's window, so it can be opened from inside another dialog.
+It attaches to the owner's window, so it can be opened from inside another dialog. The own folders stand as a tree on the left
+while there are some for what is listed (`AssetPicker.with_folders(browser, w, h)`).
 
 ## Other reusable pieces
 
@@ -363,7 +379,7 @@ It attaches to the owner's window, so it can be opened from inside another dialo
 
 ## Library view
 
-`App.navigate("library", {kind, text, item_id})` — `kind`: `all | map | map_image | video | image | surface | token |
+`App.navigate("library", {kind, text, item_id, folder})` — `kind`: `all | map | map_image | video | image | surface | token |
 sound | light | composite | creature | handout` (`surface` = terrain, paths, patterns, roofs, textures). Rail entries that
 span several categories (`surface`, `image`, `sound`) show a row of category chips above the grid (animated fold); wave 12:
 `map_image` shows filter chips (`SUB_FILTERS`: Pictures | Video maps). Files dropped on the window are imported
@@ -510,11 +526,11 @@ The record (`item.meta.align`, owner = the library PICTURE, map/README §43 `Map
   `MapEditorView.open_align`). Shown through a temporary registered texture (videos: the poster frame; a not yet imported
   video file: one ffmpeg frame, else an honest message), downscaled to `MAX_TEXTURE_PX`; the record is converted back to
   ORIGINAL picture px.
-* Entry points: import preview (map / video rows: crosshair button → `per_path[path].align`), single-file import →
-  `LibActionBanner` "Align map …", detail grid row (type line + "Align map …"), context menu (map pictures, videos, maps),
+* Entry points: import preview (map / video rows: crosshair button → `per_path[path].align`), detail grid row (type line + "Align map …"), context menu (map pictures, videos, maps),
   Edit defaults section "Map grid" (type, cell px X / Y, "Align …"; written on Save), "New map from image / video"
   (`LibNewMapPanel`: grid type + "Align …" before the map exists; banner "Align map …" afterwards), campaign scene
-  "map from picture" (banner).
+  "map from picture" (banner; only for a prepared picture whose cell size is still a guess). The banner after an import
+  offers "Prepare map …" (its step 1 is this tool).
 * Import: `LibImport._apply_import_align` stores `per_path[path].align` / an importer's `meta.align` AFTER the layer sizing
   (`MapFit.store` syncs grid_px / grid_origin / grid_source / grid_type, detection skipped). Existing duplicates get the
   record in `Library._apply_import_aligns` (result `align_changed [{id, old}]`; Library asks M6 itself for every import
@@ -551,6 +567,112 @@ The record (`item.meta.align`, owner = the library PICTURE, map/README §43 `Map
   still not drawn there.
 * `LibGridDetect` has NO iso detection (by design: the user chose "no auto-detect needed"): an iso picture is aligned with
   the 3-step tool. The new-map panel says so when "Isometric" is chosen and the picture is not aligned yet.
+
+## Prepare map (`prep/`, `lib_prep_update.gd`)
+
+One window makes a map picture (or video map) ready for play: **1 Grid · 2 Zones · 3 Walls & openings · 4 Ground**. The result
+belongs to the PICTURE (`MapPrep`, map/README §47); every new map made from it gets the walls and doors.
+
+* `LibPrepareDialog.open_item(owner, id)` / `open_queue(owner, ids)` (one after the other, never two windows; "Skip this
+  map"). Nothing is written before Done. The steps are `LibPrepStep` subclasses (`LibPrepGrid`, `LibPrepZones`,
+  `LibPrepWalls`, `LibPrepGround`) on ONE `MapView` with ONE undo history. A picture where only the grid was set is not "prepared".
+  A half-drawn wall or polygon is finished when the step or tool changes and on Done. Quitting the app or changing the
+  workspace with open work keeps a draft (`MapPrep.save_draft`); opening the picture again brings it back, still unsaved.
+* `LibPrepMask` is the shared painting (Select, Brush, Polygon, Magic wand, Eraser) of steps 2 and 4. A step says which mask it
+  paints (`mask()`, `layer()`, `last_number()`, `tint_of()`) and builds its own list (`_kind_list()`).
+* **Ground** (`LibPrepGround`; what figures walk on, map/README §48): one ground for the whole picture (`dlg.ground_base`) and
+  painted exceptions on a mask of their own (`dlg.ground_mask`, numbers in `dlg.ground_table`). A click with Select takes a
+  painted area; where nothing is painted it takes the zone there, so a room gets its floor with two clicks. Nothing is
+  suggested. `dlg.ground_state()` is null while the grounds are the ones the picture has (nothing changed, or all undone): Done
+  then leaves them as they are, also unreadable ones. Grounds alone do not make a picture "prepared". Twelve tints are too
+  close to tell apart (also with red-green weakness), so symbol and name stand in the painted areas (icon only or nothing where
+  there is no room) and "Here: …" at the lower left names what is under the pointer. `open_item(owner, id, 3)` opens this step.
+* A draft whose painted pictures cannot be read back (`load_draft().lost`) shows what was saved there, and says so.
+* The zone suggestion (`ZoneSuggest`) runs on this computer, on a worker, and never overwrites zones.
+* `LibPrepUpdate`: after Done, maps and started picture scenes that use the picture are offered the walls in one question.
+  Finished maps never change by themselves; maps with walls of their own, also only
+  in a scene's overlay (`pending().scene_own`), are not ticked. Walls deleted in a map do not come back. A changed grid is asked first
+  (M6). Both wait in the same queue (`Library.queue_question`).
+* Entry points:
+  * detail row "Map" above the grid row (`LibDetail.prepare_row`, with the state), context menu of one or several
+    entries (only the map pictures among them),
+  * banner after an import in the Library view (`library_view._after_import`): map pictures not prepared yet, one or
+    many; not for Universal VTT files (`wants_prepare`). The window never opens by itself,
+  * a scene's new map made from a picture (`SceneDetailPanel._map_created`): the banner prepares the picture, the
+    questions then bring grid and walls into the new map. A grid hidden because its size was a guess is shown once the
+    map took the alignment over (`show_aligned_grid`).
+* State: `AssetBrowser.prep_state(it)` = "" | "check" (areas still unsure) | "ready", `prep_text(it)`. Tiles draw it as a
+  second small badge (`prep_badge_rect`); `badge_of` is unchanged. The chip Map pictures → "Not prepared" lists what is
+  left (`_todo_filter`: a `not_ids` filter, so new imports appear at once).
+* Tests: `tests/lib_prepare_test.gd` (window), `tests/lib_prepare_entries_test.gd` (entry points), `tests/map_prep_test.gd`
+  (data, maps, holds, question); screenshots `tests/lib_prepare_shot.gd`, `tests/lib_prepare_entries_shot.gd`.
+
+### Ground (`lib_grounds_panel.gd`)
+
+* `LibGroundsPanel.open_dialog(owner, key := "", closed := Callable())`: the switch, volume and "also visible NPCs and enemies" of
+  the footsteps, and per ground colour, symbol, volume, steps per cell and sounds (built-in ones on / off, Library sounds, files from
+  the Finder); own grounds with a name. Everything counts at once, there is no Cancel; "Back to the original" asks when sounds were
+  added or switched off. Opened from the Library header, step 4, the
+  detail row, the map settings, the walk tool and Settings → Content.
+* `LibGroundsPanel.choices(none_text, current)` = the entries for a ground menu; a deleted ground that is still set stays in the list.
+* Detail pane (`LibDetail.ground_row(owner, id)`): textures show their guess as "Wood (guess)" until one is set; object pictures have
+  none unless set by hand (a bridge). Several textures at once: "Ground for all textures".
+* Tests: `tests/ground_ui_test.gd` (real input events; step, panel, texture row, map settings, walk tool), screenshots
+  `tests/ground_shot.gd` (`GR_OUT`, `GR_SIZE=min|max`).
+
+## Own folders (`lib_folders.gd`, `Library.folders`)
+
+A view over all collections: no file moves, no collection file changes, items of read-only packs can be sorted too. An item lies
+in one folder or in none. `folders.json`: `{version, folders: [{id, cat, parent, name, icon, color}], items: {folder id:
+[item ids]}, kept: {key: folder id}}`.
+
+* **Categories** (`CATS`) = the rail entries that hold items; `video` counts as `map_image`, the five surface categories share
+  `surface`, portraits / walls / doors lie in `image`. `filter_of(cat)`, `cat_of(item)`, `cats_of_filter(filter)` (which trees a
+  browser with this filter offers). An item that changes its category leaves its folder until it comes back.
+* **Read:** `tree(cat, filter)` (flat, depth first: `depth, count, total`), `counts(cat, filter)` (`""` = in no folder),
+  `children`, `branch`, `items_in`, `folder_of(item)`, `path_of`, `path_text`, `get_folder`, `find(cat, names)`.
+* **Change:** `create(cat, name, parent, {icon, color}, ids)`, `rename`, `set_look`, `move_folder`, `delete` (contents move up, a
+  sub-folder whose name is taken there joins that folder), `assign(ids, folder)` (`""` = out). Each returns ONE step `{id, moved,
+  skipped, made, …}`, `{}` = nothing changed (`last_error`, translated, `""` = it was so already). `undo(step)` returns the step
+  that does it again; a step of another workspace does nothing. `check_name`, `check_move` = the reason beforehand.
+* **Suggest:** `suggest(cat, ids)` / `await suggest_async(…)` → `{cat, groups: [{key, name, icon, color, folder, ids, on}], rest}`
+  changes nothing; the dialog edits the groups, `apply_suggestion(cat, groups)` is one step. `on = false` = a new folder for one
+  single entry (listed last, not ticked); for a whole category the basic materials (`LibFolderSuggest.CORE`) are on even then. The
+  answer does not depend on how many other entries are left. Every group of a category has a symbol of its own. After an import:
+  `suggest_new(result.item_ids)` → `{cat: suggestion}`; setting `LibFolders.OFFER_KEY` (default on).
+* **Signal** `Library.folders.changed` (deferred, batched). `Library.changed` does NOT fire for folder changes.
+* **Hooks:** import option / `create_item` option `folder`; a copy lies beside its original; a deleted item is forgotten; the
+  places of a deleted COLLECTION are kept by content hash and place in the pack (`_keys_of`), so the same pack – or a newer version,
+  also beside the old one – falls into the same folders. Items of a collection that cannot be read keep their place in the file.
+* **Damaged file:** read-only with a notice (restore / start without folders), like a collection. A file that is gone although
+  `.lastgood` exists, or that holds no folder list, counts as damaged too; the backup is refreshed only after the shape was checked.
+* **Left workspace:** the last files of an import that was running go into the folder in the file of the old workspace (`add_late`).
+* **Packages (.timp):** optional manifest key `folders`: `{"media/…" | "monsters/<id>" | "maps/<id>": {cat, path, looks}}` – not
+  in the entries, so sorting is no change of an entry; older versions skip the key. Only new items are put there. `folders: false`
+  in `Packages.build` info / install options leaves it out.
+
+### Folders in the interface
+
+* **Rail** of the library view = `LibFolderTree` (`_kinds`): each category unfolds to its folders and "In no folder". Click = show
+  (sub-folders included), drag entries / folders onto a row = move, onto the category or "In no folder" = out / to the top, right
+  click = menu (`rail_menu`), F2 / Delete / ⌘⌫. Rows are rebuilt only when names or numbers change. Numbers follow the collection
+  and the chip above the grid. The tree is as tall as its rows, but leaves room for the lists below it (`_fit_folders`, then it scrolls).
+* **Remembered** per workspace: setting `library/place` {workspace: {rail, folder, open}} (not while the folders are unreadable); the
+  width of the rail: `library/rail_width` (untouched: wider in a wide window).
+* **Videos** share the folders of the map pictures; only those that hold videos are listed there.
+* **Every change** goes through `LibFolderOps` (one undo step, message with "Undo"); ⌘Z / ⇧⌘Z work in the library view.
+* **Files** (`LibFolderOps.import_opts(folder, chip, onto)` → opts `folder`, `folder_category`, `folder_onto`): dropped ONTO a folder,
+  pictures go into it and get its category (a picture on "Stone" becomes a texture). While a folder is merely OPEN only pictures
+  nothing else speaks for get it (`LibImport._gives_way`); a battle map, a token … is recognised as always and lies at the top of its
+  own category. A layer chosen in the import preview (`per_path.chosen`) counts more; sounds and the content of archives keep their
+  own category. An archive goes into a folder only when it is dropped onto the row itself.
+* **Suggestion:** wand button, category menu, or the bar `LibFolderOffer` (a category with 12+ entries and no folder: once,
+  setting `library/folder_hint_off`; after an import of the library view: `LibFolders.OFFER_KEY`). The bar counts
+  what the dialog has ticked: a single new entry only for a folder that is there. After sorting the category is unfolded.
+* **Choosing:** `AssetBrowser` (`folder_mode`), `AssetPicker` (tree at the left), `EdTexturePalette` (`set_folder`, remembered per kind
+  of textures; the built-in textures lie in no folder). With several categories there is one "In no folder" row for all. A folder the list cannot fill any more is left by itself.
+
+Tests: `tests/lib_folders_test.gd`, `tests/lib_folders_ui_test.gd` (real input events), pictures: `tests/lib_folders_shot.gd`.
 
 ## Archive (`lib_archive.gd`, `LibArchive`)
 
@@ -595,3 +717,42 @@ Ein Leser für ZIP, 7z und RAR: `LibArchive.open(path, App.cache_dir("import_tmp
   `Library.set_blend`). Pictures over 2048 px cannot get a blend there (baking them would freeze the map on load).
 * Packages: a picture's blend travels in the manifest's media info (`blend`) and is set on the NEW library item on
   import (an existing duplicate is left as it is); animated pictures go as their original file.
+
+## What a document save costs, and why it stays on the main thread (performance package 5, December 2026)
+
+Measured with `tools/perf.sh res://tests/review_perf_save_load.gd 300 P5_PARTS=save` (every part alone, three runs):
+
+| | stress map (4000 objects, 1.8 MB) | ordinary map (200 objects, 100 KB) |
+|---|---|---|
+| copy of the document (`duplicate(true)`) | 6.1 to 7.1 ms (the second of three rounds in every run: 14.6 to 14.8 ms) | 0.6 to 1.0 ms |
+| JSON text (`JSON.stringify`) | 23.7 to 26.3 ms | 1.5 ms |
+| bytes (`to_utf8_buffer`) | 0.9 to 1.4 ms | 0.05 ms |
+| disk (`Store.write_bytes`: temporary file, check, rename) | 0.5 ms | 0.3 ms |
+| `Library.save_doc` whole | 25.4 to 26.9 ms | 1.8 to 1.9 ms |
+| collection index (`Library.flush`) | 0.6 to 0.7 ms | 0.6 to 0.7 ms |
+| map editor autosave, main thread | 31 to 36 ms | 3.6 to 7.3 ms |
+
+* The disk is not the cost, the JSON text is. An autosave comes two seconds after the last edit and never while a mouse
+  button is held. The frame that holds it is long on the very large map: 33 to 57 ms in the map editor (measured in
+  the middle of a camera pan with no button held: 54 autosaves in six runs, 53 of them over 33 ms), 17 to 32 ms in
+  the scene editor, 15 to 17 ms on an ordinary map. In the 180 frames after an autosave 0 to 1 frames were over 33 ms.
+* **A costly autosave waits for a calm moment** (`MapEditorView._autosave_waits`, both editors). When the last
+  autosave blocked the window for `AUTOSAVE_SLOW_MS` (8 ms) or more and something moves (`App.is_calm()` is false: a
+  pan, a zoom, a glide, the pointer), the timer looks again every 0.3 s. Data first: at most `AUTOSAVE_CALM_SEC` (3 s),
+  never past `AUTOSAVE_MAX_SEC` after the first unsaved change, never for the retry after a failed save, never while
+  the editor is hidden, and Save, leaving the view, closing the map and quitting write at once as before. A map whose
+  autosave is fast never waits. Measured (`old` = the wait switched off, in turns inside each run, three runs): with a
+  pan of 3.5 s after the edit the autosave fell into the pan 18 of 18 times before and 0 of 18 after (pan frames over
+  33 ms: 8 / 6 / 7 before, 2 / 0 / 0 after; it is written 4.2 to 4.3 s after the edit instead of 2.0 s). A pan longer
+  than five seconds still gets the long frame, 5.2 s after the edit: the limit is kept on purpose.
+  Tests: `tests/autosave_calm_test.gd`. Driver: `tools/perf.sh res://tests/review_perf_autosave_pan.gd 420 F2_PARTS=ed,se`.
+* **Decision:** the document write stays synchronous. Moving the text and the write of a copy to a worker would take
+  about 25 ms off one frame per autosave on a very large map and nothing noticeable on an ordinary one. It would make
+  the file on disk lag behind `save_doc()` for every reader that opens the file by its path (`Library.doc_path`: the
+  MD5 that notices outside edits, the scene migration, sync, packages, the thumbnail worker, Play's live reload), and
+  each of them would need to wait for the newest write first. One forgotten wait can lose an edit; that risk is not
+  worth one frame. Whoever builds it later: a revision per path so an older write never lands after a newer one
+  (`_claim_save` does that for the index), the editor stays "unsaved" until the write it asked for is confirmed, quit
+  and `load_doc` / `doc_path` wait, and the files must be byte for byte what `Store.write_json(path, doc, false)` writes.
+* What did get cheaper is the **scene editor's** autosave (55 ms → 10.5 ms on that map): its cost was the comparison
+  with the map file, not the write (map/README, "`MapOverlay.native_first`").

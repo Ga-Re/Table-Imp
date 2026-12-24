@@ -7,6 +7,7 @@ extends Node
 ##   official-packages/index.json              its "language" entries (download URL, size, sha256, version, app_version, build);
 ##                                             the other entries (designs, icons, compendium packages) stay as they are
 ## Run it before a release; the packages are pushed with the release.
+## DMC_PACKS_OUT=<folder> writes everything there instead (to compare first).
 ## Only the keys (core/i18n_keys.json, e.g. after new strings; the release files stay as they are):
 ##   LANG_KEYS_ONLY=1 tools/godot.sh -s res://tools/test.gd -- res://tools/build_languages.gd
 
@@ -33,19 +34,22 @@ func run() -> void:
 							(keys[m] as Array).append(str(k))
 	for m: Variant in keys:
 		(keys[m] as Array).sort()
-	Store.write_json(ProjectSettings.globalize_path(LanguagePacks.KEYS_PATH), keys)
+	var official := ProjectSettings.globalize_path("res://official-packages")
+	var out_dir := OS.get_environment("DMC_PACKS_OUT") if not OS.get_environment("DMC_PACKS_OUT").is_empty() else official
+	Store.ensure_dir(out_dir)
+	Store.write_json(ProjectSettings.globalize_path(LanguagePacks.KEYS_PATH) if out_dir == official else out_dir.path_join(LanguagePacks.KEYS_PATH.get_file()), keys)
 	if OS.get_environment("LANG_KEYS_ONLY") == "1":
 		print("LANG keys only: %d modules" % keys.size())
 		return
-	var index_path := ProjectSettings.globalize_path("res://official-packages/index.json")
-	var index: Variant = Store.read_json(index_path, {})
+	var index_path := out_dir.path_join("index.json")
+	var index: Variant = Store.read_json(index_path if FileAccess.file_exists(index_path) else official.path_join("index.json"), {})
 	if not (index is Dictionary):
 		index = {}
 	var entries: Array = ((index as Dictionary).get("entries", []) as Array).filter(func(e: Variant) -> bool: return not (e is Dictionary and str(e.get("type", "")) == "language"))
 	for lang: String in langs:
 		var data := LanguagePacks.data_from_source(lang)
 		var file := "language-%s.timp" % lang
-		var path := ProjectSettings.globalize_path("res://official-packages/" + file)
+		var path := out_dir.path_join(file)
 		var err := LanguagePacks.write_package(data, path)
 		if not err.is_empty():
 			print("LANG FAIL %s: %s" % [lang, err])

@@ -56,8 +56,12 @@ static func build(path: String, info: Dictionary, picks: Array) -> Dictionary:
 			continue
 		var rel := "%s/%s.json" % [e["area"], Store.safe_filename(str(e["id"]))]
 		files[rel] = JSON.stringify(e, "\t")
+		for g: String in GroundKinds.own_in(e["data"]):
+			ex.ground(g)
 		entries.append({"area": e["area"], "id": e["id"], "title": e["title"], "file": rel})
 		counts[e["area"]] = int(counts.get(e["area"], 0)) + 1
+		if str(e["area"]) in ["monsters", "maps"]:
+			ex.place("%s/%s" % [e["area"], e["id"]], str(p[1]))
 		queue.append_array(ex.wanted)
 		ex.wanted.clear()
 	if entries.is_empty():
@@ -79,6 +83,10 @@ static func build(path: String, info: Dictionary, picks: Array) -> Dictionary:
 		"attribution": str(info.get("attribution", "")), "created": Store.now_iso(), "cover": cover, "counts": counts, "entries": entries, "media": ex.media_info, "refs": ex.refs,
 		"changes": str(info.get("changes", "")),
 	}
+	if bool(info.get("folders", true)) and not ex.folders.is_empty():
+		manifest["folders"] = ex.folders     # library folders of the items (optional, older versions skip it)
+	if not ex.grounds.is_empty():
+		manifest["grounds"] = ex.grounds.values()     # own grounds the entries and pictures name (optional, too)
 	if not path.get_extension().to_lower() == DmcPack.EXT:
 		path += "." + DmcPack.EXT
 	var err := DmcPack.write(path, manifest, files)
@@ -101,7 +109,7 @@ static func built() -> Array:
 static func _remember_built(m: Dictionary, info: Dictionary, picks: Array, path: String) -> void:
 	var list := built().filter(func(b: Dictionary) -> bool: return str(b.get("id", "")) != str(m["id"]))
 	list.append({"id": m["id"], "title": m["title"], "version": m["version"], "author": m["author"], "license": m["license"], "attribution": m["attribution"],
-		"description": m["description"], "cover": str(info.get("cover", "")), "picks": picks, "changes": m["changes"], "built": Store.now_iso(), "path": path})
+		"description": m["description"], "cover": str(info.get("cover", "")), "folders": bool(info.get("folders", true)), "picks": picks, "changes": m["changes"], "built": Store.now_iso(), "path": path})
 	Store.ensure_dir(App.ws("packages"))
 	Store.write_json(_built_path(), list)
 	bus().changed.emit()
@@ -283,6 +291,7 @@ static func new_import(pre: Dictionary, opts: Dictionary) -> PkgAreas.Import:
 	im.manifest = m
 	im.world_id = str(opts.get("world_id", ""))
 	im.campaign_id = str(opts.get("campaign_id", ""))
+	im.use_folders = bool(opts.get("folders", true))
 	im.cond_target = str(opts.get("conditions_target", ""))   # token art (B2): "" = global, else a world id
 	im.tmp_dir = App.cache_dir("package_import").path_join(Store.safe_filename(str(m.get("id", "pkg"))).left(40))
 	if im.world_id.is_empty() and not (pre.get("entries", []) as Array).any(func(e: Dictionary) -> bool: return str(e["area"]) in ["world", "templates", "pages", "campaign"]) \

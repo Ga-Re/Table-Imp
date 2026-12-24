@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Writes the built-in designs as folders: ui/designs/<id>/design.json and one SVG picture per part (format: ui/designs/README.md).
+"""Writes the built-in designs as folders: assets/designs/<id>/design.json and one SVG picture per part (format: assets/designs/README.md).
 
-    python3 tools/build_designs.py
+    python3 tools/build_designs.py [--force] [--out <folder>]
 
+Files of a design that were changed or added by hand stay as they are (tools/made_files.py); --force overwrites the changed ones.
 The drawings are in tools/designs/<id>.py, shared helpers in tools/designs/draw.py. There {name} stands for a colour; the written
 pictures hold real colours, and "palette" in the design.json says which colour is which name – so they can be opened in any
 drawing program and still follow hover, disabled and accent colours in the app.
@@ -11,11 +12,13 @@ import importlib
 import json
 import os
 import re
-import shutil
 import sys
 
+sys.dont_write_bytecode = True
+from made_files import MadeFiles
+
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(os.path.dirname(HERE), "ui", "designs")
+OUT = os.path.join(os.path.dirname(HERE), "assets", "designs")
 DESIGNS = ["standard", "dwarf", "elf", "arcane", "gnome", "parchment", "scifi", "grove", "infernal", "nautical", "celestial", "crypt", "minimal", "cyberpunk"]
 FONTS = os.path.join(HERE, "designs", "fonts")      # tools/fetch_fonts.py
 ORDER = ["card", "card.light", "plate", "tile", "cell", "outline", "inset", "popup", "badge", "sidebar", "window", "window_mid", "button", "primary", "danger", "input", "nav", "tool", "chip", "tab"]
@@ -44,10 +47,13 @@ def colour(name, d):
     return "#" + "".join(f"{min(255, max(0, round(x * 255))):02x}" for x in c)
 
 
-def write(d):
-    folder = os.path.join(OUT, d["id"])
-    shutil.rmtree(folder, ignore_errors=True)
-    os.makedirs(folder)
+def keep(made, rel):
+    with open(made.path(rel) + ".import", "w", encoding="utf-8") as fh:
+        fh.write(KEEP)
+
+
+def write(d, made):
+    here = d["id"] + "/"
     palette, taken = {}, {}
 
     def put(m):
@@ -64,10 +70,10 @@ def write(d):
     if font:
         fam, src = font[0], font[1]
         file = font[2] if len(font) > 2 else src
-        shutil.copy(os.path.join(FONTS, fam, src), os.path.join(folder, file))
-        shutil.copy(os.path.join(FONTS, fam, "OFL.txt"), os.path.join(folder, fam + "-OFL.txt"))
-        with open(os.path.join(folder, file + ".import"), "w", encoding="utf-8") as fh:
-            fh.write(KEEP)
+        for name, to in ((src, file), ("OFL.txt", fam + "-OFL.txt")):
+            with open(os.path.join(FONTS, fam, name), "rb") as fh:
+                made.write(here + to, fh.read())
+        keep(made, here + file)
         d.setdefault("heading", {})["file"] = file
     d["parts"] = dict(sorted(d["parts"].items(), key=lambda x: ORDER.index(x[0]) if x[0] in ORDER else 99))
     for name, p in d["parts"].items():
@@ -77,23 +83,22 @@ def write(d):
         p_new = {"image": name + ".svg", **p}
         p.clear()
         p.update(p_new)
-        with open(os.path.join(folder, name + ".svg"), "w", encoding="utf-8") as fh:
-            fh.write(f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">{body}\n</svg>\n')
-        with open(os.path.join(folder, name + ".svg.import"), "w", encoding="utf-8") as fh:
-            fh.write(KEEP)
+        made.write(here + name + ".svg", f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">{body}\n</svg>\n')
+        keep(made, here + name + ".svg")
     parts = d.pop("parts")
     d["palette"] = {h: name for h, name in sorted(taken.items(), key=lambda x: x[1])}
     d["parts"] = parts
     # one part per line: easy to read and to change by hand
     head = json.dumps({k: v for k, v in d.items() if k != "parts"}, ensure_ascii=False, indent=1)[:-2]
     lines = ",\n".join(f'  {json.dumps(k)}: {json.dumps(v, ensure_ascii=False)}' for k, v in parts.items())
-    with open(os.path.join(folder, "design.json"), "w", encoding="utf-8") as fh:
-        fh.write(head + ',\n "parts": {\n' + lines + "\n }\n}\n")
-    print(folder, len(parts), "pictures,", len(taken), "colours")
+    made.write(here + "design.json", head + ',\n "parts": {\n' + lines + "\n }\n}\n")
+    made.tidy(here)
+    print(made.path(d["id"]), len(parts), "pictures,", len(taken), "colours")
 
 
 if __name__ == "__main__":
-    sys.dont_write_bytecode = True
     sys.path.insert(0, HERE)
+    made = MadeFiles(sys.argv[sys.argv.index("--out") + 1] if "--out" in sys.argv else OUT, "--force" in sys.argv)
     for name in DESIGNS:
-        write(importlib.import_module("designs." + name).design())
+        write(importlib.import_module("designs." + name).design(), made)
+    made.save()

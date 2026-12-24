@@ -1,4 +1,4 @@
-"""Helpers for the drawings of the designs. All sizes are logical px; {name} in an SVG is a colour (see ui/designs/README.md).
+"""Helpers for the drawings of the designs. All sizes are logical px; {name} in an SVG is a colour (see assets/designs/README.md).
 
 Rule for every part: it stays inside its own size (no "out"). Neighbours stand close, and scroll areas cut off what hangs over.
 """

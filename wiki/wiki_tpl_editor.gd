@@ -514,7 +514,7 @@ func _icon_picker(btn: Button) -> void:
 	var search := UI.search_box(I18n.t("Search …"))
 	var grid := GridContainer.new()
 	grid.columns = 10
-	var names: Array = IconData.DATA.keys()
+	var names: Array = IconData.names()
 	names.sort()
 	var fill := func(q: String) -> void:
 		UI.clear(grid)

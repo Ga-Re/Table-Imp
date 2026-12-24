@@ -28,7 +28,9 @@ compendium/              Compendium autoload, source manifests/presets, compendi
 play/                    Play autoload, play (GM control) view, player display window
 enemies/                 enemy data (EnemyDB), enemy form, random encounter generator (Generators → Encounters); the bestiary is the compendium's Monster area
 dice/  journal/  gen/    dice roller · session log (SessionLog autoload) · random generators view (wave 7)
+weather/                 map weather: core, mask, layer, sounds; `Play.weather` decides, a scene starts with `scene.weather` (see weather/README)
 calendar/  remote/       campaign calendar + weather · tablet remote / player phones (Remote autoload) (wave 7)
+gfx/                     `GfxSettings`: the values of Settings → Graphics & performance, profiles, applying (see §6q, gfx/README)
 rules/                   rules engine of the character sheet (RuleSet, RuleSets, CharCalc, CharBuild, …) – see §6o
 sheets/                  character sheets: templates, doc model, migration, session, views, widgets, assistants – see §6o
 tests/                   test scripts (one sub-file per module: tests/<module>_*.gd)
@@ -45,6 +47,7 @@ other modules. If you need a foundation change, work around it and say so in you
 | – reading | `Store.read_text_checked(path)` → `{ok, text, error}`: never write a file back when `ok` is false. `Store.read_failed(path)` after `read_json` = the file exists but is empty, damaged or unreadable |
 | – writing | `write_json` / `write_text` / `write_bytes` / `write_guarded` → bool. With `retry` (default on for JSON and text) a failed write of a workspace file is kept, shown as one notice and tried again; pass `false` where the caller reports the failure or takes it back. `forget_pending` / `move_pending` before a direct delete / after a direct rename |
 | – tasks | `Store.spawn(job)`, `await Store.run_async(job)`: joined on quit; last argument `high_priority` only for short work somebody waits for. Long jobs check `Store.quitting()` between files. `MapTasks` (map/) only for map work: the editor joins it when it saves. PNG masks and fog: `MapTasks.save_png` / `write_png` (atomic, newest wins) |
+| `core/app_assets.gd` `AppAssets` | the standard files in `assets/` (textures, icons, sounds, designs, app icon, data; guide: `assets/README.md`): `at`, `files`, `find`, `image`, `audio`, `text`, `data`; missing or broken = empty value + one warning. Never write `res://assets/…` reads by hand; tests use `use_root(dir)`. Pictures and SVG ship as they are (`tools/keep_assets.sh`, runs before every import / export) |
 | `core/safe_zip.gd` `SafeZip` | every ZIP the app writes: checked, then renamed over the target; always call `finish()` |
 | `core/models.gd` `Model` | **Schema source of truth**: factories for every document (campaign, session, scene, handout, encounter_entry, player, character, library_item, map, grid, map_image, map_object, wall, light, sound, token, region, drawing, map_note, composite, component, creature), constants (wall presets, sense levels, door states), `Model.fill()` |
 | `core/app.gd` `App` (autoload) | `workspace`, `App.ws(...)`, `cache_dir()`, `get_setting/set_setting`, `navigate(view, args)`, `toast(text, kind)`, `set_continuous(key, on, ambient)`, `keep_smooth(seconds)` (§4b), `is_headless()` |
@@ -99,15 +102,43 @@ You may ADD public methods/signals; never remove or change existing signatures.
   use a separate key for camera glides and the like. Input in any window gives the full rate by itself; a tween or glide that
   starts without input, and loops that build something over frames, call `App.keep_smooth(seconds)`. Godot switches `_process`
   on when a node becomes ready: call `set_process(false)` in `_ready()`, not only in `_init()`.
-* **Player display.** `PlayWindow` renders the map only while it can have changed. Code that changes the map without one of the
-  signals in `PlayWindow._watch` / `Play._wire_window` calls `PlayWindow.world_changed()` (else the display follows up to 250 ms
-  late). Clouds and fog: `FxLowPass` (half resolution); `WeatherFx.frozen` = standing still.
+  Two values of Settings → "Graphics & performance" sit on top (only `GfxSettings` writes them; 0 = the rules above):
+  `App.frame_cap` is the most pictures a second the app draws at all and takes the place of "the full rate";
+  `App.ambient_slow` (15) is the rate while EVERY active key is ambient and was set with the fourth argument
+  `slow_ok = true` (flicker and water of a map; weather and videos do not pass it and keep 30). `Engine.max_fps` is
+  still written in `core/app.gd` only. `App.is_calm()` is unchanged.
+* **Player display.** `PlayWindow` renders the map only in frames in which it can have changed, and draws its own window only
+  when its stage changed (`PlayPictureGate`; play/README, "When the player display is drawn"). Code that changes the map without
+  one of the signals in `PlayWindow._watch` / `Play._wire_window` calls `PlayWindow.world_changed()`, a new layer of the stage
+  that animates processes while it does or calls `stage_changed()` (else the display follows up to 250 ms late, the map up to a
+  second while the GM works alone). A tool that moves something on the map over several frames answers
+  `Play.is_picture_moving()` (narrower than `is_interaction_busy()`: a tool that only waits for a click moves nothing). What
+  only the GM sees or does must not reach either. `Play.tv_changed` is the display's
+  status; the players' camera tells `Play.tv_view_changed`. Clouds and fog: `FxLowPass` (half resolution); `WeatherFx.frozen` =
+  standing still.
+  The map picture has its own resolution (`PlayRenderScale`, chosen per display, default: the panel's own pixels): everything
+  outside `PlayWindow` works in logical pixels (`Play.tv_zoom()`, `tv_view_rect()`, `PlayWindow.get_zoom()` / `view_rect()`);
+  only `PlayWindow.cam` and `player_viewport()` are in picture pixels. Never write to that camera or viewport from outside.
+  Running log of the performance work: `docs/PLAN-performance.md`.
 * **Map.** Many items at once: `MapView.add_items / update_items / move_items(kind, items)` (documents by reference; `move_items`
   only after position, rotation, scale or mirroring). Sight is kept per source: walls and doors change only through
-  `MapVision.set_walls()` / `update_walls()`. A view hidden for 3 minutes shrinks its viewport: use `view.size` and
+  `MapVision.set_walls()` / `update_walls()`. Sight of several sources runs on worker threads (performance package 4,
+  `map/README.md` §6a): the real sight is still complete when `flush_updates()` returns (only a door lets the sources it
+  reaches follow from the background, and only with the picture of the very place they stand at); only a look ahead of
+  a drag may lag, and then shows a true picture of an earlier place of that gesture — when in doubt, hide rather than
+  show. Segment
+  lists that were handed out are never changed in place (jobs read them): replace the list. A wall changed in place
+  patches only its own pieces (`MapWalls`, §5a). A view hidden for 3 minutes shrinks its viewport: use `view.size` and
   `view.get_view_rect()`, never the size of `get_map_viewport()` or the camera's own rect.
 * **Editors.** `MapEditorView.doc_rev` for caches over the document, `notify_moved()` for pure moves. `EdHistory` keeps 200 steps
   and about 128 MB (at least 5 steps); large pictures go in as `EdFogShot`, single values with `add_value()`.
+* **Dragging.** What is dragged takes the newest position of the pointer in EVERY frame; its place is never spaced out. Only
+  what follows from the place may wait or come less often: sight (a look ahead — `MapView.hold_sight` / `look_ahead` in the
+  editors, `drag_token` in Play; nothing is explored and nobody is told before the release, switch `MapView.live_drag_vision`),
+  dear rebuilds (then one frame follows, `MapEditorView.move_outline()`), link feedback (parents collected once per drag,
+  `MapLinkDrop.parents_for`). The shared move of the editors: `editor/README.md`, "Moving items"; `EdMoveFollow`.
+  Whoever holds the sight must let go on EVERY way out of its gesture, also when the release of the mouse never arrives
+  (the next press ends the gesture); the rotate / scale handle of the select tool follows the same rule.
 * **Pictures.** `Library.request_texture(id, cb, max_side, high_priority)`: pass `max_side` when the original pixels are not needed
   (take the original size from the item's meta, not from the texture); high priority only for a visible map.
   `request_thumbnail`: newest frame first, within a frame in the order of the calls, so ask for visible rows first. Behind the
@@ -121,6 +152,16 @@ You may ADD public methods/signals; never remove or change existing signatures.
   `catch_up()` first; what decides the rows of `SheetAddPanel` belongs into `_row_inputs()`.
 * **Start.** `ViewWarmup.raise(view_id)` puts the code of a view first. The start screen is rebuilt once at the end of the frame
   after a change: code and tests wait one frame.
+* **Work for a quiet moment.** `ViewWarmup.when_idle(job)` runs one job per quarter second, each a long frame (a hidden
+  view built ahead: 45 to 145 ms). It waits for a second without key, click, wheel, drag or gesture **and** for
+  `App.is_calm()` (no `keep_smooth` phase, no key of `App.set_continuous` that is not ambient). Anything that moves by
+  itself must therefore say so through `App.keep_smooth()` or `set_continuous`, as it already must for the frame rate;
+  work of your own that costs a long frame and can wait asks `App.is_calm()` too (performance package 5; the editors'
+  autosave does, with a limit of three seconds). The other side of the rule: **a key that is not ambient must end when
+  the movement ends.** One that stays on while nothing changes on screen (the start screen's tile under a resting
+  pointer did) keeps the app at full rate and starves these jobs; `tests/warmup_calm_test.gd` F holds that case. The
+  jobs keep decoration (ambient keys) waiting for one long turn each: they run about a second after the last input,
+  also while lights flicker. What stays out is movement.
 * **After an `await`** a node may be freed. Godot refuses a freed object for a typed parameter and the coroutine ends there: check
   `is_instance_valid()` before the call, or leave the parameter untyped and check inside.
 
@@ -188,6 +229,7 @@ add the content control to the view in your driver.
 * map/README.md — map engine API (MapView, MapFog, MapVision, MapComposite, tokens, lights, sounds).
   Deviation from §5: use `view.get_map_world()` / `view.attach_player_viewport(window)` — NOT `get_world_2d()`.
 * library/README.md — Library autoload, AssetBrowser (embeddable palette with drag data), AssetPicker, importers, starter content.
+  Own folders of the user: `Library.folders` (`LibFolders`), query key `folder`.
 * market/README.md — sources, adapters, package index format, Downloads.
 * docs/reports/wave1-*.md — each module's report with exact public signatures and known gaps.
 * Foundation additions: `UI.*` dialogs now parent to the owner's window (nested dialogs work);
@@ -335,11 +377,11 @@ the UI. `tests/integrate_w6_test.gd` scans market/, core/, library/ for forged h
 |---|---|
 | `dice/` | `DiceEngine` (static, seedable: `parse`, `roll(formula, opts)`, `validate`, `stats` exact, `breakdown`; NdM, d%, dF, kh/kl/dh/dl, `!`, r/ro, min/max, adv/dis, `vs`/`DC`/`SG`, labels, SRD 5.2 crit = dice rolled twice). `DiceHub.get_hub()` (process-wide history, signals `rolled`, `tv_requested`, `history_changed`). `DiceTray` = global drawer overlay (⌘⇧D; `app/main.gd` `const OVERLAYS`), `DiceTray.roll(formula, {visibility: "gm"|"public", label, who})`, `handle_meta(meta)`. `DiceText.linkify(bb, action, who)` turns stat blocks into roll links (enemies, compendium, Play stat block via `PlayPanel.link_dice`). `DiceTvOverlay` lives in `PlayWindow.dice`. Setting `dice_visibility`. |
 | `journal/` | Autoload **`SessionLog`**: `start/stop`, `add(kind, text, data)`, `log_event(kind, args, data)` (no-op when nothing is live), `entries`, `generate_summary`, `save_summary_note`, `previously_on`, `export_markdown(cid, sid, include_gm)`. Logs dice rolls (`DiceHub.rolled`) and calendar time/rests (`CampaignCalendar.bus().time_advanced`) by itself — never wire those twice. File `campaigns/<cid>/sessions/<sid>/log.json`; summary note type `session`, folder `Sessions`, tag `session-log` (not copied by "Duplicate session"). UI: `SessionLogPanel` (Play dock tab, session page), `SessionSummaryEditor`. |
-| `gen/` | Sidebar view `generators` (`{tab}`), `GenEngine.generate(kind, opts, seed, keep)` for npc/tavern/rumour/hook/treasure/shop/table, `GenTables` (workspace `gen/tables/*.json`, nested `[[2d6]]`, `[[table:X]]`, `[[gen:…]]`, `[[encounter:…]]`), `GenQuickPopup` (Play dock tab). Data `gen/data/*.json` is bilingual and own content; SRD 5.2.1 values (prices, magic items) carry attribution in every result. |
+| `gen/` | Sidebar view `generators` (`{tab}`), `GenEngine.generate(kind, opts, seed, keep)` for npc/tavern/rumour/hook/treasure/shop/table, `GenTables` (workspace `gen/tables/*.json`, nested `[[2d6]]`, `[[table:X]]`, `[[gen:…]]`, `[[encounter:…]]`), `GenQuickPopup` (Play dock tab). Data `assets/data/generators/*.json` is bilingual and own content; SRD 5.2.1 values (prices, magic items) carry attribution in every result. |
 | `calendar/` | `CampaignCalendar` (static; `campaigns/<cid>/calendar.json`): configurable calendars (generic templates only, no setting names), `now/advance/short_rest/long_rest/travel/set_now`, events + reminders, session stamps, deterministic weather (`weather_state`, `fx_state`), light model (`light_state`, `map_environment`). `bus()` signals `changed`, `time_advanced`, `reminder`. UI: `CalendarPanel` (campaign page card), `CalendarWidget` (Play top bar), `WeatherFx` (TV, `PlayWindow.weather`). |
 | `remote/` | Autoload **`Remote`** (off by default): HTTP + WebSocket server for the GM tablet remote and player phones; `RemoteApi` (role-separated snapshots and commands), `RemoteQr` (own QR encoder), `RemotePanel` (Play → TV tab), web app in `remote/web/` (shipped through the export `include_filter`). |
 
-**Play integration** (`play/`): `Play.journal` (`PlayJournal`: scene/map/level/door/combat/defeat/hp/handout/encounter/weather → session log; GM-only where players must not know), `Play.sky` (`PlaySky`: time of day per outdoor level, TV weather, weather-sound offers), dock tabs `log` + `gen`, top bar `CalendarWidget` + dice button, initiative rolls through `DiceEngine`.
+**Play integration** (`play/`): `Play.journal` (`PlayJournal`: scene/map/level/door/combat/defeat/hp/handout/encounter/weather → session log; GM-only where players must not know), `Play.sky` (`PlaySky`: time of day per outdoor level, TV weather, weather-sound offers), dock tabs `log` + `gen` + `weather` (`PlayWeatherPanel` around `Play.weather`), top bar `CalendarWidget` + dice button, initiative rolls through `DiceEngine`.
 
 **Map properties** (editor dock tab "Map", `EdMapPanel`; maths in `map/map_props.gd` `MapProps`, all static on doc-like dicts):
 * `map_image`: `background` (bool, the map picture), `fit` `free|grid|image|stretch`, `stretch [x,y]`, `ppc` (picture px per cell, 0 = unknown), `grid_origin [x,y]` (a measured picture grid crossing, mod ppc). Library `meta.grid_guess` ⇒ `MapProps.item_ppc()` = 0 (an estimate is only a start value, the UI says "estimated – calibrate").
@@ -408,7 +450,7 @@ Play. Lifecycle `start / pause(reason) / resume / end`; same game night resumes 
 two-sided note link via frontmatter `dmc_npc`; the notes editor shows a banner "This note belongs to the NPC …" with
 "Open NPC"). "Save as NPC" / "Add to scene" create entities. Character sheet: `save_proficiencies`, Exhaustion level
 (`"Exhaustion N"` in `conditions`), death saves (`death_saves {success, fail}`, shared with the phones, cleared by
-healing). German magic item names are this app's own wording (`gen/data/srd_magic_items.json` `de`); `GenLoot` /
+healing). German magic item names are this app's own wording (`assets/data/generators/srd_magic_items.json` `de`); `GenLoot` /
 "Roll loot" after an encounter; Recent results persisted (`gen/recent.json`).
 
 **Notes sync state**: `cache/sync/<target>/state.json` plus `journal.jsonl` (entries of a run that is going on or was cut off) –
@@ -736,10 +778,11 @@ test of picture scenes (hex + iso): `tests/integrate_w11_pixel_shot.gd`. Module 
 | Where | Entry | Scope / write |
 |---|---|---|
 | Library import preview | button in the size cell of Maps / video rows (`LibImportPanel.open_align`) | the row's record, stored on the picture at import (after the file-name sizing; a duplicate hash updates the existing item + asks M6) |
-| Library | single-file import banner (`LibActionBanner`), detail grid row ("Grid type …" + "Align map …"), context menu (pictures, videos, maps), Edit defaults → "Map grid" section | the picture's record (no undo) + the M6 question |
+| Library | detail grid row ("Grid type …" + "Align map …"), context menu (pictures, videos, maps), Edit defaults → "Map grid" section | the picture's record (no undo) + the M6 question |
 | Library "New map from image / video" | grid type choice + "Align …" BEFORE the map exists (`LibNewMapPanel`) | the new map adopts it; a new record is saved on the picture when the map is created |
 | Library kind "map" | "Align map …" → `App.navigate("map_editor", {map_id, align: true})` → `MapEditorView.open_align` | the editor session on its background |
-| Campaign scene "map from picture", editor "Create from image", new editor background | banner "Align map …" (M4) | editor session |
+| Editor "Create from image", new editor background | banner "Align map …" (M4) | editor session |
+| Library import banner, campaign scene "map from picture" | banner "Prepare map …" (§6p; its step 1 is this tool) | the picture + the questions |
 | Map editor | canvas item menu, MAP menu (right-click on empty space / the LOCKED background), outliner item menu, inspector, image tool, Map tab background section (now Map settings › Map image) ("Align map …" + "Apply the picture's alignment"), grid tool cross-link | the MAP FILE, one undo step; opt-in "Also save on the picture" (default off, no undo) |
 | Play | map item / scene item menus, MAP menu (the map picture under the pointer, locked included, else the level background), the grid note's dialog, ⌘click / double-click (D10) | ONLY THIS SCENE (M5): `items.map_over` override (pose + `ppc`, `ppc_y`, `grid_origin`; `null` = key removed), one Play undo step, the map file is never written; opt-in "Also save on the picture" (no undo) |
 
@@ -1000,7 +1043,7 @@ Plan and decisions: `docs/PLAN-campaigns-market.md`; reports: `docs/reports/camp
   Regions and routes: `AtlasLand` (geometry, `find_way()` over joined routes, `plan()` = days of a way; use it instead of length / pace).
   Day by day: `AtlasTrip` (`set_out()`, `go()`, encounters from `EncounterTables`, weather from the calendar, past journeys). Pages:
   `AtlasLandPages`, drawing: `AtlasLandDraw` (players see regions and routes below the veil).
-  Encounters on the road: `AtlasMeet` (prepared ones in atlas.json, generator with `gen/data/travel.json`, friendly / neutral / hostile);
+  Encounters on the road: `AtlasMeet` (prepared ones in atlas.json, generator with `assets/data/generators/travel.json`, friendly / neutral / hostile);
   dice only suggest, the GM decides (`AtlasTrip.decide()` / `set_encounter()` / `make_scene()`). Means of travel: `AtlasLand.MEANS`.
   In Play the same `AtlasPanel` lies over the battle map (`PlayWorldMap`, W; ⇧W = player display). Phones: `RemoteAtlas` sends only
   released maps (`map.phones`) and what is known; the veil is rendered INTO the picture, a bare map must never be served.
@@ -1061,7 +1104,8 @@ Plan and decisions: `docs/PLAN-campaigns-market.md`; reports: `docs/reports/camp
   **Views of the start screen (December 2026):** `StartViews` (app/start/start_views.gd) keeps view per tab (large, small,
   list, poster), order, pinned entries, groups by world and the place of the tiles (`half` | `strip` | `side`) in app
   settings; `StartRow` lays the tiles out ("line", "flow", "list"), `StartCard` is a tile (tilt towards the pointer:
-  `start_tilt.gdshader` over a canvas group), `StartLine` a row of the list. Settings → Start screen.
+  `start_tilt.gdshader` over a canvas group; it stops following once it rests under a resting pointer, so the start
+  screen holds no full-rate key then and `App.is_calm()` is true), `StartLine` a row of the list. Settings → Start screen.
   **Wiki in Play (stage 4):** dock tab "wiki" (`PlayWikiPanel`: `scene_pages()` = scene place, the place around it, NPCs with
   tokens, pages the scene text / handouts name; open quests; search), floating cards over the map (`WikiCardHost` in the
   Play view, `WikiCard`: compact `WikiPage` with the running campaign, NPC actions, note to the log, "Show on the TV" =
@@ -1114,8 +1158,8 @@ Plan and decisions: `docs/PLAN-campaigns-market.md`; reports: `docs/reports/camp
   `MarketRepo`, archive rules in `library/lib_unpack.gd` (`Library.import_paths` opts.unpack).
 * **Colour schemes:** `AppTheme` colours are static vars set by `AppLooks.apply()` before the window is built. Never copy one into
   a `const` or a static var; read it when you draw.
-* **Designs:** `AppDesign` (ui/app_design.gd) puts the pictures of a design folder (`ui/designs/<id>/`, made by `tools/build_designs.py`
-  from `tools/designs/*.py`; the user's own in `<ws>/themes/<name>/`, made by `DesignFolder`; format in `ui/designs/README.md`) into
+* **Designs:** `AppDesign` (ui/app_design.gd) puts the pictures of a design folder (`assets/designs/<id>/`, made by `tools/build_designs.py`
+  from `tools/designs/*.py`; the user's own in `<ws>/themes/<name>/`, made by `DesignFolder`; format in `assets/designs/README.md`) into
   the theme. Accent colours (`AppLooks.ACCENTS`, setting "accents") recolour designs with `"tint": true`. Use the kit (`UI.panel / button / sep / card`) – such
   controls follow the design by themselves. Own boxes: `AppTheme.frame()` (tiles, rows), `cell()` (very small ones), `pill()`
   (badges), `outline()` (over pictures), `card()` (a big frame whose list goes to the rim), `bar()` (hit points); `sb()` stays
@@ -1198,7 +1242,7 @@ EVERY projection value is kept (numbers → import offset overrides that follow 
 value moves, saves through `profs_extra` / `profs_removed`, abilities as `abilities_final`). An empty old save list becomes the
 computed one (the same list `SaveBonus` derived from the class). Blank characters are new characters (no overrides).
 
-**Templates** (`table-imp-sheet` v1): built-ins `dnd5e-2024`, `dnd5e-2014`, `free` in `sheets/core/templates/`; installed ones in
+**Templates** (`table-imp-sheet` v1): built-ins `dnd5e-2024`, `dnd5e-2014`, `free` in `assets/data/sheets/`; installed ones in
 `<ws>/sheets/<id>.json` (`SheetPacks`, package area `sheets`, marketplace category "sheet"). Closed widget whitelist; five
 view kinds (tabs, paper, table, sidebar, compact); the view per place is a setting (`sheet_view_edit/play/print/remote`,
 Settings → Content). A character's own template travels with its package export; official rules ids never do.
@@ -1211,3 +1255,33 @@ Settings → Content). A character's own template travels with its package expor
 **Tests:** `tests/rules_*`, `tests/sheet_*`, `tests/remote_sheet_test.gd`, `tests/campaign_rules_sheet_test.gd`. Tests install
 the REAL rules packages into their scratch workspace (`RuleSets.install_file("res://official-packages/rules-dnd5e-2024.json",
 "official")`); `sheet_e2e_test` installs them from the repository's index (offline `OfficialPacks.fetch_override`).
+
+## 6p. Prepare map
+
+A library PICTURE can carry zones, walls, doors and windows (`MapPrep`, map/README §47); the window is
+`LibPrepareDialog` (library/README "Prepare map"). Rules between the modules:
+
+* Whoever builds a map document from a picture calls `MapPrep.add_to(doc, item, img)` once, after the picture's final
+  pose: `Play.picture_doc`, `CampaignOps.create_map_from_asset`, `LibNewMapPanel.create`, `MapEditorView.create_map`;
+  `EdMapPanel` (background of an empty map) uses `MapPrep.build_walls` and
+  `mark_seen` inside its undo step.
+* Finished maps never change silently: `LibPrepUpdate` asks. Started picture scenes are held on what they showed
+  (`LibAlignUpdate.HOLD_KEYS` has "prep").
+* `meta.prep` / `meta.prepared` are internal: foreign manifests cannot set them. Packages carry record and mask.
+* Dialogs after a save go through `Library.queue_question`: one at a time.
+
+## 6q. Graphics & performance settings
+
+Settings → "Graphics & performance" (`_graphics()` in app/views/settings_view.gd) shows what `GfxSettings`
+(gfx/gfx_settings.gd, gfx/README.md) holds: profiles and single values, separately for the main view (the GM's map in
+the map editor, the scene editor and Play) and for the player display. Rules between the modules:
+
+* One settings entry `graphics`; a missing value is what the code did before the page existed. The profile of a view
+  is derived from its values, never stored. Values with an older home (`play_render_scale`, `play_weather_economy`,
+  the `*_qb_anim` keys) stay there and are written through their owner, so every place shows the same.
+* Read with `GfxSettings.value(view, id)`, write with `set_value` / `set_profile`, listen to `GfxSettings.bus().changed`.
+* `GfxSettings.apply()` is the only place that pushes these values into objects. Whoever creates a map view that is
+  the GM's map calls `GfxSettings.adopt(view, role)`; the player window is handed over with `adopt_window`; the owner
+  of a quick bar's Animation button calls `follow_animations` (with plain methods of the owner: the list is static, see "Never keep a lambda in a `static var`" under "Startup log"). Other map views keep the code's own values.
+* A new effect hooks into `GfxSettings._apply_view` / `_apply_window` / `_apply_app`; the page is built from
+  `GfxSettings.DEFS` and needs no change.

@@ -104,6 +104,8 @@ var _coalesce := ""                # "nudge" / "pinch": consecutive ones share o
 var _pinch_ms := -100000           # ticks of the last pinch (a pause > PINCH_GAP_MS starts a new entry)
 var _restoring := false            # inside _restore's grid_restored emission: set_grid only adopts
 var _start_factor := Vector2.ONE
+## The host goes on after the last step ("Prepare map"): the hint says "Enter next" there too.
+var goes_on := false
 
 
 # ================================================================ start
@@ -973,7 +975,7 @@ static func apply_object_pose(d: Dictionary, p: Dictionary, local_size: Vector2,
 
 ## Hint for the bar (translated).
 func hint() -> String:
-	var tail := I18n.t("⌘ fine · arrows nudge · Enter next · Esc cancels") if can_next() else I18n.t("⌘ fine · arrows nudge · Enter done · Esc cancels")
+	var tail := I18n.t("⌘ fine · arrows nudge · Enter next · Esc cancels") if can_next() or goes_on else I18n.t("⌘ fine · arrows nudge · Enter done · Esc cancels")
 	match step:
 		OFFSET:
 			var what := ""

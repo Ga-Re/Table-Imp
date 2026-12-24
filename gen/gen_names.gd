@@ -1,6 +1,6 @@
 class_name GenNames
 extends RefCounted
-## Name generation from the OWN syllable tables in res://gen/data/names.json (no copied name lists).
+## Name generation from the OWN syllable tables in res://assets/data/generators/names.json (no copied name lists).
 ## A given name = start + mid × k + end (k weighted by the culture's "len"), gendered endings.
 ## Surname rules per culture (weighted list): patronym | prefix | syllable | compound | epithet |
 ## template | none. Compound / epithet / template parts are [English, German] pairs, so a surname is

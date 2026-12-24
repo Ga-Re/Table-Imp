@@ -1,7 +1,7 @@
 extends Node
 ## Autoload `Compendium`: pluggable rules compendiums (spells, species, classes, monsters, ...)
 ## fetched from EXTERNAL sources described by JSON manifests and cached locally for offline use.
-## No rules content ships with the app — only source manifests (res://compendium/presets/*.json).
+## No rules content ships with the app — only source manifests (res://assets/data/compendium/*.json).
 ##
 ## Files (all inside the workspace):
 ##   compendium/sources/<id>.json                 installed source manifests (user editable)
@@ -75,7 +75,7 @@ const SYSTEM_LABELS := {
 	"a5e": "Level Up A5E (5E compatible)",
 	"pf2e": "PF2E (Remaster) compatible",
 }
-const PRESET_DIR := "res://compendium/presets"
+const PRESET_DIR := "data/compendium"          # in assets/
 ## Manifest type of a source installed from a compendium package.
 const PACKAGED := "packaged"
 ## "kind" of a compendium package file and index type of the official ones (OfficialPacks.entries).
@@ -715,11 +715,9 @@ func _source_info(id: String) -> Dictionary:
 ## `name` and `description` are English catalog keys — show them through tr() / source_description().
 func presets() -> Array[Dictionary]:
 	if _presets_cache.is_empty():
-		for fn in DirAccess.get_files_at(PRESET_DIR):
-			if fn.get_extension() != "json":
-				continue
-			var m: Variant = JSON.parse_string(FileAccess.get_file_as_string(PRESET_DIR.path_join(fn)))
-			if m is Dictionary and (m as Dictionary).has("id"):
+		for path in AppAssets.files(AppAssets.at(PRESET_DIR), ["json"]):
+			var m := AppAssets.data(path)
+			if m.has("id"):
 				_presets_cache.append(m)
 		_presets_cache.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a.get("order", 99)) < float(b.get("order", 99)))
 	var out: Array[Dictionary] = []

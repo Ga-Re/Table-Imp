@@ -1,7 +1,7 @@
 class_name PlayTvPanel
 extends PlayPanel
 ## Dock tab "TV": player display — screen picker, window mode, calibration, view mode, rotation,
-## overlays (initiative strip, scene banner), blackout text and weather FX.
+## overlays (initiative strip, scene banner), blackout text, embers. Weather: PlayWeatherPanel.
 
 var _body: VBoxContainer
 var _built := false
@@ -12,20 +12,15 @@ var _mode: OptionButton
 var _zoom: HSlider
 var _zoom_row: Collapsible
 var _rot_buttons: Dictionary = {}
-var _fx_sliders: Dictionary = {}
-var _lightning: CheckButton
-# playint (wave 7): calendar weather
-var _sky_status: Label
-var _sky_tv: CheckButton
-var _sky_auto: CheckButton
-var _sky_gm: CheckButton  # playgap (wave 8)
+var _embers: HSlider
+var _res: OptionButton
+var _res_hint: Label
 
 
 func setup() -> void:
 	Play.state_changed.connect(invalidate)
 	Play.tv_changed.connect(invalidate)
 	Play.scene_changed.connect(invalidate)
-	Play.sky.changed.connect(invalidate)
 	_body = UI.vbox([], 8)
 	add_child(UI.scroll(_body))
 
@@ -54,6 +49,11 @@ func _build() -> void:
 	wmode.fit_to_longest_item = false
 	wmode.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_body.add_child(wmode)
+	_res = PlayTvMenu.resolution_option()
+	_res_hint = UI.muted("", true)
+	_res_hint.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	_body.add_child(UI.form_row(I18n.t("Resolution##display"), _res, 110))
+	_body.add_child(_res_hint)
 	_open_btn = UI.button(tr("Open player display"), "cast", func() -> void:
 		if Play.is_player_window_open():
 			Play.close_player_window()
@@ -111,45 +111,15 @@ func _build() -> void:
 		if Play.tv["blackout"]:
 			Play.set_blackout(true, t))
 	_body.add_child(black)
-	# ---- weather
+	# ---- mood: the weather has its own tab
 	_body.add_child(UI.sep())
-	_body.add_child(UI.label(tr("WEATHER & MOOD"), "Small"))
-	for key: String in PlayFx.KEYS:
-		var sl := UI.slider(0, 1, 0.05, 0.0, func(v: float) -> void: Play.set_fx(key, v))
-		_fx_sliders[key] = sl
-		_body.add_child(UI.hbox([UI.icon_rect(PlayFx.ICONS[key], 16, AppTheme.MUTED), UI.min_size(UI.label(PlayFx.label(key)), 110), sl], 8))
-	_lightning = UI.toggle(PlayFx.label("lightning"), false, func(on: bool) -> void: Play.set_fx("lightning", on))
-	_body.add_child(UI.hbox([_lightning, UI.spacer(), UI.button(tr("Flash!"), "zap", func() -> void: Play.flash_lightning())], 6))
-	_body.add_child(UI.button(tr("Weather off"), "sun", func() -> void:
-		for key: String in PlayFx.KEYS:
-			Play.set_fx(key, 0.0)
-		Play.set_fx("lightning", false)))
-	# ---- calendar weather (playint, wave 7)
-	_body.add_child(UI.sep())
-	_body.add_child(UI.label(tr("CALENDAR WEATHER"), "Small"))
-	_sky_status = UI.muted("", true)
-	_sky_status.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	_body.add_child(_sky_status)
-	_sky_tv = UI.toggle(tr("Show it on the player display"), PlaySky.weather_tv_enabled(), func(on: bool) -> void: Play.sky.set_weather_tv(on))
-	_sky_tv.tooltip_text = tr("Rain, snow, fog, clouds and lightning of the campaign calendar over outdoor levels with “Time of day” on")
-	_body.add_child(_sky_tv)
-	# playgap (wave 8): the weather over the GM's own map too (off by default: it animates on your screen)
-	_sky_gm = UI.toggle(tr("Also on my map"), PlaySky.weather_gm_enabled(), func(on: bool) -> void: Play.sky.set_weather_gm(on))
-	_sky_gm.tooltip_text = tr("Draw the calendar weather lightly over your own map too, on outdoor levels with “Time of day” on")
-	_body.add_child(_sky_gm)
-	_sky_auto = UI.toggle(tr("Automatic weather sounds"), PlaySky.auto_sounds(), func(on: bool) -> void: Play.sky.set_auto_sounds(on))
-	_sky_auto.tooltip_text = tr("Off: when the weather changes you are offered matching library sounds. On: they are added to the mixer (and old weather sounds faded out) by themselves.")
-	_body.add_child(_sky_auto)
-	_body.add_child(UI.flow([
-		UI.button(tr("Matching sounds …"), "music", func() -> void:
-			if Play.sky.offer_now().is_empty():
-				var tags := ", ".join(PackedStringArray(CampaignCalendar.ambience_tags(Play.sky.campaign_id))) if not Play.sky.campaign_id.is_empty() else ""
-				App.toast((tr("No matching sounds in the library (search words: %s).") % tags) if not tags.is_empty() else tr("No matching sounds in the library."), "info"), "", tr("Offer library sounds that fit the current weather")),
-		UI.button(tr("Calendar …"), "calendar", func() -> void:
-			var v := play_view()
-			if v != null:
-				v.call("open_calendar", Play.sky.campaign_id), "", tr("Date, time of day, weather and climate of the campaign")),
-	], 6))
+	_body.add_child(UI.label(tr("MOOD"), "Small"))
+	_embers = UI.slider(0, 1, 0.05, 0.0, func(v: float) -> void: Play.set_fx("embers", v))
+	_body.add_child(UI.hbox([UI.icon_rect(PlayFx.ICONS["embers"], 16, AppTheme.MUTED), UI.min_size(UI.label(PlayFx.label("embers")), 110), _embers], 8))
+	_body.add_child(UI.flow([UI.button(tr("Weather …"), "cloud-rain", func() -> void:
+		var v := play_view()
+		if v != null:
+			v.call("open", {"tab": "weather"}), "", tr("Rain, snow, mist, lightning and wind have their own tab"))], 6))
 	# ---- remote (wave 7): tablet remote + player phones (section owned by remote/, RemotePanel)
 	_body.add_child(UI.sep())
 	_body.add_child(RemotePanel.new())
@@ -173,6 +143,8 @@ func _sync() -> void:
 		_status.text = tr("Only one screen detected. Connect the TV or use the preview.")
 	else:
 		_status.text = tr("Closed. The dashed frame on the map shows the planned TV view.")
+	UI.option_select(_res, PlayTvMenu.resolution_value())
+	_res_hint.text = PlayTvMenu.resolution_hint()
 	var p := Play.profile()
 	var txt := PlayCalibration.describe(p, float(Play.screen_size().x))
 	if PlayCalibration.is_calibrated(p) and Play.has_map():
@@ -185,34 +157,7 @@ func _sync() -> void:
 	_zoom.set_value_no_signal(log(maxf(0.01, Store.f(Play.tv["zoom"], 0.5))) / log(2.0))
 	for deg: int in _rot_buttons:
 		(_rot_buttons[deg] as Button).set_pressed_no_signal(deg == Store.i(Play.tv["rotation"]))
-	for key: String in _fx_sliders:
-		(_fx_sliders[key] as HSlider).set_value_no_signal(float(Play.fx.get(key, 0.0)))
-	_lightning.set_pressed_no_signal(bool(Play.fx.get("lightning", false)))
-	_sync_sky()
+	_embers.set_value_no_signal(float(Play.fx.get("embers", 0.0)))
 	for c in _body.get_children():
 		if c is CheckButton and c.has_meta("tv_key"):
 			(c as CheckButton).set_pressed_no_signal(bool(Play.tv[str(c.get_meta("tv_key"))]))
-
-
-## Calendar weather status (playint, wave 7).
-func _sync_sky() -> void:
-	var sky := Play.sky
-	_sky_tv.set_pressed_no_signal(PlaySky.weather_tv_enabled())
-	_sky_auto.set_pressed_no_signal(PlaySky.auto_sounds())
-	_sky_gm.set_pressed_no_signal(PlaySky.weather_gm_enabled())
-	var w := sky.weather()
-	if w.is_empty():
-		_sky_status.text = tr("No campaign calendar for this scene.")
-		return
-	var line := "%s · %s · %s" % [str(w.get("label", "")), str(w.get("temp_text", "")), str(w.get("wind_text", ""))]
-	if not bool(w.get("enabled", true)):
-		line = tr("Weather is switched off in the campaign calendar.")
-	elif not Play.has_map():
-		line += "\n" + tr("Scene without a map: no weather on the player display.")
-	elif not sky.level_outdoor():
-		line += "\n" + tr("This level is indoors: no weather on the player display.")
-	elif not sky.daylight_on():
-		line += "\n" + tr("Switch on “Time of day” above the map to show it on this level.")
-	elif sky.weather_on_tv():
-		line += "\n" + tr("Shown on the player display.")
-	_sky_status.text = line

@@ -17,6 +17,9 @@ extends RefCounted
 ## child fixed layer -> [parent fixed layer, link kind]
 const RULES := {"character": ["mount", MapAttach.RIDE], "attachment": ["character", MapAttach.ATTACH]}
 const KINDS: Array[String] = ["token", "runtime", "object"]
+## Performance package 4: true = the search of before the package, which looks up the fixed layer of EVERY item of the
+## map (tests compare the quick search with it; see quick_skip()).
+static var whole_map := false
 
 
 ## Fixed layer of a token / object / runtime item of the shown level.
@@ -43,24 +46,70 @@ static func on_parent(view: MapView, d: Dictionary, at: Vector2 = Vector2.INF) -
 	return view.item_bounds(str(p["kind"]), str(p["id"])).grow(view.get_cell_px() * 0.25).has_point(pos)
 
 
+## Performance package 4 (spatial search): can the objects that do not name `want` in their own `frame` field be left
+## out without asking for their fixed layer? Yes for every layer a rule asks for today: an object stands on mount /
+## character / attachment / note ONLY through its own `frame` field (MapLayers.item_frame); every other object lives
+## on a sub-layer, and sub-layers belong to map / prop / drawing / text (MapLayers.SUB_FRAMES) — never to a layer of
+## RULES. Looking the sub-layer of each of 4 000 objects up was the whole cost of a search (6.5 ms; the hit test only
+## ever ran for the handful on the wanted layer). Same loop, same order, same answers: the objects left out are exactly
+## those frame_of() would refuse. Should a rule ever ask for a sub-layer's fixed layer, this answers false and the
+## search is the old one.
+static func quick_skip(kind: String, want: String) -> bool:
+	return not whole_map and kind == "object" and MapLayers.OBJECT_FRAMES.has(want) and not MapLayers.SUB_FRAMES.has(want)
+
+
+## Every item of one kind of KINDS on the shown level (the document's array, by reference).
+static func _items(view: MapView, k: String) -> Array:
+	return view.get_runtime_items() if k == "runtime" else (view.get_map().get("tokens" if k == "token" else "objects", []) as Array)
+
+
+## Performance package 2 (drag without jumps): the items an item of `kind` / `d` could link to at all — per kind of
+## KINDS the dictionaries (by reference) on the fixed layer its rule asks for; {} = it links to nothing. Collected ONCE
+## per drag and handed to target_at() / plan() as `among`: looking up the fixed layer of every item of a big map at
+## every step of a drag cost about 6 ms (4 000 objects). The answers are the same as without it as long as no item is
+## added and none changes its layer — true while one item is dragged. A drop never reuses the list of its drag: the
+## editor collects it anew at the drop, once per fixed layer of the dragged items (EdLinks.apply_drop), Play searches
+## the whole map per item. Performance package 4: both searches leave out the objects of the sub-layers before asking
+## for a fixed layer (quick_skip), so a search without `among` costs a fraction of what it did.
+static func parents_for(view: MapView, kind: String, d: Dictionary) -> Dictionary:
+	var rule: Array = RULES.get(frame_of(view, kind, d), [])
+	if rule.is_empty():
+		return {}
+	var want := str(rule[0])
+	var out := {}
+	for k in KINDS:
+		var list: Array = []
+		var quick := quick_skip(k, want)
+		for it: Variant in _items(view, k):
+			if not (it is Dictionary) or (quick and str((it as Dictionary).get("frame", "")) != want):
+				continue
+			if frame_of(view, k, it) == want:
+				list.append(it)
+		out[k] = list
+	return out
+
+
 ## The parent an item of `kind` / `d` would link to when put down at `pos`: {kind, id, link (ride | attach), name?} or {}.
 ## exclude: ids that move together with it (never a parent). linking-fix: when every fitting parent under the point is
 ## refused (ring / depth), the smallest of them is returned with `error` (MapAttach.link_error) — never silently.
-static func target_at(view: MapView, kind: String, d: Dictionary, pos: Vector2, exclude: Dictionary = {}) -> Dictionary:
+## among: parents_for() of this item — only those are looked at (the live feedback of a drag).
+static func target_at(view: MapView, kind: String, d: Dictionary, pos: Vector2, exclude: Dictionary = {}, among: Dictionary = {}) -> Dictionary:
 	var rule: Array = RULES.get(frame_of(view, kind, d), [])
 	if rule.is_empty():
 		return {}
 	var want := str(rule[0])
 	var id := str(d.get("id", ""))
-	var pool := view.attach_pool()
+	var pool: Array = []
+	var pooled := false          # the pool (a filtered copy of every token and object) is only needed for a hit
 	var best := {}
 	var best_area := INF
 	var refused := {}
 	var refused_area := INF
 	for k in KINDS:
-		var items: Array = view.get_runtime_items() if k == "runtime" else (view.get_map().get("tokens" if k == "token" else "objects", []) as Array)
+		var items: Array = among[k] if among.has(k) else _items(view, k)
+		var quick := quick_skip(k, want)
 		for it: Variant in items:
-			if not (it is Dictionary):
+			if not (it is Dictionary) or (quick and str((it as Dictionary).get("frame", "")) != want):
 				continue
 			var pid := str((it as Dictionary).get("id", ""))
 			if pid == id or exclude.has(pid) or frame_of(view, k, it) != want:
@@ -71,6 +120,9 @@ static func target_at(view: MapView, kind: String, d: Dictionary, pos: Vector2, 
 			if not (n.has_method("contains") and bool(n.call("contains", pos))):
 				continue
 			var area := view.item_bounds(k, pid).get_area()
+			if not pooled:
+				pool = view.attach_pool()
+				pooled = true
 			var err := MapAttach.link_error(pool, id, pid)
 			if not err.is_empty():
 				if area < refused_area:
@@ -86,7 +138,8 @@ static func target_at(view: MapView, kind: String, d: Dictionary, pos: Vector2, 
 ## What putting `d` down at `pos` would do: {action: "" | "keep" | "detach" | "ride" | "attach" | "refused",
 ## parent: {kind, id}, target: {kind, id, link}, refused: {kind, id, link, error} (a fitting parent that cannot take it:
 ## ring / depth — with "detach" the item still gets off its old parent)}. Used for the live feedback and on the drop.
-static func plan(view: MapView, kind: String, d: Dictionary, pos: Vector2, exclude: Dictionary = {}) -> Dictionary:
+## among: parents_for() of this item, for the many steps of one drag or the many items of one drop (see there).
+static func plan(view: MapView, kind: String, d: Dictionary, pos: Vector2, exclude: Dictionary = {}, among: Dictionary = {}) -> Dictionary:
 	var out := {"action": "", "parent": {}, "target": {}, "refused": {}}
 	if MapAttach.is_attached(d):
 		out["parent"] = entry_of(view, MapAttach.parent_id(d))
@@ -94,7 +147,7 @@ static func plan(view: MapView, kind: String, d: Dictionary, pos: Vector2, exclu
 			out["action"] = "keep"
 			return out
 		out["action"] = "detach"
-	var t := target_at(view, kind, d, pos, exclude)
+	var t := target_at(view, kind, d, pos, exclude, among)
 	if not t.is_empty() and str(t["id"]) != MapAttach.parent_id(d):
 		if t.has("error"):
 			out["refused"] = t

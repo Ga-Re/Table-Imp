@@ -22,17 +22,19 @@ const ROTATE_STEP := 15.0
 ## translated where they are displayed (tool_label() / tool_hint()).
 const TOOLS := {
 	"select": ["Select / move tokens", "mouse-pointer-2", "V", KEY_V, "Drag a token · click a token or torch: actions · ⇧click: add to / remove from the selection · drag on empty map: box select (⇧ adds, ⌘ includes locked) · click a door · Shift+wheel / handle: rotate · double-click / ⌘click: select locked items · ⌥drag: duplicate · right-click = menu"],
+	"walk": ["Walk##tool", "footprints", "S", KEY_S, "Click a figure: pick it · ⇧click: add / remove · click the ground: the picked figures walk there · click a stair or portal: walk there and change the level · ⇧ / ⌘ while clicking: do not snap · Esc: stop"],
 	"door": ["Open / close door", "door-open", "D", KEY_D, "Click a door: open / close · Shift+click: lock / unlock"],
 	"fog_brush": ["Fog: brush", "brush", "N", KEY_N, "Drag: reveal · Shift: hide"],
 	"fog_rect": ["Fog: rectangle", "rectangle-horizontal", "R", KEY_R, "Drag a rectangle: reveal · Shift: hide"],
 	"fog_poly": ["Fog: polygon", "pentagon", "G", KEY_G, "Click points, double-click or Enter closes the shape · Shift: hide · Esc: cancel"],
 	"room": ["Reveal room", "scan", "A", KEY_A, "Click a room: reveal / hide again"],
 	"ping": ["Ping", "target", "P", KEY_P, "Click: ping on the GM map and the player display"],
+	"pointer": ["Pointer", "pointer", "Z", KEY_Z, "Hold and drag: a red dot with a fading trail on the GM map and the player display"],
 	"measure": ["Measure", "ruler", "M", KEY_M, "Drag: measure a distance · pick a template in the bar · Esc: clear"],
 	"light": ["Light on / off", "lightbulb", "L", KEY_L, "Click a light source: switch on / off"],
 	"marker": ["Place party marker", "users-round", "K", KEY_K, "Click or drag: place the party marker (vision source for physical miniatures)"],
 }
-const ORDER: Array[String] = ["select", "door", "fog_brush", "fog_rect", "fog_poly", "room", "ping", "measure", "light", "marker"]
+const ORDER: Array[String] = ["select", "walk", "door", "fog_brush", "fog_rect", "fog_poly", "room", "ping", "pointer", "measure", "light", "marker"]
 ## [English label (translated at display), key]
 const MEASURE_SHAPES: Array = [["Line", "line"], ["Circle", "circle"], ["Cone", "cone"], ["Cube", "cube"]]
 
@@ -74,6 +76,7 @@ var _m_drag := false
 var _m_a := Vector2.ZERO
 var _m_b := Vector2.ZERO
 var _marker_drag := false
+var _ptr_drag := false
 # click = action menu
 var _press_item: Dictionary = {}   # {kind, id} pressed with the select tool (menu on release without drag)
 ## wave 10 (linking): ⌥ held on the token press (D11: the drag duplicates); squad members dragged with the token
@@ -87,6 +90,9 @@ var _fol: Dictionary = {}
 var _sliding: Dictionary = {}
 var _slide_until := 0
 var _tok_plan: Dictionary = {}
+## Performance package 2: what the dragged token could link to (MapLinkDrop.parents_for), collected when its drag
+## begins — the link feedback is asked for with every step of the pointer.
+var _tok_among: Dictionary = {}
 var _moved := false
 ## wave 12 (multiselect, N8): box selection on empty map space — armed by the press, live once the pointer moved;
 ## ⇧ adds to the selection, ⌘ includes locked items (D10); preview = what the release selects
@@ -104,6 +110,8 @@ var _rot_deg := 0.0
 # placement mode (random encounter: "click on the map")
 var _place_cb := Callable()
 var _place_hint := ""
+var _place_cells := 1.2                  # radius of the circle at the mouse, in cells
+var _place_color := Color("#ff6b5d")
 ## layersplay (wave 9): select / move / rotate / resize the scene items placed during play (Play.items)
 var item_tools: PlayItemTools
 ## wave 11 (fitplay): "Align map …" — the 3-step alignment session (PlayFit) on a map picture / map object / scene item;
@@ -111,6 +119,10 @@ var item_tools: PlayItemTools
 var fit: PlayFit
 ## The Control the session's bar and loupe live in (the play view's map host; set by the view).
 var fit_ui: Control
+## Walk tool (December 2026): figures walk to a click on a found way; the passages (stairs …) as pills on the GM's map.
+var walk: PlayWalk
+## Openings and drifting mist as pills on the GM's map while the tab "Weather" is open.
+var marks: PlayWeatherMarks
 ## Emitted when an alignment session starts / ends (the view updates its hint, closes menus).
 signal fit_changed(active: bool)
 
@@ -133,6 +145,11 @@ func setup(p_view: MapView, host: Control) -> void:
 	_gizmo.add_child(_foot)
 	item_tools = PlayItemTools.new(view)   # layersplay
 	fit = PlayFit.new(self)   # fitplay (wave 11)
+	walk = PlayWalk.new()
+	add_child(walk)
+	walk.setup(self)
+	marks = PlayWeatherMarks.new()
+	marks.setup(view, walk.passages)
 	Play.items.selection_changed.connect(redraw)
 	view.map_input.connect(_on_map_input)
 	view.view_changed.connect(redraw)
@@ -157,6 +174,8 @@ func _notification(what: int) -> void:
 	# the live MapView outlives this node (language switch rebuilds the UI): take the gizmo along
 	if what == NOTIFICATION_PREDELETE and fit != null:
 		fit.abort()   # fitplay: the item goes back, the TV hold ends
+	if what == NOTIFICATION_PREDELETE and marks != null and is_instance_valid(marks):
+		marks.queue_free()
 	if what == NOTIFICATION_PREDELETE and _gizmo != null and is_instance_valid(_gizmo):
 		_gizmo.draw_fn = Callable()
 		if _tv_node != null and is_instance_valid(_tv_node):
@@ -179,6 +198,8 @@ func redraw() -> void:
 	_sync_tv_measure()
 	if _foot != null and is_instance_valid(_foot):
 		_foot.queue_redraw()
+	if walk != null and walk.passages != null:
+		walk.passages.touch()   # a dragged / sliding figure may come near a passage
 
 
 ## squaddrag-fix: the rings / handles are drawn at the token NODES. An animated move (MapView.move_token animate: the
@@ -254,6 +275,7 @@ func set_tool(id: String) -> void:
 		return
 	cancel()
 	tool = id
+	walk.on_tool()
 	tool_changed.emit(id)
 	hint_changed.emit(tool_hint(id))
 	redraw()
@@ -266,6 +288,7 @@ func _begin_followers(tid: String) -> void:
 	for e: Dictionary in Play.items.selection_followers("token", tid):
 		var d := view.find_item(str(e["kind"]), str(e["id"]))
 		if not d.is_empty():
+			walk.drop(str(e["id"]))
 			_fol[str(e["id"])] = {"kind": str(e["kind"]), "pos": Store.v2(d.get("pos"))}
 
 
@@ -338,6 +361,7 @@ func cancel() -> bool:
 		_end_followers()
 	_end_dup_token(false)   # linking-fix: an ⌥drag copy goes again (no redo step left)
 	_tok_plan = {}
+	_tok_among = {}
 	_dup_token = false
 	if _rot_drag and view != null:
 		var tn := view.get_token_node(_rot_token)
@@ -346,6 +370,9 @@ func cancel() -> bool:
 	_rot_drag = false
 	_rot_token = ""
 	_press_item = {}
+	if marks != null and marks.is_held():
+		had = true
+		marks.drop()
 	if _place_cb.is_valid():
 		_place_cb = Callable()
 		_place_hint = ""
@@ -359,6 +386,7 @@ func cancel() -> bool:
 	_m_on = false
 	_m_drag = false
 	_marker_drag = false
+	_end_pointer()
 	_box_end()
 	if _long_press != null:
 		_long_press.stop()
@@ -370,7 +398,7 @@ func cancel() -> bool:
 ## rectangle or polygon, measuring drag) — Play's live reload waits for it (Play.interaction_busy).
 func is_busy() -> bool:
 	return _dragging or _rot_drag or _tv_drag or _marker_drag or _stroke or _rect_on or _m_drag or not _poly.is_empty() \
-		or (item_tools != null and item_tools.is_busy()) or fit_running() or _box_on   # fitplay: an alignment session waits too
+		or (item_tools != null and item_tools.is_busy()) or fit_running() or _box_on or (walk != null and walk.is_walking())   # fitplay: an alignment session waits too
 
 
 ## wave 11 (fitplay): an "Align map …" session is running.
@@ -394,8 +422,10 @@ func _reveal() -> bool:
 
 
 ## Placement mode: the next left click on the map calls `on_place(map_pos)` (any tool; Esc cancels).
-func begin_place(on_place: Callable, hint: String) -> void:
+func begin_place(on_place: Callable, hint: String, radius_cells: float = 1.2, color: Color = Color("#ff6b5d")) -> void:
 	cancel()
+	_place_cells = radius_cells
+	_place_color = color
 	_place_cb = on_place
 	_place_hint = hint
 	hint_changed.emit(hint)
@@ -465,10 +495,11 @@ func _on_map_input(e: InputEvent, pos: Vector2) -> void:
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			if mb.pressed:
 				_press(mb, pos)
-			else:
+			elif not marks.release(mb.position):
 				_release(pos)
 		elif mb.button_index == MOUSE_BUTTON_RIGHT and not mb.pressed:
-			_context(pos)
+			if not marks.menu(mb.position):
+				_context(pos)
 	elif e is InputEventMouseMotion:
 		var mm := e as InputEventMouseMotion
 		_shift = mm.shift_pressed
@@ -495,6 +526,8 @@ func _press(mb: InputEventMouseButton, pos: Vector2) -> void:
 		hint_changed.emit(tool_hint(tool))
 		cb.call(pos)
 		redraw()
+		return
+	if tool in ["select", "walk"] and marks.press(mb.position):
 		return
 	# linking (D11): ⌥ no longer pings (the ping tool / long press does) — ⌥drag on an item duplicates it
 	match tool:
@@ -570,6 +603,8 @@ func _press(mb: InputEventMouseButton, pos: Vector2) -> void:
 			_press_item = menu_item_at(pos)
 			_long_pos = pos
 			_long_press.start()
+		"walk":
+			walk.press(mb, pos)
 		"door":
 			var d := view.door_at(pos)
 			if d.is_empty():
@@ -601,6 +636,9 @@ func _press(mb: InputEventMouseButton, pos: Vector2) -> void:
 				Play.mark_fog_dirty()
 		"ping":
 			Play.ping(pos)
+		"pointer":
+			_ptr_drag = true
+			Play.pointer_move(pos)
 		"measure":
 			_m_on = true
 			_m_drag = true
@@ -693,10 +731,17 @@ func _motion(mm: InputEventMouseMotion, pos: Vector2) -> void:
 	_hover = pos
 	var left := (mm.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0
 	if not left:
+		if not marks.hover_at(mm.position):
+			walk.passages.hover_at(mm.position)
+		if tool == "walk" and not _place_cb.is_valid():
+			walk.hover(mm, pos)
 		if tool in ["fog_brush", "fog_poly"] or _place_cb.is_valid():
 			redraw()
 		if _host != null and tool == "select":
 			_host.mouse_default_cursor_shape = Control.CURSOR_MOVE if (_tv_hit(pos) and view.token_at(pos).is_empty()) else Control.CURSOR_ARROW
+		return
+	if marks.is_held():
+		marks.motion(mm.position)
 		return
 	if mm.position.distance_to(_press_screen) > UI.s(5):
 		_moved = true
@@ -741,10 +786,12 @@ func _motion(mm: InputEventMouseMotion, pos: Vector2) -> void:
 					if made.is_empty():   # refused (a player character): no step at all
 						_tok_dup_batch = false
 						Play.items.end_batch(false)
+				walk.drop(_press_token)   # a walking figure is grabbed
 				if not _press_token.is_empty() and view.begin_token_drag(_press_token):
 					_dragging = true
 					_drag_start = Store.v2(Play.find_token(_press_token).get("pos"))
 					_begin_followers(_press_token)
+					_tok_among = MapLinkDrop.parents_for(view, "token", Play.find_token(_press_token))
 				else:
 					_press_token = ""
 					_end_dup_token(false)
@@ -754,7 +801,7 @@ func _motion(mm: InputEventMouseMotion, pos: Vector2) -> void:
 			var ex := {}
 			for k: String in _fol:
 				ex[k] = true
-			_tok_plan = MapLinkDrop.plan(view, "token", Play.find_token(_press_token), _drag_pos, ex)   # linking (D15)
+			_tok_plan = MapLinkDrop.plan(view, "token", Play.find_token(_press_token), _drag_pos, ex, _tok_among)   # linking (D15)
 			redraw()
 	elif _tv_drag:
 		Play.send_tv_view(pos - _tv_offset, false)
@@ -777,6 +824,8 @@ func _motion(mm: InputEventMouseMotion, pos: Vector2) -> void:
 	elif _m_drag:
 		_m_b = pos if mm.shift_pressed else view.snap(pos, "half")
 		redraw()
+	elif _ptr_drag:
+		Play.pointer_move(pos)
 	elif _marker_drag:
 		var p := view.snap_center(pos) if snap_on and not mm.shift_pressed else pos
 		var m := Play.party_marker()
@@ -785,6 +834,7 @@ func _motion(mm: InputEventMouseMotion, pos: Vector2) -> void:
 
 
 func _release(pos: Vector2) -> void:
+	_end_pointer()
 	var long_fired: bool = _long_press.is_stopped() and not _press_item.is_empty() and _press_item.get("long", false)
 	_long_press.stop()
 	if item_tools.is_active():   # layersplay: click on a scene item = its action menu, a drag commits once
@@ -831,6 +881,7 @@ func _release(pos: Vector2) -> void:
 		_dragging = false
 		_press_token = ""
 		_tok_plan = {}
+		_tok_among = {}
 		var moved := _drag_pos.distance_to(_drag_start) > 1.0
 		var fol := _follower_entries()   # squaddrag-fix: no snap-back to the start before the commit
 		# linking-fix: the token's move + its squad + ride / attach / detach = ONE undo step (a plain token move stays
@@ -870,7 +921,14 @@ func _release(pos: Vector2) -> void:
 			Play.mark_fog_dirty()
 	_m_drag = false
 	_marker_drag = false
+	_end_pointer()
 	redraw()
+
+
+func _end_pointer() -> void:
+	if _ptr_drag:
+		_ptr_drag = false
+		Play.pointer_end()
 
 
 func _finish_poly() -> void:
@@ -1199,10 +1257,11 @@ func _draw(ci: MapDrawNode) -> void:
 		_draw_measure(ci, px, cell)
 	# ---- placement mode (random encounter)
 	if _place_cb.is_valid():
-		var red := Color("#ff6b5d")
-		ci.draw_circle(_hover, cell * 1.2, Color(red, 0.16))
-		ci.draw_arc(_hover, cell * 1.2, 0.0, TAU, 48, red, UI.s(2) * px, true)
-		_text(ci, _hover + Vector2(0, -cell * 1.2 - UI.s(14) * px), tr("Place here"), red)
+		var red := _place_color
+		var wide := cell * _place_cells
+		ci.draw_circle(_hover, wide, Color(red, 0.16))
+		ci.draw_arc(_hover, wide, 0.0, TAU, 48, red, UI.s(2) * px, true)
+		_text(ci, _hover + Vector2(0, -wide - UI.s(14) * px), tr("Place here"), red)
 
 
 func _draw_flanked(ci: MapDrawNode, px: float) -> void:

@@ -12,7 +12,7 @@ extends RefCounted
 ## editor: TriggerName, Conditions, Cond_<i> (CondType, CondArea, CondWho, CondRound, CondPhase, RemoveCond),
 ## AddCondition, Effects, Fx_<i> (FxType, FxText, FxHandout, NewTextHandout, EditHandoutText, FxSound, FxSoundSource,
 ## FxSoundMode, FxPickSound, FxLight, FxLightOn, FxDoor, FxDoorState, FxSave, FxDc, FxDamage, FxDamageType, FxHalf,
-## FxDetectSkill, FxDetectDc, FxGroup, FxArea, FxUp, FxDown, RemoveFx), AddEffect, Mode, ModeHelp, Once, Enabled,
+## FxDetectSkill, FxDetectDc, FxGroup, FxArea, FxWeather, FxWeatherWay, FxWeatherScene, FxUp, FxDown, RemoveFx), AddEffect, Mode, ModeHelp, Once, Enabled,
 ## Problems, TestTrigger, DuplicateTrigger, TriggerUp, TriggerDown, DeleteTrigger.
 
 ## Data colours of the previews per effect (SeAblauf).
@@ -20,6 +20,7 @@ const FX_COLORS := {
 	"read_aloud": Color("#e0a84a"), "gm_note": Color("#e0a84a"), "handout": Color("#e0a84a"), "music": Color("#8fbaff"),
 	"sound": Color("#8fbaff"), "light": Color("#d4b25a"), "door": Color("#d4b25a"), "trap": Color("#f08a78"),
 	"group_appears": Color("#e8823a"), "start_combat": Color("#f08a78"), "reveal_area": Color("#7fd6ca"),
+	"weather": Color("#7db7e8"),
 }
 const LABEL_W := 84.0
 
@@ -349,6 +350,8 @@ func _preset_effect(type: String) -> Dictionary:
 			var hidden: Array = (_ed().record().get("groups", []) as Array).filter(func(g: Variant) -> bool: return g is Dictionary and not bool((g as Dictionary).get("visible", true)))
 			if not hidden.is_empty():
 				return {"group_id": str((hidden[0] as Dictionary).get("id", ""))}
+		"weather":
+			return {"only_scene": WeatherStart.source_of(_ed().record().get("weather")) == "scene"}
 	return {}
 
 # ---------------------------------------------------------------- conditions
@@ -450,6 +453,16 @@ func _effect(id: String, i: int, fx: Dictionary, count: int) -> PanelContainer:
 			v.add_child(_row(I18n.t("Area##tool"), _opt(_choose(tool.call("area_items")), str(fx.get("area_id", "")),
 				func(a: Variant) -> void: ops.set_effect(id, i, "area_id", str(a)), "FxArea")))
 			v.add_child(_sub(I18n.t("Lifts the fog over the area for the players.")))
+		"weather":
+			var kinds: Array = WeatherKinds.KINDS.map(func(k: String) -> Array: return [WeatherKinds.label(k), k])
+			v.add_child(_row(I18n.t("Weather"), _opt(kinds, str(fx.get("kind", "rain")), func(k: Variant) -> void: ops.set_effect(id, i, "kind", str(k)), "FxWeather")))
+			v.add_child(_row(I18n.t("It comes"), _opt([[I18n.t("At once"), "now"], [I18n.tf("Slowly (%d s)", [int(WeatherStart.SLOW_SECONDS)]), "slow"], [I18n.t("As a front"), "front"]],
+				str(fx.get("way", "slow")), func(w: Variant) -> void: ops.set_effect(id, i, "way", str(w)), "FxWeatherWay")))
+			var only := bool(fx.get("only_scene", false))
+			var here := UI.check(I18n.t("Only this scene"), only, func(on: bool) -> void: ops.set_effect(id, i, "only_scene", on))
+			here.name = "FxWeatherScene"
+			v.add_child(here)
+			v.add_child(_sub(I18n.t("The campaign calendar keeps its weather.") if only else I18n.t("The campaign calendar changes too.")))
 	var p := UI.panel(UI.margin(v, 0, 8, 6), "Inset")
 	p.name = "Fx_%d" % i
 	return p

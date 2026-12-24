@@ -3,7 +3,7 @@
 tools/icons/phosphor-<weight>.json = {id, name, author, license, source, version, style, icons: {built-in name: SVG}}.
 tools/build_app_packs.gd turns them into icon packages (official-packages/icons-phosphor-<weight>.timp).
 
-    python3 tools/fetch_phosphor.py
+    python3 tools/fetch_phosphor.py [--force]        (a set that was changed by hand stays; --force overwrites it)
 
 Reads the icons from the published npm package @phosphor-icons/core (one download). The SVGs are made 24 px wide and
 white (#ffffff), like the built-in ones, so the app can colour them.
@@ -18,6 +18,8 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "icons"))
+sys.dont_write_bytecode = True
+from made_files import MadeFiles  # noqa: E402
 from phosphor_map import MAP  # noqa: E402
 
 ROOT = os.path.dirname(HERE)
@@ -40,8 +42,8 @@ def get(url):
 
 
 def lucide_names():
-    text = open(os.path.join(ROOT, "ui", "icon_data.gd"), encoding="utf-8").read()
-    return re.findall(r'^\t"([a-z0-9-]+)":', text, re.M)
+    folder = os.path.join(ROOT, "assets", "icons")
+    return sorted(f[:-4] for f in os.listdir(folder) if f.endswith(".svg") and not f.startswith("."))
 
 
 def white(svg):
@@ -58,6 +60,7 @@ def main():
     files = {m.name: m for m in tar.getmembers() if m.isfile() and m.name.endswith(".svg")}
     lic = tar.extractfile("package/LICENSE").read().decode("utf-8") if "package/LICENSE" in [m.name for m in tar.getmembers()] else ""
     names = lucide_names()
+    made = MadeFiles(OUT, "--force" in sys.argv)
     for w, (title, style) in WEIGHTS.items():
         icons = {}
         for n in names:
@@ -68,9 +71,9 @@ def main():
         doc = {"id": "phosphor-" + w, "name": title, "author": "Phosphor Icons (Helena Zhang, Tobias Fried)", "license": "MIT",
                "source": "https://phosphoricons.com", "version": version, "attribution": "Phosphor Icons, MIT License",
                "license_text": lic, "style": style, "icons": icons}
-        with open(os.path.join(OUT, f"phosphor-{w}.json"), "w", encoding="utf-8") as fh:
-            json.dump(doc, fh, ensure_ascii=False, indent=0)
+        made.write(f"phosphor-{w}.json", json.dumps(doc, ensure_ascii=False, indent=0))
         print(w, len(icons), "of", len(names))
+    made.save()
 
 
 if __name__ == "__main__":

@@ -18,7 +18,7 @@ All changes go through ONE `EdHistory` (undo / redo, `UndoRedo` freed with the h
 `SceneEditorView extends MapEditorView`, see below).
 
 ```
-App.navigate("map_editor", {map_id})      open that map
+App.navigate("map_editor", {map_id})      open that map; also {level} (show it) and {section} (map settings there, e.g. "size")
 App.navigate("map_editor", {new = true})  create a map and open it
 App.navigate("map_editor")                start screen (recent maps) or the map that is open
 App.navigate("map_editor", {scene_id})    redirected to the scene editor (scenes always open there)
@@ -103,7 +103,7 @@ editor and shows on the map at once.
 | `background` | Map image (Kartenbild) | picture / video map from the library, fit mode, "Align map …", "Use hex grid" |
 | `grid` | Grid (Raster) | type, cell size, 1 cell =, offset, colour, opacity, line width, Show grid (the map's own), Show the grid on the TV, snapping, Reset grid, "Fine-tune on the map" |
 | `trace` | Trace image (Pausbild) | GM-only drawing templates (add / edit / remove, never exported) |
-| `size` | Size & levels (Größe & Ebenen) | map size, levels (alias `general`) |
+| `size` | Size & levels (Größe & Ebenen) | map size, ground (for footsteps, per level), levels (alias `general`) |
 | `tv` | TV | cell size on the player display |
 | `sounds` | Background sounds (Hintergrundgeräusche) | sounds of the map in every scene on it |
 
@@ -172,6 +172,7 @@ these overridable methods of `MapEditorView`:
 | `ed_mask_undo.gd` | `EdMaskUndo`: tile-based (128 texel, PNG-compressed) undo of painted masks; only touched tiles are stored |
 | `ed_texture_palette.gd` | `EdTexturePalette`: one `ItemList` with built-in + library textures, lazy thumbnails, last texture per tool |
 | `ed_history.gd` | transactions over items (`touch`) and document sections (`touch_section`, incl. `terrain` / `cave`), merge keys, custom actions |
+| `ed_move_follow.gd` | `EdMoveFollow` (`ed.follow`): what follows a step of the shared move and when — sight as a look ahead, dear steps, catching up (see "Moving items") |
 | `ed_ops.gd` | geometry and kind helpers (`LAYER_KINDS`, `Z_KINDS`, `LOCK_KINDS`, `kind_label / kind_plural / kind_icon`, translate / rotate / scale) |
 | `ed_form.gd`, `ed_forms.gd` | declarative forms with animated folds; forms for path, shape, water, roof, label, trace |
 | `ed_inspector.gd`, `ed_layers.gd`, `ed_outline.gd` | inspector (single + multi edit), layers, outliner tree (one `Tree`, no control per item) |
@@ -191,6 +192,58 @@ library assets themselves also go into `ASSET_TOOLS`.
 
 Thumbnail callbacks must not be lambdas of a tool (tools are `RefCounted` and may be gone when the
 thumbnail arrives): use `EdTexturePalette.icon_to.bind(node, tag)` / `icon_to_item.bind(list, i, id)`.
+
+## Moving items (the shared move, performance package 2)
+
+Every tool that drags items (select, object, token, light, sound, note, text, image, draw, region, trace, shapes, the
+figure tools of the scene editor) calls `ed.begin_move(p, dup)` → `ed.update_move(p, mods)` once per frame →
+`ed.end_move(commit)`. The rules:
+
+* **The items follow in every step.** `update_move` writes `start + delta` into the document and the nodes
+  (`_move_step` → `_apply_move` → `MapView.move_items` → `flush_updates`) inside ONE open history step; `end_move(true)`
+  commits it (one undo step, plus the drop rule), `end_move(false)` rolls it back. Nothing spaces the place of the items
+  out any more. Never add a time gate in front of `_move_step`.
+* **What follows from the place may wait** (`EdMoveFollow`, `ed.follow`):
+  * Sight. From the first real step to the end the view holds it (`MapView.hold_sight`); after each step
+    `follow.look()` asks for a look ahead (`MapView.look_ahead`: shown, nothing explored, `vision_changed` not sent,
+    switch `MapView.live_drag_vision` — off = sight waits for the release). A look dearer than `SIGHT_DEAR_MS` is
+    followed by a pause of `SIGHT_PAUSE` times its cost — since performance package 4 that is the look of ONE moved
+    figure (about 7 ms, worked out in the frame) or of a wall dragged next to figures; two and more moved figures are
+    worked out on worker threads and a look costs 2 to 4 ms (`map/README.md` §6a), so nothing is paused.
+    `follow.end()` lets go and works the real sight out once:
+    a cancelled move explores nothing, a finished one only its end. Explored fog is never saved by the editors anyway
+    (`EdOps.strip_explored`).
+  * A step that alone costs more than `DEAR_MS` pauses the following steps for `PAUSE` times its cost. Meanwhile, and
+    for more than `MOVE_LIVE_MAX` (300) moved items, the items wait (`move_outlined()`) and the overlay draws ONE frame
+    at the newest position (`move_outline()`, the bounds of the MOVED items; it does not depend on `SEL_DRAW_MAX`).
+    Waiting steps are caught up when the pointer rests (`catch_up_move`, a timer) and on release. Only the step is
+    measured, not what the frame draws after it: a wall on the stress map (300 walls, about 9 ms a step) is NOT spaced
+    out, it follows in every frame and those frames take about 24 ms (rebuilding walls locally is package 4).
+  * Link feedback (`EdLinks.update_plan`) runs in every step: the possible parents are collected once per move
+    (`MapLinkDrop.parents_for`, `EdLinks.reset_plan`). The drop (`apply_drop`) reads the possible parents from the
+    whole map again, once per fixed layer of the dragged items, not once per item.
+* **One exit, and no move is left behind.** A move ends through `end_move` or, when its document goes away (another
+  map, closing, a level switch), `_drop_move`; both let go of the sight. Do not write `_move = {}`. A move whose
+  release never arrived is finished where it stands (`end_move(true)`) by the next left press (`_on_map_input`) and by
+  the next `begin_move`. The player view (⇧P) lets the release of a press from before it through for the same reason.
+* **Rotate / scale handle of the select tool.** Same rule for sight: `_begin_transform` calls `follow.begin()`, each
+  step `follow.hold()` … `follow.look()`, `end_transform` and `cancel` call `follow.end()`; a press ends a gesture that
+  lost its release. Its steps keep `live_ready` / `_pace_live` with `EdMoveFollow.DEAR_MS` as the limit.
+* `_live_next` / `live_ready` / `live_update` / `_pace_live` are otherwise for gestures whose own overlay follows the
+  pointer in every frame (wall points, 3 ms rule). They do not reach the shared move.
+* Test: `tests/drag_follow_test.gd`. Benchmark with a window: `tools/perf.sh res://tests/review_perf_drag.gd 420
+  P2_WAIT=480 P2_MORE=1` (`P2_MORE` adds the release of all monsters, the handle with player characters and a light).
+
+## Autosave and movement (performance package 5)
+
+`_on_autosave` saves two seconds after the last change (`AUTOSAVE_SEC`), never inside a gesture, at the latest
+`AUTOSAVE_MAX_SEC` after the first unsaved change. Since performance package 5 it also measures how long each autosave
+blocked the window (`_autosave_ms`). When that was `AUTOSAVE_SLOW_MS` or more (a very large map: 33 ms, the frame with
+it 33 to 57 ms) and something moves (`App.is_calm()` is false), `_autosave_waits()` puts it off by 0.3 s at a time, for
+`AUTOSAVE_CALM_SEC` at the most, so the long frame does not fall into a pan or a zoom. It never waits past
+`AUTOSAVE_MAX_SEC`, for the retry after a failed save, or while the view is hidden; `save_now()` called by anything
+else, `save_sync()` and `close_map()` write at once. Numbers: library/README, "What a document save costs". Tests:
+tests/autosave_calm_test.gd.
 
 ## Tests and screenshots
 

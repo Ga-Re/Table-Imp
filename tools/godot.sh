@@ -14,7 +14,12 @@ while ! mkdir "$LOCK" 2>/dev/null; do
   sleep 1; tries=$((tries+1))
   if (( tries > 600 )); then echo "godot.sh: lock timeout"; exit 99; fi
 done
-trap 'rmdir "$LOCK" 2>/dev/null' EXIT INT TERM
+# keep the lock fresh while this run lasts, so a run over 4 minutes is not taken for stale
+# (-c: never create it; own descriptors, so a caller's pipe does not wait for the sleep; ends with this script)
+( while [[ -d "$LOCK" ]] && kill -0 $$ 2>/dev/null; do touch -c "$LOCK"; sleep 30; done ) </dev/null >/dev/null 2>&1 &
+keeper=$!
+trap 'kill $keeper 2>/dev/null; rmdir "$LOCK" 2>/dev/null' EXIT INT TERM
+[[ "$1" == "--import" || "$1" == --export* ]] && "$ROOT/tools/keep_assets.sh"
 if [[ -z "$DMC_WORKSPACE" ]]; then export DMC_WORKSPACE="$(mktemp -d /tmp/dmc-ws.XXXXXX)"; fi
 "${GODOT:-godot}" --headless --path "$ROOT" "$@" 2>&1 | grep -v -E "^(Godot Engine v|$)|ObjectDB instances leaked|Leaked instance|resources still in use at exit|Orphan StringName|at: cleanup \(core/object/object.cpp|at: clear \(core/io/resource.cpp"
 exit ${pipestatus[1]}

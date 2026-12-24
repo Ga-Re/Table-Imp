@@ -23,28 +23,36 @@ const _COMPUTE_MAX := 256          # resolution cap of the per-pixel terrain / c
 
 ## Main thread: everything render() needs from the library and the built-in texture tables.
 ## `lib` is the Library autoload. Returns {doc, colors: {asset_id: Color}, builtin: {key: Color},
-## terrain_png, cave_png, assets: {asset_id: {src, cache, w, h, ppc}}, thumb_fn: Callable}.
+## files: {key: path} of the used textures of the app, terrain_png, cave_png, assets: {asset_id: {src, cache, w, h, ppc}},
+## thumb_fn: Callable}.
 ## own: doc_in belongs to this call (freshly loaded), no copy is needed.
 static func prepare(lib: Node, doc_in: Dictionary, own: bool = false) -> Dictionary:
 	var doc: Dictionary = doc_in if own else doc_in.duplicate(true)
 	var builtin := {}
-	var table: Dictionary = MapTextures.BUILTIN
+	var table: Dictionary = MapTextures.defs()
 	for key: String in table:
 		builtin[key] = _avg_hex((table[key] as Dictionary).get("colors", []))
 	var assets := {}
 	var colors := {}
 	# surfaces: average colour of their image
 	var surface_ids := {}
+	var files := {}
+	var use := func(src: Dictionary) -> void:
+		if not str(src.get("asset_id", "")).is_empty():
+			surface_ids[str(src["asset_id"])] = true
+		var file := str((table.get(str(src.get("builtin", "")), {}) as Dictionary).get("file", ""))
+		if not file.is_empty():
+			files[str(src["builtin"])] = file
 	for key in ["shapes", "roofs", "paths"]:
 		for it in _arr(doc.get(key)):
-			if it is Dictionary and not str(it.get("asset_id", "")).is_empty():
-				surface_ids[str(it["asset_id"])] = true
+			if it is Dictionary:
+				use.call(it)
 	for key in ["terrain", "cave"]:
 		var st: Variant = doc.get(key)
 		if st is Dictionary:
 			for slot in [st.get("base"), st.get("floor"), st.get("rock")] + _arr(st.get("slots")):
-				if slot is Dictionary and not str(slot.get("asset_id", "")).is_empty():
-					surface_ids[str(slot["asset_id"])] = true
+				if slot is Dictionary:
+					use.call(slot)
 	for id: String in surface_ids:
 		var a := _asset(lib, id)
 		if not a.is_empty():
@@ -88,7 +96,7 @@ static func prepare(lib: Node, doc_in: Dictionary, own: bool = false) -> Diction
 		obj_assets[aid] = true
 		assets[aid] = a
 	return {
-		"doc": doc, "builtin": builtin, "assets": assets, "colors": colors,
+		"doc": doc, "builtin": builtin, "files": files, "assets": assets, "colors": colors,
 		"terrain_png": _mask_path(doc.get("terrain")), "cave_png": _mask_path(doc.get("cave")),
 		"thumb_fn": Callable(lib, "make_thumbnail_image"),
 	}
@@ -133,6 +141,7 @@ static func render(ctx: Dictionary) -> Image:
 	var grid: Dictionary = doc.get("grid", {}) if doc.get("grid") is Dictionary else {}
 	var cell := maxf(1.0, Store.f(grid.get("px", 100.0), 100.0))
 	var colors := _resolve_colors(ctx)
+	_resolve_files(ctx)
 	var hidden := _hidden_layers(doc)
 	_draw_terrain(canvas, doc, ctx, colors)
 	_draw_cave(canvas, doc, ctx, colors)
@@ -171,6 +180,22 @@ static func _resolve_colors(ctx: Dictionary) -> Dictionary:
 		if img != null:
 			out[id] = average_color(img)
 	return out
+
+
+## Swapped and added textures of the app: the colour of the picture instead of the one from the table.
+static func _resolve_files(ctx: Dictionary) -> void:
+	var files: Dictionary = ctx.get("files", {})
+	if files.is_empty():
+		return
+	var folder := AppAssets.at(MapTextures.FOLDER)
+	var made: Variant = AppAssets.data(folder.path_join(MapTextures.MADE)).get("files", {})
+	for key: String in files:
+		var path := str(files[key])
+		if made is Dictionary and FileAccess.get_sha256(path) == str((made as Dictionary).get(path.trim_prefix(folder + "/"), "")):
+			continue
+		var img := AppAssets.image(path, 128)
+		if img != null:
+			ctx["builtin"][key] = average_color(img)
 
 
 static func _asset_image(ctx: Dictionary, a: Dictionary) -> Image:

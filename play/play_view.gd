@@ -15,7 +15,8 @@ const TABS: Array = [
 	["handouts", "image", "Handouts", "Show handouts on the player display"],
 	["sound", "music", "Sound", "Music, ambience and map sounds"],
 	["tokens", "users", "Tokens", "Tokens on the map"],
-	["tv", "tv", "TV", "Player display: screen, calibration, view, weather"],
+	["tv", "tv", "TV", "Player display: screen, calibration, view, mood"],
+	["weather", "cloud-rain", "Weather", "Weather on the map: kind, wind, snow, fronts, openings, sound"],
 	# playint (wave 7): session log (journal/) + quick generators (gen/)
 	["log", "notebook-pen", "Session log", "Running session log: events, your notes, summary for next time"],
 	["gen", "wand-sparkles", "Generators", "Names, NPCs, loot, rumours and taverns in two clicks"],
@@ -49,6 +50,10 @@ var _brush: HSlider
 var _brush_label: Label
 var _hide: Button
 var _shape: OptionButton
+var _walk_form: OptionButton        # walk tool: how a group walks, how fast figures walk
+var _walk_speed: HSlider
+var _walk_label: Label
+var _walk_steps: Button             # …and the sound of their steps (PlayStepsMenu)
 var _walls: Button
 var _tv_rect: Button
 var _reveal_all: Button
@@ -56,6 +61,9 @@ var _reset_fog: Button
 var _fog_help: Button
 var _legend: PlayFogLegend
 var _menu: PlayActionMenu
+var _ask_ids := PackedStringArray()     # whom the walk tool's open question is about
+var _asks: Array = []                   # questions that wait for another menu to close: [[stair id, token ids]]
+var _ask_timer := false
 var _cards: WikiCardHost                     # wiki stage 4: floating wiki cards over the map
 var _discovery: PlayDiscoveryBar             # wiki stage 4: "Should the players know …?"
 var _top_row: HBoxContainer
@@ -232,19 +240,35 @@ func _wire_play_callables(on: bool) -> void:
 	if tools == null or not is_instance_valid(tools):
 		return
 	var busy := Callable(tools, "is_busy")
+	var moves := Callable(self, "_picture_moves")
 	var targets := Callable(tools, "save_targets")
 	var align := Callable(self, "start_align")   # interact (wave 10)
 	if on:
 		Play.interaction_busy = busy
+		Play.picture_moves = moves
 		Play.save_target_source = targets
 		Play.align_starter = align
 		return
 	if Play.interaction_busy == busy:
 		Play.interaction_busy = Callable()
+	if Play.picture_moves == moves:
+		Play.picture_moves = Callable()
 	if Play.save_target_source == targets:
 		Play.save_target_source = Callable()
 	if Play.align_starter == align:
 		Play.align_starter = Callable()
+
+
+## The player display asks this for every frame (Play.picture_moves): does something move on the live map right now that
+## tells nobody? A running interaction (PlayTools.is_busy) does while a mouse button is held (a token, rotation, marker
+## or item drag, a fog stroke: they step nodes or paint without a signal) and while a figure walks by itself. It does
+## not while the tool only waits for the GM's next click: an open fog polygon is the GM's alone until it is closed, and
+## that is told (Play.fog_edited). Rendering the players' picture in every frame for it cost each frame of the GM a
+## whole picture (35 ms instead of 16.7 at 6880 x 2880).
+func _picture_moves() -> bool:
+	if tools == null or not is_instance_valid(tools) or not tools.is_busy():
+		return false
+	return Input.get_mouse_button_mask() != 0 or (tools.walk != null and tools.walk.is_walking())
 
 # ================================================================ build
 
@@ -268,7 +292,7 @@ func _build() -> void:
 	_dock.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var log_panel := SessionLogPanel.new()   # playint: follows the live session
 	log_panel.setup({"list_height": 140})
-	var panels: Array = [PlayInitiativePanel.new(), PlayScenePanel.new(), PlayHandoutsPanel.new(), PlaySoundPanel.new(), PlayTokensPanel.new(), PlayTvPanel.new(), log_panel, PlayGenPanel.new(), PlayWikiPanel.new()]
+	var panels: Array = [PlayInitiativePanel.new(), PlayScenePanel.new(), PlayHandoutsPanel.new(), PlaySoundPanel.new(), PlayTokensPanel.new(), PlayTvPanel.new(), PlayWeatherPanel.new(), log_panel, PlayGenPanel.new(), PlayWikiPanel.new()]
 	for i in panels.size():
 		var m := UI.margin(panels[i], 12)
 		m.name = str(TABS[i][0])
@@ -282,7 +306,7 @@ func _build() -> void:
 	_map_host.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_map_host.resized.connect(_on_map_resized)
 	_map_host.resized.connect(_apply_compact)
-	_map_host.resized.connect(_fit_hint)
+	_map_host.resized.connect(_on_hint_room)
 	_build_nomap()
 	# package 2: one calm line in the design's colours; the full text is the tooltip; a tool hint can be closed for good
 	_hint = UI.label("", "Small")
@@ -337,6 +361,7 @@ func _build() -> void:
 	tools.name = "Tools"
 	add_child(tools)
 	tools.setup(Play.get_view(), Play.get_view())
+	Play.tv_view_changed.connect(tools.redraw)   # the dashed frame of the players' view follows their camera (not only the status)
 	_wire_map_drop(true)   # layersplay: library pictures dragged onto the map
 	Play.items.selection_changed.connect(_update_hint)
 	Library.import_finished.connect(_on_import_finished)
@@ -349,6 +374,13 @@ func _build() -> void:
 		tools.redraw()
 		_sync())
 	tools.tool_changed.connect(_on_tool_changed)
+	tools.walk.hint_changed.connect(_update_hint)
+	App.setting_changed.connect(_on_steps_setting)
+	_on_steps_setting(PlaySteps.SET_ON)
+	tools.walk.asked.connect(_ask_stairs)
+	tools.walk.passages.avoid = _hint.get_meta("panel") as Control
+	Play.get_view().token_moved.connect(_on_ask_moved)
+	Play.tokens_changed.connect(_on_ask_changed)
 	tools.hint_changed.connect(func(_t: String) -> void: _update_hint())
 	Play.map_picture_changed.connect(_sync_grid_note)   # fitplay-fix: an alignment of the picture hides the grid note
 	tools.show_tv_rect = bool(App.get_setting("play_show_tv_rect", true))
@@ -364,12 +396,15 @@ func _build() -> void:
 	_menu.encounter_here = func(pos: Vector2) -> void: open_random_encounter(pos)
 	_menu.paste_here = func(pos: Vector2) -> void: paste_here(pos)   # linking
 	_menu.on_ui_action = _on_ui_action
+	_menu.closed.connect(_ask_waiting)
 	tools.item_menu_requested.connect(func(kind: String, id: String, map_pos: Vector2, screen: Vector2) -> void: _menu.open_item(kind, id, map_pos, screen))
 	tools.map_menu_requested.connect(func(map_pos: Vector2, screen: Vector2) -> void: _menu.open_map(map_pos, screen))
 	tools.map_pressed.connect(_menu.close)
 	# levels (wave 7): a token put down on stairs offers "Go up / down" (its action menu); a level switch
 	# or a token leaving the level closes the menu
-	Play.get_view().token_on_stairs.connect(func(tid: String, _sid: String) -> void: _offer_stairs.call_deferred(tid))
+	Play.get_view().token_on_stairs.connect(func(tid: String, _sid: String) -> void:
+		if not tools.walk.is_walking(tid):       # a walking figure only passes over it; on arrival: _ask_stairs
+			_offer_stairs.call_deferred(tid))
 	Play.get_view().level_changed.connect(func(_l: String) -> void: _menu.close())
 	Play.get_view().token_level_changed.connect(func(_t: String, _a: String, _b: String) -> void: _menu.close())
 	_legend = PlayFogLegend.new()
@@ -407,6 +442,11 @@ func _build() -> void:
 	Play.sky.changed.connect(_sync_sky)
 	Play.sky.offer.connect(func(_o: Dictionary) -> void: _sync_weather_dot())
 	Play.sky.changed.connect(_sync_weather_dot)
+	Play.weather.slow_changed.connect(func(slow: bool) -> void:      # the tab offers the economy mode
+		if slow and not Play.weather.economy():
+			_dock.tabs.set_badge("weather", "", "dot")
+		else:
+			_dock.tabs.set_badge("weather"))
 
 
 func _line(vertical: bool) -> ColorRect:
@@ -433,6 +473,7 @@ func _build_top_bar() -> Control:
 	_kind.clip_text = true
 	_kind.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_title = UI.label("", "H3")
+	_title.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED   # the GM's own name
 	_title.clip_text = true
 	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_title.custom_minimum_size.x = UI.s(120)
@@ -556,7 +597,20 @@ func _build_option_bar() -> Control:
 		var c: Vector2 = Play._party_center()
 		if c != Vector2.INF:
 			Play.get_view().center_on(c))
-	_tool_opts = UI.hbox([_brush, _brush_label, _hide, _shape, _walls], 6)
+	_walk_form = UI.option(PlayPanel.localized(PlayWalk.FORMATIONS), str(App.get_setting(PlayWalk.SET_FORMATION, "spread")), func(v: Variant) -> void: tools.walk.set_formation(str(v)))
+	_walk_form.tooltip_text = tr("How several figures walk: spread out around the target, keep their formation, one behind the other or two abreast")
+	_walk_speed = UI.slider(PlayWalk.SPEED_MIN, PlayWalk.SPEED_MAX, 0.5, clampf(float(App.get_setting(PlayWalk.SET_SPEED, 5.0)), PlayWalk.SPEED_MIN, PlayWalk.SPEED_MAX), func(v: float) -> void:
+		tools.walk.set_speed(v)
+		_sync_walk_speed())
+	_walk_speed.custom_minimum_size.x = UI.s(90)
+	_walk_speed.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_walk_speed.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_walk_form.fit_to_longest_item = false
+	_walk_label = UI.label("", "Small")
+	_sync_walk_speed()
+	_walk_steps = UI.icon_button("volume-2", tr("Sound of the footsteps"), func() -> void: PlayStepsMenu.open(_walk_steps, tools.walk.steps))
+	_walk_steps.name = "WalkSteps"
+	_tool_opts = UI.hbox([_brush, _brush_label, _hide, _shape, _walls, _walk_form, _walk_speed, _walk_label, _walk_steps], 6)
 	# left: groups wrap into a second row instead of hiding behind an invisible scroll (review
 	# finding 1); right: TV frame / centre / fit stay pinned and always visible
 	var groups: Array[Control] = [
@@ -621,6 +675,7 @@ func _build_strip() -> Control:
 
 func _build_nomap() -> void:
 	_nomap_title = UI.h2("")
+	_nomap_title.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	_nomap_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_nomap_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_nomap_text = RichTextLabel.new()
@@ -876,6 +931,13 @@ func _apply_compact() -> void:
 	var texts := {_los: tr("Line of sight"), _reveal_all: tr("Reveal all"), _reset_fog: tr("Reset fog"), _tv_rect: tr("TV frame"), _walls: tr("Walls block"), _hide: I18n.t("Hide##fog"), _daylight: tr("Time of day")}
 	for b: Button in texts:
 		b.text = texts[b]
+	# walk tool: in a small window its options stay in the row of the light (the slider's value is in its tooltip too)
+	var tight := narrow_window()
+	_walk_label.visible = _walk_speed.visible and not tight
+	_walk_speed.custom_minimum_size.x = UI.s(50 if tight else 90)
+	_walk_form.clip_text = tight
+	_walk_form.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS if tight else TextServer.OVERRUN_NO_TRIMMING
+	_walk_form.custom_minimum_size.x = UI.s(114) if tight else 0.0
 	var host_w := _map_host.size.x if _map_host != null and _map_host.size.x > 0.0 else size.x - UI.s(_dock_grip.current_width() + 60)
 	var need := _bar_right.get_combined_minimum_size().x + UI.s(40)
 	for g in _bar_flow.get_children():
@@ -884,6 +946,17 @@ func _apply_compact() -> void:
 	if need > host_w:
 		for b: Button in texts:
 			b.text = ""
+
+
+# the button shows whether steps are heard; they are also set in "Grounds & footsteps"
+func _on_steps_setting(key: String) -> void:
+	if key.begins_with("play_steps_") and is_instance_valid(_walk_steps) and tools != null:
+		_walk_steps.icon = UI.icon(PlayStepsMenu.icon_name(tools.walk.steps), 18)
+
+
+func _sync_walk_speed() -> void:
+	_walk_label.text = tr("%s cells/s") % PlayCalibration.fmt(_walk_speed.value, 1)
+	_walk_speed.tooltip_text = tr("How fast the figures move over the map (only the look, not the rules)") + "\n" + _walk_label.text
 
 
 ## Several changes of the player display in one frame (opening it tells more than once): the bar follows once.
@@ -928,6 +1001,8 @@ func _on_tool_changed(id: String) -> void:
 	_hide.visible = fog_tool
 	_shape.visible = id == "measure"
 	_walls.visible = id == "select"
+	for c: Control in [_walk_form, _walk_speed, _walk_label, _walk_steps]:
+		c.visible = id == "walk"
 	_apply_compact()
 	_update_hint()
 
@@ -951,6 +1026,12 @@ func _update_hint() -> void:
 		_hint.text = tr("The player display stays frozen until you finish aligning.")
 		if hp != null and not Play.is_player_window_open():
 			hp.modulate.a = 0.0
+		_fit_hint()
+		return
+	if tools.tool == "walk" and not tools.walk.hint().is_empty():
+		_hint.text = tools.walk.hint()
+		if not _hint_fits(_hint.text):
+			_hint.text = tools.walk.hint(true)
 		_fit_hint()
 		return
 	if tools.tool == "select" and Play.selection_size() >= 2 and not Play.selected_tokens.is_empty():
@@ -1017,15 +1098,32 @@ func _set_hint_off(on: bool) -> void:
 		hp.visible = not on and Play.has_map() and not world_open()
 
 
+# another width of the map: some hints have a short form
+func _on_hint_room() -> void:
+	if tools != null and tools.tool == "walk":
+		_update_hint()
+	else:
+		_fit_hint()
+
+
+func _hint_width(text: String) -> float:
+	var font := _hint.get_theme_font("font")
+	return font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, _hint.get_theme_font_size("font_size")).x + 2.0 if font != null else 0.0
+
+
+func _hint_room() -> float:
+	return maxf(UI.s(120), _map_host.size.x - UI.s(40)) - UI.s(30) if _map_host != null and _map_host.size.x > 0.0 else INF
+
+
+func _hint_fits(text: String) -> bool:
+	return _hint_width(text) <= _hint_room()
+
+
 ## The hint wraps inside the map area instead of running out of it (narrow windows, German).
 func _fit_hint() -> void:
 	if _hint == null or _map_host == null:
 		return
-	var font := _hint.get_theme_font("font")
-	var fs := _hint.get_theme_font_size("font_size")
-	var natural := font.get_string_size(_hint.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 2.0 if font != null else 0.0
-	var avail := maxf(UI.s(120), _map_host.size.x - UI.s(40)) if _map_host.size.x > 0.0 else natural
-	_hint.custom_minimum_size.x = minf(natural, avail - UI.s(30))
+	_hint.custom_minimum_size.x = minf(_hint_width(_hint.text), _hint_room())
 	_hint.tooltip_text = _hint.text
 	var panel := _hint.get_meta("panel") as Control
 	if panel != null:
@@ -1074,7 +1172,8 @@ func saved_dock_tab() -> String:
 	var v: Variant = App.get_setting("play_dock_tab", "")
 	var key := str(v)
 	if v is int or v is float or key.is_valid_int():
-		key = str(TABS[clampi(int(v), 0, TABS.size() - 1)][0])
+		var old := TABS.filter(func(t: Array) -> bool: return t[0] != "weather")     # younger than the saved indices
+		key = str(old[clampi(int(v), 0, old.size() - 1)][0])
 		App.set_setting("play_dock_tab", key)
 	for t: Array in TABS:
 		if str(t[0]) == key:
@@ -1328,7 +1427,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_ESCAPE:
 			if Play.view != null and Play.view.pan_mode:
 				set_pan_mode(false)
-			elif not tools.cancel():
+			elif tools.tool == "walk" and not tools.is_placing() and tools.walk.stop():
+				pass
+			elif tools.cancel() or tools.walk.stop():   # another tool: what is being drawn there comes first
+				pass
+			else:
 				if Play.selection_size() > 0:   # wave 12 (multiselect): Esc clears the whole selection at once
 					Play.clear_selection()
 				elif tools.tool != "select":
@@ -1368,7 +1471,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	accept_event()
 
 
-## A tool letter (V, D, N, R, G, A, P, M, L, K) without modifiers selects the tool.
+## A tool letter (V, S, D, N, R, G, A, P, M, L, K) without modifiers selects the tool.
 func _tool_key(e: InputEventKey) -> void:
 	if e.shift_pressed or not Play.has_map():
 		return
@@ -1425,6 +1528,61 @@ func _offer_stairs(token_id: String) -> void:
 		return
 	var pos := Store.v2(t.get("pos"))
 	_menu.open_item("token", token_id, pos, v.map_to_screen(pos))
+
+
+## Walk tool: figures arrived at a passage – one short question for all of them. A menu the GM has open is not replaced: the
+## question comes a moment after it closed (a click on the passage is an answer meanwhile).
+func _ask_stairs(stair_id: String, ids: PackedStringArray) -> void:
+	if _menu != null and _menu.is_open():
+		_asks.append([stair_id, ids])
+		return
+	var v := Play.get_view()
+	var s := v.find_item("stair", stair_id)
+	var tgt := MapLevels.stair_target(Play.active_map(), s)
+	if tgt.is_empty() or ids.is_empty() or _menu == null:
+		return
+	var dir := MapLevels.direction(Play.active_map(), PlayLevels.active(), str(tgt["level"]))
+	var text := I18n.t("Go up to %s" if dir > 0 else ("Go down to %s" if dir < 0 else "Go to %s")) % MapLevels.level_name(Play.active_map(), str(tgt["level"]))
+	var place := str(s.get("name", ""))
+	if place.is_empty():
+		place = MapLevels.stair_kind_label(str(s.get("kind", "stairs")))
+	var who := str(Play.find_token(ids[0]).get("name", "")) if ids.size() == 1 else tr("%d figures") % ids.size()
+	var pos := Store.v2(s.get("pos"))
+	_menu.open_ask(pos, v.map_to_screen(pos), who, place, MapLevels.stair_kind_icon(str(s.get("kind", "stairs"))), [
+		[text, "arrow-up" if dir > 0 else ("arrow-down" if dir < 0 else "layers"), func() -> void: tools.walk.change_level(stair_id, _still_at(stair_id, ids)), ""],
+		[tr("Stay here"), "x", func() -> void: pass, ""]])
+	_ask_ids = ids
+
+
+func _still_at(stair_id: String, ids: PackedStringArray) -> PackedStringArray:
+	return PackedStringArray(Array(ids).filter(func(id: String) -> bool: return not tools.walk.is_walking(id) and tools.walk.stands_at(stair_id, PackedStringArray([id]))))
+
+
+# a menu closed: the questions that waited for it (later, so that the click that closed it can open something else)
+func _ask_waiting() -> void:
+	if _asks.is_empty() or _ask_timer:
+		return
+	_ask_timer = true
+	await get_tree().create_timer(0.25).timeout
+	_ask_timer = false
+	if not is_inside_tree() or _menu == null:
+		return
+	while not _asks.is_empty() and not _menu.is_open():
+		var a: Array = _asks.pop_front()
+		var ids := _still_at(str(a[0]), a[1])
+		if not ids.is_empty():
+			_ask_stairs(str(a[0]), ids)
+
+
+# a figure the open question is about moved away or is gone: the question closes
+func _on_ask_moved(id: String, _from: Vector2, _to: Vector2) -> void:
+	if _menu != null and _menu.kind == "ask" and _ask_ids.has(id):
+		_menu.close()
+
+
+func _on_ask_changed() -> void:
+	if _menu != null and _menu.kind == "ask" and Array(_ask_ids).any(func(id: String) -> bool: return Play.find_token(id).is_empty()):
+		_menu.close()
 
 
 ## Shift + mouse wheel (or Shift + trackpad scroll) over the map rotates the token under the cursor
@@ -1675,7 +1833,7 @@ func _sync_sky() -> void:
 
 # ---------------------------------------------------------------- playgap (wave 8): calendar weather on the GM's map
 
-## Light WeatherFx over the GM's own map (TV tab → "Also on my map"; off by default). Follows the campaign weather while
+## Light WeatherFx over the GM's own map (only where the map weather does not own the scene; old setting, off by default). Follows the campaign weather while
 ## the level the GM looks at is outdoors with time of day; it never takes input. Animates (continuous redraw) only while
 ## it is visible and has effects — WeatherFx releases App.set_continuous itself when hidden.
 var gm_weather: WeatherFx
@@ -1696,7 +1854,7 @@ func _build_gm_weather() -> void:
 func _sync_gm_weather() -> void:
 	if gm_weather == null:
 		return
-	var on := Play.is_running() and Play.has_map() and Play.sky.weather_on_gm()
+	var on := Play.is_running() and Play.has_map() and Play.sky.weather_on_gm() and not Play.weather.owns()
 	var cid := Play.sky.campaign_id if on else ""
 	if gm_weather.campaign_id != cid:
 		gm_weather.follow(cid)
@@ -2224,6 +2382,8 @@ func _build_quickbar() -> void:
 	_quickbar.z_index = 6
 	_quickbar.attach(_map_host)
 	Play.get_view().set_animations_enabled(bool(App.get_setting("play_qb_anim", true)))
+	# Settings → Graphics & performance switches "play_qb_anim" too: the map, the weather and the button follow
+	GfxSettings.follow_animations(self, "play_qb_anim", animations_on, set_animations)
 	Play.items.changed.connect(_sync_quickbar)   # ⌘Z of a grid switch …
 	_sync_quickbar()
 
@@ -2252,12 +2412,19 @@ func set_snap(on: bool) -> void:
 	_sync_quickbar()
 
 
+## Are the map's animations on (the quick bar's Animation button)? A plain method on purpose: GfxSettings keeps it in a
+## static list, and a lambda kept there makes the process abort when it ends.
+func animations_on() -> bool:
+	return Play.get_view().animations_enabled
+
+
 func set_animations(on: bool) -> void:
 	Play.get_view().set_animations_enabled(on)
 	if Play.tv_level != null and Play.tv_level.is_active():
 		Play.tv_level.view.set_animations_enabled(on)   # review fix C: the TV's level view during a GM peek
 	if gm_weather != null:
 		gm_weather.frozen = not on
+	Play.weather.refresh()
 	if bool(App.get_setting("play_qb_anim", true)) != on:
 		App.set_setting("play_qb_anim", on)
 	_sync_quickbar()

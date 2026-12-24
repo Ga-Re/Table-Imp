@@ -79,6 +79,8 @@ const ASSET_TOOLS := ["scatter", "trace", "terrain", "cave", "path", "floor", "r
 const AUTOSAVE_SEC := 2.0
 const AUTOSAVE_MAX_SEC := 25.0    # at the latest so long after the first unsaved change, between two gestures
 const AUTOSAVE_RETRY_SEC := 10.0  # after a failed save
+const AUTOSAVE_SLOW_MS := 8.0     # an autosave that blocked the window this long (half a frame) is costly, see _autosave_waits
+const AUTOSAVE_CALM_SEC := 3.0    # a costly autosave waits at most so long for a moment in which nothing moves
 const DOCK_W := 360.0             # default width of the side panel (DockResizer, setting "editor_dock_w")
 const RAIL_CANVAS_MIN := 480.0    # the labelled rail folds to an icon strip when the canvas would get less
 const SEL_DRAW_MAX := 400
@@ -134,6 +136,8 @@ var _opt_tool := ""
 var paint_dirty := {"terrain": false, "cave": false}   # painted layers need saving
 var paint_failed := false             # the last _save_painted() could not write a mask
 var _unsaved_since := 0               # ticks (ms) of the first change after the last save (0 = none)
+var _autosave_ms := 0.0               # how long the last autosave blocked the window (ms)
+var _calm_wait_since := 0             # ticks (ms) since a costly autosave waits for a calm moment (0 = it does not)
 var _save_error_told := false         # scene mode: the user knows that saving fails
 var _dock: Control                    # AppTabPages here; the scene editor's own right panel (SePanel)
 var _opt_box: VBoxContainer
@@ -147,6 +151,8 @@ var levels: EdLevels
 var assets: EdAssets
 ## wave 10 (linking): squads, attachment constraints, the drop rule (D15) and ⌥drag duplicates
 var links: EdLinks
+## performance package 2: what follows a step of the shared move and when (sight, dear steps)
+var follow: EdMoveFollow
 ## wave 11 (fiteditor): "Align map …" — the 3-step alignment session of this editor (EdFit)
 var fit: EdFit
 ## wave 11 (fiteditor): the Control around the map (the align bar / loupe / action banners live on it)
@@ -361,6 +367,7 @@ func _build_editor() -> Control:
 	levels.setup(self)
 	assets = EdAssets.new(self)
 	links = EdLinks.new(self)
+	follow = EdMoveFollow.new(self)
 	fit = EdFit.new(self)
 	map_host = center
 	scene_list = EdScenes.new(self)
@@ -722,6 +729,9 @@ func _build_quickbar() -> QuickBar:
 	anim_on = bool(App.get_setting(quickbar_prefix() + "anim", true))
 	view.set_grid_override({} if view_grid else {"visible": false})
 	view.set_animations_enabled(anim_on)
+	# Settings → Graphics & performance (gfx/README.md): the view gets its values, and the Animation button follows its key
+	GfxSettings.adopt(view, GfxSettings.ROLE_EDITOR)
+	GfxSettings.follow_animations(self, quickbar_prefix() + "anim", animations_on, set_animations)
 	qb.set_state({"grid": view_grid, "snap": snap_on, "anim": anim_on, "mode": "select"})
 	return qb
 
@@ -847,7 +857,8 @@ func _build_statusbar() -> Control:
 
 # ================================================================ open / close / save
 
-## View contract: {map_id} | {new = true} | {} (keep the open map or show the start screen).
+## View contract: {map_id} | {new = true} | {} (keep the open map or show the start screen). With map_id also {level}: show
+## that level, {section}: open the map settings there (EdMapPanel.SECTIONS).
 func open(args: Dictionary) -> void:
 	var id := str(args.get("map_id", ""))
 	var sid := str(args.get("scene_id", ""))
@@ -873,6 +884,12 @@ func open(args: Dictionary) -> void:
 	# fitlibrary (wave 11, M1): library "Align map …" on a map item → the alignment tool on its background
 	if bool(args.get("align", false)) and has_map() and id == map_id:
 		open_align.call_deferred(id)
+	if has_map() and id == map_id and not id.is_empty():
+		var lid := str(args.get("level", ""))
+		if not lid.is_empty() and lid != levels.active():
+			levels.switch_level(lid)
+		if not str(args.get("section", "")).is_empty():
+			show_map_properties.call_deferred(str(args["section"]))
 
 
 ## fitlibrary (wave 11, M1): open `id` (if needed) and start "Align map …" on the active level's background picture
@@ -1028,7 +1045,7 @@ func load_doc(d: Dictionary, id: String = "") -> void:
 	_orphaned = false
 	sel.clear()
 	_sel_keys.clear()
-	_move = {}
+	_drop_move()
 	dirty = false
 	fog_dirty = false
 	paint_dirty = {"terrain": false, "cave": false}
@@ -1094,6 +1111,7 @@ func create_map(map_name: String, cols: int, rows: int, cell_px: float, image_it
 			elif Store.f(meta.get("cols", 0)) >= 1.0 and w > 0.0:
 				d["grid"]["px"] = w / Store.f(meta.get("cols", 1))
 		d["images"].append(mi)
+		MapPrep.add_to(d, live, mi)   # the walls and doors prepared on the picture
 	var item := Library.create_item("map", map_name, {"doc": d})
 	if item.is_empty():
 		App.toast(tr("The map could not be created."), "error")
@@ -1118,7 +1136,7 @@ func close_map() -> void:
 	_sel_keys.clear()
 	if not hist.doc.is_empty():
 		# the closed map does not stay in memory: its nodes, masks, pictures and undo steps go
-		_move = {}
+		_drop_move()
 		_find_idx = {}
 		levels.forget()
 		hist.reset({}, view)
@@ -1184,12 +1202,36 @@ func _on_autosave() -> void:
 	if _fog_job != null and not _fog_job.done:
 		_autosave.start(0.3)   # the last fog is still being written
 		return
+	if _autosave_waits():
+		_autosave.start(0.3)
+		return
+	_calm_wait_since = 0
+	var t0 := Time.get_ticks_usec()
 	save_now(true, true)
+	_autosave_ms = (Time.get_ticks_usec() - t0) / 1000.0
+
+
+## Performance package 5: an autosave that blocks the window for more than half a frame (a very large map: 33 ms, the
+## frame with it 33 to 57 ms, measured in the middle of a pan) waits for a moment in which nothing moves (App.is_calm:
+## no input for 0.6 s, no glide, no drag), so the one long frame is not seen.
+## The user's data comes first: never longer than AUTOSAVE_CALM_SEC, never past AUTOSAVE_MAX_SEC after the first
+## unsaved change, never for the retry after a failed save, and only for autosaves (Save, leaving the view, closing the
+## map and quitting write at once, as before). A map whose autosave is fast (the usual ones: 4 to 7 ms) never waits.
+func _autosave_waits() -> bool:
+	if _autosave_ms < AUTOSAVE_SLOW_MS or not is_visible_in_tree() or App.is_calm():
+		return false
+	var now := Time.get_ticks_msec()
+	if _unsaved_since == 0 or now - _unsaved_since >= int(AUTOSAVE_MAX_SEC * 1000.0):
+		return false
+	if _calm_wait_since == 0:
+		_calm_wait_since = now
+	return now - _calm_wait_since < int(AUTOSAVE_CALM_SEC * 1000.0)
 
 
 ## After every save. ok = false: something is still unsaved – it is tried again (Store shows the notice).
 func _after_save(ok: bool) -> void:
 	_unsaved_since = 0
+	_calm_wait_since = 0
 	if not ok:
 		_autosave.start(AUTOSAVE_RETRY_SEC)
 	_update_save_label()
@@ -2116,9 +2158,11 @@ func live_ready() -> bool:
 	return Time.get_ticks_msec() >= _live_next
 
 
-func _pace_live(t0: int) -> void:
+## dear: what a step may cost in ms before the next ones are spaced out. 3 ms where the tool's own overlay follows
+## the mouse in every frame anyway (wall points); a gesture that shows nothing else passes EdMoveFollow.DEAR_MS.
+func _pace_live(t0: int, dear: float = 3.0) -> void:
 	var cost := (Time.get_ticks_usec() - t0) / 1000.0
-	_live_next = Time.get_ticks_msec() + int(cost * 5.0) if cost > 3.0 else 0
+	_live_next = Time.get_ticks_msec() + int(cost * 5.0) if cost > dear else 0
 
 
 func layer(id: String) -> Dictionary:
@@ -2594,6 +2638,9 @@ func move_selection_to_layer(layer_id: String) -> void:
 ## left to MapView — no double moves); dup = ⌥drag: the first real move duplicates the selection and drags the copies
 ## (D11, one undo step); the release applies the drop rule (D15: detach / ride / attach) in the same step.
 func begin_move(p: Vector2, dup: bool = false) -> bool:
+	# A move whose release never arrived is finished where it stands before the next one begins: its undo step is
+	# closed (EdHistory.begin would close it with the next step anyway) and the sight it holds is let go.
+	end_move(true)
 	var items: Array = []
 	var lead: Array = []
 	for s in sel:
@@ -2646,25 +2693,92 @@ func update_move(p: Vector2, m: Dictionary = {}) -> void:
 			_start_dup_move()
 		for e: Dictionary in _move["items"]:
 			hist.touch(str(e["kind"]), str(e["id"]))
+		links.reset_plan()
+		follow.begin()
 	var anchor: Vector2 = _move["anchor"]
 	var delta := snap(anchor + (p - start), m) - anchor
 	if _move.get("delta") == delta:
 		return
 	_move["delta"] = delta
-	if (_move["items"] as Array).size() > MOVE_LIVE_MAX or Time.get_ticks_msec() < _live_next:
-		_move["pending"] = true     # big groups / slow maps: applied later (at the latest on release)
+	follow.steps += 1
+	# performance package 2: the items follow in EVERY step. Only a big group, or a step that alone is dearer than a
+	# frame (EdMoveFollow), waits — then the frame of move_outline() follows instead, the items when the pointer rests
+	# and at the latest on release.
+	if not _move_live() or not follow.place_ready():
+		_move["pending"] = true
+		if _move_live():
+			follow.place_later()
 		redraw()
 		return
+	_move_step(delta)
+	redraw()
+
+
+## One step of the move: the items at start + delta (document and nodes), then what follows from it.
+func _move_step(delta: Vector2) -> void:
+	follow.hold()
 	var t := Time.get_ticks_usec()
 	_apply_move(delta)
 	view.flush_updates()
-	_pace_live(t)
+	follow.placed_since(t)
 	_move["pending"] = false
+	follow.look()               # sight: a look ahead, held back while the move runs (MapView.hold_sight)
 	var before := links.plan_text()
 	links.update_plan(_move.get("lead", []))   # linking (D15): live feedback of the drop rule
 	if links.plan_text() != before:
 		refresh_hint()
-	redraw()
+
+
+func _move_live() -> bool:
+	return (_move["items"] as Array).size() <= MOVE_LIVE_MAX
+
+
+## The pointer rests while a step or the sight of the move still waits (EdMoveFollow): take it now.
+func catch_up_move() -> void:
+	if not move_started() or not _move.has("delta"):
+		follow.look()   # another gesture holds the sight (the rotate / scale handle of the select tool)
+		return
+	if bool(_move.get("pending", false)) and _move_live():
+		if follow.place_ready():
+			_move_step(_move["delta"])
+			redraw()
+		else:
+			follow.place_later()
+	else:
+		follow.look()
+
+
+## The frame that stands for the moved items while they wait at their old place (move_outlined()): the bounds of all
+## of them at the newest position of the pointer. It does not depend on how many items are SELECTED (before, the frame
+## was only drawn above SEL_DRAW_MAX selected items, so 301 to 400 items showed nothing until the release).
+func move_outline() -> Rect2:
+	if not move_outlined():
+		return Rect2()
+	if not _move.has("frame"):
+		# worked out once: the items stand at start + the step taken last until they are placed again
+		var all := Rect2()
+		var n := 0
+		for e: Dictionary in _move["items"]:
+			var b := view.item_bounds(str(e["kind"]), str(e["id"]))
+			all = b if n == 0 else all.merge(b)
+			n += 1
+		_move["frame"] = Rect2(all.position - (_move.get("placed", Vector2.ZERO) as Vector2), all.size)
+	var f: Rect2 = _move["frame"]
+	return Rect2(f.position + (_move["delta"] as Vector2), f.size)
+
+
+## Does a frame follow the pointer instead of the items (a big group, or a step that waits)?
+func move_outlined() -> bool:
+	return move_started() and _move.has("delta") and bool(_move.get("pending", false))
+
+
+## Forget a move without finishing it: its document is gone or shows another level.
+func _drop_move() -> void:
+	_move = {}
+	if links != null:
+		links.reset_plan()
+	if follow != null:
+		follow.end()
 
 
 ## linking (D11): ⌥drag — the moving items are copied in place (inside the open "Duplicate" step) and the copies move.
@@ -2696,6 +2810,7 @@ func _apply_move(delta: Vector2) -> void:
 		else:
 			it["pos"] = (orig["pos"] as Array).duplicate()
 		EdOps.translate_item(kind, it, delta)
+	_move["placed"] = delta
 	notify_moved(_move["items"])
 
 
@@ -2709,18 +2824,22 @@ func end_move(commit: bool = true) -> bool:
 	var lead: Array = _move.get("lead", [])
 	var dup := bool(_move.get("dup", false))
 	_move = {}
-	links.plan = {}
+	links.reset_plan()
 	if not active:
+		follow.end()   # no move, no hold: whatever lost its move lets go of the sight here
 		return false
+	var moved := false
 	if commit:
 		links.apply_drop(lead)   # linking (D15): detach / ride / attach, same undo step
-		return hist.commit()
-	hist.rollback()
-	if dup:
-		_sanitize_selection()
-		_selection_updated()
-	redraw()
-	return false
+		moved = hist.commit()
+	else:
+		hist.rollback()
+		if dup:
+			_sanitize_selection()
+			_selection_updated()
+		redraw()
+	follow.end()   # sight is real again, once, where the items stand now (taken back: where they stood before)
+	return moved
 
 # ================================================================ levels (wave 7)
 
@@ -2729,7 +2848,7 @@ func end_move(commit: bool = true) -> bool:
 func on_level_switched(full: bool = true) -> void:
 	_bump_rev()
 	_find_idx = {}
-	_move = {}
+	_drop_move()
 	if full:
 		sel.clear()
 		_sel_keys.clear()
@@ -2876,6 +2995,12 @@ func set_snap(on: bool) -> void:
 	refresh_hint()
 
 
+## Is the quick bar's Animation button on? A plain method on purpose: GfxSettings keeps it in a static list, and a
+## lambda kept there makes the process abort when it ends.
+func animations_on() -> bool:
+	return anim_on
+
+
 ## Quick bar "Animation": VIEW-only (MapView.set_animations_enabled), remembered in "<prefix>anim".
 func set_animations(on: bool) -> void:
 	anim_on = on
@@ -3019,12 +3144,16 @@ func _on_map_input(e: InputEvent, map_pos: Vector2) -> void:
 		var m := mods_of(e)
 		_flush_motion()
 		mouse_map = map_pos
-		if view.is_player_preview() and not tool.id in ["token", "measure", "fog"]:
+		# The player view takes no new gesture of the other tools. A press from before it was switched on (⇧P in the
+		# middle of a drag) still gets its release: no gesture stays half done (undo step open, sight of the move held).
+		var ends_gesture := mb.button_index == MOUSE_BUTTON_LEFT and not mb.pressed and _left_down
+		if view.is_player_preview() and not tool.id in ["token", "measure", "fog"] and not ends_gesture:
 			if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
 				App.toast(tr("Only the token, fog and measure tools work in the player view."))
 			return
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			if mb.pressed:
+				end_move(true)   # a move whose release was lost on the way ends before the next press (see begin_move)
 				_left_down = true
 				tool.on_press(map_pos, m)
 			elif _left_down:
@@ -3564,10 +3693,10 @@ func _draw_overlay(ci: MapDrawNode) -> void:
 					ci.draw_polyline(pl2, col, 1.8 * k, true)
 	if sel.size() > SEL_DRAW_MAX and n > 0:
 		ci.draw_rect(all.grow(4.0 * k), col, false, 1.8 * k)
-		if move_started() and _move.has("delta") and (_move["items"] as Array).size() > MOVE_LIVE_MAX:
-			var moved := Rect2(all.position + (_move["delta"] as Vector2), all.size).grow(4.0 * k)
-			ci.draw_rect(moved, Color(col, 0.10))
-			ci.draw_rect(moved, Color.WHITE, false, 1.4 * k)
+	if move_outlined():   # the moved items wait at their old place: one frame follows the pointer
+		var moved := move_outline().grow(4.0 * k)
+		ci.draw_rect(moved, Color(col, 0.10))
+		ci.draw_rect(moved, Color.WHITE, false, 1.4 * k)
 	if tool != null:
 		tool.draw(ci)
 	links.draw_plan(ci)   # wave 10 (linking, D15): where the dragged item would ride / be attached / be detached

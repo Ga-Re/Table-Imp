@@ -49,6 +49,8 @@ var _row3: HFlowContainer
 var _opts: Dictionary = {}   # id → CheckBox (children of _row3)
 var _tw: Tween
 var _syncing := false
+var _btns: HBoxContainer
+var _embedded := false
 
 
 func _init() -> void:
@@ -80,10 +82,10 @@ func _build() -> void:
 	_next.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_done = UI.button(tr("Done"), "check", func() -> void: done_pressed.emit(), "", tr("Finish the alignment"))
 	_cancel = UI.button(tr("Cancel"), "x", func() -> void: cancel_pressed.emit(), "Flat", tr("Cancel – everything goes back (Esc)"))
-	var btns := UI.hbox([_back, _next, _done, _cancel], 6)
-	btns.alignment = BoxContainer.ALIGNMENT_END
-	btns.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var row1 := UI.flow([steps, btns], 8)
+	_btns = UI.hbox([_back, _next, _done, _cancel], 6)
+	_btns.alignment = BoxContainer.ALIGNMENT_END
+	_btns.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var row1 := UI.flow([steps, _btns], 8)
 	# row 2: hint
 	_hint = UI.label("", "Small")
 	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -143,6 +145,18 @@ func _build() -> void:
 
 # ================================================================ setters (no signals emitted)
 
+## For a host with step buttons of its own (the "Prepare map" window, LibPrepGrid): no Back / Next / Done / Cancel here
+## and chips without numbers; `extra` (optional) takes the place of the buttons.
+func set_embedded(extra: Control = null) -> void:
+	_embedded = true
+	for b: Button in [_back, _next, _done, _cancel]:
+		b.visible = false
+	for i in _chips.size():
+		_chips[i].text = tr(MapFitSession.STEP_LABELS[i])
+	if extra != null:
+		_btns.add_child(extra)
+
+
 ## Width for a host `avail_w` px wide (keeps a margin; MIN_W … MAX_W logical px).
 func fit_width(avail_w: float) -> void:
 	var w := clampf(avail_w - UI.s(24), minf(UI.s(MIN_W), avail_w), UI.s(MAX_W))
@@ -160,7 +174,7 @@ func set_step(s: int, can_back: bool, can_next: bool) -> void:
 	for i in _chips.size():
 		_chips[i].set_pressed_no_signal(i == s)
 	_back.disabled = not can_back
-	_next.visible = can_next
+	_next.visible = can_next and not _embedded
 	_done.theme_type_variation = "" if can_next else "Primary"
 	_two.visible = s == MapFitSession.SIZE
 	_lock.visible = s != MapFitSession.OFFSET

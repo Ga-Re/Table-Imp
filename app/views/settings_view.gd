@@ -1,14 +1,15 @@
 extends Control
 ## Global settings: the sections stand below each other at the left, the chosen one is shown at the right. General (language, interface size, workspace + backup) · Appearance (designs with preview,
-## accent, ornament, own designs) · Start screen (shown at start, where its tiles sit, view per tab, background) · Table (player display, calibration, players' view, calendar weather) · Devices (phones and
+## accent, ornament, own designs) · Start screen (shown at start, where its tiles sit, view per tab, background) · Table (player display, calibration, players' view, calendar weather) · Graphics & performance (profiles and single values for the main view and
+## the player display, GfxSettings) · Devices (phones and
 ## tablet) · Notes & sync · Content (compendium and marketplace sources, packages, linked terms, character sheets, video maps) ·
 ## About (version, licences incl. the installed rules packages).
-## open(args): {tab = "general" | "appearance" | "start" | "table" | "devices" | "notes" | "content" | "accounts" | "about"}.
+## open(args): {tab = "general" | "appearance" | "start" | "table" | "graphics" | "devices" | "notes" | "content" | "accounts" | "about"}.
 
 const TABS := [["general", "General##settings", "settings"], ["appearance", "Appearance##settings", "palette"], ["start", "Start screen", "house"], ["table", "Table##settings", "tv"],
-	["devices", "Devices", "cast"], ["notes", "Notes & sync", "refresh-cw"], ["content", "Content##settings", "library"], ["accounts", "Accounts", "key"], ["about", "About", "info"]]
-## Width of the list of sections (logical px).
-const NAV_W := 200.0
+	["graphics", "Graphics & performance", "activity"], ["devices", "Devices", "cast"], ["notes", "Notes & sync", "refresh-cw"], ["content", "Content##settings", "library"], ["accounts", "Accounts", "key"], ["about", "About", "info"]]
+## Width of the list of sections (logical px): room for the longest name, "Graphics & performance".
+const NAV_W := 236.0
 const SETTING_TAB := "settings_tab"
 ## App setting: tools for making own designs and publishing packages on GitHub (Accounts tab, "Own designs",
 ## "My packages" in the marketplace, "Publish on GitHub"). Off: hidden only – nothing is deleted or disconnected.
@@ -18,6 +19,8 @@ const DEV_TABS := ["accounts"]
 ## Appearance: height of the design list, width of the preview, smallest width of the two cards below (logical px).
 const LIST_H := 150.0
 const PREVIEW_W := 330.0
+## Graphics & performance: width of the labels left of the choices (logical px).
+const GFX_LABEL_W := 190.0
 
 var _ws_label: Label
 var _ff_label: Label
@@ -45,6 +48,8 @@ var _own_btn: Button
 var _packages_link: Control              # Content: the link to "My packages" (developer mode)
 var _bodies: Dictionary = {}             # tab key -> its VBoxContainer
 var _licenses_rt: RichTextLabel          # About: the licence notes (rebuilt when compendium packages change)
+var _gfx: Array = []                     # Graphics & performance: a dictionary per row, see _gfx_row
+var _gfx_queued := false
 
 
 func _ready() -> void:
@@ -153,6 +158,8 @@ func _build_tab(key: String, title: String, icon_name: String) -> void:
 			_start(body)
 		"table":
 			_table(body)
+		"graphics":
+			_graphics(body)
 		"devices":
 			_intro(body, "cast", tr("Players follow the game on their phones (their character, handouts, turn order, dice, world maps, “What we know”); you can run the game from a tablet. Everything stays in your local network: no account, no cloud."))
 			body.add_child(UI.panel(UI.margin(RemotePanel.new(), 12), "Card"))
@@ -583,13 +590,107 @@ func _table(body: VBoxContainer) -> void:
 		view.add_child(tg)
 	view.add_child(UI.muted(tr("These are the defaults; during a game the TV tab in Play changes them on the fly."), true))
 	body.add_child(UI.card(tr("Players' view"), view, [], "eye"))
-	var sky := UI.vbox([
-		UI.toggle(tr("Show it on the player display"), PlaySky.weather_tv_enabled(), func(on: bool) -> void: Play.sky.set_weather_tv(on)),
-		UI.toggle(tr("Also on my map"), PlaySky.weather_gm_enabled(), func(on: bool) -> void: Play.sky.set_weather_gm(on)),
-		UI.toggle(tr("Automatic weather sounds"), PlaySky.auto_sounds(), func(on: bool) -> void: Play.sky.set_auto_sounds(on)),
-		UI.muted(tr("Rain, snow, fog and lightning of the campaign calendar over outdoor maps with “Time of day” on, and matching sounds."), true),
-	], 8)
-	body.add_child(UI.card(tr("Calendar weather"), sky, [], "cloud-rain"))
+	var weather := PlayWeatherPanel.device_rows()
+	weather.add_child(UI.muted(tr("These switches belong to this computer. Kind, wind, snow and everything else of a scene are in the “Weather” tab in Play."), true))
+	# the economy switch is also on the "Graphics & performance" page (and in Play): show what is in force
+	weather.visibility_changed.connect(func() -> void: PlayWeatherPanel.sync_device(weather))
+	body.add_child(UI.card(tr("Weather"), weather, [], "cloud-rain"))
+
+# ---------------------------------------------------------------- graphics & performance
+
+## Graphics & performance (GfxSettings, gfx/README.md): a profile and its single values, once for the main view and once
+## for the player display, and below them what cannot differ between the two. Every row is built from GfxSettings.DEFS
+## and filled again by _gfx_sync: several values have a second place (the display menu and the weather tab in Play, the
+## Animation button of the quick bars), and both places always show the same.
+func _graphics(body: VBoxContainer) -> void:
+	_intro(body, "activity", tr("How sharp and how smooth the map is drawn, set separately for your own view and for the player display. A profile sets all values of a view at once; change a single value and the profile reads “Custom”."))
+	body.add_child(_gfx_card(GfxSettings.MAIN, tr("Main view"), "map", tr("Your map in the map editor, in the scene editor and in Play.")))
+	body.add_child(_gfx_card(GfxSettings.TV, tr("Player display"), "tv", tr("The map your players see on the TV.")))
+	body.add_child(_gfx_card(GfxSettings.APP, I18n.t("Behaviour##graphics"), "sliders-horizontal", tr("These count for both views.")))
+	GfxSettings.bus().changed.connect(_gfx_sync_later)
+	Play.tv_changed.connect(_gfx_sync_later)         # another display was chosen: its own resolution
+	body.visibility_changed.connect(_gfx_sync_later)
+	_gfx_sync()
+
+
+## One card of the page: the profile (where the view has profiles), the choices, then the switches.
+func _gfx_card(view: String, title: String, icon_name: String, about: String) -> Control:
+	var box := UI.vbox([UI.muted(about, true)], 12)
+	if GfxSettings.TABLES.has(view):
+		var e := {"view": view, "id": "profile"}
+		var o := UI.option(GfxSettings.profiles(view), GfxSettings.profile(view), func(v: Variant) -> void: GfxSettings.set_profile(view, str(v)))
+		box.add_child(_gfx_part(e, o, UI.form_row(I18n.t("Profile##graphics"), _gfx_option(o), GFX_LABEL_W)))
+	var switches := false
+	for id: String in GfxSettings.ids(view):
+		var e := {"view": view, "id": id}
+		if GfxSettings.is_switch(view, id):
+			if not switches:
+				box.add_child(UI.sep())
+			switches = true
+			var t := UI.toggle(GfxSettings.label(view, id), GfxSettings.flag(view, id), func(on: bool) -> void: GfxSettings.set_value(view, id, on))
+			t.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+			box.add_child(_gfx_part(e, t, t))
+		else:
+			var o := UI.option(GfxSettings.choices(view, id), GfxSettings.choice_of(view, id), func(v: Variant) -> void: GfxSettings.set_value(view, id, v))
+			box.add_child(_gfx_part(e, o, UI.form_row(GfxSettings.label(view, id), _gfx_option(o), GFX_LABEL_W)))
+	return UI.card(title, box, [], icon_name)
+
+
+## A row with its sentence below, folded away while the value changes nothing (GfxSettings.shown).
+func _gfx_part(e: Dictionary, control: Control, row: Control) -> Control:
+	var hint := UI.muted("", true)
+	hint.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	control.name = "Gfx_%s_%s" % [e["view"], e["id"]]
+	hint.name = "GfxHint_%s_%s" % [e["view"], e["id"]]
+	var fold := UI.collapsible(UI.vbox([row, hint], 4), true)
+	fold.name = "GfxRow_%s_%s" % [e["view"], e["id"]]
+	e.merge({"control": control, "hint": hint, "fold": fold})
+	_gfx.append(e)
+	return fold
+
+
+## A long choice ends in "…" instead of widening the page.
+func _gfx_option(o: OptionButton) -> OptionButton:
+	o.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	o.clip_text = true
+	o.fit_to_longest_item = false
+	o.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return o
+
+
+## Something changed, maybe several things in a row: fill the rows once, and only while the page is shown (it is filled
+## when it is shown again).
+func _gfx_sync_later() -> void:
+	if _gfx_queued or not (_bodies["graphics"] as Control).is_visible_in_tree():
+		return
+	_gfx_queued = true
+	_gfx_sync.call_deferred()
+
+
+## Every row shows what is in force now (no signal is sent, nothing is written).
+func _gfx_sync() -> void:
+	_gfx_queued = false
+	for e: Dictionary in _gfx:
+		var view := str(e["view"])
+		var id := str(e["id"])
+		var hint: Label = e["hint"]
+		if id == "profile":
+			var o: OptionButton = e["control"]
+			var p := GfxSettings.profile(view)
+			UI.option_set_items(o, GfxSettings.profiles(view), p)
+			o.set_item_disabled(o.item_count - 1, true)      # "Custom" is what the values read as, not a choice
+			hint.text = GfxSettings.profile_hint(view, p)
+			continue
+		var fold: Collapsible = e["fold"]
+		var shown := GfxSettings.shown(view, id)
+		if fold.expanded != shown:
+			fold.set_expanded(shown, (_bodies["graphics"] as Control).is_visible_in_tree())
+		if e["control"] is OptionButton:
+			UI.option_set_items(e["control"], GfxSettings.choices(view, id), GfxSettings.choice_of(view, id))
+		else:
+			(e["control"] as BaseButton).set_pressed_no_signal(GfxSettings.flag(view, id))
+		hint.text = GfxSettings.hint(view, id)
+		hint.visible = not hint.text.is_empty()
 
 # ---------------------------------------------------------------- content
 
@@ -605,6 +706,10 @@ func _content(body: VBoxContainer) -> void:
 			_view_title("market"), func() -> void: App.navigate("market", {"tab": "sources"})),
 		_packages_link,
 	], 10), [], "library"))
+	body.add_child(UI.card(I18n.t("Grounds & footsteps"), UI.vbox([
+		_link_row("footprints", I18n.t("How steps sound"), I18n.t("Stone, grass, wood …: sounds, volume and own grounds. Player characters are heard when they walk with the walk tool in Play."),
+			I18n.t("Edit …##grounds"), func() -> void: LibGroundsPanel.open_dialog(self)),
+	], 10), [], "footprints"))
 	body.add_child(_terms_card())
 	body.add_child(SheetSettingsCard.build())      # character sheets: views per place, rules packages, templates
 	_ff_label = UI.label("")
@@ -935,6 +1040,7 @@ func _licenses() -> String:
 	return "\n\n".join([
 		"## " + tr("Licenses & credits"),
 		tr("**Icons:** [Lucide](https://lucide.dev) – ISC License."),
+		tr("**Sounds:** the footsteps on grass and leaves and the background sounds are from the [Nature Sounds Pack](https://opengameart.org/content/nature-sounds-pack) by Antoinemax – [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changed: trimmed, evened in loudness, made to loop, partly converted to mono."),
 		tr("**Engine:** [Godot Engine](https://godotengine.org) – MIT License."),
 		tr("**Rule content** is not shipped with the app; it is loaded from external sources that you enable in the compendium. For the 5E sources (SRD 5.2.1):"),
 		"> This work includes material from the System Reference Document 5.2.1 (“SRD 5.2.1”) by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.",

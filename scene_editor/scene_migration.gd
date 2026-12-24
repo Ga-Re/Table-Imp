@@ -453,19 +453,31 @@ static func on_open_enabled() -> bool:
 
 
 ## The hook of the scene editor (open_scene) and Play (_load_scene): ensure_scene() when enabled (see on_open_headless).
-static func on_open(scene: Dictionary) -> Dictionary:
+## `seen`: see scene_needs_migration().
+static func on_open(scene: Dictionary, seen: Dictionary = {}) -> Dictionary:
 	if not on_open_enabled():
 		return {}
-	return ensure_scene(scene)
+	return ensure_scene(scene, false, seen)
 
 
 ## Cheap check first: does the map FILE of `scene` still hold scene content (tokens / free areas)? Only a map file
 ## (library kind "map") counts; pictures, missing maps and clean maps cost one read.
-static func scene_needs_migration(scene: Dictionary) -> bool:
+## Performance package 5: that read is not thrown away. When the map file is clean, `seen` gets {map_id, doc}: the
+## document exactly as Library.load_doc() gave it a moment ago, nobody else's. The caller that goes on to build the
+## scene in the SAME call hands it on (Play: SceneMapOps.compose's `raw`; the scene editor: EdScene.just_read) instead
+## of reading and parsing the same file again (27 ms for a 1.8 MB map). Nothing is handed over when a migration is
+## due (the file is about to change), and nobody may keep `seen` beyond the call: it is not a cache.
+static func scene_needs_migration(scene: Dictionary, seen: Dictionary = {}) -> bool:
 	var mid := str(scene.get("map_id", ""))
 	if mid.is_empty() or str(Library.get_item(mid).get("kind", "")) != "map":
 		return false
-	return map_has_setup(Library.load_doc(mid))
+	var doc := Library.load_doc(mid)
+	if map_has_setup(doc):
+		return true
+	if not doc.is_empty():
+		seen["map_id"] = mid
+		seen["doc"] = doc
+	return false
 
 
 ## F1: a scene is OPENED in the scene editor or LOADED in Play while its map file still holds scene content (an imported
@@ -473,8 +485,8 @@ static func scene_needs_migration(scene: Dictionary) -> bool:
 ## becomes the start setup of every scene using the map. An open map editor of that map saves first and shows the map
 ## file again afterwards. `scene` gets a start point added in place when one was made. Returns migrate_map()'s report +
 ## backup ({} = nothing to do). One toast when something moved (quiet = none).
-static func ensure_scene(scene: Dictionary, quiet: bool = false) -> Dictionary:
-	if not scene_needs_migration(scene):
+static func ensure_scene(scene: Dictionary, quiet: bool = false, seen: Dictionary = {}) -> Dictionary:
+	if not scene_needs_migration(scene, seen):
 		return {}
 	var mid := str(scene["map_id"])
 	var ed := EdScenes.map_editor_for(mid)

@@ -189,7 +189,11 @@ func _weather_section() -> Control:
 	var states: Array = []
 	for s: String in CalendarWeather.STATES:
 		states.append([CalendarWeather.label(s), s])
-	var pick := UI.option(states, str(CampaignCalendar.weather_state(cid).get("state", "clear")))
+		for kind: String in WeatherKinds.KINDS:       # special forms: heat, hail, blizzard, sandstorm
+			var to: Array = WeatherKinds.TO_CALENDAR[kind]
+			if to[0] == s and to[1] != "":
+				states.append([WeatherKinds.label(kind), "%s|%s" % to])
+	var pick := UI.option(states, _pick_value(CampaignCalendar.weather_state(cid)))
 	_weather_pick = pick  # follows the live weather (_sync_weather_pick)
 	var strength := UI.slider(0.1, 1.0, 0.05, 0.6)
 	strength.custom_minimum_size.x = UI.s(110)
@@ -201,7 +205,8 @@ func _weather_section() -> Control:
 	_hold_pick = UI.option(holds, CalendarWeather.HOLD_MIN)
 	_hold_pick.tooltip_text = tr("How long the weather you set stays before it changes on its own again")
 	var set_btn := UI.button(I18n.t("Set##weather"), "check", func() -> void:
-		CampaignCalendar.set_weather(cid, str(UI.option_value(pick)), strength.value, int(UI.option_value(_hold_pick))))
+		var v := str(UI.option_value(pick))
+		CampaignCalendar.set_weather(cid, v.get_slice("|", 0), strength.value, int(UI.option_value(_hold_pick)), v.get_slice("|", 1) if v.contains("|") else ""))
 	var reroll := UI.button(tr("New weather"), "shuffle", func() -> void: CampaignCalendar.reroll_weather(cid), "", tr("Start a new random weather front now"))
 	var preview := UI.toggle(tr("Preview TV effect"), false, _toggle_preview)
 	_preview_holder = Control.new()
@@ -667,7 +672,7 @@ func _fill_weather_live() -> void:
 	UI.clear(_weather_live)
 	var cid := campaign_id
 	var w := CampaignCalendar.weather_state(cid)
-	_sync_weather_pick(str(w.get("state", "clear")))
+	_sync_weather_pick(_pick_value(w))
 	if not bool(w.get("enabled", true)):
 		_weather_live.add_child(UI.muted(tr("Weather generation is off — maps and the TV show no weather."), true))
 		_update_preview()
@@ -700,6 +705,12 @@ func _fill_weather_live() -> void:
 	sl.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	_weather_live.add_child(UI.form_row(tr("Ambience"), sl, 110))
 	_update_preview()
+
+
+## Entry of the picker "Weather now": the state, or "state|variant".
+static func _pick_value(w: Dictionary) -> String:
+	var v := str(w.get("variant", ""))
+	return str(w.get("state", "clear")) + ("|" + v if not v.is_empty() else "")
 
 
 ## The "Weather now" picker shows the current weather (not the one from when the panel was built), unless the GM is

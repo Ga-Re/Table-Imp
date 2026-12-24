@@ -56,6 +56,6 @@ func sync() -> void:
 		row.add_child(UI.button(tr("Apply all"), "check", func() -> void: Play.sky.accept_offer(), "Primary", tr("Add the matching sounds and stop the old weather sounds")))
 	_box.add_child(row)
 	var auto := UI.check(tr("Always do this automatically"), PlaySky.auto_sounds(), func(on: bool) -> void: Play.sky.set_auto_sounds(on))
-	auto.tooltip_text = tr("Weather sounds follow the calendar weather by themselves (setting, also on the TV tab)")
+	auto.tooltip_text = tr("Weather sounds follow the calendar weather by themselves (setting, also on the Weather tab)")
 	_box.add_child(auto)
 	visible = true

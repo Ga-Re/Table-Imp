@@ -508,7 +508,7 @@ const DATA := {
 	"Chapter: %s": "Kapitel: %s",
 	"Field": "Feld",
 	"Value": "Wert",
-	# ---- shipped presets (compendium/presets/*.json): names and descriptions
+	# ---- shipped presets (assets/data/compendium/*.json): names and descriptions
 	"SRD 5.2 (Open5e)": "SRD 5.2 (Open5e)",
 	"SRD 5.1 (Open5e)": "SRD 5.1 (Open5e)",
 	"SRD 5.2 (5e-bits, raw data)": "SRD 5.2 (5e-bits, Rohdaten)",
@@ -690,4 +690,9 @@ const DATA := {
 	"The stat block is not in the local compendium cache. Sync the source in the compendium.": "Der Werteblock ist nicht im lokalen Kompendium-Cache. Synchronisiere die Quelle im Kompendium.",
 	"“%s” is now a custom enemy you can edit.": "„%s“ ist jetzt ein eigener Gegner, den du bearbeiten kannst.",
 	"No monsters yet: make an enemy of your own or set up a compendium source.": "Noch keine Monster: Lege einen eigenen Gegner an oder richte eine Kompendium-Quelle ein.",
+	# loot tables, items, pointer (December 2026)
+	"What this monster drops when the players loot it in Play": "Was dieses Monster fallen lässt, wenn die Spieler es im Spiel looten",
+	"No table of its own": "Keine eigene Tabelle",
+	"Edit loot tables …": "Beutetabellen bearbeiten …",
+	"This table comes from a rule (creature type and challenge).": "Diese Tabelle kommt aus einer Regel (Kreaturenart und Herausforderungsgrad).",
 }

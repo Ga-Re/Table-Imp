@@ -420,6 +420,11 @@ const DATA := {
 	"The cell size is only estimated, so the grid stays hidden until you align the map (“Align map …”).": "Die Feldgröße ist nur geschätzt, daher bleibt das Raster ausgeblendet, bis du die Karte ausrichtest („Karte ausrichten …“).",
 	# wave 11 (fitlibrary)
 	"Align map …": "Karte ausrichten …",
+	# prepare map: a scene's map was made from a picture
+	"Prepare map …": "Karte vorbereiten …",
+	"Map “%s” created. Prepare grid, walls and doors now?": "Karte „%s“ angelegt. Jetzt Raster, Wände und Türen vorbereiten?",
+	"The grid is hidden, its size is only a guess (step 1).": "Das Raster ist ausgeblendet, seine Größe ist nur geschätzt (Schritt 1).",
+	"Map “%s” created with what you prepared on the picture.": "Karte „%s“ angelegt, mit allem, was du am Bild vorbereitet hast.",
 	# wave 12 (KEY library, N7)
 	"The scene uses the existing map “%s”.": "Die Szene verwendet die vorhandene Karte „%s“.",
 	# wave 12 (KEY scene: scene map tab, orphans, fork)
@@ -638,4 +643,8 @@ const DATA := {
 	"New player – joins this campaign": "Neuer Spieler – spielt in dieser Kampagne mit",
 	"The campaign needs a world for its party page.": "Für die Gruppenseite braucht die Kampagne eine Welt.",
 	"Tip: drag monsters from the compendium onto this card.": "Tipp: Zieh Monster aus dem Kompendium auf diese Karte.",
+	# loot tables, items, pointer (December 2026)
+	"No treasure": "Kein Schatz",
+	"Treasure of the scene": "Schatz der Szene",
+	"A chest, a hoard, a reward: choose a loot table. In Play “Scene treasure” (Generators tab) rolls it. Loot of single monsters comes from their own tables.": "Eine Truhe, ein Hort, eine Belohnung: Wähle eine Beutetabelle. Im Spiel würfelt „Schatz der Szene“ (Reiter Generatoren) sie aus. Die Beute einzelner Monster kommt aus deren eigenen Tabellen.",
 }

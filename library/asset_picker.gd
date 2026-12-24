@@ -13,6 +13,7 @@ extends RefCounted
 ## video maps under their own chip (N6).
 
 ## wave 12 (KEY library, N6): the chips of pick_map — map files | map pictures + video maps.
+const TREE_WIDTH := 200.0
 const MAP_CHIPS := [["Maps", {"kind": "map"}], ["Map pictures", {"map_picture": true}]]
 
 
@@ -31,8 +32,7 @@ static func pick(owner: Node, filter: Dictionary, cb: Callable, title: String = 
 	browser.show_import = true
 	browser.import_opts = _import_opts(filter)
 	browser.icon_size = 88.0
-	browser.custom_minimum_size = UI.sv(760, 500)
-	var content: Control = browser
+	var content := with_folders(browser, 760, 500)
 	if not chips.is_empty():
 		var row := UI.flow([], 4)
 		row.name = "PickerChips"
@@ -46,7 +46,7 @@ static func pick(owner: Node, filter: Dictionary, cb: Callable, title: String = 
 				browser.filter = f
 				browser.import_opts = _import_opts(f))
 			row.add_child(chip)
-		var box := UI.vbox([row, browser], 8)
+		var box := UI.vbox([row, content], 8)
 		box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		content = box
 	# files dropped anywhere on the dialog are imported; the first one is selected then
@@ -85,6 +85,43 @@ static func pick(owner: Node, filter: Dictionary, cb: Callable, title: String = 
 			cb.call(it)
 		dlg.queue_free())
 	browser.focus_search.call_deferred()
+
+
+## The browser with the user's own folders (Library.folders) as a tree on its left while there are some for what it lists.
+## w, h = size without the tree (logical px); with it both are wider, as far as the window allows.
+static func with_folders(browser: AssetBrowser, w: float, h: float) -> Control:
+	browser.folder_mode = "off"
+	var tree := LibFolderTree.new()
+	tree.name = "FolderTree"
+	tree.hide_empty = true
+	tree.always_open = true
+	tree.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var side := UI.panel(tree, "Inset")
+	side.custom_minimum_size.x = UI.s(TREE_WIDTH)
+	side.size_flags_horizontal = Control.SIZE_FILL
+	var row := UI.hbox([side, browser], 12)
+	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	row.custom_minimum_size = UI.sv(w, h)
+	var show_tree := func() -> void:
+		var groups := LibFolderTree.groups_for(browser.filter) if Library.is_loaded() else []
+		side.visible = not groups.is_empty()
+		var room := float(UI.s(w))
+		if side.visible:
+			var win := (Engine.get_main_loop() as SceneTree).root
+			room = clampf(win.size.x - UI.s(90), room, UI.s(w + TREE_WIDTH + 12))
+		row.custom_minimum_size.x = room
+		for g: Dictionary in groups:
+			if not tree.has_meta("known"):
+				tree.open["k:" + str(g["key"])] = true
+		if not groups.is_empty():
+			tree.set_meta("known", true)
+		tree.fill(groups)
+		var cat := str(Library.folders.get_folder(browser.get_folder()).get("cat", ""))
+		tree.select_at(cat if tree.row_of(cat) != null else "", browser.get_folder(), false)
+	tree.picked.connect(func(_key: String, folder: String) -> void: browser.set_folder.call_deferred(folder))
+	browser.folders_offered.connect(show_tree)
+	show_tree.call()
+	return row
 
 
 ## wave 12 (KEY library, N6): "choose a scene's map" — map files first (pictures first only while there is no map file),

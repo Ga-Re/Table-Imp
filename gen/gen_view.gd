@@ -3,7 +3,9 @@ extends Control
 ## own roll tables. Every result can be re-rolled as a whole or per field (locked fields stay), copied as
 ## Markdown, saved as a note (NPCs as real NPCs in people/ — gengap, wave 8) or added to the current scene as a
 ## linked note. German results use German item names (GenItems; "German item names …" in Treasure / Shop).
-## Navigation args: {tab = "npc" | "names" | "tavern" | "rumour" | "treasure" | "shop" | "tables" | "encounter"}
+## Navigation args: {tab = "npc" | "names" | "tavern" | "rumour" | "treasure" | "loot" | "shop" | "tables" | "encounter"}
+## Loot tables (December 2026): tab "loot" = LootTablesPanel ({tab = "loot", table_id}); the Treasure tab's kind "Own
+## composition" is a row list (LootRowsEditor) that can be saved as a loot table.
 ## enemiestab (wave 9): tab "encounter" = "Encounters" (GenEncounters: random encounter generator + encounter tables,
 ## formerly in the Enemies view): {section = "encounter", campaign_id, scene_id, party_level, party_size, group_id}
 ## | {section = "tables", table_id}. Note: {tab = "tables"} stays the GM's own roll tables.
@@ -14,7 +16,10 @@ const TABS := [
 	["npc", "NPC", "user"], ["names", "Names", "tag"], ["tavern", "Tavern", "flame"],
 	["rumour", "Rumours & hooks", "message-square"], ["treasure", "Treasure", "crown"], ["shop", "Shop", "store"],
 	["tables", "Roll tables", "table"], ["encounter", "Encounters", "swords"],
+	["loot", "Loot tables", "package"],      # appended: the saved tab index of the older tabs stays valid
 ]
+## The order the tabs are shown in (TABS keeps its indexes): the loot tables stand next to Treasure.
+const TAB_ORDER := ["npc", "names", "tavern", "rumour", "treasure", "loot", "shop", "tables", "encounter"]
 const HISTORY_MAX := 15
 const OCCUPATION_TAGS := [["tavern", "Tavern folk"], ["craft", "Crafts"], ["rural", "Countryside"], ["trade", "Trade"],
 	["criminal", "Underworld"], ["law", "Law & order"], ["faith", "Faith"], ["learned", "Scholars"], ["noble", "Nobility"],
@@ -46,6 +51,10 @@ var _tr_count: SpinBox
 var _tr_count_row: Control
 var _tr_magic: OptionButton
 var _tr_info: Label
+var _tr_tier_row: Control
+var _tr_rows: LootRowsEditor
+var _tr_custom: Control
+var _loot: LootTablesPanel
 var _shop_magic: OptionButton
 var _shop_info: Label
 var _shop_kind: OptionButton
@@ -91,6 +100,8 @@ func open(args: Dictionary) -> void:
 		tab = "encounter"
 	if tab == "encounter" and _encounters != null and (not section.is_empty() or args.has("table_id")):
 		_encounters.open(args)       # before the tab is shown: activate() then keeps the requested section
+	if tab == "loot" and _loot != null and args.has("table_id"):
+		_loot.select_table(str(args["table_id"]))
 	for i in TABS.size():
 		if str(TABS[i][0]) == tab:
 			_tabs.select(tab)
@@ -105,7 +116,8 @@ func encounters() -> GenEncounters:
 
 func _build() -> void:
 	_tabs = AppTabs.new()
-	for t: Array in TABS:
+	for key: String in TAB_ORDER:
+		var t: Array = TABS[_tab_index(key)]
 		_tabs.add_tab(str(t[0]), I18n.t(str(t[1])), str(t[2]))
 	_tabs.tab_selected.connect(func(key: String) -> void: _show_tab(_tab_index(key)))
 	_campaign_opt = UI.option([], null, func(v: Variant) -> void:
@@ -131,6 +143,10 @@ func _build() -> void:
 	_pages["rumour"] = _gen_page("rumour", _rumour_form())
 	_pages["treasure"] = _gen_page("treasure", _treasure_form())
 	_pages["shop"] = _gen_page("shop", _shop_form())
+	_loot = LootTablesPanel.new()
+	_loot.campaign = _selected_campaign
+	_loot.magic_source = _magic_source
+	_pages["loot"] = _loot
 	_tables = GenTablesPanel.new()
 	_tables.set_campaign(_selected_campaign())
 	_pages["tables"] = _tables
@@ -175,7 +191,7 @@ func _show_tab(i: int) -> void:
 		_refresh_magic_opts()
 	if id == "encounter":
 		_encounters.activate()
-	elif id != "names" and id != "tables" and not _results.has(id):
+	elif id != "names" and id != "tables" and id != "loot" and not _results.has(id):
 		_generate(id)
 	elif id == "names" and _nm_last.is_empty():
 		_gen_names()
@@ -301,22 +317,61 @@ func _tier_items() -> Array:
 
 
 func _treasure_form() -> Array:
-	_tr_mode = _opt([[tr("Individual treasure"), "individual"], [tr("Treasure hoard"), "hoard"]], "tr_mode", "individual", _update_treasure_form)
+	_tr_mode = _opt([[tr("Individual treasure"), "individual"], [tr("Treasure hoard"), "hoard"], [tr("Own composition"), "custom"]], "tr_mode", "individual", _update_treasure_form)
+	_tr_mode.tooltip_text = tr("Individual treasure and hoard follow the challenge. Own composition: you set how many items of which kind drop.")
 	_tr_tier = _opt(_tier_items(), "tr_tier", "t1")
+	_tr_tier_row = UI.form_row(tr("Challenge"), _tr_tier, 82)
+	_tr_rows = LootRowsEditor.new()
+	_tr_rows.set_rows(_st["tr_rows"] if _st.get("tr_rows") is Array else LootTables.default_rows())
+	_tr_rows.changed.connect(func() -> void: _set_setting("tr_rows", _tr_rows.rows()))
+	var save_tbl := UI.button(tr("Save as loot table …"), "save" if UI.has_icon("save") else "plus", _save_rows_as_table, "Flat",
+		tr("Keeps this composition as a loot table you can give to monsters and roll in Play"))
+	var load_tbl := UI.button(tr("Take from a table …"), "package", _load_rows_menu, "Flat", tr("Replaces the rows with those of a loot table"))
+	var reset := UI.button(tr("Reset"), "refresh-cw", func() -> void:
+		_tr_rows.set_rows(LootTables.default_rows())
+		_set_setting("tr_rows", _tr_rows.rows()), "Flat", tr("Back to the starting rows"))
+	_tr_custom = UI.vbox([UI.muted(tr("Each row: chance, how many, what. Amounts can be a number, a range (0-2) or dice (1d4)."), true), _tr_rows,
+		UI.flow([save_tbl, load_tbl, reset], 4)], 8)
 	_tr_count = UI.spin(1, 50, 1, float(_st.get("tr_count", 1)), func(v: float) -> void: _set_setting("tr_count", int(v)))
 	_tr_count_row = UI.form_row(tr("Creatures"), _tr_count, 82)
 	_tr_magic = _magic_opt()
 	_tr_info = UI.muted("", true)
 	_update_treasure_form()
-	return [UI.form_row(I18n.t("Kind##treasure"), _tr_mode, 82), UI.form_row(tr("Challenge"), _tr_tier, 82), _tr_count_row,
+	return [UI.form_row(I18n.t("Kind##treasure"), _tr_mode, 82), _tr_tier_row, _tr_count_row, _tr_custom,
 		UI.form_row(tr("Magic items"), _tr_magic, 82), _tr_info, _names_button()]
+
+
+func _save_rows_as_table() -> void:
+	UI.prompt(self, tr("Save as loot table"), tr("Name"), tr("New loot table"), func(name: String) -> void:
+		if name.strip_edges().is_empty():
+			return
+		var t := LootTables.create(name.strip_edges(), _tr_rows.rows())
+		App.toast(tr("Loot table “%s” saved. Give it to monsters under “Loot tables”.") % str(t["name"]), "success")
+		if _loot != null:
+			_loot.refresh())
+
+
+func _load_rows_menu() -> void:
+	var items: Array = []
+	for t: Dictionary in LootTables.list():
+		items.append([str(t["name"]), "package", func() -> void:
+			_tr_rows.set_rows(t["rows"])
+			_set_setting("tr_rows", _tr_rows.rows())])
+	if items.is_empty():
+		App.toast(tr("There are no loot tables yet."), "info")
+		return
+	UI.context_menu(self, items)
 
 
 func _update_treasure_form() -> void:
 	if _tr_count_row == null:
 		return
-	_tr_count_row.modulate.a = 1.0 if str(_st.get("tr_mode", "individual")) == "individual" else 0.4
-	_tr_count.editable = str(_st.get("tr_mode", "individual")) == "individual"
+	var mode := str(_st.get("tr_mode", "individual"))
+	_tr_count_row.modulate.a = 1.0 if mode == "individual" else 0.4
+	_tr_count.editable = mode == "individual"
+	_tr_count_row.visible = mode != "custom"
+	_tr_tier_row.visible = mode != "custom"
+	_tr_custom.visible = mode == "custom"
 	_tr_info.text = _magic_info() + " " + tr("The treasure tables are this app's own; coin and magic item values follow SRD 5.2.1.")
 
 
@@ -463,6 +518,8 @@ func _kind_opts(tab: String) -> Array:
 		"rumour":
 			return [str(_st.get("rum_type", "rumour")), {"tier": _st.get("rum_tier", "t1")}]
 		"treasure":
+			if str(_st.get("tr_mode", "individual")) == "custom" and _tr_rows != null:
+				return ["treasure", {"rows": _tr_rows.rows(), "name": tr("Treasure"), "magic_source": _magic_source()}]
 			return ["treasure", {"mode": _st.get("tr_mode", "individual"), "tier": _st.get("tr_tier", "t1"),
 				"count": int(_st.get("tr_count", 1)), "magic_source": _magic_source()}]
 		"shop":

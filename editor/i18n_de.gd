@@ -1451,4 +1451,7 @@ const DATA := {
 	"The map could not be saved.": "Die Karte konnte nicht gespeichert werden.",
 	"This scene's changes to the map cannot be read. If you continue, the scene starts again from the plain map. The old file is kept beside it.": "Die Änderungen dieser Szene an der Karte sind nicht lesbar. Wenn du fortfährst, beginnt die Szene wieder mit der unveränderten Karte. Die alte Datei bleibt daneben erhalten.",
 	"Continue without them": "Ohne sie fortfahren",
+	# ground of the map (GroundMap)
+	"Counts on this level wherever neither a floor texture nor the prepared map picture says what the ground is. It decides how steps sound in Play.": "Gilt auf diesem Geschoss überall, wo weder eine Bodentextur noch das vorbereitete Kartenbild den Untergrund vorgibt. Danach klingen die Schritte im Spiel.",
+	"Change ground of the map": "Untergrund der Karte ändern",
 }

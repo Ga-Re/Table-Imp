@@ -30,6 +30,8 @@ const TILT := 0.13
 const FOLLOW := 3.0
 const FOLLOW_SPEED := 9.0
 const EYE := 800.0
+## How long (seconds) a tile must have reached the resting pointer before it stops following it, see _process.
+const REST := 0.25
 static var _shader: Shader
 
 var key := ""
@@ -56,6 +58,7 @@ var _star: Button
 var _in := false               # the pointer is on the tile
 var _tilt := Vector2.ZERO      # -1 … 1 per axis, follows the pointer
 var _light := 0.0
+var _rest := 0.0               # seconds the tile has rested at the pointer
 var _color := AppTheme.ACCENT
 var _panel: PanelContainer
 var _lit: Control              # the design's outline in the tile's colour (null = the design draws none)
@@ -287,6 +290,7 @@ func _setup_button(title: String) -> void:
 	for b: Button in on_tile:             # from one button of the tile to the other the pointer stays on the tile
 		b.mouse_entered.connect(_pointer_in)
 		b.mouse_exited.connect(_pointer_out)
+		b.gui_input.connect(_pointer_moved)
 
 
 ## The right-click menu: open, the quick actions, pin (UI.context_menu items).
@@ -473,8 +477,16 @@ func _pointer_in() -> void:
 	if _in:
 		return
 	_in = true
+	_rest = 0.0
 	set_process(tilting)
 	_enter()
+
+
+## The pointer moved on the tile (or the wheel turned and the tile moves under it): follow it again.
+func _pointer_moved(event: InputEvent) -> void:
+	if _in and tilting and event is InputEventMouse and not is_processing():
+		_rest = 0.0
+		set_process(true)
 
 
 ## The pointer left one of the tile's buttons: it may be on another one of them now.
@@ -486,11 +498,16 @@ func _pointer_out() -> void:
 		if c != null and is_ancestor_of(c):
 			return
 		_in = false
+		set_process(tilting)   # swing back (it may have come to rest at the pointer)
 		if not _btn.has_focus():
 			_leave()).call_deferred()
 
 
 ## The tile follows the pointer, and swings back when the pointer has left it.
+## Performance package 5: it also stops once it has reached a pointer that rests on it (REST), and follows again at the
+## next movement (_pointer_moved). Before, a tile under a resting pointer kept the whole app drawing at full rate for
+## as long as the pointer stayed there, and work that waits for a calm moment (App.is_calm: ViewWarmup.when_idle builds
+## the hidden views ahead) never ran: the click then built its view itself (about 90 to 135 ms instead of 3 to 7).
 func _process(delta: float) -> void:
 	var want := Vector2.ZERO
 	if _in and size.x > 0.0 and size.y > 0.0:
@@ -504,6 +521,12 @@ func _process(delta: float) -> void:
 		_tilt = Vector2.ZERO
 		_light = 0.0
 		set_process(false)
+	elif _in and _tilt.distance_to(want) < 0.004 and _light > 0.99:
+		_rest += delta
+		if _rest >= REST:
+			set_process(false)
+	else:
+		_rest = 0.0
 	_mat.set_shader_parameter("tilt", _tilt * TILT)
 	_mat.set_shader_parameter("spot_a", _light * 0.09)
 	_apply(_h)
@@ -537,7 +560,8 @@ func _animate(to: float) -> void:
 		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 
-## True while one of its animations runs (the start screen draws continuously then).
+## True while one of its animations runs (the start screen draws continuously then). A tile that has come to rest under
+## the pointer is not animating.
 func is_animating() -> bool:
 	for t: Tween in [_tween, _zoom_tween, _shine_tween]:
 		if t != null and t.is_valid() and t.is_running():

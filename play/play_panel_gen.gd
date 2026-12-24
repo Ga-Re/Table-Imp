@@ -6,19 +6,40 @@ extends PlayPanel
 
 var quick: GenQuickPopup
 var _hint: Label
+var _loot_all: Button
+var _scene_loot: Button
 
 
 func setup() -> void:
 	Play.scene_changed.connect(invalidate)
+	# loot (December 2026): the defeated of this fight and the scene's treasure, one click each
+	_loot_all = UI.button(tr("Loot the defeated"), "package", func() -> void: PlayLoot.loot_defeated(self), "",
+		tr("Rolls the loot tables of every defeated creature that was not looted yet"))
+	_scene_loot = UI.button(tr("Scene treasure"), "crown", func() -> void: PlayLoot.scene_treasure(self), "",
+		tr("Rolls the loot table chosen for this scene"))
+	add_child(UI.flow([_loot_all, _scene_loot], 6))
+	Play.initiative.changed.connect(_sync_loot)
+	Play.state_changed.connect(_sync_loot)
 	quick = GenQuickPopup.new()
 	quick.setup(_opts())
 	add_child(quick)
+	_sync_loot()
 	_hint = UI.muted(tr("Results can be saved as notes of the campaign or added to the running scene."), true)
 	add_child(_hint)
 
 
 func rebuild() -> void:
 	quick.setup(_opts())
+	_sync_loot()
+
+
+func _sync_loot() -> void:
+	if _loot_all == null or not is_visible_in_tree():
+		return
+	var n := PlayLoot.defeated().size()
+	_loot_all.text = tr("Loot the defeated (%d)") % n if n > 0 else tr("Loot the defeated")
+	_loot_all.disabled = n == 0
+	_scene_loot.visible = not PlayLoot.scene_table().is_empty()
 
 
 func _opts() -> Dictionary:

@@ -465,6 +465,8 @@ func result() -> Dictionary:
 		if (r["item"] as TreeItem).is_checked(COL_FILE):
 			if str(r["kind"]) != "other":
 				per[str(r["path"])] = {"defaults": {"frame": str(r["frame"])}}
+				if str(r["frame"]) != str(r["detected"]) or not str(UI.option_value(_layer_all)).is_empty():
+					per[str(r["path"])]["chosen"] = true      # by the user: counts more than the open own folder
 				if str(r["kind"]) == "video":
 					per[str(r["path"])]["video_as"] = video_as(r)
 				if aligns.has(str(r["path"])) and _alignable(r):

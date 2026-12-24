@@ -16,7 +16,7 @@ const FADE_S := 0.22
 ## Drawn, but not seen: pictures and shaders are on the graphics card before the shell fades in.
 const UNSEEN := 0.004
 const CONT_KEY := "start_window"
-const SPLASH := "res://app/icon/splash.png"
+const SPLASH := "app/splash.png"         # in assets/; the engine shows the same file before (project.godot, boot_splash/image)
 
 const LAST_MAP := "start_last_map"      # setting: the picture the start screen showed last
 
@@ -71,7 +71,9 @@ static func prepare(win: Window) -> void:
 		Library.request_texture(map, func(_tex: Variant) -> void: pass, StartMap.map_side(DisplayServer.get_screen_from_rect(_target(win)["rect"])))
 	await win.get_tree().process_frame       # the root is busy inside _ready
 	_icon = TextureRect.new()
-	_icon.texture = load(SPLASH)
+	var splash := AppAssets.image(AppAssets.at(SPLASH))
+	if splash != null:
+		_icon.texture = ImageTexture.create_from_image(splash)
 	_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_icon.z_index = RenderingServer.CANVAS_ITEM_Z_MAX
 	win.add_child(_icon)

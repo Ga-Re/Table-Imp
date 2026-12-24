@@ -5,7 +5,14 @@
 | `play.gd` | Autoload `Play`: live session state, persistent live `MapView`, per-scene `state.json` + `fog.png`, autosave, player window, TV view modes, handouts, pings, sound |
 | `play_view.gd` | View `play`: GM control surface (top bar, tool strip, option bar, dock tabs, keyboard) |
 | `play_window.gd` | `PlayWindow`: native player window (rotation stage, freeze, blackout, "Bereit", banner, initiative strip, handouts, calibration screen) |
+| `play_render_scale.gd` | `PlayRenderScale`: inner resolution of the players' map picture — choices, the panel's own pixels, sizes (see "Resolution of the players' map") |
+| `play_motion_scale.gd` | `PlayMotionScale` (= `PlayWindow.moving`): "Coarser while moving" for the player display (see "Resolution of the players' map") |
 | `play_tools.gd` | `PlayTools`: map tools (select/drag, door, fog brush/rect/polygon, room, ping, measure + templates, light, party marker, TV rectangle) |
+| `play_walk.gd` | `PlayWalk` (= `tools.walk`): the walk tool — pick figures, click the ground, they walk there (see "Walk tool and passages") |
+| `play_steps.gd` | `PlaySteps`: footsteps of walking figures by the ground under them (`GroundMap`); fed with `moved(id, from, to)` |
+| `play_steps_menu.gd` | `PlayStepsMenu`: switch, volume and "what is under this figure" behind the footsteps button of the walk tool |
+| `play_weather.gd` | `PlayWeather` (= `Play.weather`): map weather of the scene — source, values, masks, prints, saving, economy (see `weather/README.md`) |
+| `play_passages.gd` | `PlayPassages` (= `tools.walk.passages`): stairs / portals as pills on the GM's map, in every tool |
 | `play_initiative.gd` | `PlayInitiative`: tracker logic (order, turns, rounds, hp, conditions) — pure data, no UI |
 | `play_calibration.gd` / `play_calibration_dialog.gd` | `PlayCalibration` math + display profiles (setting `play_displays`), dialog |
 | `play_audio.gd` | `PlayAudio` (= `Play.audio`): the GM mixer — buses, music deck, ambience layers, soundboard; scene binding (`load_scene` / `unload_scene` / `export_state`) |
@@ -15,7 +22,7 @@
 | `play_action_menu.gd` | `PlayActionMenu`: in-window action popover next to a clicked token / object / door / light / sound / note / map point (MapView.get_actions + HP ±, conditions, rotation, ping, TV view, initiative, remove) |
 | `play_fog_legend.gd` | `PlayFogLegend`: "?" legend of the 3 fog states for the players |
 | `play_fx.gd`, `play_ping.gd` | weather shader overlay (rain, snow, fog, embers, lightning), ping ring |
-| `play_panel*.gd` | dock tabs: Initiative, Szene, Handouts, Sound, Tokens (its rows show and change the map's selection), TV |
+| `play_panel*.gd` | dock tabs: Initiative, Szene, Handouts, Sound, Tokens (its rows show and change the map's selection), TV, Weather (`play_panel_weather.gd`) |
 
 Flow: `Play.start_scene(scene)` → loads `Library.load_doc(scene.map_id)` as a live copy (image / video
 items are wrapped into a map on the fly; no map = "Theater of the Mind"), restores
@@ -48,7 +55,7 @@ map; hidden + initiative by default) → `Play.spawn_encounter()`.
 
 Keyboard (play view): Space next turn · B blackout · F freeze · arrows move the selected token / pictures exactly one
 cell (hex grids: the neighbouring hex; wave 10) · H hide/show token · Esc cancel / deselect · Del remove token ·
-V D N R G A P M L K tools · long press / ping tool: ping (wave 10, D11: ⌥click no longer pings) · double-click / ⌘click
+V S D N R G A P Z M L K tools · Z pointer tool (`PlayPointer`, `Play.pointer_move(pos)` / `pointer_end()`: red dot with a 1.5 s trail on GM map + TV) · long press / ping tool: ping (wave 10, D11: ⌥click no longer pings) · double-click / ⌘click
 select a LOCKED item and open its menu (wave 10, D10) · ⇧click adds a picture to the selection · ⌥drag duplicates a
 picture / token (D11) · ⌘D duplicate · ⌘C / ⌘X / ⌘V copy, cut, paste at the pointer (⌘⇧V: a clipboard picture onto the
 remembered layer).
@@ -61,7 +68,11 @@ squad_entries / squad_followers / move_followers` (D14), `delete` takes "delete"
 too), `after_token_drop` / `after_item_drop` = the shared drop rule `MapLinkDrop` (D15) — also for drops on the map,
 `attach` refuses rings / depth with a toast, `load_state` cuts rings. `PlayItemTools`: ⌥drag (`press_item(…, duplicate)`),
 squad members dragged along, `link_plan` feedback; `PlayTools`: ⌥drag on tokens, squad drags, feedback drawing,
-`link_plan_text`. Menus: constraints (`PlayOutlinerSource.constraint_entries`, popover chips `constraint_fold`), squads
+`link_plan_text` (performance package 2: a token drag collects `MapLinkDrop.parents_for` once at its start, `_tok_among`,
+so the feedback of every pointer step costs about 0.07 instead of 6.7 ms on the stress map; performance package 4:
+`PlayItemTools` does the same for an object drag, `_among`, collected when the move begins and forgotten on release and
+cancel — and the drops, which search the whole map on purpose, no longer look up the layer of every object, see
+`MapLinkDrop.quick_skip`). Menus: constraints (`PlayOutlinerSource.constraint_entries`, popover chips `constraint_fold`), squads
 (`squad_entries`, `select_squad`), `dup_token_entry`, Copy, map menu "Paste here". Play view: `paste_here(at, shift)`,
 `paste_image(img, at, shift)`, `selection_entries()`.
 linking-fix: squad moves (arrow keys, picture drags, token drags) and drags that end in ride / attach / detach are ONE
@@ -144,7 +155,7 @@ API: `follow()`, `set_follow(on)`, `is_multi()`, `active()`, `party_level()`, `s
   while the shown level follows the time of day and setting `play_weather_tv` (default on). Weather changes → session log
   "weather" + offer bar above the map with matching library sounds (`CampaignCalendar.suggest_ambience`); one click adds
   them as ambience layers marked `weather: true`; setting `play_auto_weather_sounds` (default off) does it automatically
-  (outdoor levels / scenes without a map only) and fades out stale weather layers. TV tab: "CALENDAR WEATHER" section.
+  (outdoor levels / scenes without a map only) and fades out stale weather layers. Operated in the dock tab "Weather"; the TV tab only links to it.
 * **Top bar compaction**: 8 levels; at level 6 Ready / Freeze / rotation / calibration and at level 8 the TV mode picker
   move into the ⋮ menu (`_overflow_items()`). Dock tabs: tight padding, no scroll arrows; titles only when all fit.
 * Tests: `tests/playint_test.gd`, visual driver `tests/playint_shot.gd`.
@@ -164,6 +175,8 @@ API: `follow()`, `set_follow(on)`, `is_multi()`, `active()`, `party_level()`, `s
   weather's offer). `PlayAudio.mark_scene_dirty()` saves the changed scene doc.
 * **Stat blocks**: `PlayPanel.link_dice(bb, who)` links per action line with the action's name (an attack carries only its
   own damage; rolls read "Scimitar · attack").
+* **Map weather** (`PlayWeather.covers()`) replaces `WeatherFx` and the rain / snow / mist / lightning of `PlayFx` in its scene. Scenes without a
+  map keep the old effect, also for start weather and triggers; `fx` in state.json is restored for them.
 * **TV weather** is hidden (no continuous redraw) under the blackout and the "Ready" screen, like under a freeze.
 * **Top bar**: the TV mode picker never shrinks below 120 px (level 7 narrows only the scene picker); it moves into the ⋮
   menu at level 8. Tests: `tests/playint_fix_test.gd`.
@@ -188,14 +201,47 @@ API: `follow()`, `set_follow(on)`, `is_multi()`, `active()`, `party_level()`, `s
   `tv_view()`, `is_peeking()`, `before_reload()` / `after_reload()`, `sync_tv_fog()`; option bar chip "TV: <level>"
   (accent while it differs). The wave-7 freeze workaround is gone (`is_blind()` always false; the manual Freeze button
   stays a GM tool). Pings on the GM's level do not pan the TV during a peek.
+* **Resolution of the players' map** (`PlayRenderScale`, performance package 1): the window and its stage (pause screen,
+  initiative, handouts, dice, codes, calibration) always have every pixel of the display; only the map viewport may have
+  fewer. `Play.tv_render_choice()` / `set_tv_render_choice(c)` (0 = automatic, 1, 0.75, 0.5; settings key
+  `play_render_scale`, per display like the calibration), `tv_render_scale()` (the factor in use), `tv_render_size()`
+  (the size at rest, `PlayWindow.rest_render_size()`: what the GM is told never names the coarse size of a movement).
+  Automatic = the pixels the panel really has: macOS renders a window on a normal screen beside a Retina screen with
+  twice the pixels per axis and scales it down again; the map is then rendered at the panel's size and enlarged pixel
+  for pixel (same picture on the glass, a quarter of the work). `PlayWindow.set_display_scale(f, pixel_exact)` is the
+  display's factor, `set_render_scale(f)` the weather economy's; the smaller one counts (`render_scale()`,
+  `render_size()`), and `_fit_scale()` is the one place where picture size and camera zoom change together. Zoom, view
+  rect, the TV frame on the GM map and the physical scale are logical and never see the factor. UI: display menu →
+  Setup → Resolution, and the TV tab. Tests: `tests/play_render_scale_test.gd`; measurement on a real display:
+  `tests/review_perf_tv_scale.gd` (see `docs/PLAN-performance.md`).
+  * **Coarser while moving** (`PlayWindow.moving`, a `PlayMotionScale`; Settings → "Graphics & performance" → Player
+    display, off at the start). A third factor in `_fit_scale()`: the display's own factor × `moving.factor()`, never
+    below `PlayRenderScale.MIN`, and the weather economy still counts when it is lower. `share` (1 = off, 0.75, 0.5)
+    is in force only while the players' camera moves: coarse with the second move in a row (one move alone is a
+    jump), full again `HOLD_MS` (0.7 s) after the last one, so one phase of movement changes the render target once
+    at its start and once after its end (`changes` counts them) and the picture at rest is always the full one. Never
+    while the picture is frozen or behind blackout, pause or calibration screen; a coarse picture that was covered
+    becomes the full one when the cover goes. The GM's own Freeze ends a coarse phase first (`moving.settle()`), so
+    the picture the players look at during a freeze has all its pixels; only a tool's hold (`Play.set_tv_hold`,
+    `set_frozen(true, true)`) keeps the picture exactly as it stands. The zoom step that belongs to a new resolution is not a move
+    (`moving.quiet`). What the players see of the map and the physical scale never change. It runs no process and its
+    timer runs only while the picture is coarse. Tests: `tests/gfx_effects_test.gd` (C).
+  * **Rate of decoration** (`picture.ambient_ms`, set by `GfxSettings` from "Map animations" of the player display):
+    29 ms (30 pictures a second) or 62 ms (15). `PlayWindow.own_pace(max_fps, ambient_ms)` says whether the app's own
+    frames already come no faster than that. While a video plays on the map the usual pace is used whatever is set;
+    weather tells every step itself and is not paced by this.
+  * **Performance display** (`PlayWindow.set_meter(on)`, `meter`): a `PerfOverlay` layer below pause screen, codes,
+    blackout and calibration. `_before_draw` counts the frames in which the window is drawn and, among them, those
+    that render the map; a new text owes ONE picture of the window (`_meter_told`), and `_watch_stage` does not listen
+    to the box, so it never makes the stage hot.
 * **Cover** (`PlayWindow.is_covered()`, `layer_order()`, `blackout_layer()`, `player_viewport()`): blackout, Ready and
   calibration lie above every overlay (map + pings in the map world, PlayFx, calendar weather, banner / initiative strip,
   handouts, dice). While covered the dice overlay is blocked (`DiceTvOverlay.set_blocked`), PlayFx and the weather stop
   animating and the player viewport stops rendering.
 * **Weather heard live** (`PlaySky`): connects `CampaignCalendar.bus().weather_changed / ambience_changed / phase_changed`
   itself (`CalendarPlayLink` steps aside), re-checks on level / TV-level / time-of-day changes (`recheck_heard()`,
-  `heard_now()`); the indoor offer says "Stop weather sounds". Optional light weather over the GM's map: TV tab "Also on
-  my map" (setting `play_weather_gm`, off; `PlaySky.weather_on_gm()`, `PlayView.gm_weather`).
+  `heard_now()`); the indoor offer says "Stop weather sounds". Old light weather over the GM's map (scenes without
+  map weather; setting `play_weather_gm`, off, no switch any more; `PlaySky.weather_on_gm()`, `PlayView.gm_weather`).
 * **Session lifecycle**: `Play.stop()` / "End scene" = `SessionLog.pause("play")`; `Play.end_session(mark_completed := true)
   -> bool` and the play view's "End session …" (⋮ menu, dialog with "mark completed" + "open the summary") end it. HP
   thresholds are logged by journal/'s own watcher (`SessionLog.hp_event`); the wave-7 HP logging in PlayJournal is gone,
@@ -458,3 +504,148 @@ Tests: `tests/playmulti_test.gd` (A–L, through the real input of a play view);
   `Play._same_conditions` ignores its position.
 * **TV level view:** `PlayTvLevel.start` copies the main view's animation switch; `PlayView.set_animations` forwards it
   while a level peek runs. Tests: `tests/play_review_c_test.gd`, `tests/conditions_test.gd`, `tests/token_art_test.gd`.
+
+### Walk tool and passages (December 2026)
+
+Key **S**. Click a figure = pick it (⇧ adds / removes), click the ground = the picked figures walk there at once, hovering shows
+the way. Snapping as for a drag (⇧ / ⌘ = the very point). The select tool is unchanged.
+
+* **Who sees it:** way, targets, length and marks are drawn on `MapView.tool_overlay` (LAYER_TOOL), the pills are a Control on the
+  GM's MapView. Neither can reach the TV, its level view, the loupe or the phones; players see the figures walk, nothing else.
+* **Ways** come from `MapRoute` (`map/map_route.gd`): around walls, closed doors and hostile figures, across allies, nobody ends on
+  an occupied place. Formations `spread | keep | file | pairs` (setting `play_walk_formation`), speed 1–15 cells/s
+  (`play_walk_speed`). The part beyond the slowest figure's walking speed is orange (sheet, creature or NPC stat block; not
+  known or a map unit like miles = no mark). It is a mark only.
+* **Walking:** the drawn figure moves every frame (`MapView.step_token`), its real place follows at most every `STEP_MS` (40 ms) with
+  `move_token`: sight, light, sound, fog, triggers and autosave work as for any move. The walk of a single figure is no undo step, like a drag; for groups see "Squad pictures".
+* **Stops:** `Play.flow.stop_point(id, from, to, step)` gives the first place inside an area whose enter trigger would react now
+  (auto / confirm, not used up or silenced); the figure and its group stop there. Doors, walls or figures that change: a new way,
+  or stop. Esc stops, a click sends them elsewhere. A drag, another move, removal, a level or scene change ends the walk where the
+  figure is. `PlayTools.is_busy()` is true meanwhile (a live reload waits).
+* **Passages:** a click on a pill walks there and asks once for the whole group (`asked` → `PlayActionMenu.open_ask`); if they stand
+  there already, it changes the level at once. Passing over asks nothing. They land beside the passage on free places
+  (`landing`), with one level-follow decision for all (`PlayLevels.move_group`). A pill moves aside while a figure is near it.
+  `PlayTools` switches MapView's own stair badges (gizmo "stairs") off in Play; the map editor keeps them.
+* The quick bar's "Animation" switch also stops the pills' pulse.
+* **Hidden figures** (hidden themselves or on a layer the players do not see) never change the way, the end or the landing of
+  figures the players see: a detour would give them away. The GM's preview marks and names them. Hidden figures avoid everybody.
+* **In the dark:** for the party's figures the same goes for every enemy and neutral figure the players cannot see right now (dark,
+  round a corner, in the fog, under a roof): `in_the_dark(t)`, which asks `MapView.token_seen_by_players` = what the TV shows. With
+  the fog off only the hidden flag counts. In manual fog only revealed places are seen.
+* **Comes into sight:** after every real step the walk looks whom the players see now (`_look_out`). An enemy who was in the dark
+  until then stops the party's whole group (settling as at a trigger, never on him); the GM gets one message ("… comes into
+  sight", as soon as the group stands) and a mark for `SPOT` seconds. Once per enemy and walk; whoever was seen at the start, is hidden, defeated, neutral or put
+  into plain sight by the GM stops nobody. The next walk leads around him, also when the last half cell hid him again (`_met`).
+  Near somebody in the dark a fast walk takes real steps of at most `PEER` cells, so nobody is jumped over.
+* **Where they stop then** (`_fall_back`): the one nearest to him takes the nearest free place, nobody goes past him or past
+  the others towards him; in a corridor the rest goes back the way it came (`MapRoute.retreat`). The last step of a walk counts
+  too: at a passage the message then comes instead of the question (a click on the passage changes the level at once). On the
+  other level nobody lands on an enemy, seen or not – only those hidden by the GM are ignored.
+* **On the way** only figures whose way is no longer open (`MapRoute.check`) look for a new one, one per frame. An enemy that
+  walks counts at the place he is heading for. Who drops out of a group leaves the others and their stair question alone.
+* **Squad pictures** get their real place together with the leader's (`PlayItems.carry`). A walk of several figures or with
+  pictures is one undo step taken at the start; a single figure's walk is none (as for a drag). Steps made meanwhile hold the
+  walkers' places too (`PlayItems.on_the_way`).
+* **Question:** it closes when one of its figures moves, and waits while the GM has another menu open. Esc in another tool ends
+  that tool's unfinished shape first.
+* **Footsteps** (`PlayWalk.steps` = `PlaySteps`): `begin()` at the start of a walk, `moved()` in `_move_all`, `rest()` when nobody walks
+  any more. Off, volume and "also visible NPCs and enemies" are app settings, changed in the button at the end of the option bar
+  (`PlayStepsMenu`) or in "Grounds & footsteps" (library/README) and heard at once. The menu says which ground the picked
+  figure stands on and why nothing is heard (snow cover without snow sounds: the ground below is heard, `GroundMap.sounding`); where no ground is set, its main button leads to the picture under the figure (step 4 of
+  "Prepare map") or to the map settings. A mount counts as a player character while it carries one. Drags and arrow keys make no steps.
+* **Texts:** pills and the length keep off each other, the hint line (`PlayPassages.avoid`) and the quick bar.
+
+Tests: `tests/play_walk_test.gd` (real input events), `tests/play_walk_shot.gd` (`"s"`: gm pictures, tv pixel comparison, perf).
+
+### When the player display is drawn (performance package 3, December 2026)
+
+Two pictures, two gates of one class (`PlayPictureGate`, pure rules with their own counters; `PlayWindow._before_draw` asks
+both for every frame the app draws):
+
+* **The map picture** (`PlayWindow.picture`, the player viewport). Rendered only in frames in which it can have changed:
+  * `CHANGE` — somebody called `PlayWindow.world_changed()`: the map's signals (`_watch`), Play's (`Play._wire_window`), the
+    players' camera, the size, a click or a drag step on the live map (`MapView.map_input`), the shared draw layer (`Play._watch_shared`),
+    `PlayWeather` for every weather step. Every frame for 500 ms and at least 4 frames. Among the map's signals:
+    `token_look_changed` (only the look of a token changed: a character sheet edited on a phone, token art, the condition
+    catalogue) and `players_light_changed`, which is brief (`PlayWindow.light_changed()`): a side effect of the GM's own
+    camera that one picture shows in full. It does not make the picture hot; it comes with the next picture, 250 ms after
+    the last one at the latest (a pan of the GM can tell it many times a second where the players see more shadow lights than
+    `MapView.max_shadow_lights`; `MapView.players_shadows_first` ends that at the price of the GM's own shadows).
+  * `MOTION` — something moves without telling: `Play.is_picture_moving()` (`PlayWindow.moves`; the Play view answers for its
+    tools: an interaction runs **and** a mouse button is held, or a figure walks), a fog mask or a sight still being worked out, a
+    video with more than 30 frames per second in the players' part. Every frame, and hot like a change when it ends (a cancelled
+    drag snaps back without a signal). An interaction that only waits for the next click (an open fog polygon) is busy for the
+    live reload (`Play.is_interaction_busy()`), but not motion.
+  * `AMBIENT` — only decoration is animated **in front of a players' camera** (`MapView.players_animation()`): every 29 ms at most,
+    the app's own rate for decoration. A torch only the GM sees does not count. While the app itself is held at that rate (nobody
+    touches it, `Engine.max_fps` = `App.AMBIENT_FPS`), every frame it draws carries the picture.
+  * `NET` — the safety net for what nobody told: 250 ms; 1000 ms while frames follow one another, nothing was told for 2 s and
+    the Library loads nothing. When the app goes quiet the picture is made up after 250 ms (`_late`); a frame that comes after
+    such a pause carries its picture itself (no second frame of the app is forced for it).
+  * Frozen, or behind blackout, pause or calibration screen: never, whatever is told.
+* **The window's own picture** (`PlayWindow.surface`: the stage with map picture, strips, screens, handouts). Drawn and sent to the
+  display only when a layer of the stage redrew, moved, was shown or hidden (`_watch_stage` hears every node of the stage and what
+  joins it), when the map picture was rendered, while a layer animates (it processes: `PlayFx`, `WeatherFx`, `DiceTvOverlay`) or a
+  handout is up, and every 250 ms as its net. `PlayWindow.stage_rest = false` draws it with every frame again.
+
+What only the GM does (a menu, the mouse, the GM's own camera with the display in "free", an animation in a panel, a flickering
+light outside the players' part) leaves both at rest.
+
+**New code:**
+* Something the players see changes without one of the signals above → call `Play.window.world_changed()`.
+* Something moves on the map over several frames without signals → make `Play.is_picture_moving()` true for that time (a
+  new tool state without a held button: add it to `PlayView._picture_moves`).
+* A token is redrawn without a move → `MapView.token_look_changed` (every path through `_refresh_token_node` tells it).
+* A new layer on the stage that animates → let it `set_process(true)` while it does (and `false` after), or call
+  `PlayWindow.stage_changed()`. Changes of `modulate`, rotation or a shader's own clock tell nobody.
+* The players' camera moved → `Play.tv_view_changed` (the dashed frame, the tablets). `Play.tv_changed` is the display's **status**
+  (mode, zoom by hand, rotation, covers, options, resolution) and no longer comes with every camera step in "follow":
+  listeners that draw the players' rect connect both.
+* Freezing copies the picture on the graphics card (`_freeze_copy`), nothing is read back. A thaw before the copy's frame
+  takes the waiting callback away again (`_freeze_drop`), so freeze, thaw, freeze between two frames is safe.
+  `set_frozen(on, as_it_stands)`: the GM's Freeze (`false`) shows a picture at rest. When the map picture was resized in
+  the same turn (the end of "coarser while moving", another resolution chosen just before) it has no pixels yet
+  (`_vp_is_blank`), and a copy made then was black for the whole freeze: the map renders one more picture, the one that
+  frame would have shown anyway, and the copy is made from it (`_freeze_owe`). A tool's hold (`true`) never renders
+  again: the tool changes the map in the same turn, and the players keep the picture of the last frame.
+
+Tests: `tests/play_picture_test.gd` (the rules, every change with the net off, GM-only work, covers, the window, levels, video),
+`tests/play_speed_test.gd`. Measuring: `tools/perf.sh res://tests/review_perf_tv_rest.gd 480 R_PARTS=counts R_AB=1` (also `gaps`,
+`stage`, `freeze`, `edges` = a sparse GM-only redraw, an open fog polygon, decoration while the GM is idle, and `oracle` = no
+resting picture is ever stale, compared with a forced fresh one).
+
+### Scene load: one read of the map file, the base of a live reload without its JSON text (performance package 5, December 2026)
+
+* **One read.** `SceneMigration.on_open(scene, seen)` reads the map file to see whether it still holds figures or areas.
+  When it is clean, `seen` holds that document and `_load_scene` hands it to `_compose_running(map_id, raw)` →
+  `scene_map_doc(..., raw)` → `SceneMapOps.compose(scene, id, raw)`, which read the same file a second time before
+  (27 ms for a 1.8 MB map). It is handed on only inside that one call and only when no migration is due; nothing keeps
+  it. A scene without an overlay takes the document as it is (no second read, no copy).
+* **The base of a live reload.** A live reload first asks whether the library really changed (`Library.item_changed`
+  also comes for a tag, a rename, a save without a change). Until this package Play kept the JSON text of the loaded
+  document for that (`map_signature()`: 26 ms for the large map at every scene load and again at every check). For a
+  map file it now keeps `_lib_base`, a `PlayReloadBase` (play/play_reload_base.gd): a **private deep copy** of the
+  loaded document (6 to 7 ms at the load), compared with Godot's deep `==` (about 2 ms), plus `signature_files()`
+  (stamps of the painted masks, the overlay's MD5). `==` is exact for values and types; unlike the text it does not
+  mind the order of keys or `-0.0`. A picture or video keeps the text of `map_signature()`.
+  **Do not make the base from `Play._lib_doc`.** `_lib_doc` is the base of the three-way merge and other code reaches
+  it: `MapLevels.data_of()` fills missing defaults of a level into it in place (`PlaySceneKeep._find` from the map's
+  menu, `PlayItems`). A first build of this package made the text late from `_lib_doc`; on a map file with older level
+  data that reloaded the running scene once for nothing (a "Map updated" toast, a GM peek ended).
+  `tests/scene_handover_test.gd` E holds that case.
+* **Fog and sight before the picture.** `tests/scene_change_fog_shot.gd` (windowed, `tools/perf.sh`) reads the players'
+  window back in every turn of the main loop during scene changes, Play starts and a live reload, on two scenes where
+  the room to hide in the new scene is the room seen in the old one. No frame may show the new map there. It found no
+  such frame before or after this package, so the display is not held during a change. Run it after any change to the
+  load order, the fog mask or the sight.
+* Measured on the stress scene (4000 objects, 1.8 MB map file). Before the package: a warm Play start 316 to 336 ms,
+  a change to that scene 363 to 379 ms (the call; fog and sight are settled two frames later). As built (three runs):
+  a warm start 273 to 293 ms, a change 296 to 327 ms. A live-reload check with nothing changed: 96 to 105 ms before,
+  70 to 77 ms now; the first check after a scene start 88 to 117 ms (it is slower than the later ones in every build:
+  the first heavy work after seconds of rest). What is left of a start is the build of the map view
+  (`MapView.set_map`, 123 to 131 ms), the composition (42 ms), one read of the map file (27 ms), the base of the live
+  reload (7 ms) and the first sight and lights (25 to 28 ms). Under 200 ms is not reached on this map; an ordinary
+  scene (200 objects) changes in 101 to 128 ms.
+* Driver: `tools/perf.sh res://tests/review_perf_save_load.gd 300 P5_PARTS=scene,reload` (cold start, warm starts,
+  changes both ways, the parts one by one; `reload` = the first three live-reload checks after each of six starts).
+  Tests: `tests/scene_handover_test.gd`.

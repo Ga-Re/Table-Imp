@@ -260,6 +260,11 @@ static func _setup(owner: Node) -> Control:
 		b.button_pressed = deg == Store.i(Play.tv["rotation"])
 		b.pressed.connect(func() -> void: Play.set_tv_rotation(deg))
 		rot.add_child(b)
+	var res := resolution_option()
+	res.name = "Resolution"
+	var res_hint := UI.muted(resolution_hint(), true)
+	res_hint.name = "ResolutionHint"
+	res_hint.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	var calib := UI.button(I18n.t("Calibrate …"), "ruler", func() -> void: PlayCalibrationQuick.open(owner))
 	calib.name = "Calibrate"
 	calib.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -282,10 +287,43 @@ static func _setup(owner: Node) -> Control:
 		UI.form_row(I18n.t("Screen##display"), screen, w),
 		UI.form_row(I18n.t("View##tv"), mode, w),
 		UI.form_row(I18n.t("Rotation##display"), rot, w),
+		UI.form_row(I18n.t("Resolution##display"), UI.vbox([res, res_hint], 4), w),
 		UI.form_row(I18n.t("Control picture"), UI.vbox([place, as_tv], 4), w),
 		UI.hbox([calib, preview], 8),
 		UI.muted(I18n.t("Calibrate: one map cell gets its real size. Preview window: the display on this screen, for testing or a single monitor."), true),
 	], 8)
+
+
+## The choice of the map's inner resolution for the chosen display (PlayRenderScale; also in the dock's TV tab).
+static func resolution_option() -> OptionButton:
+	var o := UI.option(PlayPanel.localized(PlayRenderScale.CHOICES), resolution_value(), func(v: Variant) -> void: Play.set_tv_render_choice(float(v)))
+	o.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	o.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	o.clip_text = true
+	o.tooltip_text = I18n.t("Pixels the players' map is drawn in. Texts, dice and handouts always use every pixel of the display.")
+	return o
+
+
+## The saved choice as one of the option's values (a factor from an edited settings file: the nearest one).
+static func resolution_value() -> float:
+	var choice := Play.tv_render_choice()
+	var best := 0.0
+	for c: Array in PlayRenderScale.CHOICES:
+		if absf(float(c[1]) - choice) < absf(best - choice):
+			best = float(c[1])
+	return best
+
+
+## What the choice means on this display, in one sentence.
+static func resolution_hint() -> String:
+	var s := Play.tv_render_size()
+	var choice := Play.tv_render_choice()
+	var f := Play.tv_render_scale()
+	if choice == PlayRenderScale.AUTO and f < 1.0:
+		return I18n.t("Map in %d × %d px: the pixels this screen really has. The picture stays the same and is drawn much faster.") % [s.x, s.y]
+	if f >= 1.0:
+		return I18n.t("Map in %d × %d px: every pixel of the display. Fewer pixels make a large display faster.") % [s.x, s.y]
+	return I18n.t("Map in %d × %d px. The map gets softer; texts, dice and handouts stay sharp.") % [s.x, s.y]
 
 
 static func _heading(text: String) -> Label:

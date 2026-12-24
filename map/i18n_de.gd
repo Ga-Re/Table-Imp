@@ -225,6 +225,14 @@ const DATA := {
 	"Refine: drag at the handle until the centre of one of the map's own hexes sits on it – X and Y are scaled separately": "Feinschliff: am Griff ziehen, bis die Mitte eines Sechsecks der Karte darauf liegt – X und Y werden getrennt skaliert",
 	"Refine: drag at the handle until a corner of one of the map's own diamonds sits on it – X and Y are scaled separately": "Feinschliff: am Griff ziehen, bis eine Ecke einer Raute der Karte darauf liegt – X und Y werden getrennt skaliert",
 	"Changing the grid type starts again at step 1 (Offset).": "Ein anderer Rastertyp beginnt wieder bei Schritt 1 (Versatz).",
+	# prepare map: kinds of a zone (MapPrep.KINDS)
+	"Outside": "Draußen",
+	"Interior": "Innenraum",
+	"Covered": "Überdacht",
+	"Breakthrough": "Durchbruch",
+	# grounds (GroundKinds)
+	"Carpet": "Teppich",
+	"Own ground": "Eigener Untergrund",
 	# wave 11 (KEY iso)
 	"Doors do not snap to isometric grids – they are placed freely along the wall (door snapping works on square and hex grids).": "Türen rasten auf isometrischen Rastern nicht ein – sie werden frei an der Wand platziert (das Einrasten von Türen funktioniert auf quadratischen und Hex-Rastern).",
 }

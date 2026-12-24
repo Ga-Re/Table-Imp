@@ -5,8 +5,8 @@ extends RefCounted
 ## Generated results are written in the language active at generation time; magic item names come from the
 ## bundled SRD 5.2.1 list or from compendium sources, which are English. In German they are localised here:
 ##   1. the GM's own names (workspace file gen/item_names.json {"de": {"English name": "German name"}})
-##   2. the bundled list: res://gen/data/srd_magic_items.json "de" (this app's own wording of every SRD 5.2.1 name)
-##   3. res://gen/data/item_names_de.json "names": other spellings used by compendium sources (SRD 5.1 / 2014 …)
+##   2. the bundled list: res://assets/data/generators/srd_magic_items.json "de" (this app's own wording of every SRD 5.2.1 name)
+##   3. res://assets/data/generators/item_names_de.json "names": other spellings used by compendium sources (SRD 5.1 / 2014 …)
 ##   4. patterns: "+1 Weapon" / "Weapon, +1" / "Weapon (+1)", "Spell Scroll (3rd Level)", and
 ##      "<known name> (<variant>)" with the variant word list ("Armor of Resistance (Fire)" → "… (Feuer)")
 ##      gengap-fix: per-weapon / per-armour spellings with the SRD weapon & armour names ("bases" in

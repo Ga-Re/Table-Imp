@@ -3,9 +3,13 @@ extends RefCounted
 ## Texture source of the drawn map content (terrain, pattern shapes, paths, roofs, cave).
 ##
 ## * `MapTextures.request(src, target, method)` resolves `src.asset_id` through the Library (via
-##   MapAssets) and falls back to the built-in procedural texture `src.builtin`.
-## * Built-in textures are generated on a worker thread the first time they are used; the returned
-##   ImageTexture shows a flat colour until then and is updated in place.
+##   MapAssets) and falls back to the built-in texture `src.builtin`.
+## * Built-in textures are the pictures in assets/textures/<category>/<key>.png. They are read on a worker thread the first
+##   time they are used; the returned ImageTexture shows a flat colour until then and is updated in place. A missing or
+##   broken file is replaced by the generated picture (generate(): the same pixels tools/build_textures.gd wrote).
+## * Any other picture in such a folder is a further texture with the key "<category>/<file name>" and shows up in the editor.
+##   An optional <file name>.json next to a picture: {"en": "Moss", "de": "Moos", "tile_cells": 5, "path_width": 1,
+##   "ground": "grass"} (names, size of one tile / width of the path in cells, GroundKinds key).
 ## * `tile_cells()` / `path_width()` resolve the size metadata (item.meta.tile_cells /
 ##   meta.path_width_cells, built-in defaults).
 ##
@@ -46,6 +50,12 @@ const BUILTIN := {
 	"blank": {"label": "Plain", "category": "other", "gen": "ramp", "tile_cells": 4.0, "colors": ["#77777a", "#808084", "#88888c", "#909094"], "f1": 0.01, "f2": 0.08, "mix": 0.3, "seed": 5},
 }
 
+const FOLDER := "textures"
+const CATEGORIES: Array[String] = ["terrain", "pattern", "path", "wall", "roof", "other"]
+const MAX_SIDE := 2048                   # larger pictures are made smaller when they are read
+const MADE := "generated.json"           # what tools/build_textures.gd wrote last: {files: {"terrain/grass.png": sha256}}
+
+static var _defs: Dictionary = {}        # key -> BUILTIN entry + file, names, ground
 static var _cache: Dictionary = {}       # key -> ImageTexture
 static var _noise_tex: ImageTexture
 static var _pending: Dictionary = {}     # key -> true while a worker generates it
@@ -53,27 +63,102 @@ static var _pending: Dictionary = {}     # key -> true while a worker generates 
 static var synchronous := false
 
 
-## All built-in keys of a category (terrain | pattern | path | wall | roof), in declaration order.
+## Every texture of the app: BUILTIN and the further pictures in the folders. {label, category, tile_cells | path_width, colors,
+## file ("" = none), names ({language: name}), ground}. Do not change it.
+static func defs() -> Dictionary:
+	if _defs.is_empty():
+		_defs = _read_defs()             # in one step: workers may look too
+	return _defs
+
+
+static func _read_defs() -> Dictionary:
+	var out := BUILTIN.duplicate(true)
+	for cat in CATEGORIES:
+		var folder := AppAssets.at(FOLDER).path_join(cat)
+		var all := AppAssets.listing(folder)
+		for file in AppAssets.files(folder, AppAssets.IMAGES):
+			var stem := file.get_file().get_basename()
+			var std := BUILTIN.has(stem) and str(BUILTIN[stem]["category"]) == cat
+			if cat == "other" and not std:
+				continue
+			var key := stem if std else cat + "/" + stem
+			if out.has(key) and out[key].has("file"):
+				if AppAssets.IMAGES.find(file.get_extension().to_lower()) < AppAssets.IMAGES.find(str(out[key]["file"]).get_extension().to_lower()):
+					out[key]["file"] = file
+				continue
+			if not std:
+				out[key] = {"label": _pretty(stem), "category": cat, "gen": "file", "colors": BUILTIN["blank"]["colors"]}
+				if cat in ["path", "wall"]:
+					out[key]["path_width"] = 1.0 if cat == "path" else 0.25
+				else:
+					out[key]["tile_cells"] = 5.0 if cat == "terrain" else 4.0
+			out[key]["file"] = file
+			_read_info(out[key], AppAssets.data(AppAssets.pick(all, stem, ["json"])) if all.has(stem.to_lower() + ".json") else {})
+	return out
+
+
+static func _read_info(def: Dictionary, info: Dictionary) -> void:
+	var names := {}
+	for k: Variant in info:
+		if k in ["tile_cells", "path_width"]:
+			var v := Store.f(info[k])
+			if v > 0.0 and def.has(k):
+				def[k] = clampf(v, 0.05, 100.0)
+		elif k == "ground":
+			def["ground"] = str(info[k])
+		elif str(k).length() == 2 and info[k] is String and not str(info[k]).strip_edges().is_empty():
+			names[str(k)] = str(info[k]).strip_edges().left(60)
+	if not names.is_empty():
+		def["names"] = names
+
+
+static func _pretty(stem: String) -> String:
+	var t := stem.replace("_", " ").replace("-", " ").strip_edges()
+	return t.left(1).to_upper() + t.substr(1)
+
+
+## The files or the folder changed: look again (tests, AppAssets.use_root).
+static func forget() -> void:
+	_defs = {}
+	_cache = {}
+
+
+## All keys of a category (terrain | pattern | path | wall | roof): the built-in ones in declaration order, then the others.
 static func keys(category: String = "") -> PackedStringArray:
 	var out := PackedStringArray()
-	for k: String in BUILTIN:
-		if k != "blank" and (category.is_empty() or str(BUILTIN[k]["category"]) == category):
+	for k: String in defs():
+		if k != "blank" and (category.is_empty() or str(defs()[k]["category"]) == category):
 			out.append(k)
 	return out
 
 
 static func has_builtin(key: String) -> bool:
-	return BUILTIN.has(key)
+	return defs().has(key)
 
 
-## English label of a built-in texture (translate with I18n.t()).
+## Name of a texture: English for the built-in ones (translate with I18n.t()), already in the app's language where the
+## file brings names.
 static func label(key: String) -> String:
-	return str((BUILTIN.get(key, {}) as Dictionary).get("label", key))
+	var def: Dictionary = defs().get(key, {})
+	if def.has("names"):
+		var names: Dictionary = def["names"]
+		return str(names.get(I18n.language, names.get("en", names.values()[0])))
+	return str(def.get("label", _pretty(key.get_file())))
+
+
+## GroundKinds key the file asks for ("" = none given).
+static func ground(key: String) -> String:
+	return str((defs().get(key, {}) as Dictionary).get("ground", ""))
+
+
+## True for the key of a further texture, also when its file is gone.
+static func _is_file_key(key: String) -> bool:
+	return CATEGORIES.has(key.get_slice("/", 0)) and key.contains("/")
 
 
 ## Average colour of a built-in texture (palette swatches, placeholders).
 static func color(key: String) -> Color:
-	var def: Dictionary = BUILTIN.get(key, BUILTIN["blank"])
+	var def: Dictionary = defs().get(key, BUILTIN["blank"])
 	var cols: Array = def["colors"]
 	return Color(str(cols[1])).lerp(Color(str(cols[2])), 0.5)
 
@@ -81,23 +166,25 @@ static func color(key: String) -> Color:
 ## The built-in texture (seamless, mipmapped). Returned immediately; its pixels arrive a moment
 ## later when it is used for the first time.
 static func builtin(key: String) -> Texture2D:
-	if not BUILTIN.has(key):
+	if not has_builtin(key):
 		key = "blank"
 	if _cache.has(key):
 		return _cache[key]
-	var def: Dictionary = BUILTIN[key]
-	var w := int(def.get("w", 512))
-	var h := int(def.get("h", 512))
+	var def: Dictionary = defs()[key]
 	var headless := DisplayServer.get_name() == "headless"
 	var tex: ImageTexture
 	if synchronous and not headless:
-		var img := generate(key)
+		var img := image(key)
 		img.generate_mipmaps()
 		tex = ImageTexture.create_from_image(img)
 	else:
-		var ph := Image.create(8 if headless else w, 8 if headless else h, false, Image.FORMAT_RGBA8)
+		# the right size at once: paths take the proportions of the picture for their mesh
+		var size := Vector2i(8, 8) if headless else AppAssets.image_size(str(def.get("file", "")), MAX_SIDE)
+		if size == Vector2i.ZERO:
+			size = Vector2i(int(def.get("w", 512)), int(def.get("h", 512)))
+		var ph := Image.create(size.x, size.y, false, Image.FORMAT_RGBA8)
 		var c := color(key)
-		if str(def["gen"]) == "strip":
+		if str(def["category"]) == "path":
 			c.a = 0.0 if not headless else 1.0
 		ph.fill(c)
 		if not headless:
@@ -110,13 +197,23 @@ static func builtin(key: String) -> Texture2D:
 	return tex
 
 
-## True while a built-in texture is still being generated.
+## The picture of a texture (RGBA8, no mipmaps): its file, else the generated one. Any thread.
+static func image(key: String) -> Image:
+	var img := AppAssets.image(str((defs().get(key, {}) as Dictionary).get("file", "")), MAX_SIDE)
+	if img == null:
+		return generate(key)
+	if img.get_format() != Image.FORMAT_RGBA8:
+		img.convert(Image.FORMAT_RGBA8)
+	return img
+
+
+## True while a built-in texture is still being read.
 static func is_pending() -> bool:
 	return not _pending.is_empty()
 
 
 static func _generate_task(key: String) -> void:
-	var img := generate(key)
+	var img := image(key)
 	img.generate_mipmaps()
 	_apply.call_deferred(key, img)
 
@@ -124,17 +221,18 @@ static func _generate_task(key: String) -> void:
 static func _apply(key: String, img: Image) -> void:
 	_pending.erase(key)
 	var tex: ImageTexture = _cache.get(key)
-	if tex != null:
+	if tex == null:
+		return
+	if Vector2i(tex.get_size()) == img.get_size():
 		tex.update(img)
+	else:
+		tex.set_image(img)
 
 
-## Thumbnail-sized image of a built-in texture (generated synchronously, small).
+## Thumbnail-sized image of a built-in texture (read at once, any thread).
 static func preview(key: String, size: int = 64) -> Image:
-	var img := generate(key)
-	var def: Dictionary = BUILTIN.get(key, BUILTIN["blank"])
-	var w := int(def.get("w", 512))
-	var h := int(def.get("h", 512))
-	var side := mini(w, h)
+	var img := image(key)
+	var side := mini(img.get_width(), img.get_height())
 	img = img.get_region(Rect2i(0, 0, side, side))
 	img.resize(size, size, Image.INTERPOLATE_LANCZOS)
 	return img
@@ -158,7 +256,8 @@ static func has_source(src: Dictionary) -> bool:
 	var id := str(src.get("asset_id", ""))
 	if not id.is_empty() and MapAssets.kind(id) == "image":
 		return true
-	return BUILTIN.has(str(src.get("builtin", "")))
+	var key := str(src.get("builtin", ""))
+	return has_builtin(key) or _is_file_key(key)      # a further texture whose file is gone: plain, not transparent
 
 
 static func _meta(id: String) -> Dictionary:
@@ -183,7 +282,7 @@ static func tile_cells(src: Dictionary, fallback: float = 4.0) -> float:
 		if size.x > 0.0:
 			return maxf(0.25, size.x / MapAssets.ppc(id))
 		return fallback
-	var def: Dictionary = BUILTIN.get(str(src.get("builtin", "")), {})
+	var def: Dictionary = defs().get(str(src.get("builtin", "")), {})
 	return Store.f(def.get("tile_cells", fallback), fallback)
 
 
@@ -196,7 +295,7 @@ static func path_width(src: Dictionary, fallback: float = 1.0) -> float:
 	if not id.is_empty() and MapAssets.kind(id) == "image":
 		v = Store.f(_meta(id).get("path_width_cells", 0.0))
 		return v if v > 0.0 else fallback
-	var def: Dictionary = BUILTIN.get(str(src.get("builtin", "")), {})
+	var def: Dictionary = defs().get(str(src.get("builtin", "")), {})
 	return Store.f(def.get("path_width", fallback), fallback)
 
 

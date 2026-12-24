@@ -14,7 +14,7 @@ extends Node
 ##
 ## Effects: read-aloud text → a card for the GM with "Show on the TV" · handout → Play.show_handout · music →
 ## Play.audio · sound → Play.play_sound / a sound source of the map · light / door / area → the live map (other levels:
-## their data) · trap → a card with "Roll saving throws" (PlaySaves → the play view's save card) and "Roll damage" ·
+## their data) · weather → Play.weather (the map's weather, without a map the old screen effect) · trap → a card with "Roll saving throws" (PlaySaves → the play view's save card) and "Roll damage" ·
 ## group appears → its figures are shown (+ combat when the group says so) · start combat → the play view's "Start a
 ## fight" window with the new figures ticked (during a fight they join the initiative at once) · GM note → a card.
 ## Mode "With confirmation" asks through a banner (confirms: "Never in this scene" / "Later" / "Trigger").
@@ -278,6 +278,41 @@ func _queue_entered(id: String, entered: Array[String]) -> void:
 	if not _enter_queue.is_empty() and not _enter_queued:
 		_enter_queued = true
 		flush_events.call_deferred()
+
+
+## Walk tool: the first point on the line from → to where figure `id` enters an area whose trigger reacts to it (it runs or
+## asks – a used-up, silenced or by-hand trigger and an open question do not stop anybody). {} = none, else {pos, area}.
+## step: distance of the points looked at (map px).
+func stop_point(id: String, from: Vector2, to: Vector2, step: float) -> Dictionary:
+	if not _active() or not Play.has_map() or runner.triggers.is_empty():
+		return {}
+	var watched := SceneFlow.areas_with_triggers(runner.triggers)
+	if watched.is_empty():
+		return {}
+	var token := {}
+	var out := {}
+	var n := maxi(1, ceili(from.distance_to(to) / maxf(1.0, step)))
+	for r: Variant in Play.active_map().get("regions", []):
+		var aid := str((r as Dictionary).get("id", "")) if r is Dictionary else ""
+		if not watched.has(aid):
+			continue
+		var poly := SceneFlow.polygon_of(r)
+		if poly.size() < 3 or Geometry2D.is_point_in_polygon(from, poly):
+			continue
+		for i in range(1, n + 1):
+			var p := from.lerp(to, float(i) / n)
+			if not Geometry2D.is_point_in_polygon(p, poly):
+				continue
+			if token.is_empty():
+				var t := Play.find_token(id)
+				token = {"id": id, "name": str(t.get("name", "")), "kind": str(t.get("kind", "pc")), "character_id": str(t.get("character_id", ""))}
+			for tr: Dictionary in SceneFlow.matches(runner.triggers, {"type": "enter_area", "area_id": aid, "token": token}, runner.fired, runner.never):
+				if str(tr.get("mode", "auto")) != "manual" and runner.can_fire(tr) and not runner.pending.has(str(tr.get("id", ""))):
+					out = {"pos": p, "area": aid}
+					n = i - 1            # an area entered earlier on the line wins
+					break
+			break
+	return out
 
 
 ## Hand the queued "area entered" events to the runner now (the moves of one frame are joined; tests call it).
@@ -580,6 +615,10 @@ func flow_sound(sound_id: String) -> void:
 	if sound_id.is_empty():
 		return
 	Play.play_sound(sound_id)
+
+
+func flow_weather(kind: String, way: String, only_scene: bool) -> void:
+	Play.weather.change(kind, way, only_scene)
 
 
 ## A sound source of the map: on (a "manual" one starts playing).

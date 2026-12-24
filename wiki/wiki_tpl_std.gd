@@ -64,7 +64,8 @@ const CATEGORIES := [
 	["world", "World & history", ["faction", "event", "lore"]],
 	["faith", "Faith & cultures", ["deity", "culture"]],
 	["ages", "History & time", ["era", "house"]],
-	["adventure", "Adventures & treasure", ["quest", "questline", "item"]],
+	["adventure", "Adventures##category", ["quest", "questline"]],
+	["items", "Items##category", ["item", "weapon", "armour", "consumable", "wondrous", "valuable"]],
 	["blocks", "Adventure building blocks", ["encounter", "clue", "hazard"]],
 	["trade", "Trade & travel", ["shop", "vehicle", "route"]],
 	["campaign", "Campaign##category", ["session_note", "scene_note", "handout", "journal"]],
@@ -74,7 +75,7 @@ const MISC := "misc"
 const MISC_LABEL := "Other##category"
 ## Switched on in every world; the rest ships switched off.
 const CORE := ["npc", "pc", "enemy", "party", "location", "region", "faction", "event", "lore", "quest", "questline", "item",
-	"session_note", "scene_note", "handout", "journal", "note"]
+	"weapon", "armour", "consumable", "wondrous", "valuable", "session_note", "scene_note", "handout", "journal", "note"]
 const PEOPLE := ["npc", "pc", "enemy"]
 ## Templates whose pages are places (map markers, "lies in" chains, Atlas).
 const PLACES := ["location", "region"]
@@ -85,6 +86,7 @@ const POPULATION_NOTE := "population_note"
 ## English folder of a template's pages inside the world folder (never translated: sync targets and packages show them).
 const FOLDERS := {"npc": "NPCs", "pc": "Player characters", "enemy": "Enemies", "party": "Parties", "location": "Places", "region": "Regions",
 	"faction": "Factions", "event": "History", "lore": "Lore", "quest": "Quests", "questline": "Quest lines", "item": "Items",
+	"weapon": "Weapons", "armour": "Armour", "consumable": "Consumables", "wondrous": "Magic items", "valuable": "Valuables",
 	"session_note": "Sessions", "scene_note": "Scenes", "handout": "Handouts", "journal": "Journal", "note": "Notes", "deity": "Deities",
 	"culture": "Peoples", "shop": "Shops", "vehicle": "Vehicles", "route": "Routes", "encounter": "Encounters", "clue": "Clues",
 	"hazard": "Hazards", "era": "Eras", "house": "Houses"}
@@ -319,9 +321,66 @@ static func _build() -> Dictionary:
 				["treasure", "Treasure"], ["other", "Other##kind"]])]),
 			_sel("rarity", "Rarity", [_opt([["", "–"], ["common", "Common"], ["uncommon", "Uncommon"], ["rare", "Rare"], ["very rare", "Very rare"],
 				["legendary", "Legendary"], ["artifact", "Artifact"]])]),
-			_sel("basis", "Based on", [_cmp("item,magic_item")]),
+			_sel("basis", "Based on", [_cmp("item,magic_item")]), _field("value", "Value##item", "text"), _field("weight", "Weight", "text"),
 			_sel("owner", "Owner##item", [_opt([["party", "The party"]]), _wiki("npc,pc,enemy,faction,house,location")], {"rel": "owner"}),
 			_sel("found_at", "Found at", [_wiki("location,region")]), _field("properties", "Properties", "longtext", {"aka": ["Properties##wiki template"]})],
+		[_t("general", general, "body,f:properties,secret,relations,refs")])
+
+	# items (December 2026): the category "Items" — loot tables and the treasure generator link to these pages
+	var rarity_f := func() -> Dictionary:
+		return _sel("rarity", "Rarity", [_opt([["", "–"], ["common", "Common"], ["uncommon", "Uncommon"], ["rare", "Rare"], ["very rare", "Very rare"],
+			["legendary", "Legendary"], ["artifact", "Artifact"]])])
+	var owner_f := func() -> Dictionary:
+		return _sel("owner", "Owner##item", [_opt([["party", "The party"]]), _wiki("npc,pc,enemy,faction,house,location")], {"rel": "owner"})
+	var found_f := func() -> Dictionary:
+		return _sel("found_at", "Found at", [_wiki("location,region")])
+
+	out["weapon"] = _tpl("weapon", "Weapon##wiki", "sword", "#ef918b", "Wp", "world", {"en": ["weapon"], "de": ["waffe"]},
+		"Weapons with damage, properties and value.",
+		[_sel("weapon_kind", "Kind##item", [_opt([["simple_melee", "Simple melee weapon"], ["martial_melee", "Martial melee weapon"],
+				["simple_ranged", "Simple ranged weapon"], ["martial_ranged", "Martial ranged weapon"], ["other", "Other##kind"]])]),
+			_field("damage", "Damage##item", "text"), _field("weapon_props", "Weapon properties", "text"), _field("range", "Range##item", "text"),
+			rarity_f.call(), _sel("basis", "Based on", [_cmp("item,magic_item")]), _field("value", "Value##item", "text"), _field("weight", "Weight", "text"),
+			owner_f.call(), found_f.call(), _field("properties", "Properties", "longtext")],
+		[_t("general", general, "body,f:properties,secret,relations,refs")])
+
+	out["armour"] = _tpl("armour", "Armour##wiki", "shield", "#a9b6c9", "Ar", "world", {"en": ["armour", "armor"], "de": ["ruestung"]},
+		"Armour and shields with armour class and value.",
+		[_sel("armour_kind", "Kind##item", [_opt([["light", "Light armour"], ["medium", "Medium armour"], ["heavy", "Heavy armour"], ["shield", "Shield"],
+				["other", "Other##kind"]])]),
+			_field("ac", "Armour class", "text"), _field("strength", "Strength needed", "text"), _field("stealth", "Stealth##item", "text"),
+			rarity_f.call(), _sel("basis", "Based on", [_cmp("item,magic_item")]), _field("value", "Value##item", "text"), _field("weight", "Weight", "text"),
+			owner_f.call(), found_f.call(), _field("properties", "Properties", "longtext")],
+		[_t("general", general, "body,f:properties,secret,relations,refs")])
+
+	out["consumable"] = _tpl("consumable", "Potion & consumable", "scroll", "#8fd6a4", "Co", "world",
+		{"en": ["potion", "consumable", "scroll"], "de": ["trank", "verbrauchsgut", "schriftrolle"]},
+		"Potions, scrolls, poisons and everything else that is used up.",
+		[_sel("consumable_kind", "Kind##item", [_opt([["potion", "Potion"], ["scroll", "Scroll"], ["poison", "Poison"], ["ammunition", "Ammunition"],
+				["food", "Food & drink"], ["other", "Other##kind"]])]),
+			_field("uses", "Uses", "number"), rarity_f.call(), _sel("basis", "Based on", [_cmp("item,magic_item,spell")]),
+			_field("value", "Value##item", "text"), _field("weight", "Weight", "text"), owner_f.call(), found_f.call(),
+			_field("effect", "Effect", "longtext")],
+		[_t("general", general, "body,f:effect,secret,relations,refs")])
+
+	out["wondrous"] = _tpl("wondrous", "Magic item##wiki", "wand-sparkles", "#bba7ea", "Mg", "world",
+		{"en": ["magicitem"], "de": ["magischergegenstand", "artefakt"]},
+		"Magic items with rarity, attunement and charges.",
+		[_sel("magic_kind", "Kind##item", [_opt([["weapon", "Weapon"], ["armour", "Armour"], ["ring", "Ring"], ["rod", "Rod"], ["staff", "Staff"],
+				["wand", "Wand##item"], ["wondrous", "Wondrous item"], ["artefact", "Artefact"]])]),
+			rarity_f.call(), _sel("attunement", "Attunement", [_opt([["no", "Not needed"], ["yes", "Needed"]])]), _field("attunement_by", "Attunement by", "text"),
+			_field("charges", "Charges", "text"), _sel("basis", "Based on", [_cmp("item,magic_item")]),
+			_field("value", "Value##item", "text"), _field("weight", "Weight", "text"), owner_f.call(), found_f.call(),
+			_field("effect", "Effect", "longtext"), _field("history", "History##item", "longtext")],
+		[_t("general", general, "body,f:effect"), _t("history", "History##item", "f:history"), _t("secrets", secrets, "secret"), _t("refs", refs, "relations,refs")])
+
+	out["valuable"] = _tpl("valuable", "Valuable", "sparkles", "#e9c75e", "Va", "world",
+		{"en": ["valuable", "gem", "treasure"], "de": ["wertgegenstand", "edelstein", "schatz"]},
+		"Gems, art objects, jewellery and trade goods: things that are mainly worth something.",
+		[_sel("valuable_kind", "Kind##item", [_opt([["gem", "Gem"], ["art", "Art object"], ["jewellery", "Jewellery"], ["trade", "Trade good"],
+				["other", "Other##kind"]])]),
+			_field("value", "Value##item", "text"), _field("weight", "Weight", "text"), owner_f.call(), found_f.call(),
+			_field("properties", "Properties", "longtext")],
 		[_t("general", general, "body,f:properties,secret,relations,refs")])
 
 	out["session_note"] = _tpl("session_note", "Session note", "calendar", "#a9b6c9", "S", "campaign", {"en": ["sessionnote"], "de": ["sessionnotiz"]},

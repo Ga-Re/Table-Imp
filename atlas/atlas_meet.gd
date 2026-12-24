@@ -7,7 +7,7 @@ extends RefCounted
 ##   generator made, {} = written by hand), repeat, used (how often it happened)}]
 ## A result is what a day of a journey holds (AtlasTrip): the keys of EncounterGen.roll_table() plus
 ##   {title, mood, source "prepared" | "generator" | "table", prepared_id, npc (GenEngine "npc" result)}.
-## The generator takes its texts from gen/data/travel.json, people from GenEngine, enemies from the bestiary by terrain.
+## The generator takes its texts from assets/data/generators/travel.json, people from GenEngine, enemies from the bestiary by terrain.
 
 const MOODS := [["friendly", "Friendly##encounter", "users"], ["neutral", "Open##encounter", "footprints"], ["hostile", "Hostile##encounter", "swords"]]
 

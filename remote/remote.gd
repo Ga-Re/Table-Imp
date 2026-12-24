@@ -335,7 +335,7 @@ func _wire() -> void:
 	if _wired:
 		return
 	_wired = true
-	for s: Signal in [Play.state_changed, Play.initiative_changed, Play.tv_changed, Play.tokens_changed,
+	for s: Signal in [Play.state_changed, Play.initiative_changed, Play.tv_changed, Play.tv_view_changed, Play.tokens_changed,
 			Play.handout_shown, Play.handout_cleared, Play.item_state_changed, Play.audio.changed, Play.audio.layers_changed,
 			Play.audio.pads_changed, Play.audio.map_sounds_changed, Campaigns.changed, SessionLog.log_changed,
 			Play.calibration_screen_changed]:   # remotegap-fix: the calibration screen covers the TV
@@ -356,7 +356,7 @@ func _unwire() -> void:
 	if not _wired:
 		return
 	_wired = false
-	for s: Signal in [Play.state_changed, Play.initiative_changed, Play.tv_changed, Play.tokens_changed,
+	for s: Signal in [Play.state_changed, Play.initiative_changed, Play.tv_changed, Play.tv_view_changed, Play.tokens_changed,
 			Play.handout_shown, Play.handout_cleared, Play.item_state_changed, Play.audio.changed, Play.audio.layers_changed,
 			Play.audio.pads_changed, Play.audio.map_sounds_changed, Campaigns.changed, SessionLog.log_changed,
 			Play.calibration_screen_changed]:   # remotegap-fix: the calibration screen covers the TV

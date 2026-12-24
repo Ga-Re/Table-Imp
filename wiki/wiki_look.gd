@@ -82,7 +82,7 @@ static func _shift(wid: String, cat_id: String, from: String, to: String, drop: 
 
 
 static func clean_icon(v: Variant) -> String:
-	return str(v) if IconData.DATA.has(str(v)) else ""
+	return str(v) if IconData.has(str(v)) else ""
 
 
 static func clean_color(v: Variant) -> String:
@@ -142,8 +142,8 @@ static func pick(owner: Node, title: String, icon: String, color: String, standa
 	var grid := UI.flow([], 4)
 	grid.name = "Symbols"
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var names: Array = FITTING.filter(func(n: String) -> bool: return IconData.DATA.has(n))
-	var rest: Array = IconData.DATA.keys().filter(func(n: String) -> bool: return not names.has(n))
+	var names: Array = FITTING.filter(func(n: String) -> bool: return IconData.has(n))
+	var rest: Array = IconData.names().filter(func(n: String) -> bool: return not names.has(n))
 	rest.sort()
 	names.append_array(rest)
 	for n: String in names:

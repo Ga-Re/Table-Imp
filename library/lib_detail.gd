@@ -5,7 +5,7 @@ extends PanelContainer
 ## Also handles multi-selection (batch tags / favorite / category / delete).
 ##
 ## Actions that need the surrounding view are emitted through `action_requested(action, ids)`:
-##   "delete" | "duplicate" | "map_from_image" (image or video) | "open" | "select" (ids[0] = item to select)
+##   "delete" | "duplicate" | "map_from_image" (image or video) | "open" | "select" (ids[0] = item to select) | "folder" (move)
 
 signal action_requested(action: String, ids: PackedStringArray)
 
@@ -28,6 +28,7 @@ var _save_timer: Timer
 var _guard := false
 var _rebuild_pending := false
 var _describe: Label
+var _folder_btn: Button                 # path of the own folder
 var _doc: Dictionary = {}              # light doc being edited
 var _doc_id := ""
 var _doc_dirty := false
@@ -71,6 +72,7 @@ func _init() -> void:
 func _ready() -> void:
 	Library.item_changed.connect(_on_item_changed)
 	Library.changed.connect(_on_library_changed)
+	Library.folders.changed.connect(func() -> void: _put_folder())
 	visibility_changed.connect(func() -> void:
 		if not is_visible_in_tree():
 			_stop_audio()
@@ -145,6 +147,7 @@ func _rebuild() -> void:
 		_live.get_parent().remove_child(_live)
 	UI.clear(_body)
 	_describe = null
+	_folder_btn = null
 	_snd = {}
 	_vid = {}
 	if _ids.is_empty():
@@ -158,6 +161,33 @@ func _rebuild() -> void:
 		_build_single(it)
 	else:
 		_build_multi()
+
+
+## "Folder  Stone / Walls": where the shown entries lie among the user's own folders; a click moves them.
+func _folder_row() -> Control:
+	_folder_btn = UI.button("", "folder", func() -> void: action_requested.emit("folder", _ids))
+	_folder_btn.name = "FolderPath"
+	_folder_btn.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	_folder_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_folder_btn.clip_text = true
+	_folder_btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_folder_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_put_folder()
+	return UI.form_row(tr("Folder"), _folder_btn, 90)
+
+
+func _put_folder() -> void:
+	if _folder_btn == null or not is_instance_valid(_folder_btn):
+		return
+	var found := {}
+	for id in _ids:
+		found[Library.folders.folder_of(id)] = true
+	var fid := str(found.keys()[0]) if found.size() == 1 else ""
+	var f := Library.folders.get_folder(fid)
+	_folder_btn.text = tr("Different folders") if found.size() > 1 else (tr("In no folder") if f.is_empty() else Library.folders.path_text(fid))
+	_folder_btn.icon = UI.icon(str(f["icon"]) if not str(f.get("icon", "")).is_empty() else "folder", 16, LibFolderTree.tint(f.get("color", ""), AppTheme.MUTED))
+	LibFolderTree.keep_icon_color(_folder_btn, true)
+	_folder_btn.tooltip_text = _folder_btn.text + "\n" + tr("Click to move to another folder")
 
 
 func _empty_hint() -> Control:
@@ -231,6 +261,12 @@ func _build_single(it: Dictionary) -> void:
 				live["meta"]["ppc"] = Model.ASSET_PPC
 			Library.save_item(live)), 90))
 		var cat := str(it["category"])
+		# prepare map: before the grid row (its "Align map …" is the first step of the same window)
+		if Library.is_map_picture(it):
+			form.add_child(UI.form_row(tr("Map"), prepare_row(self, id), 90))
+		# what figures walk on: floor textures (guessed until it is set) and things to stand on, like a bridge
+		if kind == "image" and (GroundKinds.is_texture(it) or cat == "object"):
+			form.add_child(UI.form_row(I18n.t("Ground##surface"), ground_row(self, id), 90))
 		if cat == "map_image":
 			form.add_child(UI.form_row(tr("Grid"), grid_row(self, id), 90))
 		elif cat in ["object", "token", "portal"]:
@@ -247,6 +283,7 @@ func _build_single(it: Dictionary) -> void:
 			update_cells.call()
 			form.add_child(UI.form_row(I18n.t("Scale##px per cell"), UI.vbox([UI.hbox([ppc, UI.muted(tr("per cell"))]), cells], 2), 90))
 	elif kind == "video":
+		form.add_child(UI.form_row(tr("Map"), prepare_row(self, id), 90))
 		# mapgap-fix r2: the same grid row as map pictures (source, detection on the poster frame, "unknown" instead
 		# of a "0 px" spin box); it used to be shown twice (here as a bare spin box and in the Video section)
 		form.add_child(UI.form_row(tr("Grid"), grid_row(self, id), 90))
@@ -261,10 +298,8 @@ func _build_single(it: Dictionary) -> void:
 	# wave 10 (assets): the defaults of new copies on the map (layer, size, label …) + "Edit defaults"
 	if kind in ["image", "composite", "video", "handout"] and not LibDefaults.frame_for(it).is_empty():
 		form.add_child(UI.form_row(tr("Defaults"), defaults_row(self, id), 90))
-	if form.get_child_count() > 0:
-		_body.add_child(form)
-	else:
-		form.free()
+	form.add_child(_folder_row())
+	_body.add_child(form)
 
 	# ---- tags
 	var tags := LibTagEditor.new()
@@ -522,6 +557,54 @@ static func grid_row(owner: Object, id: String, detect: bool = not App.is_headle
 	fill_all.call()
 	# value on top, its source below: a long source text never squeezes the field in the narrow detail pane
 	return UI.vbox([UI.hbox([edit, unit, UI.spacer()], 6), lbl, type_lbl, align], 2)
+
+
+## Prepare map: the button that opens the window (grid, zones, walls and doors) and what the picture has so far. The pane
+## is built again when the entry changes, so the row shows a fixed state.
+static func prepare_row(owner: Node, id: String) -> Control:
+	var it := Library.get_item(id)
+	var state := AssetBrowser.prep_state(it)
+	var btn := UI.button(I18n.t("Prepare map …"), "wand-sparkles", func() -> void: LibPrepareDialog.open_item(owner, id), "",
+		I18n.t("Set the grid, the zones, the walls and doors, and the ground in one window. It is saved on the picture; every new map made from it gets them."))
+	btn.name = "PrepareMap"
+	btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var text := UI.muted(AssetBrowser.prep_text(it, "\n") + ("\n" + I18n.t("Ground set") if MapPrep.has_ground(it) else ""), true)
+	text.name = "PrepareStatus"
+	text.theme_type_variation = "Small"
+	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if state == "check":
+		text.add_theme_color_override("font_color", AppTheme.WARNING)
+	var line := UI.hbox([text], 6)
+	if not state.is_empty():
+		var ic := UI.icon_rect(AssetBrowser.prep_icon(state), 14, AssetBrowser.prep_color(state))
+		ic.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		line.add_child(ic)
+		line.move_child(ic, 0)
+	return UI.vbox([btn, line], 4)
+
+
+## Ground of a texture or object (GroundKinds, for the sound of steps). A guess is shown as one and counts for textures only.
+static func ground_row(owner: Node, id: String) -> Control:
+	var it := Library.get_item(id)
+	var now := GroundKinds.texture_ground(it)
+	var texture := GroundKinds.is_texture(it)
+	var set_key := "" if bool(now["guess"]) else (GroundKinds.NONE if str(now["key"]).is_empty() else str(now["key"]))
+	var guess := GroundKinds.name_of(str(now["key"]) if bool(now["guess"]) else GroundKinds.guess(it))
+	var first := I18n.t("No ground") if not texture else (I18n.t("%s (guess)") % guess if not guess.is_empty() else I18n.t("Not known"))
+	var items := LibGroundsPanel.choices(first, set_key)
+	if texture:
+		items.append([I18n.t("No ground"), GroundKinds.NONE])
+	var o := UI.option(items, set_key, func(v: Variant) -> void: GroundKinds.set_texture_ground(id, str(v)))
+	o.name = "GroundOption"
+	o.clip_text = true
+	o.fit_to_longest_item = false                    # as wide as its row, the panel is narrow
+	o.custom_minimum_size.x = 0
+	o.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	o.tooltip_text = I18n.t("What figures walk on where a painted map shows this texture. It decides how their steps sound.") if texture \
+		else I18n.t("Set a ground if figures can walk on this object, for example a bridge.")
+	var edit := UI.icon_button("footprints", I18n.t("Grounds & footsteps …"), func() -> void: LibGroundsPanel.open_dialog(owner, str(now["key"])), 16)
+	edit.name = "OpenGrounds"
+	return UI.hbox([o, edit], 4)
 
 
 ## "Grid type: Squares" / "Grid type: Hex (rows) · aligned · 80 × 92 px" (translated) — the detail's grid row.
@@ -1198,6 +1281,25 @@ func _build_multi() -> void:
 					Library.save_item(it)
 			_guard = false
 			App.toast(tr("Category set for %d entries.") % n, "success"))))
+	var floors := ids.filter(func(i: String) -> bool: return GroundKinds.is_texture(Library.get_item(i)))
+	if not floors.is_empty():
+		var grounds := LibGroundsPanel.choices(I18n.t("As guessed"))
+		grounds.push_front([tr("– unchanged –"), "?"])
+		grounds.append([I18n.t("No ground"), GroundKinds.NONE])
+		var pick := UI.option(grounds, "?", func(v: Variant) -> void:
+			if str(v) == "?":
+				return
+			_guard = true
+			for id: String in floors:
+				GroundKinds.set_texture_ground(id, str(v))
+			_guard = false
+			App.toast(I18n.t("Ground set for %d textures.") % floors.size() if floors.size() != 1 else I18n.t("Ground set for 1 texture."), "success"))
+		pick.name = "GroundForAll"
+		pick.clip_text = true
+		pick.fit_to_longest_item = false
+		_body.add_child(UI.section(I18n.t("Ground for all textures"), pick))
+
+	_body.add_child(_folder_row())
 
 	var actions := UI.vbox([], 6)
 	actions.add_child(UI.hbox([

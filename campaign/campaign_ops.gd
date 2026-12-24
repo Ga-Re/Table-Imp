@@ -884,6 +884,7 @@ static func create_map_from_asset(asset: Dictionary, name: String = "") -> Dicti
 	if MapFit.wrap_doc(doc, asset, img):
 		# wave 11 (fitcore): the picture's alignment record — the map keeps it in its own file from now on
 		(doc["images"] as Array).append(img)
+		MapPrep.add_to(doc, asset, img)   # the walls and doors prepared on the picture
 		return Library.create_item("map", title, {"doc": doc, "tags": ["video"] if kind == "video" else []})
 	# integrate (wave 8, mapgap-fix request): a KNOWN cell size (file / confident detection) sets the grid through the
 	# picture's grid crossing; an estimate ("estimated" / "please check", also a recognised hex size) is only a start
@@ -899,7 +900,8 @@ static func create_map_from_asset(asset: Dictionary, name: String = "") -> Dicti
 			doc["grid"]["offset"] = [snappedf(o.x, 0.01), snappedf(o.y, 0.01)]
 		else:
 			doc["grid"]["visible"] = false
-	(doc["images"] as Array).append(Model.map_image(asset_id))
+	(doc["images"] as Array).append(img)
+	MapPrep.add_to(doc, asset, img)
 	return Library.create_item("map", title, {"doc": doc, "tags": ["video"] if kind == "video" else []})
 
 

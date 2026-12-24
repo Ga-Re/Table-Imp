@@ -201,7 +201,7 @@ const DATA := {
 	"Rain##weather": "Regen",
 	"Storm##weather": "Gewitter",
 	"Snow##weather": "Schnee",
-	"Fog##weather": "Nebel",
+	"Fog##weather": "Nebelschwaden",
 	"Windy##weather": "Windig",
 	"Temperate": "Gemäßigt",
 	"Arctic": "Arktis",
@@ -303,7 +303,6 @@ const DATA := {
 	"%s – not heard on this level": "%s – auf diesem Geschoss nicht zu hören",
 	"The players see this weather on the TV.": "Die Spieler sehen dieses Wetter auf dem Fernseher.",
 	"Not on the TV: the shown level is indoors or does not follow the time of day.": "Nicht auf dem Fernseher: Das gezeigte Geschoss liegt drinnen oder folgt nicht der Tageszeit.",
-	"Weather on the TV is switched off (Play → TV).": "Wetter auf dem Fernseher ist ausgeschaltet (Spielen → TV).",
 	"The calendar file is damaged and no copy of it could be made. Changes are NOT saved, so the file stays as it is. Repair or remove calendar.json, then choose “Try again”.": "Die Kalenderdatei ist beschädigt, und es ließ sich keine Kopie davon anlegen. Änderungen werden NICHT gespeichert, damit die Datei unverändert bleibt. Repariere oder entferne calendar.json und wähle dann „Erneut versuchen“.",
 	"The calendar file is empty or damaged. A fresh calendar is shown; your first change starts a new calendar file.": "Die Kalenderdatei ist leer oder beschädigt. Angezeigt wird ein frischer Kalender; mit deiner ersten Änderung beginnt eine neue Kalenderdatei.",
 	"The calendar file is damaged and cannot be read. A copy is kept as “%s”. A fresh calendar is shown; your first change replaces the damaged file.": "Die Kalenderdatei ist beschädigt und lässt sich nicht lesen. Eine Kopie liegt unter „%s“. Angezeigt wird ein frischer Kalender; deine erste Änderung ersetzt die beschädigte Datei.",
@@ -340,4 +339,11 @@ const DATA := {
 	"The days are simply counted. Seasons and weather follow a hidden year of 360 days that begins in spring.": "Die Tage werden einfach gezählt. Jahreszeiten und Wetter folgen einem unsichtbaren Jahr mit 360 Tagen, das im Frühling beginnt.",
 	"Simple day counter (day 1, day 2 …)": "Einfacher Tag-Zähler (Tag 1, Tag 2 …)",
 	"Four seasons of 90 days (own)": "Vier Jahreszeiten zu je 90 Tagen (eigen)",
+	# map weather in Play
+	"Weather on the TV is switched off (Play → Weather).": "Wetter auf dem Fernseher ist ausgeschaltet (Spielen → Wetter).",
+	"Not on the TV: the shown level has no open sky.": "Nicht auf dem Fernseher: Das gezeigte Geschoss hat keinen freien Himmel.",
+	"The running scene has its own weather (Play → Weather).": "Die laufende Szene hat ihr eigenes Wetter (Spielen → Wetter).",
+	"The running scene shows no weather (Play → Weather).": "Die laufende Szene zeigt kein Wetter (Spielen → Wetter).",
+	"All weather settings …": "Alle Wettereinstellungen …",
+	"Changed in the calendar. The running scene does not follow it (Play → Weather).": "Im Kalender geändert. Die laufende Szene folgt ihm nicht (Spielen → Wetter).",
 }

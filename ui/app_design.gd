@@ -1,6 +1,6 @@
 class_name AppDesign
 extends RefCounted
-## Frames, buttons, bars and ornaments of a design (see ui/designs/README.md). A design is a folder with a design.json and one
+## Frames, buttons, bars and ornaments of a design (see assets/designs/README.md). A design is a folder with a design.json and one
 ## picture per part; the "parts" section says how each picture is cut into 9 fields so that it fits any size. Without a part
 ## the plain style of AppTheme stays. Colours of an SVG picture that are listed in "palette" stand for names: the colours of the
 ## scheme (accent, surface2 …) and the design's own inks (line, line_hi, dark, fill, fill_hi, title); a "+" / "-" / "--" behind
@@ -22,6 +22,7 @@ static var icon_style: Dictionary = {}   # how the design draws the built-in ico
 static var folder := ""                  # pictures of a design package
 static var level := "full"
 static var radius := -1.0                # corners of the plain boxes next to the drawn ones (-1 = as asked)
+static var _files: Dictionary = {}       # folder -> AppAssets.listing of it
 static var _cache: Dictionary = {}
 static var _calm: Theme
 
@@ -33,6 +34,7 @@ static func clear() -> void:
 	icon_style = {}
 	folder = ""
 	radius = -1.0
+	_files.clear()
 	_cache.clear()
 	_calm = null
 
@@ -181,13 +183,21 @@ static func image(part: String, state: String, vars: Dictionary, w: int, h: int)
 ## SVG of the same name wins, so that one only has to put it there.
 static func _bitmap(p: Dictionary, state: String) -> String:
 	var name := str(p.get("image", ""))
-	if name.is_empty() or folder.is_empty() or folder.begins_with("res://") or LibImport.safe_rel(name) != name:
+	if name.is_empty() or folder.is_empty() or LibImport.safe_rel(name) != name:
 		return ""
 	for base: String in ([name.get_basename() + "." + state] if not state.is_empty() else []) + [name.get_basename()]:
-		for ext: String in BITMAPS:
-			if FileAccess.file_exists(folder.path_join(base + "." + ext)):
-				return folder.path_join(base + "." + ext)
+		var found := _file(base, BITMAPS)
+		if not found.is_empty():
+			return found
 	return ""
+
+
+## A file of the design as it is spelled (card.PNG for "card"), "" = none.
+static func _file(stem: String, extensions: Array) -> String:
+	var dir := folder.path_join(stem).get_base_dir()
+	if not _files.has(dir):
+		_files[dir] = AppAssets.listing(dir)
+	return AppAssets.pick(_files[dir], stem.get_file(), extensions)
 
 
 ## Loads the drawing of every part as text in which names stand for the colours of the palette.
@@ -201,9 +211,12 @@ static func _load_drawings(palette: Variant) -> void:
 			var size := _size(p)
 			p["_svg"] = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%s\" height=\"%s\" viewBox=\"0 0 %s %s\">%s</svg>" % [size.x, size.y, size.x, size.y, str(p["svg"])]
 		elif name.get_extension().to_lower() == "svg" and LibImport.safe_rel(name) == name and not folder.is_empty():
-			var text := FileAccess.get_file_as_string(folder.path_join(name))
+			var drawing := _file(name.get_basename(), ["svg"])
+			var text := FileAccess.get_file_as_string(drawing) if not drawing.is_empty() else ""
 			if not text.is_empty() and AppLooks.drawing_is_safe(text):
 				p["_svg"] = with_names(text, palette if palette is Dictionary else {})
+			elif folder.begins_with(AppAssets.root):
+				AppAssets.warn(folder.path_join(name))      # this part stays plain
 
 
 ## "#a2abb1" -> "{line}" for every colour of the palette.
@@ -391,9 +404,9 @@ static func heading_font(base: Font) -> Font:
 		return null
 	if _cache.has("font"):
 		return _cache["font"]
-	if not file.is_empty() and not folder.is_empty() and LibImport.safe_rel(file) == file and file.get_extension().to_lower() in ["ttf", "otf"] and FileAccess.file_exists(folder.path_join(file)):
+	if not file.is_empty() and not folder.is_empty() and LibImport.safe_rel(file) == file and file.get_extension().to_lower() in ["ttf", "otf"] and not _file(file.get_basename(), [file.get_extension()]).is_empty():
 		var own := FontFile.new()
-		if own.load_dynamic_font(folder.path_join(file)) == OK:
+		if own.load_dynamic_font(_file(file.get_basename(), [file.get_extension()])) == OK:
 			own.fallbacks = [base]
 			_cache["font"] = own
 			# a variable font: draw it in the weight the design asks for

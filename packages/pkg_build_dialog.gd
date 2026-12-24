@@ -16,6 +16,7 @@ var _cover := ""
 var _cover_label: Label
 var _search: LineEdit
 var _wait: Timer                         # typing: the list is filtered after a short pause
+var _folders: CheckBox                   # the library folders of the pictures and maps go along
 var _tree: Tree
 var _count: Label
 var _picked: Dictionary = {}             # "area|id" -> true
@@ -67,6 +68,9 @@ func _init() -> void:
 	ch_row.visible = false
 	add_child(ch_row)
 	add_child(UI.form_row("", UI.hbox([cover, _cover_label], 8)))
+	_folders = UI.check(tr("Include folder names"), true)
+	_folders.tooltip_text = tr("The names of your library folders go into the package, so that its pictures and maps are sorted the same way elsewhere. Switch it off to keep the names to yourself.")
+	add_child(UI.form_row("", _folders))
 	add_child(UI.sep())
 	_search = UI.search_box(tr("Search …"), func(_t: String) -> void: _wait.start())
 	_wait = Timer.new()
@@ -212,6 +216,7 @@ func use_previous(prev: Dictionary) -> void:
 	_cover = str(prev.get("cover", ""))
 	if not _cover.is_empty():
 		_cover_label.text = _cover.get_file()
+	_folders.button_pressed = bool(prev.get("folders", true))
 	for p: Variant in prev.get("picks", []):
 		if p is Array and (p as Array).size() == 2:
 			_picked["%s|%s" % [p[0], p[1]]] = true
@@ -231,7 +236,7 @@ func info() -> Dictionary:
 			lic["url"] = str(l[2])
 	return {"title": _title.text.strip_edges() if not _title.text.strip_edges().is_empty() else tr("My package"), "author": _author.text,
 		"version": _version.text if not _version.text.strip_edges().is_empty() else "1.0", "license": lic, "attribution": _attrib.text,
-		"description": _desc.text, "cover": _cover, "id": _id, "changes": _changes.text.strip_edges()}
+		"description": _desc.text, "cover": _cover, "id": _id, "changes": _changes.text.strip_edges(), "folders": _folders.button_pressed}
 
 
 func _save(owner: Node) -> void:

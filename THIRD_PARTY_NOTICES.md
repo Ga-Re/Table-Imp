@@ -10,7 +10,7 @@ Copyright (c) 2014-present Godot Engine contributors; (c) 2007-2014 Juan Liniets
 
 ## Lucide icons
 
-The interface icons (`ui/icon_data.gd`) are from [Lucide](https://lucide.dev), ISC License – see `ui/ICONS_LICENSE.txt`.
+The interface icons (`assets/icons`) are from [Lucide](https://lucide.dev), ISC License – see `assets/icons/LICENSE.txt`.
 Portions of Lucide are (c) Cole Bemis 2013-2022 as part of Feather (MIT).
 
 ## Phosphor icons
@@ -22,12 +22,20 @@ Copyright (c) 2023 Phosphor Icons. The license text is inside each package.
 ## Fonts of the design packages
 
 The design packages carry their heading fonts with the SIL Open Font License 1.1 text next to them
-(`tools/designs/fonts/<family>/OFL.txt`): IM FELL English SC (Igino Marini), Rajdhani (Indian Type Foundry),
+(`assets/designs/<design>/<family>-OFL.txt`; the originals are in `tools/designs/fonts/<family>/`): IM FELL English SC (Igino Marini), Rajdhani (Indian Type Foundry),
 Almendra (Ana Sanfelippo), Pirata One (Rodrigo Fuenzalida, Nicolas Massi), Alegreya SC (Huerta Tipográfica), Cinzel (Natanael Gama), Metamorphous (James Grieshaber), Inter (Rasmus Andersson), Orbitron (Matt McInerney). They come from the Google Fonts repository.
+
+## Nature Sounds Pack
+
+The footsteps on grass and leaves (`assets/sounds/steps/grass/`, `assets/sounds/steps/leaves/`) and the ambience sounds in
+`assets/sounds/ambience/` are from the [Nature Sounds Pack](https://opengameart.org/content/nature-sounds-pack) by
+Antoinemax, licensed under the [Creative Commons Attribution 4.0 International License](https://creativecommons.org/licenses/by/4.0/).
+Changes: trimmed, brought to an even loudness (the night rain is much louder than the original), made to loop without a
+seam (ambience), converted to mono (steps) and to Ogg Vorbis.
 
 ## System Reference Document 5.2.1
 
-`gen/data/srd_magic_items.json` contains magic item names, categories and rarities:
+`assets/data/generators/srd_magic_items.json` contains magic item names, categories and rarities:
 
 > This work includes material from the System Reference Document 5.2.1 ("SRD 5.2.1") by Wizards of the Coast LLC,
 > available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0

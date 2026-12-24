@@ -2,7 +2,7 @@ class_name GenEngine
 extends RefCounted
 ## Random generators for the GM (F5): names, quick NPCs, taverns, rumours, plot hooks, treasure, shops.
 ## Static, headless-safe and deterministic: the same (kind, opts, seed, kept fields) always gives the same
-## result. Tables live in res://gen/data/*.json (own content; SRD 5.2.1 prices / magic item names, CC-BY-4.0,
+## result. Tables live in res://assets/data/generators/*.json (own content; SRD 5.2.1 prices / magic item names, CC-BY-4.0,
 ## attributed in every result that uses them). Text pairs are [English, German]; a result is written in the
 ## language that is active when it is generated (like other generated workspace content).
 ##
@@ -56,15 +56,11 @@ static var _data: Dictionary = {}
 
 # ================================================================ data & helpers
 
-## Parsed res://gen/data/<name>.json (cached; {} if missing).
+## Parsed res://assets/data/generators/<name>.json (cached; {} if missing).
 static func data(name: String) -> Dictionary:
 	if _data.has(name):
 		return _data[name]
-	var path := "res://gen/data/%s.json" % name
-	var d: Variant = null
-	if FileAccess.file_exists(path):
-		d = JSON.parse_string(FileAccess.get_file_as_string(path))
-	_data[name] = d if d is Dictionary else {}
+	_data[name] = AppAssets.data(AppAssets.at("data/generators/%s.json" % name))
 	return _data[name]
 
 
@@ -565,7 +561,12 @@ static func to_markdown(result: Dictionary, with_title: bool = true) -> String:
 		blocks.append(("**%s:** %s" % [label, text]) if not text.is_empty() else ("**%s:**" % label))
 		if not items.is_empty():
 			var lines: PackedStringArray = []
-			for it: Variant in items:
+			# loot: items that are entries of the Compendium or the wiki are written as links
+			var lrows: Array = (f.get("data", {}) as Dictionary).get("rows", []) if f.get("data") is Dictionary and str(result.get("kind", "")) == "treasure" else []
+			for i in items.size():
+				var it: Variant = items[i]
+				if lrows.size() == items.size() and lrows[i] is Dictionary:
+					it = LootTables.link_line(str(it), lrows[i])
 				lines.append("- " + str(it).replace("\n", " "))
 			blocks.append("\n".join(lines))
 	for a in str(result.get("attribution", "")).split("\n", false):
@@ -1220,23 +1221,27 @@ static func _top_up(pool: Array, rarity: String, categories: Array) -> Array:
 static func relocalize(result: Dictionary) -> Dictionary:
 	if str(result.get("lang", "")) != "de":
 		return result
-	var f := get_field(result, "magic")
+	var loot := LootTables.is_loot_opts(result.get("opts", {}))
+	var f := get_field(result, "items" if loot else "magic")
 	if f.is_empty() or not (f.get("data") is Dictionary):
 		return result
 	var rows: Array = (f["data"] as Dictionary).get("rows", [])
 	var items: Array = []
 	for it: Dictionary in rows:
+		if loot and not (it.has("rarity") and it.has("source")):
+			items.append(LootTables.item_line(it))
+			continue
 		var en := str(it.get("name_en", it.get("name", "")))
 		var de := GenItems.german(en)
 		it["name_en"] = en
 		it["translated"] = not de.is_empty()
 		it["name"] = de if not de.is_empty() else en
-		items.append(_magic_line(it))
+		items.append(LootTables.item_line(it) if loot else _magic_line(it))
 	if not items.is_empty():
 		f["items"] = items
 	result.erase("warning")
 	result.erase("untranslated")
-	return _flag_untranslated(result, rows)
+	return _flag_untranslated(result, rows.filter(func(row: Dictionary) -> bool: return not loot or (row.has("rarity") and row.has("source"))))
 
 
 ## Treasure. opts: mode ("individual" | "hoard"), tier (t1..t4) or cr, count (creatures, individual mode),
@@ -1245,6 +1250,9 @@ static func relocalize(result: Dictionary) -> Dictionary:
 static func treasure(opts: Dictionary = {}, seed_v: int = -1, keep: Dictionary = {}) -> Dictionary:
 	if seed_v < 0:
 		seed_v = new_seed()
+	# loot tables (December 2026): rows with chance and amount instead of the tier tables
+	if LootTables.is_loot_opts(opts):
+		return LootTables.treasure(opts, seed_v, keep)
 	var st := _begin("treasure", opts, seed_v, keep)
 	var tier_key := str(opts.get("tier", ""))
 	if tier_key.is_empty() and opts.has("cr"):

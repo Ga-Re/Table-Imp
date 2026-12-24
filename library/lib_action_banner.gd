@@ -26,6 +26,9 @@ static func show_on(host: Control, text: String, action_text: String, action: Ca
 	var b := LibActionBanner.new()
 	b.name = "ActionBanner"
 	b._build(text, action_text, action, icon)
+	if host.size.x > 0.0:                # a narrow host: the text wraps instead of the banner sticking out
+		b.custom_minimum_size.x = minf(b.custom_minimum_size.x, maxf(0.0, host.size.x - UI.s(24)))
+		b.text_label.custom_minimum_size.x = clampf(host.size.x - UI.s(300), UI.s(120), UI.s(260))
 	host.add_child(b)
 	host.set_meta(META_KEY, b)
 	b.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)

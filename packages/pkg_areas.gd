@@ -66,6 +66,22 @@ class Export extends RefCounted:
 	var overrides: Dictionary = {}       # asset id -> bool (the GM decided: may go / may not)
 	var extra_files: Dictionary = {}     # more package files (masks, renders, designs): rel -> bytes
 	var wanted: Array = []               # [[area, id]] still to add (dependencies)
+	## Own folders of the library (LibFolders.export_place): "media/…" or "<area>/<entry id>" -> {cat, path, looks}. They go
+	## into the manifest, not into the entries: sorting an item is no change of it (fingerprint), older versions skip the key.
+	var folders: Dictionary = {}
+
+	## Own grounds (GroundKinds) that are named in entries or by pictures: key -> table row {id, key, name, icon, color}, in
+	## the manifest like the folders. Their sounds stay here.
+	var grounds: Dictionary = {}
+
+	func ground(key: String, seen: Dictionary = {}) -> void:
+		if key.begins_with("own-") and GroundKinds.valid_key(key) and not grounds.has(key):
+			grounds[key] = GroundKinds.row_of(grounds.size() + 1, key, seen)
+
+	func place(key: String, item_id: String) -> void:
+		var p: Dictionary = Library.folders.export_place(item_id)
+		if not p.is_empty():
+			folders[key] = p
 
 	## A library picture / sound as a package file ("media/…"), a doc item (map, composite) as an entry ("doc/…"), a foreign
 	## one as a named reference ("ref/…"); "" = none.
@@ -96,7 +112,40 @@ class Export extends RefCounted:
 			var blend := ImageBlend.normalized((it.get("meta", {}) as Dictionary).get("blend")) if it.get("meta") is Dictionary else {}
 			if not blend.is_empty():
 				media_info[rel]["blend"] = blend
+			_prepared(it, rel)
+			place(rel, asset_id)
 		return media[path]
+
+	## The alignment of a picture and what was prepared on it (MapPrep: record + zone mask, files of their own) go along.
+	func _prepared(it: Dictionary, rel: String) -> void:
+		if not str(it.get("kind", "")) in ["image", "video"]:
+			return
+		if MapFit.has_align(it):
+			media_info[rel]["align"] = MapFit.normalized(MapFit.raw(it))
+		var tex := str((it["meta"] as Dictionary).get("ground", "")) if it.get("meta") is Dictionary else ""
+		if not tex.is_empty():
+			media_info[rel]["ground"] = tex        # the ground the GM gave a texture (GroundKinds)
+			ground(tex)
+		if not MapPrep.has_record(it):
+			return
+		var id := str(it["id"])
+		var rec := MapPrep.load_record(id)
+		if rec.is_empty():
+			return
+		var base := rel.get_basename()
+		var files := {"record": base + ".prep.json"}
+		extra_files[files["record"]] = JSON.stringify(rec).to_utf8_buffer()
+		if MapPrep.load_mask(id) != null:
+			files["mask"] = base + MapPrep.MASK_EXT
+			extra_files[files["mask"]] = FileAccess.get_file_as_bytes(MapPrep.mask_path(id))
+		var painted := MapPrep.load_ground(id)
+		for r: Dictionary in painted.get("table", []):
+			ground(str(r["key"]), r)
+		ground(str(painted.get("base", "")))
+		if painted.get("mask") != null:
+			files["ground"] = base + MapPrep.GROUND_EXT
+			extra_files[files["ground"]] = FileAccess.get_file_as_bytes(MapPrep.ground_path(id))
+		media_info[rel]["prep"] = files
 
 	## Any file (a note's picture) as a package file.
 	func file(path: String) -> String:
@@ -122,6 +171,7 @@ class Import extends RefCounted:
 	var assets: Dictionary = {}          # "media/…" -> new library id
 	var remap: Dictionary = {}           # "lib:<old>" -> "lib:<new>"
 	var tmp_dir := ""
+	var use_folders := true              # new items go into the library folders they had (manifest "folders")
 	var _ref_misses: Dictionary = {}     # "ref/…" not found -> number of library items then (searched again when it changes)
 
 	## A file of the package that can be read; file_bytes() right after it unpacks nothing again.
@@ -130,6 +180,17 @@ class Import extends RefCounted:
 
 	func file_bytes(rel: String) -> PackedByteArray:
 		return files.bytes(rel) if files != null else PackedByteArray()
+
+	## A new library item goes into the folder the package names for it.
+	func place(key: String, item_id: String) -> void:
+		if use_folders and manifest.get("folders") is Dictionary:
+			Library.folders.import_place(item_id, (manifest["folders"] as Dictionary).get(key))
+
+	## The own grounds of the package that these things need and that do not exist here yet are made (silent until the GM adds
+	## sounds). keys: {ground key: anything}.
+	func take_grounds(keys: Dictionary) -> void:
+		if not keys.is_empty() and manifest.get("grounds") is Array:
+			GroundKinds.adopt((manifest["grounds"] as Array).filter(func(r: Variant) -> bool: return r is Dictionary and keys.has(str((r as Dictionary).get("key", "")))))
 
 	func prov(entry_id: String) -> Dictionary:
 		return {"id": str(manifest.get("id", "")), "entry": entry_id, "title": str(manifest.get("title", "")), "version": str(manifest.get("version", ""))}
@@ -178,7 +239,52 @@ class Import extends RefCounted:
 		var it := Library.import_file(path, opts)
 		DirAccess.remove_absolute(path)
 		assets[rel] = str(it.get("id", ""))
+		if not str(assets[rel]).is_empty() and (Library.last_import_result().get("item_ids", []) as Array).has(assets[rel]):
+			_take_prepared(str(assets[rel]), info)   # only a NEW item: a picture the GM already had keeps its own
+			place(rel, str(assets[rel]))
 		return str(assets[rel])
+
+	## The alignment and the prepared zones / walls of a package picture. Foreign data: the record is rebuilt from known
+	## keys within limits (MapPrep.normalized), the mask must have the size that belongs to the picture and only known
+	## kinds — else it is left out.
+	func _take_prepared(id: String, info: Dictionary) -> void:
+		var it := Library.get_item(id)
+		if not str(it.get("kind", "")) in ["image", "video"]:
+			return
+		var tex_ground := str(info.get("ground", ""))
+		take_grounds({tex_ground: true})
+		if tex_ground == GroundKinds.NONE or GroundKinds.has(tex_ground):
+			GroundKinds.set_texture_ground(id, tex_ground)
+		var align := {}
+		if info.get("align") is Dictionary:
+			var a: Dictionary = info["align"]
+			var ok := Store.f(a.get("scale_x", 0.0)) > 0.0
+			for k: String in ["offset_x", "offset_y", "scale_x", "scale_y"]:
+				ok = ok and is_finite(Store.f(a.get(k, 0.0)))
+			if ok:
+				align = MapFit.normalized(a)
+		var rec := {}
+		var mask: Image = null
+		var ground := {}
+		var names: Dictionary = info["prep"] if info.get("prep") is Dictionary else {}
+		var orig := MapPrep.orig_size(it)
+		if orig.x > 0.0 and orig.y > 0.0 and has_file(str(names.get("record", ""))):
+			var bytes := file_bytes(str(names["record"]))
+			var raw: Variant = JSON.parse_string(bytes.get_string_from_utf8()) if bytes.size() <= MapPrep.MAX_JSON_BYTES else null
+			if raw is Dictionary:
+				rec = MapPrep.normalized(raw, orig)
+				rec["rev"] = 0
+				if has_file(str(names.get("mask", ""))):
+					mask = MapPrep.mask_from_png(file_bytes(str(names["mask"])), MapPrep.mask_size(orig))
+				if rec.get("ground") is Dictionary:
+					ground = (rec["ground"] as Dictionary).duplicate(true)
+					ground["mask"] = null
+					if has_file(str(names.get("ground", ""))):
+						ground["mask"] = MapPrep.mask_from_png(file_bytes(str(names["ground"])), MapPrep.mask_size(orig), GroundKinds.TABLE_MAX)
+					GroundKinds.adopt(ground["table"])
+					take_grounds({str(ground.get("base", "")): true})
+		if not rec.is_empty() or not align.is_empty():
+			MapPrep.save(id, rec, mask, align, ground)
 
 	func ref(r: String) -> String:
 		return str(remap.get(r, r)) if r.begins_with("lib:") and remap.has(r) else ("" if r.begins_with("lib:") else r)
@@ -437,6 +543,7 @@ static func import_entry(entry: Dictionary, im: Import) -> String:
 	var area := str(entry.get("area", ""))
 	var eid := str(entry.get("id", ""))
 	var d: Dictionary = entry.get("data", {}) if entry.get("data") is Dictionary else {}
+	im.take_grounds(GroundKinds.own_in(d))
 	if area == PkgTemplates.AREA:
 		return PkgTemplates.import_entry(eid, d, im)
 	if area == PkgConditions.AREA:
@@ -458,6 +565,7 @@ static func import_entry(entry: Dictionary, im: Import) -> String:
 				"source": {"author": str(im.manifest.get("author", "")), "license": str(lic.get("spdx", lic.get("name", ""))),
 					"attribution": str(im.manifest.get("attribution", "")), "package": im.prov(eid)}})
 			im.remap["lib:" + eid] = "lib:" + str(it["id"])
+			im.place("monsters/" + eid, str(it["id"]))
 			return str(it["id"])
 		"npcs":
 			var fields := {}
@@ -561,6 +669,7 @@ static func update_entry(entry: Dictionary, im: Import, local_id: String) -> boo
 	var area := str(entry.get("area", ""))
 	var eid := str(entry.get("id", ""))
 	var d: Dictionary = entry.get("data", {}) if entry.get("data") is Dictionary else {}
+	im.take_grounds(GroundKinds.own_in(d))
 	if area == PkgTemplates.AREA:
 		return PkgTemplates.update_entry(eid, d, im, local_id)
 	if area == PkgConditions.AREA:

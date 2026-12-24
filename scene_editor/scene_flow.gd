@@ -12,7 +12,8 @@ extends RefCounted
 ##   {type: "sound", sound_id (library) | map_sound_id (a sound source of the map)} | {type: "light", light_id, on} |
 ##   {type: "door", door_id, state: 0 closed | 1 open | 2 locked} | {type: "trap", save, dc, damage, damage_type, half,
 ##   detect_skill, detect_dc} | {type: "group_appears", group_id} | {type: "start_combat"} |
-##   {type: "reveal_area", area_id} | {type: "gm_note", text}
+##   {type: "reveal_area", area_id} | {type: "gm_note", text} |
+##   {type: "weather", kind (WeatherKinds), way: now | slow | front, only_scene (false: the calendar changes too)}
 ## EVENTS {type: "enter_area", area_id, token: {kind, …}} | {type: "round", round, from?} | {type: "combat_end"} |
 ##   {type: "combat_start"} | {type: "time", phase} | {type: "scene_start"} | {type: "manual", trigger_id}
 ##
@@ -42,17 +43,17 @@ const WHEN_ICONS := {
 	"enter_area": "footprints", "round": "repeat", "manual": "hand", "combat_end": "flag", "combat_start": "swords",
 	"time": "moon", "scene_start": "play",
 }
-const THEN_TYPES: Array[String] = ["read_aloud", "handout", "music", "sound", "light", "door", "trap", "group_appears",
+const THEN_TYPES: Array[String] = ["read_aloud", "handout", "music", "sound", "weather", "light", "door", "trap", "group_appears",
 	"start_combat", "reveal_area", "gm_note"]
 const THEN_LABELS := {
 	"read_aloud": "Show read-aloud text", "handout": "Show handout", "music": "Play music", "sound": "Play sound",
 	"light": "Switch light", "door": "Door state", "trap": "Trap", "group_appears": "Group appears",
-	"start_combat": "Start combat", "reveal_area": "Reveal area", "gm_note": "Note for the GM",
+	"start_combat": "Start combat", "reveal_area": "Reveal area", "gm_note": "Note for the GM", "weather": "Weather",
 }
 const THEN_ICONS := {
 	"read_aloud": "scroll", "handout": "image", "music": "music", "sound": "volume-2", "light": "lightbulb",
 	"door": "door-open", "trap": "triangle-alert", "group_appears": "users", "start_combat": "swords",
-	"reveal_area": "eye", "gm_note": "notebook-pen",
+	"reveal_area": "eye", "gm_note": "notebook-pen", "weather": "cloud-rain",
 }
 const PHASES: Array[String] = ["dawn", "day", "dusk", "night"]
 const PHASE_LABELS := {"dawn": "Dawn", "day": "Day", "dusk": "Dusk", "night": "Night"}   # = CampaignCalendar.PHASE_LABELS
@@ -132,6 +133,8 @@ static func new_effect(type: String) -> Dictionary:
 			return {"type": type, "group_id": ""}
 		"reveal_area":
 			return {"type": type, "area_id": ""}
+		"weather":
+			return {"type": type, "kind": "rain", "way": "slow", "only_scene": false}
 	return {"type": type}
 
 
@@ -434,6 +437,12 @@ static func describe_effect(fx: Dictionary, names: Dictionary = {}) -> Dictionar
 			out["label"] = I18n.t("Group “%s” appears") % _lookup(names, "groups", str(fx.get("group_id", "")), I18n.t("Group##noun"))
 		"start_combat":
 			out["label"] = I18n.t("Start combat")
+		"weather":
+			var kind := str(fx.get("kind", ""))
+			out["icon"] = WeatherKinds.icon(kind)
+			out["label"] = I18n.t("Weather: %s") % WeatherKinds.label(kind)
+			out["sub"] = "%s · %s" % [WeatherStart.way_label(str(fx.get("way", "slow"))),
+				I18n.t("only this scene##weather") if bool(fx.get("only_scene", false)) else I18n.t("also in the campaign calendar")]
 		"reveal_area":
 			out["label"] = I18n.t("Reveal area “%s”") % _lookup(names, "areas", str(fx.get("area_id", "")), I18n.t("Area"))
 		_:
@@ -581,6 +590,9 @@ static func validate(t: Dictionary, names: Dictionary = {}) -> Array[String]:
 				_check_ref(out, names, "groups", str(f.get("group_id", "")), I18n.t("Choose a group."), I18n.t("The group no longer exists."))
 			"reveal_area":
 				_check_ref(out, names, "areas", str(f.get("area_id", "")), I18n.t("Choose the area to reveal."), I18n.t("The area to reveal no longer exists."))
+			"weather":
+				if not WeatherKinds.PRESETS.has(str(f.get("kind", ""))):
+					out.append(I18n.t("Choose the weather."))
 			"start_combat":
 				pass
 			_:

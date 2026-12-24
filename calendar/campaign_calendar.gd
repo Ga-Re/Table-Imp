@@ -5,7 +5,7 @@ extends RefCounted
 ##
 ## Storage: campaigns/<cid>/calendar.json (owned by calendar/, the campaign document is not touched):
 ##   {version, now (abs minute), start (abs minute = "day 1 of the campaign"), def (CalendarDef definition),
-##    climate, temp_unit "C"|"F", weather_enabled, weather_seed, weather_overrides {step: {state, intensity, start, hold?}},
+##    climate, temp_unit "C"|"F", weather_enabled, weather_seed, weather_overrides {step: {state, intensity, start, hold?, variant?}},
 ##    events [{id, title, note, minute, all_day, repeat "none"|"yearly", remind}], session_stamps {sid: {start, end}},
 ##    sun (CalendarSun settings: mode, latitude, noon_offset, equation_of_time, twilight, tilt, solstice_day, table)}
 ## Time = integer minutes since year 1, month 1, day 1, 00:00 (CalendarDef).
@@ -382,7 +382,7 @@ static func adopt_world(cid: String) -> void:
 static func live_snapshot(cid: String) -> Dictionary:
 	var w := weather_state(cid)
 	var l := light_state(cid)
-	return {"weather": {"state": str(w.get("state", "")), "enabled": bool(w.get("enabled", true)), "intensity": float(w.get("intensity", 0.0)),
+	return {"weather": {"state": str(w.get("state", "")), "variant": str(w.get("variant", "")), "enabled": bool(w.get("enabled", true)), "intensity": float(w.get("intensity", 0.0)),
 		"label": str(w.get("label", "")), "icon": str(w.get("icon", ""))},
 		"phase": str(l.get("phase", "day")), "sounds": (w.get("sounds", []) as Array).duplicate()}
 
@@ -400,7 +400,7 @@ static func _emit_live_changes(cid: String) -> void:
 		return
 	var wb: Dictionary = before["weather"]
 	var wn: Dictionary = now_s["weather"]
-	if str(wb["state"]) != str(wn["state"]) or bool(wb["enabled"]) != bool(wn["enabled"]):
+	if str(wb["state"]) != str(wn["state"]) or str(wb.get("variant", "")) != str(wn["variant"]) or bool(wb["enabled"]) != bool(wn["enabled"]):
 		bus().weather_changed.emit(cid, wb, wn)
 	if str(before["phase"]) != str(now_s["phase"]):
 		bus().phase_changed.emit(cid, str(before["phase"]), str(now_s["phase"]))
@@ -1036,10 +1036,15 @@ static func weather_state(cid: String, t: Variant = null) -> Dictionary:
 		w["wind"] = 0.1
 		w["override"] = ""
 		w["forced"] = false
+		w.erase("variant")
 	var night := _is_night(cid, tt)
 	w["enabled"] = enabled
 	w["label"] = CalendarWeather.label(str(w["state"]))
 	w["icon"] = CalendarWeather.icon(str(w["state"]), night)
+	var kind := WeatherKinds.shown_kind(w)
+	if w.has("variant") or (kind == "blizzard" and w["state"] == "storm"):
+		w["label"] = WeatherKinds.label(kind)
+		w["icon"] = WeatherKinds.icon(kind)
 	w["temp_text"] = CalendarWeather.temp_text(float(w["temp"]), str(st.get("temp_unit", "C")))
 	w["wind_text"] = CalendarWeather.wind_label(float(w["wind"]))
 	w["fx"] = CalendarWeather.fx_ids(w) if enabled else []
@@ -1064,8 +1069,8 @@ static func day_weather(cid: String, abs_day: int) -> Dictionary:
 
 ## GM sets the weather from now on: it holds `hold` minutes (at least CalendarWeather.HOLD_MIN = 4 h; 1440 = a day;
 ## -1 = until the GM sets other weather or goes back to the generated weather), keeps the GM's type and intensity
-## while it lasts and then evolves naturally.
-static func set_weather(cid: String, state: String, intensity: float = 0.6, hold: int = CalendarWeather.HOLD_MIN) -> void:
+## while it lasts and then evolves naturally. variant: a special form of the state (WeatherKinds.TO_CALENDAR), "" = none.
+static func set_weather(cid: String, state: String, intensity: float = 0.6, hold: int = CalendarWeather.HOLD_MIN, variant: String = "") -> void:
 	var st := get_state(cid)
 	if st.is_empty() or not CalendarWeather.STATES.has(state):
 		return
@@ -1074,9 +1079,18 @@ static func set_weather(cid: String, state: String, intensity: float = 0.6, hold
 	var ov := {"state": state, "intensity": clampf(intensity, 0.0, 1.0), "start": t}
 	if hold != CalendarWeather.HOLD_MIN:
 		ov["hold"] = -1 if hold < 0 else maxi(CalendarWeather.HOLD_MIN, hold)
+	if not variant.is_empty():
+		ov["variant"] = variant
 	(st["weather_overrides"] as Dictionary)[str(step)] = ov
 	st["weather_enabled"] = true
 	save(cid)
+
+
+## A kind of the map weather (WeatherKinds.KINDS) at its full strength.
+static func set_kind(cid: String, kind: String, hold: int = CalendarWeather.HOLD_MIN) -> void:
+	var to: Array = WeatherKinds.TO_CALENDAR.get(kind, [])
+	if not to.is_empty():
+		set_weather(cid, to[0], 1.0, hold, to[1])
 
 
 ## New random weather front starting now (drawn from the climate, not the current state).
@@ -1368,8 +1382,8 @@ static func phase_label(phase: String) -> String:
 ## Time-of-day light for maps flagged environment.daylight:
 ## {phase: dawn|day|dusk|night, ambient: Color, intensity 0..1, darkness 0..1 (= map environment darkness),
 ##  daylight 0..1 (smooth over the sun's altitude), sunrise, sunset (minutes of day, -1 in polar day / night),
-##  noon, polar, altitude (degrees), moon_illumination}.
-static func light_state(cid: String, t: Variant = null) -> Dictionary:
+##  noon, polar, altitude (degrees), moon_illumination}. weather = false: without the clouds and the rain.
+static func light_state(cid: String, t: Variant = null, weather: bool = true) -> Dictionary:
 	var st := read_state(cid)
 	if st.is_empty():
 		return {"phase": "day", "ambient": Color.WHITE, "intensity": 1.0, "darkness": 0.0, "daylight": 1.0, "sunrise": 360, "sunset": 1080,
@@ -1384,7 +1398,7 @@ static func light_state(cid: String, t: Variant = null) -> Dictionary:
 	for m: Dictionary in moons_at(cid, tt):
 		moon = maxf(moon, float(m["illumination"]))
 	var w := weather_state(cid, tt)
-	var out := light_from_daylight(float(smp["daylight"]), str(smp["phase"]), moon, CalendarWeather.light_factor(w),
+	var out := light_from_daylight(float(smp["daylight"]), str(smp["phase"]), moon, CalendarWeather.light_factor(w) if weather else 1.0,
 		CalendarSun.dusk_weight(float(smp["minutes_from_noon"])))
 	out["sunrise"] = int(day["sunrise"])
 	out["sunset"] = int(day["sunset"])
@@ -1467,11 +1481,12 @@ static func uses_daylight(map_doc: Dictionary) -> bool:
 
 ## Copy of a map environment with ambient + darkness from the campaign's light_state() when the map is flagged
 ## daylight (otherwise unchanged). The map's own darkness acts as a minimum (a dark forest stays dark at noon).
-static func map_environment(env: Dictionary, cid: String, t: Variant = null) -> Dictionary:
+## weather = false: the map weather darkens the picture itself.
+static func map_environment(env: Dictionary, cid: String, t: Variant = null, weather: bool = true) -> Dictionary:
 	var out := env.duplicate(true)
 	if not bool(env.get(MAP_FLAG, false)) or cid.is_empty():
 		return out
-	var l := light_state(cid, t)
+	var l := light_state(cid, t, weather)
 	out["ambient"] = Store.color_str(l["ambient"])
 	out["darkness"] = maxf(Store.f(env.get("darkness", 0.0)), float(l["darkness"]))
 	return out

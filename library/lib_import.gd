@@ -119,6 +119,7 @@ class Ctx extends RefCounted:
 	var dupe_ids: Array = []
 	var path_ids: Dictionary = {}      # wave 10 (assets): source path -> item id (new or the existing duplicate)
 	var primary_id := ""
+	var packed := 0                    # inside so many archives: opts.folder_category does not count there
 	var imported := 0
 	var duplicates := 0
 	var errors: PackedStringArray = PackedStringArray()
@@ -234,9 +235,13 @@ static func import_path(ctx: Ctx, path: String, tags: Array = [], rel_dir: Strin
 		if depth > MAX_DEPTH:
 			ctx.error(T("%s: nested too deeply") % path.get_file())
 			return
+		ctx.packed += 1
 		_import_zip(ctx, path, tags, depth, col)
+		ctx.packed -= 1
 	elif ext == "dungeondraft_pack":
+		ctx.packed += 1
 		import_pack(ctx, path, tags, col)
+		ctx.packed -= 1
 	elif UVTT_EXTS.has(ext):
 		import_uvtt(ctx, path, tags, col)
 	else:
@@ -341,6 +346,7 @@ static func ingest(ctx: Ctx, src: Dictionary, file_name: String, rel_dir: String
 	item["source"] = source
 	var meta: Dictionary = {"hash": hash, "size": bytes.size() if has_bytes else _file_size(dest)}
 	var category := str(over.get("category", ctx.opts.get("category", "")))
+	var by_folder := false                 # the open own folder decided what this is
 	if by_ext == "image":
 		var head := bytes if has_bytes else _file_head(dest, 262144)
 		var size := image_size_from_header(head, ext)
@@ -366,9 +372,19 @@ static func ingest(ctx: Ctx, src: Dictionary, file_name: String, rel_dir: String
 				img = load_image(dest)
 			if img != null and looks_like_token(img):
 				guess["category"] = "token"
+				guess["weak"] = ""
 		meta.merge(guess["meta"], true)
 		if category.is_empty():
 			category = str(guess["category"])
+			var want := _folder_category(ctx, src_path)
+			if not want.is_empty() and want != category and (ctx.opts.get("folder_onto", false) == true or _gives_way(str(guess["weak"]), want, size)):
+				category = want
+				by_folder = true
+				if want != "map_image" and meta.has("grid_guess"):
+					for k in ["grid_px", "grid_guess", "grid_source"]:
+						meta.erase(k)
+				elif want == "map_image":
+					meta.erase("ppc")
 		if kind == "image" and guess.get("handout", false) and not over.has("kind") and not ctx.opts.has("kind"):
 			item["kind"] = "handout"
 	else:
@@ -381,6 +397,8 @@ static func ingest(ctx: Ctx, src: Dictionary, file_name: String, rel_dir: String
 		var dur := stream.get_length()
 		meta["duration"] = snappedf(dur, 0.01)
 		if category.is_empty():
+			category = _folder_category(ctx, src_path)
+		if not Model.SOUND_CATEGORIES.has(category):      # none, or one for the pictures of the same import
 			category = guess_sound(file_name, all_tags, dur)
 	meta.merge(external_meta(ctx.opts.get("meta", {})), true)
 	meta.merge(over.get("meta", {}), true)    # over: built by the importers (manifest values are filtered at the source)
@@ -392,7 +410,7 @@ static func ingest(ctx: Ctx, src: Dictionary, file_name: String, rel_dir: String
 		category = "other"
 	item["category"] = category
 	item["meta"] = meta
-	_apply_import_defaults(ctx, item, src_path, file_name, by_ext == "image" and over.get("category", ctx.opts.get("category", "")) == "")
+	_apply_import_defaults(ctx, item, src_path, file_name, by_ext == "image" and over.get("category", ctx.opts.get("category", "")) == "", by_folder)
 	_apply_import_align(ctx, item, src_path)
 	if ctx.primary_id.is_empty():
 		ctx.primary_id = item["id"]
@@ -402,17 +420,38 @@ static func ingest(ctx: Ctx, src: Dictionary, file_name: String, rel_dir: String
 	return item
 
 
+## Own folders (LibFolderOps.import_opts): the category the files of this import are meant to have – opts.folder_category –
+## unless a layer was CHOSEN for the file in the import preview. What an archive holds keeps its own categories. "" = none.
+static func _folder_category(ctx: Ctx, src_path: String) -> String:
+	if ctx.packed > 0:
+		return ""
+	var per: Variant = ctx.opts.get("per_path", {})
+	if per is Dictionary and (per as Dictionary).get(src_path) is Dictionary and per[src_path].get("chosen", false) == true:
+		return ""
+	return str(ctx.opts.get("folder_category", ""))
+
+
+## Files imported while a folder is merely open (not dropped onto it): only a detection that was a guess gives way. A name
+## that says map, token, portrait …, a grid in it or round token art stay what they are. weak: see guess_image().
+static func _gives_way(weak: String, want: String, size: Vector2i) -> bool:
+	if weak == "big":                      # taken for a map picture only because it is large
+		return want == "handout" or (want == "path" and size.x >= size.y * 2) or (want in ["texture", "terrain", "pattern", "roof"] and size.x == size.y)
+	return weak == "object"
+
+
 ## wave 10 (assets): the defaults chosen in the import preview (opts.defaults for every file, opts.per_path[path] for
 ## one file: {defaults: {...}}) become the item's defaults record; a chosen layer also decides what a "WxH" / "<n>dpi"
 ## in the file name means (D6: map grid on the Map layer, footprint elsewhere) and, unless the caller fixed the
 ## category, the functional category (Map layer -> map picture, Characters -> token, else object).
-static func _apply_import_defaults(ctx: Ctx, item: Dictionary, src_path: String, file_name: String, may_recategorize: bool) -> void:
+static func _apply_import_defaults(ctx: Ctx, item: Dictionary, src_path: String, file_name: String, may_recategorize: bool, by_folder: bool = false) -> void:
 	var dflt: Dictionary = (ctx.opts.get("defaults", {}) as Dictionary).duplicate(true) if ctx.opts.get("defaults") is Dictionary else {}
 	var per: Variant = ctx.opts.get("per_path", {})
 	if per is Dictionary and (per as Dictionary).get(src_path) is Dictionary:
 		var pp: Dictionary = per[src_path]
 		if pp.get("defaults") is Dictionary:
 			dflt.merge(pp["defaults"], true)
+	if by_folder:
+		dflt.erase("frame")                # the layer that was detected for something else; the category has its own
 	if dflt.is_empty():
 		return
 	item["defaults"] = LibDefaults.clean(dflt)
@@ -496,7 +535,10 @@ static func video_as_anim(ctx: Ctx, src_path: String, over: Dictionary) -> bool:
 	var how := str(over.get("video_as", ctx.opts.get("video_as", "")))
 	if not how.is_empty():
 		return how == "anim"
-	return ANIM_CATEGORIES.has(str(over.get("category", ctx.opts.get("category", ""))))
+	var cat := str(over.get("category", ctx.opts.get("category", "")))
+	if cat.is_empty() and ctx.opts.get("folder_onto", false) == true:
+		cat = _folder_category(ctx, src_path)      # dropped onto a folder of tokens / effects
+	return ANIM_CATEGORIES.has(cat)
 
 
 ## Convert one video through VideoTools.convert_anim into an animated picture: a kind "image" item whose file IS the
@@ -589,6 +631,8 @@ static func ingest_video_anim(ctx: Ctx, src: Dictionary, file_name: String, rel_
 	meta.merge(over.get("meta", {}), true)
 	item["meta"] = meta
 	var category := str(over.get("category", ctx.opts.get("category", "")))
+	if category.is_empty():
+		category = _folder_category(ctx, src_path)
 	if not Model.IMAGE_CATEGORIES.has(category) or category == "map_image":
 		category = _anim_category(ctx, src_path if not has_bytes else "")
 	item["category"] = category
@@ -807,7 +851,8 @@ static func _has_word(hay: String, words: Array) -> bool:
 	return false
 
 
-## -> {category, meta: {grid_px?, cols?, rows?, ppc?}, handout?}
+## -> {category, meta: {grid_px?, cols?, rows?, ppc?}, handout?, weak}. weak: nothing spoke for the category – "object" = it is
+## one because nothing fitted, "big" = a map picture only because of its size, "" = name, folder or grid decided.
 static func guess_image(file_name: String, tags: Array, w: int, h: int) -> Dictionary:
 	var low := file_name.get_basename().to_lower()
 	var hay := low
@@ -842,6 +887,7 @@ static func guess_image(file_name: String, tags: Array, w: int, h: int) -> Dicti
 		category = "map_image"
 		meta["grid_px"] = float(grid["px"])
 	var handout := false
+	var weak := ""
 	if category.is_empty():
 		if _has_word(hay, ["handout"]):
 			category = "other"
@@ -858,8 +904,10 @@ static func guess_image(file_name: String, tags: Array, w: int, h: int) -> Dicti
 			category = "texture"
 		elif big:
 			category = "map_image"
+			weak = "big"
 		else:
 			category = "object"
+			weak = "object"
 	if meta.has("grid_px"):
 		meta["grid_source"] = "file"
 	if category == "map_image" and not meta.has("grid_px"):
@@ -885,7 +933,7 @@ static func guess_image(file_name: String, tags: Array, w: int, h: int) -> Dicti
 			meta.merge(pm, true)
 	if (category == "object" or category == "token" or category == "portal") and not meta.has("ppc"):
 		meta["ppc"] = Model.ASSET_PPC
-	return {"category": category, "meta": meta, "handout": handout}
+	return {"category": category, "meta": meta, "handout": handout, "weak": weak}
 
 
 ## "terrain" | "path" | "pattern" | "roof" | "" from folder names (tags) and words in the file name.
@@ -1197,7 +1245,7 @@ static func is_web_url(url: String) -> bool:
 ## item.meta keys that hold file paths or bookkeeping of the library itself. Values supplied from
 ## outside (pack manifests, import options) never set them — a manifest could otherwise plant e.g.
 ## `wall_end: "../../x"` and make "delete item" remove a folder outside the library.
-const INTERNAL_META_KEYS := ["wall_end", "bundle", "poster", "audio_file", "hash", "shared_file", "thumb_file", "anim"]
+const INTERNAL_META_KEYS := ["wall_end", "bundle", "poster", "audio_file", "hash", "shared_file", "thumb_file", "anim", "prep", "prepared"]
 
 
 ## Copy of `meta` without INTERNAL_META_KEYS (non-dictionaries give {}).

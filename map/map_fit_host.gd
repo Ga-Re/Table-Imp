@@ -44,6 +44,8 @@ var _helper_key := ""
 ##   show_grid_type bool (default true)
 ##   color          Color                 gizmo colour
 ##   helper_color   Color                 helper grid colour
+##   embedded       bool                  the host has its own Back / Next / Done / Cancel (MapFitBar.set_embedded)
+##   extra          Control               embedded: shown in the bar instead of those buttons
 static func open(p_view: MapView, p_session: MapFitSession, p_ui_parent: Control, opts: Dictionary = {}) -> MapFitHost:
 	var h := MapFitHost.new()
 	h.name = "MapFitHost"
@@ -82,6 +84,9 @@ func start(p_view: MapView, p_session: MapFitSession, p_ui_parent: Control, opts
 	bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	bar.offset_top = UI.s(10)
 	ui_parent.add_child(bar)
+	if bool(opts.get("embedded", false)):
+		bar.set_embedded(opts.get("extra") as Control)
+		session.goes_on = true
 	bar.set_options(opts.get("options", []) if opts.get("options") is Array else [])
 	bar.set_grid_type_visible(bool(opts.get("show_grid_type", true)))
 	_sync_grid_type()

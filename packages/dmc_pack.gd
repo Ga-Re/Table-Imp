@@ -3,7 +3,9 @@ extends RefCounted
 ## The package file (wiki stage 6): a zip with the extension .timp.
 ##   manifest.json   {format: "table-imp-package", format_version, id, title, author, version, description, license: {spdx, name,
 ##                   url}, attribution, created, cover ("media/…" or ""), counts: {area: n}, entries: [{area, id, title, file}],
-##                   media: {"media/<file>": {name, kind}}}
+##                   media: {"media/<file>": {name, kind}},
+##                   folders (optional): {"media/<file>" | "<area>/<entry id>": {cat, path: [names], looks}} – LibFolders,
+##                   grounds (optional): [{id, key: "own-…", name, icon, color}] – own grounds the entries name (GroundKinds)}
 ##   <area>/<entry id>.json   one entry (PkgAreas.export_entry)
 ##   media/<file>             pictures the entries use (library pictures, portraits, tokens)
 ## Reading is careful: only known top folders, no "..", no absolute paths, limited sizes and counts.

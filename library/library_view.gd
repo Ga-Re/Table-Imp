@@ -1,9 +1,11 @@
 extends Control
 ## Library view (view id "library"): kind / collection / tag rail on the left, thumbnail grid in the
 ## middle (AssetBrowser), detail pane on the right (LibDetail). Import by toolbar or drag & drop.
-## Navigation: App.navigate("library", {kind, text, item_id})
+## Navigation: App.navigate("library", {kind, text, item_id, folder})
 ##   kind: all | map | map_image | video | image | surface | token | effect | sound | light | composite | creature | handout
 ##         | conditions (moved: leads to the Compendium, type "Conditions" – the Library holds no assignments)
+## The rail's categories unfold to the user's own folders (Library.folders, LibFolderTree): click = show it, drag = move, right
+## click / F2 / Delete, files from the Finder dropped onto a row are imported there. Place and unfolded rows are remembered.
 ##   wave 12 (KEY library, N6): "map" = map FILES only, "map_image" = map pictures + video maps (Library.is_map_picture)
 
 ## Labels are English source strings, translated where the rail is filled.
@@ -31,12 +33,29 @@ const SUB_CATEGORIES := {
 ## wave 12 (KEY library, N6): chip rows that filter by more than a category: rail key -> [[chip key, English label,
 ## filter merged over the rail filter]].
 const SUB_FILTERS := {
-	"map_image": [["image", "Pictures", {"kind": "image"}], ["video", "Video maps", {"kind": "video"}]],
+	"map_image": [["image", "Pictures", {"kind": "image"}], ["video", "Video maps", {"kind": "video"}],
+		[TODO_CHIP, "Not prepared", {}]],
 }
+## Prepare map: the chip with the map pictures nobody prepared yet (its filter: _todo_filter).
+const TODO_CHIP := "unprepared"
+const PLACE_KEY := "library/place"            # {workspace: {rail, folder, open}}: shown last, unfolded rows (LibFolderTree.open)
+const PLACES := 12                            # so many workspaces are remembered
+const RAIL_KEY := "library/rail_width"        # logical px, set with the divider
+const RAIL_WIDTH := 206.0                     # wide enough for the longest German rail entry plus its count
+const RAIL_WIDE := 280.0                      # first width when the view is WIDE_FROM wide
+const WIDE_FROM := 1300.0                      # width of the view without the menu bar (logical px)
 
 var _browser: AssetBrowser
 var _detail: LibDetail
-var _kinds: ItemList
+var _kinds: LibFolderTree               # categories with their own folders
+var _folder := ""                      # own folder inside the current rail entry ("" = all, LibFolders.NONE = in no folder)
+var _parked := ""                      # the folder that was shown before folders.json could not be read
+var _place_of := ""                    # workspace the place was recalled for
+var _offer: LibFolderOffer
+var _split: HSplitContainer
+var _suggest_btn: Button
+var _folder_new: Button
+var _rail: ScrollContainer
 var _cols: ItemList
 var _tags: ItemList
 var _tag_search: LineEdit
@@ -74,9 +93,12 @@ func _ready() -> void:
 		[tr("Creature"), "skull", _new_creature],
 		[tr("Light preset"), "lightbulb", _new_light],
 		null,
-		[tr("Collection"), "folder-plus", _new_collection],
+		[tr("Folder"), "folder-plus", _new_folder],
+		[tr("Collection"), "boxes", _new_collection],
 	])
-	var header := UI.header(tr("Library"), [new_btn, import_btn], tr("Maps, images, videos, tokens, sounds, lights, assets and creatures"))
+	var grounds_btn := UI.button(tr("Grounds & footsteps …"), "footprints", func() -> void: LibGroundsPanel.open_dialog(self), "Flat", tr("Sounds, colours and own grounds"))
+	grounds_btn.name = "OpenGrounds"
+	var header := UI.header(tr("Library"), [grounds_btn, new_btn, import_btn], tr("Maps, images, videos, tokens, sounds, lights, assets and creatures"))
 	_subtitle = header.get_child(0).get_child(1) as Label
 
 	_progress = ProgressBar.new()
@@ -89,6 +111,7 @@ func _ready() -> void:
 	_browser = AssetBrowser.new()
 	_browser.multi_select = true
 	_browser.show_tags = false
+	_browser.folder_mode = "off"          # the rail shows the folders
 	_browser.icon_size = Store.f(App.get_setting("library_icon_size", 104.0), 104.0)
 	_browser.view_mode = str(App.get_setting("library_view_mode", "grid"))
 	_browser.view_mode_changed.connect(func(mode: String) -> void: App.set_setting("library_view_mode", mode))
@@ -105,11 +128,15 @@ func _ready() -> void:
 	# category chips of the current rail entry (folds away when the entry has none)
 	_cat_flow = UI.flow([], 4)
 	_cat_bar = UI.collapsible(_cat_flow, false)
-	var middle := UI.vbox([_cat_bar, _browser], 6)
+	_offer = LibFolderOffer.new()
+	var middle := UI.vbox([_offer, _cat_bar, _browser], 6)
 	middle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var right := UI.hsplit(middle, _detail, 0)
 	_browse_area = right
 	var body := UI.hsplit(_build_rail(), right, 0)
+	_split = body
+	body.drag_ended.connect(func() -> void: App.set_setting(RAIL_KEY, roundf(_rail.size.x / UI.s(100.0) * 100.0)))
+	body.resized.connect(_fit_rail)
 	add_child(UI.full_rect(UI.margin(UI.vbox([header, _progress_row, body], 12), AppDesign.view_margin(20))))
 
 	_rail_timer = Timer.new()
@@ -121,10 +148,12 @@ func _ready() -> void:
 	Library.changed.connect(_mark_rail_dirty)
 	Library.loaded.connect(_on_library_loaded)
 	Library.item_changed.connect(func(_id: String) -> void: _mark_rail_dirty())
+	Library.folders.changed.connect(_on_folders_changed)
 	Library.import_progress.connect(_on_import_progress)
 	Library.import_finished.connect(_on_import_finished)
 	Library.video_progress.connect(_on_video_progress)
 	visibility_changed.connect(_on_visibility)
+	_recall_place()
 	_apply_filter()
 	_refresh_rail_if_visible()
 
@@ -135,7 +164,7 @@ func _exit_tree() -> void:
 
 # ================================================================ view contract
 
-## args: {kind, text, item_id}
+## args: {kind, text, item_id, folder (id of an own folder: its category opens by itself)}
 func open(args: Dictionary) -> void:
 	if args.is_empty():
 		return
@@ -153,10 +182,16 @@ func open(args: Dictionary) -> void:
 			App.navigate("compendium", {"type": "condition"})
 			return
 		for r in RAIL:
-			if r["key"] == key and _rail_key != key:
+			if r["key"] == key and (_rail_key != key or not _folder.is_empty()):
 				_rail_key = key
 				_sub_cat = ""
+				_folder = ""
 				changed = true
+	if Library.folders.has_folder(str(args.get("folder", ""))):
+		_folder = str(args["folder"])
+		_rail_key = str(Library.folders.get_folder(_folder)["cat"])
+		_sub_cat = ""
+		changed = true
 	if args.has("text"):
 		_browser.set_text(str(args["text"]))
 	if changed:
@@ -180,6 +215,12 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if (e.meta_pressed or e.ctrl_pressed) and e.keycode == KEY_F:
 		_browser.focus_search()
 		accept_event()
+	elif UI.is_cmd_key(e, KEY_Z):
+		if LibFolderOps.undo(_browser.list):
+			accept_event()
+	elif UI.is_cmd_key(e, KEY_Z, true):
+		if LibFolderOps.redo(_browser.list):
+			accept_event()
 
 
 func _on_visibility() -> void:
@@ -190,6 +231,9 @@ func _on_visibility() -> void:
 
 
 func _on_library_loaded() -> void:
+	if _place_of != App.workspace:       # another workspace: what was shown there last
+		_recall_place()
+		_apply_filter()
 	_mark_rail_dirty()
 	if not _pending_open.is_empty():
 		open.call_deferred(_pending_open)
@@ -197,13 +241,31 @@ func _on_library_loaded() -> void:
 # ================================================================ rail
 
 func _build_rail() -> Control:
-	_kinds = _rail_list()
-	_kinds.auto_height = true
-	_kinds.item_selected.connect(func(i: int) -> void:
-		_rail_key = str(RAIL[i]["key"])
-		_sub_cat = ""
-		_apply_filter()
-		_refresh_rail.call_deferred())
+	_kinds = LibFolderTree.new()
+	_kinds.name = "Folders"
+	_kinds.editable = true
+	_kinds.open_changed.connect(_keep_place)
+	_kinds.picked.connect(func(key: String, folder: String) -> void: _go_to.call_deferred(key, folder))
+	_kinds.menu_requested.connect(func(key: String, folder: String) -> void:
+		var items := rail_menu(key, folder)
+		if not items.is_empty():
+			UI.context_menu(self, items))
+	_kinds.key_action.connect(func(action: String, folder: String) -> void:
+		if action == "rename":
+			LibFolderOps.rename(self, _browser.list, folder)
+		else:
+			LibFolderOps.remove(self, _browser.list, folder))
+	_kinds.items_dropped.connect(func(ids: Array, folder: String) -> void: LibFolderOps.assign(_browser.list, ids, folder))
+	_kinds.folder_dropped.connect(func(folder: String, parent: String) -> void: LibFolderOps.move_folder(_browser.list, folder, parent))
+	_kinds.height_changed.connect(_fit_folders)
+	FileDrop.on(_kinds, _drop_on_folder)
+	_suggest_btn = UI.icon_button("wand-sparkles", tr("Suggest folders for this category"), func() -> void: _suggest(_cat()), 15)
+	_suggest_btn.name = "SuggestFolders"
+	_folder_new = UI.icon_button("folder-plus", tr("Create a new folder"), _new_folder, 15)
+	_folder_new.name = "NewFolder"
+	var kind_head := UI.hbox([UI.label(tr("CATEGORIES"), "Small"), _suggest_btn, _folder_new], 4)
+	(kind_head.get_child(0) as Label).clip_text = true
+	(kind_head.get_child(0) as Label).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 	_cols = _rail_list()
 	_cols.custom_minimum_size.y = UI.s(60)       # fitted to its rows (max. 7) in _fit_collections()
@@ -218,7 +280,7 @@ func _build_rail() -> Control:
 	_cols.item_clicked.connect(func(i: int, _p: Vector2, button: int) -> void:
 		if button == MOUSE_BUTTON_RIGHT and i < _col_ids.size() and not str(_col_ids[i]).is_empty():
 			_collection_menu(str(_col_ids[i])))
-	var col_head := UI.hbox([UI.label(tr("COLLECTIONS"), "Small"), UI.spacer(), UI.icon_button("folder-plus", tr("Create a new collection"), _new_collection, 15)], 4)
+	var col_head := UI.hbox([UI.label(tr("COLLECTIONS"), "Small"), UI.spacer(), UI.icon_button("plus", tr("Create a new collection"), _new_collection, 15)], 4)
 
 	_tag_search = UI.search_box(tr("Filter tags …"), func(_t: String) -> void: _refresh_tags())
 	_tags = _rail_list()
@@ -233,8 +295,8 @@ func _build_rail() -> Control:
 	_tag_reset.visible = false
 	var tag_head := UI.hbox([UI.label(tr("TAGS"), "Small"), UI.spacer(), _tag_reset], 4)
 
-	var v := UI.vbox([_kinds, col_head, _cols, tag_head, _tag_search, _tags], 6)
-	v.custom_minimum_size.x = UI.s(206)       # wide enough for the longest German rail entry plus its count
+	var v := UI.vbox([kind_head, _kinds, col_head, _cols, tag_head, _tag_search, _tags], 6)
+	v.custom_minimum_size.x = UI.s(RAIL_WIDTH)
 	# gate (token art B2): with "Effects" and "Conditions" the rail is taller than the smallest window (680 px) once there
 	# are a few collections – it scrolls then instead of pushing the tag list out of the window
 	v.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -244,7 +306,174 @@ func _build_rail() -> Control:
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	sc.add_child(v)
+	_rail = sc
+	sc.resized.connect(_fit_folders)
 	return sc
+
+
+## The category list is as tall as its rows, but leaves room for the lists below it: then it scrolls by itself (11 rows at least).
+func _fit_folders() -> void:
+	if _kinds == null or _kinds.get_root() == null or _rail == null:
+		return
+	var all := _kinds.content_height()
+	var row := all / maxf(1.0, _kinds.shown_rows())
+	var rest := (_rail.get_child(0) as Control).get_combined_minimum_size().y - _kinds.get_combined_minimum_size().y
+	var want := minf(all, maxf(row * 11.0, _rail.size.y - rest))
+	if not is_equal_approx(want, _kinds.custom_minimum_size.y):
+		_kinds.custom_minimum_size.y = want
+
+
+## Folder category of the current rail entry, "" = none ("All").
+func _cat(key: String = _rail_key) -> String:
+	return "map_image" if key == "video" else ("" if key == "all" else key)
+
+
+## Show a category ("" = everything in it) or one of its folders.
+func _go_to(key: String, folder: String) -> void:
+	if key == _rail_key and folder == _folder:
+		return
+	if key != _rail_key:
+		_sub_cat = ""
+	_rail_key = key
+	_folder = folder
+	_keep_place()
+	_apply_filter()
+	_refresh_rail()
+
+
+## Not while the folders are unknown (loading, damaged file): the place would be forgotten.
+func _keep_place() -> void:
+	if not Library.is_loaded() or Library.folders.broken or _place_of != App.workspace:
+		return
+	var all := _places()
+	all.erase(App.workspace)            # the newest last
+	all[App.workspace] = {"rail": _rail_key, "folder": _folder,
+		"open": _kinds.open.keys().filter(func(k: String) -> bool: return k.begins_with("k:") or Library.folders.has_folder(k))}
+	while all.size() > PLACES:
+		all.erase(all.keys()[0])
+	App.set_setting(PLACE_KEY, all)
+
+
+static func _places() -> Dictionary:
+	var v: Variant = App.get_setting(PLACE_KEY, {})
+	return (v as Dictionary).duplicate() if v is Dictionary else {}
+
+
+func _recall_place() -> void:
+	_place_of = App.workspace
+	_parked = ""
+	_folder = ""
+	_sub_cat = ""
+	_kinds.open.clear()
+	var p: Variant = _places().get(App.workspace)
+	if not (p is Dictionary):
+		return
+	for key: Variant in p["open"] if p.get("open") is Array else []:
+		_kinds.open[str(key)] = true
+	for r in RAIL:
+		if str(r["key"]) == str(p.get("rail", "")):
+			_rail_key = str(r["key"])
+			_folder = str(p.get("folder", ""))
+
+
+## Width of the rail: as the user left it, else wider in a wide window.
+func _fit_rail() -> void:
+	var w := Store.f(App.get_setting(RAIL_KEY, 0.0))
+	if w <= 0.0:
+		w = RAIL_WIDE if _split.size.x >= UI.s(WIDE_FROM) else RAIL_WIDTH
+	_split.split_offset = UI.s(w)         # the rail does not expand: the offset is its width
+
+
+## The folder that is shown was deleted (or belongs to another workspace): its category.
+func _check_folder() -> bool:
+	if _folder.is_empty() or not Library.is_loaded() or LibFolderButton.usable(_rail_filter(), _folder) == _folder:
+		return true
+	if Library.folders.broken:
+		_parked = _folder
+	_folder = ""
+	_keep_place()
+	return false
+
+
+func _on_folders_changed() -> void:
+	if not _parked.is_empty() and not Library.folders.broken:      # restored: back to where the user was
+		if _folder.is_empty() and Library.folders.has_folder(_parked) and str(Library.folders.get_folder(_parked)["cat"]) == _cat():
+			_folder = _parked
+			_apply_filter()
+		_parked = ""
+	if not _check_folder():
+		_apply_filter()
+	_mark_rail_dirty()
+	_refresh_rail_if_visible()
+
+
+## Menu of a row of the rail ([label, icon, callable] / null).
+func rail_menu(key: String, folder: String) -> Array:
+	var cat := _cat(key)
+	if cat.is_empty() or folder == LibFolders.NONE:
+		return []
+	var host := _browser.list
+	var items: Array = [[tr("New folder …") if folder.is_empty() else tr("New subfolder …"), "folder-plus", func() -> void: _make_folder(key, folder)]]
+	if folder.is_empty():
+		items.append([tr("Suggest folders …"), "wand-sparkles", func() -> void: _suggest(cat)])
+		return items
+	items.append([tr("Rename …"), "pencil", func() -> void: LibFolderOps.rename(self, host, folder)])
+	items.append([tr("Symbol and colour …"), "palette", func() -> void: LibFolderOps.look(self, host, folder)])
+	items.append([tr("Move folder …"), "move", func() -> void: LibFolderOps.choose_parent(self, host, folder)])
+	items.append(null)
+	items.append([tr("Delete folder …"), "trash-2", func() -> void: LibFolderOps.remove(self, host, folder)])
+	return items
+
+
+## "Folder" / "+": below what is chosen in the rail.
+func _new_folder() -> void:
+	if _cat().is_empty():
+		App.toast(tr("A folder belongs to a category. Choose one on the left first."), "info")
+		return
+	_make_folder(_rail_key, _folder if Library.folders.has_folder(_folder) else "")
+
+
+func _make_folder(key: String, parent: String, ids: Array = []) -> void:
+	if key == "video" and ids.is_empty():
+		key = "map_image"               # the folders are the same; an empty one is shown only there
+	LibFolderOps.new_folder(self, _browser.list, _cat(key), parent, ids, func(fid: String) -> void:
+		_kinds.open["k:" + key] = true
+		if not parent.is_empty():
+			_kinds.open[parent] = true
+		_kinds.open_changed.emit()
+		if ids.is_empty():
+			_go_to(key, fid))
+
+
+func _suggest(cat: String) -> void:
+	if cat.is_empty():
+		App.toast(tr("A folder belongs to a category. Choose one on the left first."), "info")
+		return
+	LibFolderSuggestPanel.start(self, _browser.list, cat, _show_sorted)
+
+
+## After sorting: the new folders are seen – the category that is shown, or the first sorted one, is unfolded and on top.
+func _show_sorted(cats: Array) -> void:
+	for c: Variant in cats:
+		_kinds.open["k:" + str(c)] = true
+	_refresh_rail()
+	if not cats.is_empty():
+		_kinds.show_group(_rail_key if cats.has(_cat()) else str(cats[0]))
+
+
+## Files from the Finder on a row of the rail: imported into that folder / category.
+func _drop_on_folder(files: PackedStringArray) -> bool:
+	var at := _kinds.get_local_mouse_position() if FileDrop.test_pos == null else _kinds.get_global_transform_with_canvas().affine_inverse() * (FileDrop.test_pos as Vector2)
+	var it := _kinds.get_item_at_position(at)
+	if it == null:
+		return false
+	var m: Dictionary = it.get_metadata(0)
+	var folder := str(m["folder"])
+	if not Library.folders.has_folder(folder):
+		return false
+	_go_to(str(m["key"]), folder)
+	_import(files, true)
+	return true
 
 
 func _rail_list() -> ItemList:
@@ -288,16 +517,29 @@ func _base_filter() -> Dictionary:
 	elif not _sub_cat.is_empty():
 		for chip: Array in SUB_FILTERS.get(_rail_key, []):
 			if str(chip[0]) == _sub_cat:
-				f.merge((chip[2] as Dictionary).duplicate(true), true)
+				f.merge(_todo_filter() if _sub_cat == TODO_CHIP else (chip[2] as Dictionary).duplicate(true), true)
 	f.merge(_scope(), true)
 	return f
 
 
+## Prepare map: everything but the prepared pictures and those of finished maps (Universal VTT). A list of what is left
+## OUT, so pictures imported meanwhile show at once; _refresh_rail brings it up to date after a change.
+func _todo_filter() -> Dictionary:
+	var out: Array = []
+	for it: Dictionary in Library.query({"map_picture": true}):
+		if not wants_prepare(it):
+			out.append(str(it["id"]))
+	out.sort()
+	return {"not_ids": out}
+
+
 func _apply_filter() -> void:
 	_browser.filter = _base_filter()
+	_browser.set_folder(_folder)
 	_browser.set_tags(_sel_tags)
 	_browser.import_opts = _import_opts()
 	_refresh_cat_bar()
+	_offer.hint_for(_cat(), func() -> void: _suggest(_cat()))
 
 
 ## Category chips ("Terrain", "Path", …) for rail entries that span several categories.
@@ -341,7 +583,7 @@ func _on_cat_chip(cat: String) -> void:
 		return
 	_sub_cat = cat
 	_apply_filter()
-	_refresh_tags()
+	_refresh_rail()                     # the numbers of the folders follow the chip
 
 
 func _refresh_rail() -> void:
@@ -359,19 +601,37 @@ func _refresh_rail() -> void:
 		if not found:
 			_collection = ""
 			_apply_filter()
+	if _sub_cat == TODO_CHIP:
+		var f_todo := _base_filter()
+		if f_todo != _browser.filter:
+			_browser.filter = f_todo
 	var total := Library.item_count()
 	_subtitle.text = (tr("%d entries in 1 collection") % total) if collections.size() == 1 else (tr("%d entries in %d collections") % [total, collections.size()])
 
-	# ---- kinds
-	_kinds.clear()
+	# ---- kinds with their folders
+	if not _check_folder():
+		_apply_filter()
 	var scope := _scope()
-	for i in RAIL.size():
-		var f: Dictionary = (RAIL[i]["filter"] as Dictionary).duplicate(true)
+	var groups: Array = []
+	for r in RAIL:
+		var key := str(r["key"])
+		var f: Dictionary = (r["filter"] as Dictionary).duplicate(true)
 		f.merge(scope, true)
-		var n := Library.count(f)
-		_kinds.add_item("%s  ·  %d" % [tr(str(RAIL[i]["label"])), n], UI.icon(RAIL[i]["icon"], 16, AppTheme.MUTED))
-		if RAIL[i]["key"] == _rail_key:
-			_kinds.select(i)
+		# what the numbers of the folders are narrowed to: collection, the chip of the shown entry, videos
+		var only := scope.duplicate()
+		if key == "video":
+			only["kind"] = "video"
+		elif key == _rail_key and not _sub_cat.is_empty():
+			only = _base_filter()
+		var g := {"key": key, "cat": _cat(key), "label": tr(str(r["label"])), "icon": str(r["icon"]), "count": Library.count(f), "filter": only}
+		if key == "video":
+			g.merge({"hide_empty": true, "keep": _folder, "hint": "%s\n%s" % [g["label"], tr("Shares its folders with the map pictures")]})
+		groups.append(g)
+	_kinds.fill(groups)
+	_kinds.select_at(_rail_key, _folder)
+	_suggest_btn.disabled = _cat().is_empty()
+	_folder_new.disabled = _cat().is_empty()
+	_offer.hint_for(_cat(), func() -> void: _suggest(_cat()))
 
 	# ---- collections
 	_cols.clear()
@@ -403,12 +663,14 @@ func _fit_collections() -> void:
 	var pad := (sb.get_margin(SIDE_TOP) + sb.get_margin(SIDE_BOTTOM)) if sb != null else 0.0
 	if last.size.y > 0.0:
 		_cols.custom_minimum_size.y = last.end.y + pad + UI.s(2)
+	_fit_folders()
 
 
 func _refresh_tags() -> void:
 	if not Library.is_loaded():
 		return
 	var f := _base_filter()
+	f["folder"] = _folder
 	if not _sel_tags.is_empty():
 		f["tags"] = _sel_tags.duplicate()
 	var counts := Library.tag_counts(f)
@@ -514,7 +776,12 @@ func _on_context(item: Dictionary) -> void:
 	var ids := _browser.selected_ids()
 	var items: Array = []
 	if ids.size() > 1:
-		items = [
+		var maps := map_pictures(ids)
+		if not maps.is_empty():
+			items.append([tr("Prepare map …") if maps.size() == 1 else tr("Prepare %d maps …") % maps.size(), "wand-sparkles",
+				func() -> void: LibPrepareDialog.open_queue(self, maps)])
+			items.append(null)
+		items.append_array([
 			[tr("Add to favorites"), "star", func() -> void:
 				for i in ids:
 					Library.set_favorite(i, true)],
@@ -522,8 +789,12 @@ func _on_context(item: Dictionary) -> void:
 				for i in ids:
 					Library.set_favorite(i, false)],
 			null,
+		])
+		items.append_array(_folder_items(ids))
+		items.append_array([
+			null,
 			[tr("Delete %d entries …") % ids.size(), "trash-2", func() -> void: _delete(ids)],
-		]
+		])
 	else:
 		match str(item["kind"]):
 			"map":
@@ -535,18 +806,38 @@ func _on_context(item: Dictionary) -> void:
 				items.append([tr("View full size"), "maximize", func() -> void: _open_item(id)])
 				items.append([tr("New map from image …"), "map", func() -> void: _map_from_image(id)])
 				if is_map_picture(Library.get_item(id)):
+					items.append([tr("Prepare map …"), "wand-sparkles", func() -> void: LibPrepareDialog.open_item(self, id)])
 					items.append([tr("Align map …"), "crosshair", func() -> void: LibAlignDialog.align_item(self, id)])
 			"video":
 				items.append([tr("Play / pause preview"), "play", func() -> void: _open_item(id)])
 				items.append([tr("New map from video …"), "map", func() -> void: _map_from_image(id)])
+				items.append([tr("Prepare map …"), "wand-sparkles", func() -> void: LibPrepareDialog.open_item(self, id)])
 				items.append([tr("Align map …"), "crosshair", func() -> void: LibAlignDialog.align_item(self, id)])
 		var fav: bool = item["favorite"] == true
 		items.append([tr("Remove from favorites") if fav else tr("Add to favorites"), "star", func() -> void: Library.set_favorite(id, not fav)])
+		items.append_array(_folder_items(PackedStringArray([id])))
 		items.append([tr("Duplicate"), "copy", func() -> void: _duplicate(id)])
 		items.append([tr("Show in Finder"), "folder-open", func() -> void: Library.reveal(id)])
 		items.append(null)
 		items.append([tr("Delete …"), "trash-2", func() -> void: _delete(PackedStringArray([id]))])
 	UI.context_menu(self, items)
+
+
+## "Move to folder …", "New folder from selection …", "Take out of the folder" for these entries.
+func _folder_items(ids: PackedStringArray) -> Array:
+	var items: Array = [[tr("Move to folder …"), "folder", func() -> void: LibFolderOps.choose(self, _browser.list, Array(ids))]]
+	var cats := {}
+	var sorted := false
+	for id in ids:
+		cats[Library.folders.cat_of(id)] = true
+		sorted = sorted or not Library.folders.folder_of(id).is_empty()
+	if ids.size() > 1 and cats.size() == 1:
+		var key := str(cats.keys()[0]) if _cat() != str(cats.keys()[0]) else _rail_key
+		items.append([tr("New folder from selection …"), "folder-plus", func() -> void:
+			_make_folder(key, _folder if key == _rail_key and Library.folders.has_folder(_folder) else "", Array(ids))])
+	if sorted:
+		items.append([tr("Take out of the folder"), "inbox", func() -> void: LibFolderOps.assign(_browser.list, Array(ids), "")])
+	return items
 
 
 func _on_action(action: String, ids: PackedStringArray) -> void:
@@ -557,8 +848,10 @@ func _on_action(action: String, ids: PackedStringArray) -> void:
 		"duplicate": _duplicate(ids[0])
 		"map_from_image": _map_from_image(ids[0])
 		"align": LibAlignDialog.align_item(self, ids[0])
+		"prepare": LibPrepareDialog.open_queue(self, map_pictures(ids))
 		"open": _open_item(ids[0])
 		"select": _show_item(ids[0])
+		"folder": LibFolderOps.choose(self, _browser.list, Array(ids))
 
 
 func _delete(ids: PackedStringArray) -> void:
@@ -596,6 +889,7 @@ func _show_item(id: String) -> void:
 				_rail_key = str(r["key"])
 				break
 		_sub_cat = ""
+		_folder = ""
 		_collection = ""
 		_sel_tags.clear()
 		_browser.set_text("")
@@ -612,21 +906,21 @@ func _target_collection() -> String:
 
 func _new_map() -> void:
 	UI.prompt(self, tr("New map"), tr("Map name"), tr("New map"), func(name: String) -> void:
-		var it := Library.create_item("map", name, {"collection": _target_collection()})
+		var it := Library.create_item("map", name, {"collection": _target_collection(), "folder": _folder})
 		_show_item(str(it["id"]))
 		App.navigate("map_editor", {"map_id": it["id"]}))
 
 
 func _new_composite() -> void:
 	UI.prompt(self, tr("New composite asset"), tr("Asset name (e.g. “Wall torch”)"), tr("New asset"), func(name: String) -> void:
-		var it := Library.create_item("composite", name, {"collection": _target_collection()})
+		var it := Library.create_item("composite", name, {"collection": _target_collection(), "folder": _folder})
 		_show_item(str(it["id"]))
 		App.navigate("asset_editor", {"asset_id": it["id"]}))
 
 
 func _new_creature() -> void:
 	UI.prompt(self, tr("New creature"), tr("Name"), tr("New creature"), func(name: String) -> void:
-		var it := Library.create_item("creature", name, {"collection": _target_collection()})
+		var it := Library.create_item("creature", name, {"collection": _target_collection(), "folder": _folder})
 		var id := str(it["id"])
 		_show_item(id)
 		LibCreatureEditor.open.call_deferred(self, id))
@@ -634,7 +928,7 @@ func _new_creature() -> void:
 
 func _new_light() -> void:
 	UI.prompt(self, tr("New light preset"), tr("Name (e.g. “Oil lamp”)"), tr("New light preset"), func(name: String) -> void:
-		var it := Library.create_item("light", name, {"collection": _target_collection()})
+		var it := Library.create_item("light", name, {"collection": _target_collection(), "folder": _folder})
 		_show_item(str(it["id"]))
 		App.toast(tr("Light preset created – adjust its values on the right."), "success"))
 
@@ -666,7 +960,7 @@ func _new_map_form(id: String) -> void:
 		var name := str(map_item.get("name", ""))
 		_show_item(str(map_item["id"]))
 		var mid := str(map_item["id"])
-		LibActionBanner.show_on(self, tr("Created map “%s”. Double-click opens it in the map editor.") % name, tr("Align map …"),
+		LibActionBanner.show_on(_browser.list, tr("Created map “%s”. Double-click opens it in the map editor.") % name, tr("Align map …"),
 			func() -> void: LibAlignDialog.open_map_editor(mid)))
 
 # ================================================================ import
@@ -675,6 +969,14 @@ func _import_opts() -> Dictionary:
 	var opts := {}
 	if not _collection.is_empty() and _collection != "starter":
 		opts["collection"] = _collection
+	return opts
+
+
+## Import options with the folder that is shown: loose files go into it (an archive only when it was dropped onto the folder).
+func _opts_for(paths: PackedStringArray, onto: bool) -> Dictionary:
+	var opts := _import_opts()
+	if Library.folders.has_folder(_folder) and (onto or not LibFolderOps.has_archive(paths)):
+		opts.merge(LibFolderOps.import_opts(_folder, _sub_cat, onto))
 	return opts
 
 
@@ -697,9 +999,10 @@ func _import_folder_dialog() -> void:
 	UI.pick_file(self, func(path: String) -> void: _import(PackedStringArray([path])), "dir", [], tr("Import folder (subfolders become tags)"))
 
 
-func _import(paths: PackedStringArray) -> void:
+func _import(paths: PackedStringArray, onto: bool = false) -> void:
 	if paths.is_empty():
 		return
+	var opts := _opts_for(paths, onto)
 	# wave 10 (assets, D7): folders and several pictures go through the import preview (thumbnails, detected size,
 	# layer per picture, shared defaults); archives, packs, sounds and single files import right away.
 	# assets-fix: folders are walked once, on a worker; the preview lists (and imports) exactly what it found.
@@ -709,11 +1012,11 @@ func _import(paths: PackedStringArray) -> void:
 		var pics: PackedStringArray = col["files"]
 		if not pics.is_empty() and (int(col["folders"]) > 0 or pics.size() > 1):
 			LibImportPanel.open_dialog(self, paths, {"place": false, "view_key": "library", "collected": col}, func(res: Dictionary) -> void:
-				var o := _import_opts()
+				var o := opts.duplicate()
 				o.merge(res.get("opts", {}), true)
 				_start_import(res["paths"], o))
 			return
-		_start_import(paths, _import_opts()))
+		_start_import(paths, opts))
 
 
 func _start_import(paths: PackedStringArray, opts: Dictionary) -> void:
@@ -758,22 +1061,68 @@ func _on_import_finished(result: Dictionary) -> void:
 	if not id.is_empty() and is_visible_in_tree():
 		_show_item.call_deferred(id)
 	_after_import(result)
+	_offer_folders(result.get("item_ids", []))
 
 
-## wave 11 (fitlibrary, M4): a single map picture / video map imported without an alignment → a banner offers
-## "Align map …". (Pictures whose alignment record an import changed — aligned in the import preview, also existing
-## duplicates — get the M6 question from Library itself, for every import caller: fitlibrary-fix.)
+## New entries that lie in no folder yet and fit into one: a line above the grid offers it.
+func _offer_folders(ids: Array) -> void:
+	if ids.is_empty() or not is_visible_in_tree() or App.get_setting(LibFolders.OFFER_KEY, true) != true or Library.folders.broken:
+		return
+	var by := {}
+	for id: Variant in ids:
+		var c := Library.folders.cat_of(str(id))
+		if not c.is_empty():
+			(by.get_or_add(c, []) as Array).append(str(id))
+	var out := {}
+	for c: String in by:
+		var s: Dictionary = await Library.folders.suggest_async(c, by[c])
+		if not is_inside_tree():
+			return
+		if not (s["groups"] as Array).is_empty():
+			out[c] = s
+	_offer.offer_import(out, func() -> void:
+		# asked again: entries may have been sorted, deleted or changed since
+		var now: Array = Library.folders.suggest_new(ids).values()
+		if now.is_empty():
+			App.toast(tr("Every entry already lies in a folder."), "info")
+		else:
+			LibFolderSuggestPanel.open_dialog(self, _browser.list, now, _show_sorted))
+
+
+## Prepare map: imported map pictures / video maps nobody prepared yet → a banner offers it (grid, zones, walls): one
+## picture directly, several one after the other. It never opens by itself. Finished maps (Universal VTT) bring grid and
+## walls, so they are not offered. (Pictures whose alignment record an import changed get the M6 question from Library
+## itself, for every import caller: fitlibrary-fix.)
 func _after_import(result: Dictionary) -> void:
-	var ids: Array = (result.get("item_ids", []) as Array).duplicate()
-	ids.append_array(result.get("duplicate_ids", []))
-	if ids.size() != 1 or not is_visible_in_tree():
+	if not is_visible_in_tree():
 		return
-	var it := Library.get_item(str(ids[0]))
-	if not is_map_picture(it) or MapFit.has_align(it):
+	var ids := PackedStringArray()
+	for key: String in ["item_ids", "duplicate_ids"]:
+		for id: Variant in result.get(key, []):
+			if not ids.has(str(id)) and wants_prepare(Library.get_item(str(id))):
+				ids.append(str(id))
+	if ids.is_empty():
 		return
-	var pid2 := str(it["id"])
-	LibActionBanner.show_on(self, tr("“%s” imported. Align its grid now?") % str(it.get("name", "")), tr("Align map …"),
-		func() -> void: LibAlignDialog.align_item(self, pid2))
+	if ids.size() == 1:
+		LibActionBanner.show_on(_browser.list, tr("“%s” imported. Prepare it as a map now?") % str(Library.get_item(ids[0]).get("name", "")),
+			tr("Prepare map …"), func() -> void: LibPrepareDialog.open_item(self, ids[0]), 12.0, "wand-sparkles")
+		return
+	LibActionBanner.show_on(_browser.list, tr("%d map pictures imported. Prepare them one after the other?") % ids.size(),
+		tr("Prepare maps …"), func() -> void: LibPrepareDialog.open_queue(self, ids), 12.0, "wand-sparkles")
+
+
+## Prepare map: a map picture that is worth offering: nothing prepared yet and not the picture of a finished map.
+static func wants_prepare(it: Dictionary) -> bool:
+	return is_map_picture(it) and not MapPrep.has_prep(it) and str((it.get("source", {}) as Dictionary).get("via", "")) != "uvtt"
+
+
+## The map pictures / video maps among `ids`, in this order.
+static func map_pictures(ids: PackedStringArray) -> PackedStringArray:
+	var out := PackedStringArray()
+	for id in ids:
+		if is_map_picture(Library.get_item(id)):
+			out.append(id)
+	return out
 
 
 ## A picture that is (or becomes) a map: map pictures, video maps, pictures whose default layer is Maps.

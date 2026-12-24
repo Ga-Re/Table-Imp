@@ -1,0 +1,11 @@
+{
+	"about": "Written by the tools: SHA-256 of every file as it was made. A file with another hash was changed by hand and stays.",
+	"files": {
+		"phosphor-bold.json": "2a22592e3143912d811860dda274478a7dfad74883ffbd75325a15e84fb0e563",
+		"phosphor-duotone.json": "22421a9b2a2adbe9bdf09cd333535a27fd8ca1c1a0da0fb7ac0b44aa9e3ef43f",
+		"phosphor-fill.json": "65c09b44b2f24163f5b2eb5d8923732bdf2922c9de71565f426ba835a3f9a08b",
+		"phosphor-light.json": "aea0ce3a5ad29c889a9e0b13ac9a64c95834b4e2616c4f28c24b9d66ee7d3c23",
+		"phosphor-regular.json": "0c80312f31b44d1889d016a3313d72df98723103eab03581abe47e09d8ce8ca9",
+		"phosphor-thin.json": "6c58bf304570bc5731eb100b086e8bf6279043ee7834d1842dacf64915bfe34d"
+	}
+}

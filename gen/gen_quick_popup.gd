@@ -124,6 +124,9 @@ func _fill_tables() -> void:
 	if not _table.disabled and _table.selected >= 0:
 		keep = str(_table.get_item_metadata(_table.selected))
 	_table.clear()
+	for l in LootTables.list():
+		_table.add_item("%s (%s)" % [l["name"], I18n.t("Loot table")])
+		_table.set_item_metadata(_table.item_count - 1, "l:" + str(l["id"]))
 	for t in GenTables.list():
 		_table.add_item(str(t["name"]))
 		_table.set_item_metadata(_table.item_count - 1, "t:" + str(t["id"]))
@@ -175,6 +178,14 @@ func _roll_table() -> void:
 	_last_kind = "table"
 	var m := str(_table.get_item_metadata(_table.selected))
 	var t: Dictionary
+	if m.begins_with("l:"):
+		t = LootTables.get_table(m.substr(2))
+		if t.is_empty():
+			App.toast(I18n.t("This table no longer exists."), "warning")
+			_fill_tables()
+		else:
+			_show(LootTables.roll(t))
+		return
 	if m.begins_with("e:"):
 		t = GenTables.get_encounter_table(m.substr(2))
 	else:

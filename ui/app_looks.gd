@@ -1,6 +1,6 @@
 class_name AppLooks
 extends RefCounted
-## The look of the app and the player display: built-in designs (ui/designs/<id>/) and the user's own in <workspace>/themes/:
+## The look of the app and the player display: built-in designs (assets/designs/<id>/) and the user's own in <workspace>/themes/:
 ## a folder with design.json and pictures (DesignFolder makes a template), or one .json file (from the marketplace: content
 ## type "theme") that only brings colours or has its drawings inside:
 ##   {"dmc_theme": 1, "name": "…", "author": "…", "colors": {"accent": "#e0a84a", "bg": "#121317", …},
@@ -15,20 +15,20 @@ const STANDARD := {"bg": "#121317", "surface": "#1a1c22", "surface2": "#22252d",
 const TV_STANDARD := {"paper": "#efe3c8", "paper_border": "#b79b63", "ink": "#2a2117", "ink_accent": "#5a3a1c", "backdrop": "#0b0c10"}
 ## [id, folder of the design] or [id, name, colours, TV colours, design whose parts are used ("none" = plain)]
 const BUILTIN: Array = [
-	["standard", "res://ui/designs/standard"],
-	["dwarf", "res://ui/designs/dwarf"],
-	["elf", "res://ui/designs/elf"],
-	["arcane", "res://ui/designs/arcane"],
-	["gnome", "res://ui/designs/gnome"],
-	["parchment", "res://ui/designs/parchment"],
-	["scifi", "res://ui/designs/scifi"],
-	["grove", "res://ui/designs/grove"],
-	["infernal", "res://ui/designs/infernal"],
-	["nautical", "res://ui/designs/nautical"],
-	["celestial", "res://ui/designs/celestial"],
-	["crypt", "res://ui/designs/crypt"],
-	["minimal", "res://ui/designs/minimal"],
-	["cyberpunk", "res://ui/designs/cyberpunk"],
+	["standard", "res://assets/designs/standard"],
+	["dwarf", "res://assets/designs/dwarf"],
+	["elf", "res://assets/designs/elf"],
+	["arcane", "res://assets/designs/arcane"],
+	["gnome", "res://assets/designs/gnome"],
+	["parchment", "res://assets/designs/parchment"],
+	["scifi", "res://assets/designs/scifi"],
+	["grove", "res://assets/designs/grove"],
+	["infernal", "res://assets/designs/infernal"],
+	["nautical", "res://assets/designs/nautical"],
+	["celestial", "res://assets/designs/celestial"],
+	["crypt", "res://assets/designs/crypt"],
+	["minimal", "res://assets/designs/minimal"],
+	["cyberpunk", "res://assets/designs/cyberpunk"],
 	["contrast", "High contrast", {"bg": "#000000", "surface": "#0b0b0d", "surface2": "#141418", "surface3": "#24242b", "border": "#5c5c68", "text": "#ffffff", "muted": "#cfcfd8", "faint": "#a0a0ac", "accent": "#ffcf40", "accent_dim": "#a8862a", "on_accent": "#000000"}, {"paper": "#ffffff", "paper_border": "#000000", "ink": "#000000", "ink_accent": "#402000", "backdrop": "#000000"}],
 ]
 ## Offered accent colours ("" = the design's own).
@@ -61,6 +61,11 @@ static func choices() -> Array:
 			continue                         # a design package that is not installed
 		seen[b[0]] = true
 		out.append([_name(_builtin_doc(b).get("name"), str(b[0])) if b.size() == 2 else I18n.t(str(b[1])), b[0]])
+	for d: String in DirAccess.get_directories_at(AppAssets.at("designs")) if DirAccess.dir_exists_absolute(AppAssets.at("designs")) else PackedStringArray():
+		var added := {} if seen.has(d) else _builtin_doc(_builtin(d))      # a folder that was just put into assets/designs
+		if not added.is_empty():
+			seen[d] = true
+			out.append([_name(added.get("name"), d), d])
 	for p: Dictionary in LookPacks.installed():
 		if not seen.has(str(p["id"])):
 			out.append([str(p["name"]), str(p["id"])])
@@ -83,13 +88,13 @@ static func choices() -> Array:
 ## (development) or installed from their package (same id, so a chosen design stays chosen).
 static func _builtin(id: String) -> Array:
 	for b: Array in BUILTIN:
-		if b[0] == id:
-			if b.size() == 2 and not FileAccess.file_exists(str(b[1]).path_join("design.json")):
-				var f := LookPacks.folder_of(id)
-				return [id, f] if not f.is_empty() else []
+		if b[0] == id and b.size() > 2:
 			return b
 	if id.is_empty() or id.contains(":"):
 		return []
+	var shipped := AppAssets.at("designs").path_join(id.get_file())
+	if FileAccess.file_exists(shipped.path_join("design.json")):
+		return [id, shipped]
 	var own := LookPacks.folder_of(id)
 	return [id, own] if not own.is_empty() else []
 
@@ -105,11 +110,20 @@ static func missing() -> String:
 	return ""
 
 
+## The design.json of a built-in or installed design; {} = not usable (damaged, or a change by hand made texts unreadable):
+## then it looks like the standard design.
 static func _builtin_doc(b: Array) -> Dictionary:
 	if b.size() != 2:
 		return {}
-	var d: Variant = JSON.parse_string(FileAccess.get_file_as_string(str(b[1]).path_join("design.json")))
-	return d if d is Dictionary else {}
+	var path := str(b[1]).path_join("design.json")
+	var d := AppAssets.data(path)
+	if d.is_empty():
+		return {}
+	var usable := d.get("colors") is Dictionary and d.get("parts", {}) is Dictionary and d.get("tv", {}) is Dictionary and d.get("heading", {}) is Dictionary
+	if not usable or not check(d["colors"]).is_empty() or not check_parts(d.get("parts", {})).is_empty():
+		AppAssets.warn(path)
+		return {}
+	return d
 
 
 ## {name, colors, tv, doc, problems: parts of a folder that cannot be used [text]} or {error}.
@@ -152,6 +166,7 @@ static func troubles() -> Array:
 ## The pictures of a design folder: a missing or damaged one only leaves its part plain.
 static func check_pictures(parts: Dictionary, folder: String) -> Array:
 	var out: Array = []
+	var files := {}                      # folder -> its files
 	for k: Variant in parts:
 		var name := str((parts[k] as Dictionary).get("image", ""))
 		if name.is_empty():
@@ -159,14 +174,18 @@ static func check_pictures(parts: Dictionary, folder: String) -> Array:
 		if LibImport.safe_rel(name) != name:
 			out.append(I18n.t("“%s”: the picture has to be in the design's folder.") % name)
 			continue
-		var base := folder.path_join(name.get_basename())
-		var pixel := AppDesign.BITMAPS.filter(func(e: String) -> bool: return FileAccess.file_exists(base + "." + e))
+		var sub := folder.path_join(name).get_base_dir()
+		if not files.has(sub):
+			files[sub] = AppAssets.listing(sub)
+		var stem := name.get_file().get_basename()
+		var pixel := AppAssets.pick(files[sub], stem, AppDesign.BITMAPS)
+		var drawing := AppAssets.pick(files[sub], stem, [name.get_extension()])
 		if not pixel.is_empty():
-			if LibImport.load_image(base + "." + str(pixel[0])) == null:
-				out.append(I18n.t("“%s” cannot be read as a picture.") % (name.get_basename() + "." + str(pixel[0])))
-		elif not FileAccess.file_exists(folder.path_join(name)):
+			if LibImport.load_image(pixel) == null:
+				out.append(I18n.t("“%s” cannot be read as a picture.") % pixel.get_file())
+		elif drawing.is_empty():
 			out.append(I18n.t("The picture “%s” is missing.") % name)
-		elif not drawing_is_safe(FileAccess.get_file_as_string(folder.path_join(name))):
+		elif not drawing_is_safe(FileAccess.get_file_as_string(drawing)):
 			out.append(I18n.t("“%s” is damaged or loads other files; only plain SVG drawings are used.") % name)
 	return out
 
@@ -359,6 +378,9 @@ static func choose(id: String) -> void:
 	App.set_setting("look", id)
 	apply(id)
 	if App.is_inside_tree() and App.get_tree().current_scene != null:
+		var play := App.get_tree().root.get_node_or_null("Play")
+		if play != null:
+			play.call("before_rebuild")      # else the live map would be freed with the old window
 		App.get_tree().reload_current_scene.call_deferred()
 
 

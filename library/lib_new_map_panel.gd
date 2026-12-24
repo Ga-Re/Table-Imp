@@ -214,6 +214,7 @@ func create(owner: Node = null) -> Dictionary:
 	if str(live["kind"]) == "image" and str(live["category"]) in ["", "other", "object"]:
 		live["category"] = "map_image"
 	Library.save_item(live)
+	MapPrep.add_to(doc, live, mi)   # the walls and doors prepared on the picture
 	var map_item := Library.create_item("map", name, {"doc": doc, "tags": live["tags"], "collection": collection})
 	if rec_changed and owner != null:
 		LibAlignUpdate.queue_ask(owner, item_id, old, users)

@@ -1,0 +1,31 @@
+{
+	"about": "Written by the tools: SHA-256 of every file as it was made. A file with another hash was changed by hand and stays.",
+	"files": {
+		"other/blank.png": "f5658559583d6a96306cef8f5d75e703eb55380e7e01bf0aba1df6813b6180e8",
+		"path/cobble_road.png": "8b07b55f8e81ea3494f627bd006fbcf62e44549730fe9bb71478d9858f12f746",
+		"path/dirt_road.png": "1b8d357bd3cb1b9e34816d55831a133333a2302bdd3264a625ae837152f010f7",
+		"path/gravel_path.png": "81e445cfeefec32c58bc15c3ce71f86fcfe3de3095163de97c280e718b413a81",
+		"path/hedge.png": "5750bddc4b5951a4bd83c60559d75096f5f264adbdd045e96cfbff034618c3c9",
+		"pattern/bricks.png": "108d9bba2a20d1a4085522bbc2338021d677b81ca0f0cacbb2dccc605090e5ad",
+		"pattern/cobblestone.png": "3fc0e0acc3878fdcc608bf532fc34f3158608de456077897393b1c4141c0a756",
+		"pattern/marble.png": "713b7f22d000302c368a6eb4d74f999e3eabc5ff0cc4543ebaf1e33da59fda6f",
+		"pattern/stone_tiles.png": "b01748c729c3c3c5fed524bff9dfe28e9f88468410cc3b01b17723f0591f38e7",
+		"pattern/wood_planks.png": "937023bc948e39b3ee737990571025c6950a303a04bfed4e46241fece91b71ed",
+		"roof/roof_shingles.png": "f90fec8a3c685d60a9fcc80f5250d7602a0a7e1b8dd97fe95935b23a8d697d19",
+		"roof/roof_slate.png": "1470fd4b8bd4471e3cb1bf2d9e07762ba0a04dec81a66724e0d4d24fa46659a6",
+		"roof/roof_thatch.png": "3b82bab42bfe4289c39d17ef150971495be1b3f5cbc41677b757d971eae99a86",
+		"roof/roof_wood.png": "4a06788afb172f8b95ec7bfaf38e477185eeee49ea00ba8f12d5de6f682059e5",
+		"terrain/cave_floor.png": "a21378b4cfa5d3f940cbf2245d1d1833139ded89332b934ef5c84ccb958219c1",
+		"terrain/dirt.png": "505a0e1fb9dfd75424376bf69ec014e1111f4b88125419067fe2f2c40f57eda3",
+		"terrain/grass.png": "977dad220ddce60bcd091623661b8e327e3fb3d2ad804f01479095ddc56a2fcd",
+		"terrain/mud.png": "be5930410efc8fc5207939abce3f8e4b4627e71ccb7f5209b0fcf60c5abd51d0",
+		"terrain/rock.png": "d3f845912ef03ba13adaf4c716faa3ee0c5bea64387d5bf06e286f05d5395361",
+		"terrain/sand.png": "2d21c7e9b1ff4280e14591f63862dbaccfdd30ea12c735e415bda31098453e2d",
+		"terrain/snow.png": "29d0c04e962a7c55012506ecdf15d824f2a071151d87a7345edfa1efe84e712e",
+		"terrain/stone.png": "a82837f885d62cf2b879e7f9151e0bacb260e073aebe8385b0eb23cf3632c283",
+		"wall/dark_wall.png": "3b5ee43c421dc33113b7d7cc9b6a66c1699ea371570ab247ba15b96e5100e9bc",
+		"wall/stone_wall.png": "8b1ed384f7c054fe4a4c41e16efd06fc1e7bbcfeb220dcecb40f15051e27fe83",
+		"wall/wood_wall.png": "c89e2a1ce872d3064922fc15170874fb89061a2ff1ee2162e088a50e3b9fc14f",
+		"weather/clouds.png": "2135399d963b277466abf645fbc5260e2b3f1c20f129213256ee3935f4b90843"
+	}
+}

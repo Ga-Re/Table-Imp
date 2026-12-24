@@ -25,6 +25,8 @@ signal context_requested(item: Dictionary)
 signal filter_changed
 ## Grid / list mode changed ("grid" | "list").
 signal view_mode_changed(mode: String)
+## The base filter changed, or the folders it can offer (pickers show the folder tree beside the list).
+signal folders_offered
 
 ## [patterns, English label] — use import_filters() for the translated native-dialog filter list.
 const IMPORT_FILTERS := [
@@ -63,6 +65,9 @@ var show_tags := true: set = set_show_tags
 var show_import := false: set = set_show_import
 ## Options handed to Library.import_paths() by the import button (collection, tags, category …).
 var import_opts: Dictionary = {}
+## Own folders (Library.folders): "button" = a drop-down below the toolbar while there are folders for what the list shows,
+## "off" = none (the library view and the picker show the tree themselves and use set_folder()).
+var folder_mode := "button": set = set_folder_mode
 ## The grid itself (for gui_input hooks, focus …).
 var list: LibGrid
 
@@ -85,6 +90,8 @@ var _search_timer: Timer
 var _refresh_timer: Timer
 
 var _text := ""
+var _folder := ""                      # own folder: "" = all, a folder id, LibFolders.NONE = in no folder
+var _folder_btn: LibFolderButton
 var _tags: Array = []
 var _fav_only := false
 var _sort := "name"
@@ -153,6 +160,12 @@ func _init() -> void:
 	_import_btn.visible = false
 	_toolbar = UI.hbox([_search, _tag_btn, _sort_opt, _fav_btn, _mode_btn, _size_slider, _import_btn], 6)
 	add_child(_toolbar)
+	_folder_btn = LibFolderButton.new()
+	_folder_btn.picked.connect(func(folder: String) -> void:
+		set_folder(folder)
+		filter_changed.emit()
+		_fill_now())
+	add_child(_folder_btn)
 
 	# column titles of the list mode (folded away in grid mode)
 	var head := HBoxContainer.new()
@@ -175,7 +188,9 @@ func _init() -> void:
 	list.icon_provider = func(i: int) -> Texture2D: return Library.kind_icon(Library.get_item(_ids[i]))
 	list.tooltip_provider = func(i: int) -> String:
 		var it := Library.get_item(_ids[i])
-		return "" if it.is_empty() else "%s\n%s" % [str(it["name"]), Library.describe(it)]
+		if it.is_empty():
+			return ""
+		return "%s\n%s" % [str(it["name"]), Library.describe(it)] + ("\n" + prep_text(it) if MapPrep.has_prep(it) else "")
 	list.tooltip_maker = func(i: int, text: String) -> Control: return LibHover.card(text, [_ids[i], list.get_item_icon(i)])
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -225,14 +240,52 @@ func _ready() -> void:
 	Library.loaded.connect(refresh)
 	Library.item_changed.connect(_on_item_changed)
 	Library.import_finished.connect(_on_import_finished)
+	Library.folders.changed.connect(_on_folders_changed)
 	visibility_changed.connect(_refresh_if_visible)
+	_sync_folder()
 	_refresh_if_visible()
 
 # ================================================================ public API
 
 func set_filter(f: Dictionary) -> void:
 	filter = f.duplicate(true)
+	_sync_folder()
 	refresh()
+
+
+## Show only an own folder with its sub-folders ("" = all, LibFolders.NONE = entries in no folder), on top of `filter`.
+func set_folder(folder: String) -> void:
+	_folder = folder
+	_sync_folder()
+	refresh()
+
+
+func get_folder() -> String:
+	return _folder
+
+
+func set_folder_mode(mode: String) -> void:
+	folder_mode = mode
+	_sync_folder()
+
+
+## A folder that is gone, or of another kind of entries than the list shows now, is left.
+func _sync_folder() -> void:
+	_folder = LibFolderButton.usable(filter, _folder)
+	if _folder_btn == null:
+		return
+	if folder_mode == "button":
+		_folder_btn.show_for(filter, _folder)
+	else:
+		_folder_btn.visible = false
+	folders_offered.emit()
+
+
+func _on_folders_changed() -> void:
+	var used := not _folder.is_empty() or filter.has("folder")
+	_sync_folder()
+	if used:
+		refresh()
 
 
 ## Tags the user filters by (all must match), in addition to `filter`.
@@ -312,6 +365,8 @@ func effective_filter() -> Dictionary:
 		f["tags"] = tags
 	if _fav_only:
 		f["favorite"] = true
+	if not _folder.is_empty():
+		f["folder"] = _folder
 	if not f.has("sort"):
 		f["sort"] = _sort
 	return f
@@ -449,7 +504,11 @@ func import_dialog() -> void:
 ## Import these files; the first one is selected when they are there.
 func import_files(paths: PackedStringArray) -> void:
 	_await_import = true
-	Library.import_paths(paths, import_opts)
+	var opts := import_opts.duplicate(true)
+	# what is imported while a folder is open and fits its category lands in it
+	if Library.folders.has_folder(_folder) and not LibFolderOps.has_archive(paths):
+		opts.merge(LibFolderOps.import_opts(_folder))
+	Library.import_paths(paths, opts)
 
 
 ## File dialog filters ("*.png,*.jpg;Images" …) in the active language.
@@ -690,6 +749,7 @@ func _draw_list_columns() -> void:
 ## wave 12 (KEY library, N6): map FILES (map, green) and map PICTURES (grid, teal) always carry distinct badges — a map
 ## made from a picture shows the picture's thumbnail and name — also in the compact list (a smaller badge on the icon's
 ## lower right corner). Drawn on top of the grid (no extra nodes); off in the list mode (it has a Kind column).
+## Prepare map: a prepared picture carries a second, small state badge in the other corner (prep_state).
 func _draw_kind_badges() -> void:
 	if not show_kind_badges or view_mode != "grid" or _ids.is_empty() or list.item_count != _ids.size():
 		return
@@ -736,11 +796,26 @@ func _draw_kind_badges() -> void:
 			var pic := LibGrid.fit_in(list.get_item_icon(idx), area)
 			var label := badge_label(badge)
 			var tw := 0.0
+			var taken := 2.0 * inset + (bs + inset if not prep_state(it).is_empty() else 0.0)
 			if not label.is_empty() and font != null:
 				tw = font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize).x + float(UI.s(5))
-				if bs + tw > pic.size.x - 2.0 * inset:
+				if bs + tw > pic.size.x - taken:
 					tw = 0.0                # small tiles: the icon alone
 			box = Rect2(pic.position + Vector2(inset, inset), Vector2(bs + tw, bs))
+		var state := prep_state(it)
+		if not state.is_empty():
+			var area2 := LibGrid.fit_in(list.get_item_icon(idx), Rect2(
+				Vector2(rect.position.x + hsep * 0.5, y + floorf((rect.size.y - float(_px)) * 0.5)) if compact
+				else Vector2(rect.position.x + floorf((rect.size.x - float(_px)) * 0.5), y + float(maxi(vsep, 0) / 2 + margin)),
+				Vector2(float(_px), float(_px))))
+			var pbox := prep_badge_rect(box, area2, bs, compact)
+			list.draw_style_box(sb, pbox)
+			var pc := prep_color(state)
+			if pc.get_luminance() < 0.45:
+				pc = pc.lerp(Color.WHITE, 0.45)      # light designs have dark signal colours; the badge plate is always dark
+			var ptex := UI.icon(prep_icon(state), glyph, pc)
+			if ptex != null:
+				list.draw_texture(ptex, (pbox.position + (pbox.size - Vector2(ptex.get_size())) * 0.5).round())
 		list.draw_style_box(sb, box)
 		var tex := UI.icon(badge_icon(badge, it), glyph, badge_color(badge, it))
 		if tex != null:
@@ -784,6 +859,72 @@ static func badge_color(badge: String, it: Dictionary) -> Color:
 		"map_picture": return Color("#62c1b5")
 		"light": return Color("#f2c75c")
 	return Library.kind_color(it)
+
+
+# ---- prepare map: what was prepared on a map picture (MapPrep; from the metadata, no file is read)
+
+## "" (nothing prepared) | "check" (zones still marked unsure) | "ready".
+static func prep_state(it: Dictionary) -> String:
+	if not MapPrep.has_prep(it):
+		return ""
+	return "check" if Store.i((it["meta"]["prep"] as Dictionary).get("unsure", 0)) > 0 else "ready"
+
+
+static func prep_icon(state: String) -> String:
+	match state:
+		"check": return "triangle-alert"
+		"ready": return "circle-check"
+	return "circle"
+
+
+static func prep_color(state: String) -> Color:
+	match state:
+		"check": return AppTheme.WARNING
+		"ready": return AppTheme.SUCCESS
+	return AppTheme.MUTED
+
+
+## "Not prepared yet" / "3 areas to check · 24 walls, 2 doors" / "Prepared · 24 walls, 2 doors, 1 window" (translated).
+## `sep` stands between the state and the counts.
+static func prep_text(it: Dictionary, sep: String = " · ") -> String:
+	var state := prep_state(it)
+	if state.is_empty():
+		return I18n.t("Not prepared yet")
+	var n := MapPrep.wall_count(it)
+	var parts := PackedStringArray()
+	for row: Array in [["walls", "1 wall", "%d walls"], ["doors", "1 door", "%d doors"], ["windows", "1 window", "%d windows"]]:
+		var c := int(n[row[0]])
+		if c > 0:
+			parts.append(I18n.t(row[1]) if c == 1 else I18n.t(row[2]) % c)
+	var head := I18n.t("Prepared")
+	if state == "check":
+		var u := Store.i((it["meta"]["prep"] as Dictionary).get("unsure", 0))
+		head = I18n.t("1 area to check") if u == 1 else I18n.t("%d areas to check") % u
+	return head + sep + (", ".join(parts) if not parts.is_empty() else I18n.t("no walls yet"))
+
+
+## Where the state badge goes on a thumbnail `pic`: its upper right corner (tiles) / upper left corner (compact list) —
+## opposite the kind badge `kind_box`. Beside or below that one when the picture is too small for both corners.
+static func prep_badge_rect(kind_box: Rect2, pic: Rect2, bs: float, compact: bool) -> Rect2:
+	var gap := float(UI.s(2))
+	if compact:
+		var c := Rect2(pic.position - Vector2(gap, gap), Vector2(bs, bs))
+		if not c.intersects(kind_box):
+			return c
+		return Rect2(Vector2(kind_box.position.x - bs - 1.0, kind_box.position.y), c.size) if pic.size.x >= pic.size.y \
+			else Rect2(Vector2(kind_box.position.x, kind_box.position.y - bs - 1.0), c.size)
+	var inset := float(UI.s(4))
+	var r := Rect2(Vector2(pic.end.x - inset - bs, pic.position.y + inset), Vector2(bs, bs))
+	if r.intersects(kind_box.grow(1.0)):
+		r.position = Vector2(kind_box.position.x, kind_box.end.y + gap)
+	return r
+
+
+## State badge of the tile under a list position ("" if none) — for tests.
+func prep_badge_at(idx: int) -> String:
+	if idx < 0 or idx >= _ids.size() or not show_kind_badges or view_mode != "grid":
+		return ""
+	return prep_state(Library.get_item(_ids[idx]))
 
 
 ## Badge of the tile under a list position ("" if none) — for tooltips / tests.
@@ -893,6 +1034,8 @@ func _fill() -> void:
 	if _ids.is_empty():
 		var narrowed := not _text.is_empty() or not _tags.is_empty() or _fav_only
 		_overlay.text = tr("Nothing matches this search.") if narrowed else tr("No entries yet.\nDrop files here or import them.")
+		if not narrowed and not _folder.is_empty():
+			_overlay.text = tr("Every entry lies in a folder.") if _folder == LibFolders.NONE else tr("This folder is empty.\nDrag entries onto it or drop files here.")
 	var want := _select_after_fill
 	_select_after_fill = ""
 	if not want.is_empty() and _row_of(want) >= 0:

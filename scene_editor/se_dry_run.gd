@@ -484,6 +484,10 @@ func flow_sound(sound_id: String) -> void:
 	App.toast(I18n.tf("♪ Sound “%s” would play", [n]), "info")
 
 
+func flow_weather(kind: String, _way: String, _only_scene: bool) -> void:
+	App.toast(I18n.tf("The weather would change to “%s”", [WeatherKinds.label(kind)]), "info")
+
+
 func flow_map_sound(map_sound_id: String) -> void:
 	var s := ed.view.find_item("sound", map_sound_id)
 	if s.is_empty():

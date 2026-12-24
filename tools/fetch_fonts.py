@@ -3,7 +3,7 @@
 tools/designs/fonts/<family>/ together with their licence (OFL.txt). tools/build_designs.py copies them into the design
 folders; the design packages carry them with their licence.
 
-    python3 tools/fetch_fonts.py           (only what is missing)
+    python3 tools/fetch_fonts.py [--force]           (only what is missing; --force fetches all again and overwrites)
 """
 import os
 import sys
@@ -30,7 +30,7 @@ FONTS = {
 
 def fetch(family, name):
     path = os.path.join(OUT, family, name)
-    if os.path.exists(path):
+    if os.path.exists(path) and "--force" not in sys.argv:
         return
     os.makedirs(os.path.dirname(path), exist_ok=True)
     req = urllib.request.Request(RAW.format(family=family, file=urllib.parse.quote(name)), headers={"User-Agent": UA})

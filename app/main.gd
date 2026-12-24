@@ -92,6 +92,7 @@ func _ready() -> void:
 	if not starting:
 		_warm_up_later()
 	SlowLog.sync(self)                           # developer mode: notes slow reactions in a file
+	GfxSettings.start()                          # Settings → Graphics & performance: the values in force
 	_collapsed = bool(App.get_setting("sidebar_collapsed", false))
 	WikiMigrate.run()                            # worlds above campaigns (December 2026), once, with a backup
 	App.workspace_changed.connect(_on_workspace_changed)
@@ -652,8 +653,11 @@ func _prebuild(id: String) -> void:
 	_views[id] = _create_view(Views.get_def(id), false)
 
 
+## Keys, clicks and the wheel, and (performance package 5) what a hand does without them: a drag (the pointer moves with
+## a button held) and trackpad gestures. Warm-up work waits a second after the last of these (ViewWarmup.when_idle).
 func _input(event: InputEvent) -> void:
-	if event is InputEventKey or event is InputEventMouseButton:
+	if event is InputEventKey or event is InputEventMouseButton or event is InputEventGesture \
+			or (event is InputEventMouseMotion and (event as InputEventMouseMotion).button_mask != 0):
 		ViewWarmup.note_input()
 
 

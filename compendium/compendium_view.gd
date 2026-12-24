@@ -1381,6 +1381,7 @@ func _show_entry(id: String) -> void:
 		var ref := CompEnemies.ref_of(id)
 		_actions.add_child(UI.button(tr("Add to scene …"), "plus", func() -> void: add_to_scene(ref)))
 		_actions.add_child(CompEnemyUi.groups_menu(self, ref, _groups_changed))
+		_actions.add_child(CompEnemyUi.loot_menu(self, ref))
 	if Compendium.is_own(id):
 		_subtitle.text = "%s · %s" % [Compendium.type_label(type), tr("Own entry")]
 		if not str(_entry.get("system", "")).is_empty():
@@ -1852,6 +1853,7 @@ func _show_enemy(ref: String) -> void:
 		_actions.add_child(UI.button(tr("Duplicate"), "copy", func() -> void: _duplicate_enemy(ref)))
 		_actions.add_child(UI.button(tr("Add to scene …"), "plus", func() -> void: add_to_scene(ref)))
 		_actions.add_child(CompEnemyUi.groups_menu(self, ref, _groups_changed))
+		_actions.add_child(CompEnemyUi.loot_menu(self, ref))
 		_add_tv_button(ref)
 		_actions.add_child(UI.button(tr("Delete"), "trash-2", func() -> void: delete_enemy(ref), "Danger"))
 	_used_box.visible = false

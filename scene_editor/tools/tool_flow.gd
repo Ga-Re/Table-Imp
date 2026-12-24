@@ -367,6 +367,9 @@ func _start_card(box: VBoxContainer) -> void:
 	var mr := row(c, "music", I18n.t("Mood"), mood if not mood.is_empty() else I18n.t("No music yet"),
 		[UI.button(I18n.t("Edit"), "", func() -> void: ed.set_tool("music"), "Flat")])
 	mr.name = "StartMood"
+	var wr := row(c, "cloud-rain", I18n.t("Weather"), WeatherStart.text(rec().get("weather")),
+		[UI.button(I18n.t("Edit"), "", func() -> void: ed.set_tool("weather"), "Flat")])
+	wr.name = "StartWeather"
 
 
 static func _state_word(kind: String, it: Dictionary) -> String:

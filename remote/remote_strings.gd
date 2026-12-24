@@ -2,7 +2,7 @@ class_name RemoteStrings
 extends RefCounted
 ## UI texts of the web app (remote/web/app.js uses t("English key")), translated into the app language when a
 ## device boots (WebSocket "hello"; /api/boot for older pages) and again after a language switch. tests/remote_test.gd checks that every t("…") key
-## of app.js is listed here. Icons: Lucide SVGs from ui/icon_data.gd (ISC), stroke = currentColor.
+## of app.js is listed here. Icons: Lucide SVGs from assets/icons (ISC), stroke = currentColor.
 
 const ICONS := ["swords", "map", "music", "film", "dices", "notebook-pen", "user", "scroll", "skip-back", "skip-forward",
 	"play", "pause", "circle-stop", "eye", "eye-off", "minus", "plus", "volume-2", "volume-x", "layers", "users", "cast",
@@ -218,7 +218,13 @@ static func keys() -> PackedStringArray:
 static func icons() -> Dictionary:
 	var out := {}
 	for n: String in ICONS:
-		var svg := str(IconData.DATA.get(n, ""))
+		var svg := IconData.svg(n)
 		if not svg.is_empty():
-			out[n] = svg.replace("#ffffff", "currentColor").replace("width=\"24\" height=\"24\"", "width=\"22\" height=\"22\"")
+			svg = svg.replace("#ffffff", "currentColor")
+			if svg.contains("width=\"24\" height=\"24\""):
+				svg = svg.replace("width=\"24\" height=\"24\"", "width=\"22\" height=\"22\"")
+			else:                                # a swapped icon with a size of its own
+				var end := svg.find(">")
+				svg = RegEx.create_from_string("\\s(width|height)\\s*=\\s*[\"'][^\"']*[\"']").sub(svg.left(end), "", true).replace("<svg", "<svg width=\"22\" height=\"22\"") + svg.substr(end)
+			out[n] = svg
 	return out

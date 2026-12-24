@@ -443,6 +443,7 @@ static func import_entry(area: String, eid: String, d: Dictionary, im: PkgAreas.
 				"source": {"author": str(im.manifest.get("author", "")), "package": im.prov(eid)}})
 			_masks(it, doc, d.get("masks", {}), im)
 			im.remap["doc:" + eid] = str(it["id"])
+			im.place("maps/" + eid, str(it["id"]))
 			return str(it["id"])
 		"world_maps":
 			var wid := _world(im)
@@ -730,7 +731,7 @@ static func _masks(it: Dictionary, doc: Dictionary, masks: Variant, im: PkgAreas
 ## Record keys of the scene editor that travel with an adventure. party_order travels too (P8, lead decision): its
 ## character ids follow the characters the package brings (im.remap "character:<old>"), ids of characters this workspace
 ## has stay, the rest is dropped.
-const SCENE_SETUP_KEYS: Array[String] = ["groups", "start_points", "triggers", "combat_music", "music_autostart", "npc_ids"]
+const SCENE_SETUP_KEYS: Array[String] = ["groups", "start_points", "triggers", "combat_music", "music_autostart", "npc_ids", "weather"]
 
 
 ## Export side of a scene's setup: library sounds of its triggers / combat music as package files, its overlay
@@ -793,6 +794,7 @@ static func _import_scene_record(sc: Dictionary, nsc: Dictionary, ids: Dictionar
 			nsc[k] = v.duplicate(true) if (v is Array or v is Dictionary) else v
 	nsc["party_order"] = _party_order(sc.get("party_order", []), func(c: String) -> String: return str(im.remap.get("character:" + c, c)))
 	nsc["combat_music"] = im.asset(str(sc.get("combat_music", "")))
+	nsc["weather"] = WeatherStart.clean(sc.get("weather"))
 	if nsc.get("triggers") is Array:
 		nsc["triggers"] = SceneFlow.normalize_all(nsc["triggers"])
 		_trigger_sounds(nsc["triggers"], func(a: String) -> String: return im.asset(a))

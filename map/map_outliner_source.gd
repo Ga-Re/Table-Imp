@@ -9,7 +9,7 @@ extends RefCounted
 ##   type      "frame" | "sublayer" | "group" | "item" | "info"
 ##   key       unique string (frame:<id>, layer:<id>, group:<layer>:<id>, <kind>:<id>, …) — fold state, selection
 ##   label     display text (already translated / user data); count (int, optional, shown as "label  (n)")
-##   icon      icon name (ui/icon_data.gd); color (Color, optional, icon tint); tooltip (optional)
+##   icon      icon name (assets/icons); color (Color, optional, icon tint); tooltip (optional)
 ##   toggles   Array of "visible" | "locked" | "gm_only" — row buttons, current values in the same-named keys
 ##   opacity   float 0..1 (optional; the bottom strip shows a slider when the row is focused)
 ##   active    bool (optional; highlighted row, e.g. the sub-layer new items go to)

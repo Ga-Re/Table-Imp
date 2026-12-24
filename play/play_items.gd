@@ -101,6 +101,8 @@ var _redo: Array = []
 var _pending_fit: Dictionary = {}   # item id -> frame: natural size unknown at the drop, fitted once the art is loaded
 var _bound: MapView
 var _quiet := false
+## Walk tool: func() -> Array of the token ids that walk as part of an undoable walk (see checkpoint).
+var on_the_way := Callable()
 var _batch := 0                 # assets-fix: begin_batch() depth
 var _batch_was_quiet := false
 var _batch_undo_size := -1      # undo stack size right after the batch's own checkpoint (-1 = none pushed)
@@ -861,6 +863,20 @@ func rescale_quiet(id: String, factor: float) -> bool:
 	_update(id)
 	_dirty(false, [id])
 	return true
+
+
+## Walk tool: scene pictures go along with a walking figure: {id: map position}. No undo step (the walk made one).
+func carry(places: Dictionary) -> void:
+	var moved: Array = []
+	for id: String in places:
+		var d := find(id)
+		if not d.is_empty():
+			d["pos"] = Store.arr(places[id])
+			moved.append(d)
+	if moved.is_empty():
+		return
+	view().move_items("runtime", moved)
+	_dirty(false, places.keys())
 
 
 func move_item(id: String, pos: Vector2, undoable: bool = true) -> void:
@@ -2623,6 +2639,13 @@ func checkpoint(token_fields: Dictionary = {}) -> void:
 	if _quiet:
 		_merge_batch_fields(token_fields)   # linking-fix: inside a batch the fields join the batch's step
 		return
+	if on_the_way.is_valid():   # walk tool: a step made while a squad walks holds its figures as well as its pictures
+		token_fields = token_fields.duplicate(true)
+		for id: String in on_the_way.call():
+			var f: Array = token_fields.get(id, []).duplicate()
+			if not f.has("pos"):
+				f.append("pos")
+			token_fields[id] = f
 	_undo.append(snapshot(token_fields))
 	if _undo.size() > UNDO_MAX:
 		_undo.pop_front()

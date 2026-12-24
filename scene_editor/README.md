@@ -34,6 +34,7 @@ party_order:     [character id]          which player character stands on which 
 triggers:        [SceneFlow.new_trigger()]
 combat_music:    ""                      library sound id; the music switches to it when combat starts
 music_autostart: false                   start the playlist when the scene starts
+weather:         {}                      weather at the start (WeatherStart.clean); {} = automatic
 npc_ids:         []                      NPCs placed in this scene (written on save; WikiText.mentions)
 ```
 `Model.encounter_entry` has `group_id`. Scene tokens may carry OPTIONAL keys (no defaults, so map files never change):
@@ -75,6 +76,7 @@ effects (in order):
   {type: door, door_id, state: 0 closed|1 open|2 locked}
   {type: trap, save, dc, damage, damage_type, half, detect_skill, detect_dc}
   {type: group_appears, group_id}  {type: start_combat}  {type: reveal_area, area_id}  {type: gm_note, text}
+  {type: weather, kind (WeatherKinds), way: now|slow|front, only_scene}   only_scene false = the campaign calendar changes too
 ```
 Model: `new_trigger(name, when_type)` (enter_area → mode confirm, manual → manual, else auto; once = true),
 `new_condition(type)`, `new_effect(type)` (trap: DEX DC 12, 2d6 bludgeoning, half, Perception DC 14),
@@ -124,7 +126,7 @@ is queued and handled right after the current trigger's effects.
 Host methods (duck-typed; a missing one = that effect is skipped, `ok: false`): `flow_read_aloud(text, trigger)`,
 `flow_handout(id)`, `flow_music(id)`, `flow_sound(id)`, `flow_map_sound(id)` (optional, else `flow_sound`),
 `flow_light(id, on)`, `flow_door(id, state)`, `flow_trap(fx, trigger, token)`, `flow_group_appears(group_id)`,
-`flow_start_combat(trigger)`, `flow_reveal_area(id)`, `flow_gm_note(text)`, `flow_confirm(…)`, `flow_due(…)`.
+`flow_start_combat(trigger)`, `flow_reveal_area(id)`, `flow_gm_note(text)`, `flow_weather(kind, way, only_scene)`, `flow_confirm(…)`, `flow_due(…)`.
 Play (P7) and the editor's dry run / test figure (P6) implement hosts.
 
 ## 5. Play's "Keep in this scene" (play/play_scene_keep.gd)
@@ -213,7 +215,7 @@ view inherits it and SceneMapOps / Play / lib_align_update find editors as `MapE
   (`SCENE_TOOLS` / `SCENE_GROUPS`, text footer "The map is fixed …"), hint chip top left of the canvas (`tool.chip()`),
   quick bar (`scene_qb_*`), ONE right panel (`SePanel`), status bar (tool hint · "Cell x · y · zoom %").
 - Tools: `scene_editor/tools/tool_<id>.gd` (select, lineup, enemy, npc, start, asset, flow, area, states, fog, music,
-  note, testfig). `SeTool` (se_tool.gd) is their base: `panel_info()`, `panel_head()`, `chip()`, `panel_follows_doc()`,
+  weather, note, testfig). `SeTool` (se_tool.gd) is their base: `panel_info()`, `panel_head()`, `chip()`, `panel_follows_doc()`,
   helpers `section / card / row / note / items_of / scene_items_of / show_item`. Select = the map editor's select tool +
   `SeProps` (props/: npc, enemy, pc, state card, scene asset, area, note pin, several).
 - Rules on every edit path: map items are locked (`is_locked`), structural kinds are not pickable (`pickable_kinds`),
@@ -224,7 +226,7 @@ view inherits it and SceneMapOps / Play / lib_align_update find editors as `MapE
   → items with the id prefix `TRANSIENT_PREFIX` (test figure, test run figures) removed → `SceneRules.filter_overlay`
   (+ the migration's `setup_from` marker carried over). Autosave / ⌘S / hiding / quitting / freeing / workspace switch
   all write through it.
-- Record keys (`RECORD_KEYS`: groups, start_points, party_order, triggers, combat_music, music_autostart, npc_ids,
+- Record keys (`RECORD_KEYS`: groups, start_points, party_order, triggers, combat_music, music_autostart, weather, npc_ids,
   encounter, playlist, ambience, handouts) are a working copy (`record()`, `record_value(k)`): change them only with
   `edit_record(action, fn, merge_key)` / `edit_record_quiet` / `set_record_value(...)` or, for a figure operation that
   also changes tokens, `record_after_step(action, v0, fn)` (joins the document step). They share the map edits'
@@ -324,6 +326,11 @@ view inherits it and SceneMapOps / Play / lib_align_update find editors as `MapE
   on at the start, volume), combat music (`combat_music`), the scene's sound sources ("Place a sound source" → Assets)
   and the map's sound sources on / off at the start (map click or segmented control = their `enabled` state). All of it
   in scene.json; the map's own background sounds (`map_sounds`) stay in the map editor.
+- Weather (W, tools/tool_weather.gd): `scene.weather` = {source: calendar|scene|off, kind, and what is fixed: power, wind, direction,
+  hour, temperature, pack, wetness, cloud, and mists, closed (shut openings)}, {} = automatic. Mist and openings are marks on the
+  map (drag / right click, click), shown with the calendar or an own kind; ids of openings as in Play (`WeatherMask.places`). Play reads it at the first start and after "Reset scene"; a scene that was
+  played goes on as it was. The panel says what the start does (calendar, open sky of the party's level, zones of the map). It
+  is not drawn in the editor. The panel does not follow the document, so a slider survives its own drag.
 - Assets (O, tools/tool_asset.gd): the asset library (objects / composites, light presets,
   sounds; search), "Set a light" / "Set a sound source", the armed template (rotation / size / GM only, light or sound
   form), the scene's assets. Placed items are the scene's own (overlay `add.objects / lights / sounds`), fully editable
@@ -358,7 +365,7 @@ Nothing of either is ever saved, an undo step, selected or a dirty flag:
   `scene_start`. Events: figures dragged on the map (`MapView.token_moved` → `SceneFlow.areas_entered`), round − / +,
   combat starts / ends, time of day (the environment preset of the phase), manual buttons, "Now" (force). Effects are
   simulated on the editor's MapView (doors, lights, map sound sources, hidden group figures shown, areas revealed);
-  read-aloud / handout / trap (+ damage roll) / GM note = cards on the canvas, music / sounds = toasts, confirm = the
+  read-aloud / handout / trap (+ damage roll) / GM note = cards on the canvas, music / sounds / weather = toasts, confirm = the
   play-like question bar. While it runs `SceneEditorView` refuses edits, record edits, undo / redo, selection and drops,
   every save writes the snapshot (`doc_to_save()`), a prep-fog write is skipped (marked unsaved again afterwards).
   `stop()` (Esc, any other tool, "End", hiding the view, another scene, `close_map`) puts the document back IN PLACE
@@ -387,6 +394,7 @@ Nothing of either is ever saved, an undo step, selected or a dirty flag:
   banner (Never in this scene / Later / Trigger); "By hand" triggers are marked "due" by their conditions.
   `music_autostart` plays the playlist at the first start; `combat_music` plays during a fight (the track before comes
   back). state.json `flow`: {fired, never, music_before?, combat_music?}, gone with "Reset scene".
+- Weather effect → `Play.weather.change(kind, way, only_scene)`; on a scene without a map → the old screen effect.
 - `PlayFlowStart` (play/play_flow_start.gd): first start only — the party on the start points (★ order = `party_order`,
   the rest next to the last star; no stars → the party marker), figures of hidden groups hidden, `hp_roll` figures roll
   their hit dice.
@@ -402,4 +410,17 @@ Nothing of either is ever saved, an undo step, selected or a dirty flag:
 Run one per call with a fresh workspace: `DMC_WORKSPACE=$(mktemp -d) tools/godot.sh -s res://tools/test.gd --
 res://tests/<name>_test.gd`. `tests/scene_editor_test.gd` (shell, rules on the edit paths, record keys incl. per-key
 undo, Select panels), `tests/scene_rules_test.gd`, `tests/scene_flow_test.gd`, `tests/scene_migration_test.gd` (pure /
-workspace data, headless; H = P8 review: waiting for the library, skipped overlays, setup_from), `tests/scene_f1_test.gd` (room areas, on-open migration, no map tokens, packages, duplicate), `tests/scene_figures_test.gd` (package P4), `tests/scene_flow_ui_test.gd` (package P5), `tests/scene_testfig_test.gd` + `tests/scene_dryrun_test.gd` (package P6), `tests/play_flow_test.gd` (play side). Updated deliberately for the rule: `tests/scenecomp_test.gd` F, `tests/integrate_w12_test.gd` E / H.
+workspace data, headless; H = P8 review: waiting for the library, skipped overlays, setup_from), `tests/scene_f1_test.gd` (room areas, on-open migration, no map tokens, packages, duplicate), `tests/scene_figures_test.gd` (package P4), `tests/scene_flow_ui_test.gd` (package P5), `tests/scene_testfig_test.gd` + `tests/scene_dryrun_test.gd` (package P6), `tests/play_flow_test.gd` (play side), `tests/scene_weather_test.gd` (weather: start, trigger, copies, packages; pictures and real mouse: `scene_weather_shot.gd`). Updated deliberately for the rule: `tests/scenecomp_test.gd` F, `tests/integrate_w12_test.gd` E / H.
+
+## 11. Speed notes (performance package 5, December 2026)
+
+* **`SeSceneState.current()`** is cheap now (8 ms instead of 55 ms on a 4000-object map) because `MapOverlay` asks
+  Godot's `==` before it compares two items field by field (map/README, "`MapOverlay.native_first`"). It still looks at
+  the whole document every time: nothing is tracked, so undo, redo and "like in the map" cannot get out of step. A list
+  of changed ids kept beside the document was decided against for that reason.
+* **Opening a scene reads the map file once.** `SceneEditorView.open_scene` keeps the document
+  `SceneMigration.scene_needs_migration(sc, seen)` read and puts it into `EdScene.just_read`; `EdScene.prepare()` takes
+  it instead of a second read and forgets it at once. Only for a clean map file and only within that one call.
+* Tests: `tests/overlay_fast_test.gd`, `tests/scene_save_paths_test.gd` (the save path in both comparison ways, byte for
+  byte: save in a gesture, quick saves, write error and retry, levels, reopening, live reload, quit),
+  `tests/scene_handover_test.gd`.

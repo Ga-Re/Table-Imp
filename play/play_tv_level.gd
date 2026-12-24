@@ -66,6 +66,7 @@ func start(lid: String, fog_snap: Dictionary = {}) -> bool:
 	# review fix C: the quick bar's animation switch holds for the TV's level view too (token art, condition pictures,
 	# water, video)
 	view.set_animations_enabled(main.animations_enabled if main != null else bool(App.get_setting("play_qb_anim", true)))
+	GfxSettings.adopt(view, GfxSettings.ROLE_LEVEL)      # the shadow budget of Settings → Graphics & performance
 	if not fog_snap.is_empty():
 		view.fog.restore(fog_snap)             # the mask the GM view had in memory (newer than the file)
 	else:

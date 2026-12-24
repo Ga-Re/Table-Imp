@@ -50,9 +50,10 @@ const POSE_KEYS: Array[String] = ["pos", "scale", "stretch", "rotation", "fit", 
 ## Content kinds counted for the warning.
 const CONTENT_KEYS: Array[String] = ["walls", "tokens", "objects", "regions", "lights", "drawings", "notes"]
 ## fitlibrary-fix: the picture metadata a wrapped picture scene is built from (Play.picture_doc: MapFit.wrap_doc,
-## MapProps.grid_status / item_ppc, align_wrapped_grid) — what a hold keeps.
+## MapProps.grid_status / item_ppc, align_wrapped_grid) — what a hold keeps. "prep" (MapPrep: prepared walls and doors) is
+## kept with the walls themselves in it; a hold without it (older holds) shows no prepared walls until it is updated.
 const HOLD_KEYS: Array[String] = ["align", "grid_px", "grid_origin", "grid_source", "grid_type", "grid_guess", "grid_confidence",
-	"grid_note", "grid_detect_v", "cols", "rows"]
+	"grid_note", "grid_detect_v", "cols", "rows", "prep"]
 
 # ================================================================ save + ask
 
@@ -120,8 +121,21 @@ static func pending_users(pic_id: String, old_item: Dictionary) -> Dictionary:
 	var cur := _wrap_sig(wrapped_doc(item))
 	u["scenes"] = (u["scenes"] as Array).filter(func(s: Dictionary) -> bool:
 		var h: Dictionary = s.get("hold", {})
-		return not h.is_empty() and _wrap_sig(wrapped_doc(held_item(item, h))) != cur)
+		if h.is_empty():
+			return false
+		var held := held_item(item, h)
+		s["prep"] = MapPrep.walls_of(held) != MapPrep.walls_of(item)
+		return _wrap_sig(wrapped_doc(held)) != cur)
 	return u
+
+
+## The picture scenes (users().scenes entries) that still show an older alignment or older prepared walls (held).
+static func held_scenes(pic_id: String) -> Array:
+	var item := Library.get_item(pic_id)
+	var cur := _wrap_sig(wrapped_doc(item))
+	return scene_users(pic_id, _all_scenes()).filter(func(s: Dictionary) -> bool:
+		var h: Dictionary = s.get("hold", {})
+		return not h.is_empty() and _wrap_sig(wrapped_doc(held_item(item, h))) != cur)
 
 # ================================================================ holds (fitlibrary-fix)
 
@@ -132,6 +146,8 @@ static func hold_of(item: Dictionary) -> Dictionary:
 	for k: String in HOLD_KEYS:
 		if meta.has(k):
 			keep[k] = meta[k].duplicate(true) if (meta[k] is Dictionary or meta[k] is Array) else meta[k]
+	if keep.has("prep"):
+		keep["prep"] = MapPrep.inline_of(item)   # the files beside the picture only know the newest walls
 	return {"v": 1, "meta": keep}
 
 
@@ -294,6 +310,8 @@ static func question_content(u: Dictionary) -> Control:
 		box.add_child(_note(I18n.t("Scenes with their own changes on these maps follow too: what they added or moved on the picture is placed, snapped and moved like the map's own content; their explored and initial fog follow the picture."), AppTheme.MUTED, "layers"))
 	if not scenes.is_empty():
 		box.add_child(_note(I18n.t("Scenes that show the picture directly keep its old alignment until they are updated. Updating moves their tokens, explored fog and scene pictures along with the picture."), AppTheme.MUTED, "info"))
+	if scenes.any(func(s: Dictionary) -> bool: return bool(s.get("prep", false))):
+		box.add_child(_note(I18n.t("These scenes also get the walls and doors prepared on the picture."), AppTheme.MUTED, "info"))
 	if not running.is_empty():
 		box.add_child(_note(I18n.t("“%s” is running in Play: it is saved and reloaded.") % running, AppTheme.MUTED, "play"))
 	box.add_child(_note(I18n.t("The picture's alignment is saved already. Updating maps and scenes cannot be undone."), AppTheme.MUTED, "history"))
@@ -359,9 +377,8 @@ static func result_text(stats: Dictionary) -> String:
 ##  scenes: [{scene, name, where, content {tokens, fog}, running, hold ({} = follows the picture)}]}
 static func users(pic_id: String) -> Dictionary:
 	var maps: Array = []
-	var scenes: Array = []
 	if pic_id.is_empty():
-		return {"maps": maps, "scenes": scenes}
+		return {"maps": maps, "scenes": []}
 	var all_scenes := _all_scenes()
 	# wave 12 (KEY scene, e): scenes that build on a map file with their own changes — their overlays may hold copies of
 	# the picture the map file itself does not have ({map id: number of such scenes})
@@ -397,6 +414,14 @@ static func users(pic_id: String) -> Dictionary:
 		content["fog"] = not MapLevels.level_files(fog).is_empty()
 		maps.append({"id": mid, "name": str(Library.get_item(mid).get("name", "")), "images": n, "content": content,
 			"scenes": used, "in_editor": _editor_for(mid) != null, "scene_changes": int(ov_any.get(mid, 0))})
+	return {"maps": maps, "scenes": scene_users(pic_id, all_scenes)}
+
+
+## The scenes of `all_scenes` whose map IS the picture (users().scenes).
+static func scene_users(pic_id: String, all_scenes: Array[Dictionary]) -> Array:
+	var scenes: Array = []
+	if pic_id.is_empty():
+		return scenes
 	var running_id := str(Play.active_scene().get("id", "")) if Play.is_running() else ""
 	for s: Dictionary in all_scenes:
 		if str(s.get("map_id", "")) != pic_id:
@@ -414,7 +439,7 @@ static func users(pic_id: String) -> Dictionary:
 			hold = Play.picture_hold.duplicate(true)   # the live hold (the file may be older)
 		scenes.append({"scene": s, "name": str(s.get("title", "")), "where": _where(s), "content": c,
 			"running": running, "hold": hold})
-	return {"maps": maps, "scenes": scenes}
+	return scenes
 
 
 static func _all_scenes() -> Array[Dictionary]:

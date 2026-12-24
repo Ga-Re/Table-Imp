@@ -22,8 +22,14 @@ signal handout_shown(handout: Dictionary)
 signal handout_cleared
 ## The live map was (re)loaded: scene started, switched, reset or stopped.
 signal scene_changed
-## Player view moved / mode / rotation / blackout / freeze / overlays changed.
+## The player display's status changed: open / closed, mode, rotation, size, resolution, blackout / freeze / pause,
+## overlays. Also told when the players' view moved together with one of these, but not for a move alone: tv_view_changed.
 signal tv_changed
+## Only the players' part of the map moved (their camera): everything tv_changed tells is as it was. Told INSTEAD of
+## tv_changed for every step of "Follow GM view" and for a view sent in the same mode, so the bars, menus and panels
+## that show the status do not rebuild many times a second. Who draws or sends the players' rect (tv_view_rect) listens
+## to both signals.
+signal tv_view_changed
 signal initiative_changed
 signal selection_changed(token_id: String)
 ## wave 12 (multiselect): the SET of selected tokens changed (selected_tokens; ⇧click, box, group actions).
@@ -74,6 +80,7 @@ var tv_level: PlayTvLevel
 var items: PlayItems
 ## scene editor (package P7): the scene's triggers at runtime (SceneFlowRunner host), first-start setup, combat music
 var flow: PlayFlow
+var weather: PlayWeather         # map weather: one clock for every view
 
 ## Player display state. mode/center/zoom are saved per scene, the rest globally.
 var tv := {
@@ -136,6 +143,9 @@ var _fog_saving := 0             # async fog saves in flight
 # playgap (wave 8): live reload of the running map when the editor saves it
 ## The play view sets this: true while a drag / stroke / measuring runs — a live reload waits until it ends.
 var interaction_busy: Callable = Callable()
+## The play view sets this next to interaction_busy: true while something moves on the live map that tells nobody (a drag
+## or a stroke with a held button, a figure that walks) — the player display renders every frame meanwhile (_wire_window).
+var picture_moves: Callable = Callable()
 ## playgap-fix: Callable -> PackedStringArray, the tokens the next save link in Play rolls for (PlaySaves.target_tokens;
 ## the play view sets the bound method PlayTools.save_targets). A member of the autoload, never a static var (see
 ## play_saves.gd: a lambda in a static var aborted the process at exit).
@@ -145,7 +155,10 @@ var save_target_source: Callable = Callable()
 var align_starter: Callable = Callable()
 var _follow_hold: Dictionary = {}   # playgap-fix: TV "follow" camera held during a GM peek {center, zoom}
 var _lib_doc: Dictionary = {}    # the library map as last loaded (base of the three-way merge of a live reload)
-var _lib_json := ""              # its JSON (Library.item_changed without a content change reloads nothing)
+## What a live reload compares the library with (Library.item_changed without a content change reloads nothing).
+## Performance package 5: a private copy compared with "==" instead of the JSON text, see PlayReloadBase. NOT made from
+## _lib_doc: readers of _lib_doc fill missing defaults into it in place (MapLevels.data_of).
+var _lib_base: PlayReloadBase = PlayReloadBase.new()
 var _reload_timer: Timer
 const RELOAD_DEBOUNCE := 0.6
 ## Live reloads done since the app started (tests / status).
@@ -187,6 +200,8 @@ func _ready() -> void:
 	flow = PlayFlow.new()          # scene editor P7: triggers of the running scene
 	flow.name = "Flow"
 	add_child(flow)
+	weather = PlayWeather.new()
+	add_child(weather)
 	scene_changed.connect(journal.on_scene_changed)
 	WikiDiscover.watch.call_deferred()       # wiki stage 4: questions of the automatic discovery (also before Play is opened)
 	scene_changed.connect(sky.bind)
@@ -323,6 +338,7 @@ func stop() -> void:
 	_saved_st = {}
 	audio.unload_scene()   # audio
 	flow.unload()          # scene editor P7
+	weather.unload()
 	_ensure_view()
 	items.unload()   # layersplay
 	view.audio_active = false
@@ -423,6 +439,7 @@ func _ensure_view() -> void:
 	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	view.set_gizmo_visible("lights", true)
 	view.dim_gm_layers = true   # interact (wave 10, D12): hidden layers / GM-only sub-layers semi-transparent for the GM
+	GfxSettings.adopt(view, GfxSettings.ROLE_PLAY)   # Settings → Graphics & performance (gfx/README.md)
 	_holder.add_child(view)
 	view.token_moved.connect(_on_token_moved)
 	view.door_changed.connect(func(_id: String, _st: int) -> void: mark_dirty())
@@ -442,7 +459,9 @@ func _ensure_view() -> void:
 	# layersplay (wave 9): pings live on the fixed layer "Pointers" (above the fog, below the GM gizmos)
 	var pointer := view.frame_node("pointer")
 	(pointer if pointer != null else view.overlay.get_parent()).add_child(_shared)
+	_shared.child_entered_tree.connect(_watch_shared)
 	items.bind_view(view)
+	weather.bind_view(view)
 
 
 ## Hand the live MapView to a container of the play view (or back to the hidden holder with null).
@@ -525,9 +544,13 @@ static func scene_doc_for(item_id: String, hold: Dictionary) -> Dictionary:
 ## wave 12 (KEY scene, N1 / N2): the map document SCENE `scene` shows for `item_id`: a map FILE with the scene's
 ## overlay made for that file (SceneMapOps.compose: normalized + applied; out gets {dir, orphans, base, overlay}), else
 ## scene_doc_for (pictures, maps without an overlay — every scene before wave 12 loads exactly as before).
-static func scene_map_doc(scene: Dictionary, item_id: String, hold: Dictionary, out: Dictionary = {}) -> Dictionary:
-	var c := SceneMapOps.compose(scene, item_id) if not scene.is_empty() else {}
+## `raw` (performance package 5) = the map file's document when the caller read it a moment ago in the same call
+## (SceneMigration's check at a scene load): used instead of a second read of the same file, never kept.
+static func scene_map_doc(scene: Dictionary, item_id: String, hold: Dictionary, out: Dictionary = {}, raw: Dictionary = {}) -> Dictionary:
+	var c := SceneMapOps.compose(scene, item_id, raw) if not scene.is_empty() else {}
 	if c.is_empty():
+		if not raw.is_empty() and str(Library.get_item(item_id).get("kind", "")) == "map":
+			return raw   # a map file without an overlay: what map_doc_for() would read and copy again
 		return scene_doc_for(item_id, hold)
 	out.merge(c, true)
 	return c["doc"]
@@ -535,9 +558,9 @@ static func scene_map_doc(scene: Dictionary, item_id: String, hold: Dictionary, 
 
 ## The running scene's composition (load / live reload): the overlay folder is remembered for the signature; changes
 ## the map file can no longer take are listed ONCE (toast) and dropped from the overlay (N2).
-func _compose_running(map_id: String) -> Dictionary:
+func _compose_running(map_id: String, raw: Dictionary = {}) -> Dictionary:
 	var comp := {}
-	var doc := scene_map_doc(_scene, map_id, picture_hold, comp)
+	var doc := scene_map_doc(_scene, map_id, picture_hold, comp, raw)
 	overlay_dir = str(comp.get("dir", ""))
 	last_orphans = (comp.get("orphans", []) as Array).duplicate()
 	if not last_orphans.is_empty():
@@ -636,6 +659,7 @@ static func picture_doc(item: Dictionary) -> Dictionary:
 	if MapFit.wrap_doc(doc2, item, img0):
 		# wave 11 (fitcore): the picture's alignment record (grid type, per-axis cells, offset) — read LIVE at every load
 		(doc2["images"] as Array).append(img0)
+		MapPrep.add_to(doc2, item, img0)   # the walls and doors prepared on the picture (a held item: those of its hold)
 		return doc2
 	if gp >= 8.0:
 		doc2["grid"]["px"] = gp
@@ -651,6 +675,7 @@ static func picture_doc(item: Dictionary) -> Dictionary:
 	# wrapper of an unchanged picture never had the same signature and any Library.item_changed (a tag …) reloaded it
 	img["id"] = "picture-" + item_id
 	(doc2["images"] as Array).append(img)
+	MapPrep.add_to(doc2, item, img)
 	return doc2
 
 
@@ -669,7 +694,8 @@ func _load_scene(use_saved: bool) -> void:
 	flow.begin_load()   # scene editor P7: no trigger fires while the scene loads
 	# scene editor F1: a map FILE that still holds scene content (tokens / free areas: an imported map …) hands it to the
 	# scenes that use it first — their start setup (SceneMigration; backup first; a start point lands in _scene)
-	SceneMigration.on_open(_scene)
+	var seen := {}   # performance package 5: the map file this check read, when it is clean (not read a second time)
+	SceneMigration.on_open(_scene, seen)
 	var map_id := str(_scene.get("map_id", ""))
 	_map_id = map_id
 	# fitlibrary-fix: a picture scene held on an older alignment (saved with this map) is wrapped with its hold
@@ -678,11 +704,13 @@ func _load_scene(use_saved: bool) -> void:
 	var st: Dictionary = _read_state() if use_saved else {}
 	if str(st.get("map_id", "")) == map_id and st.get("picture_hold") is Dictionary:
 		picture_hold = (st["picture_hold"] as Dictionary).duplicate(true)
-	_map = _compose_running(map_id)   # scene (wave 12): map file + the scene's overlay (else as before)
+	# scene (wave 12): map file + the scene's overlay (else as before)
+	_map = _compose_running(map_id, seen["doc"] if str(seen.get("map_id", "")) == map_id and seen.get("doc") is Dictionary else {})
 	var shown_it := _shown_picture_item()
 	_hold_base = LibAlignUpdate.hold_of(shown_it) if not shown_it.is_empty() else {}
-	_lib_json = map_signature(map_id, _map, overlay_dir) if not _map.is_empty() else ""   # playgap: base of a live reload
 	_lib_doc = _map.duplicate(true)
+	# playgap: the base of a live reload (its own copy, taken before anything below changes _map)
+	_lib_base = PlayReloadBase.of(map_id, _map, overlay_dir)
 	_loaded_ms = Time.get_ticks_msec()
 	_saved_st = st
 	var same_map := str(st.get("map_id", "")) == map_id
@@ -694,6 +722,8 @@ func _load_scene(use_saved: bool) -> void:
 		view.set_map(_blank_map())
 		if not map_id.is_empty() and Library.is_loaded():
 			App.toast(tr("The scene's map was not found in the library."), "warning")
+		if map_id.is_empty() and st.get("fx") is Dictionary:   # a scene without a map keeps its rain, snow, embers too
+			fx = Model.fill((st["fx"] as Dictionary).duplicate(), PlayFx.default_state())
 	else:
 		# trace images are a drawing aid of the map editor: hidden in play unless switched on
 		var traces_on := show_traces()
@@ -757,6 +787,9 @@ func _load_scene(use_saved: bool) -> void:
 				tv["center"] = Store.arr(focus if focus != Vector2.INF else view.get_map_rect().get_center())
 			elif _missing_party_count() > 0:
 				App.toast(tr("This map has no party marker – place the party from the Tokens tab or with the party marker tool (K)."), "info")
+	weather.load_state(st.get("weather"), fx, first_start)
+	if window != null:
+		window.fx.set_state(weather.old_fx(fx))
 	# map not resolvable (yet): keep the saved initiative, export_state() carries the rest over
 	if (not first_start or (unresolved and same_map)) and st.get("initiative") is Dictionary:
 		initiative.from_dict(st["initiative"])
@@ -884,6 +917,7 @@ func export_state() -> Dictionary:
 		"fx": fx.duplicate(), "los": los,
 		"audio": audio.export_state(),
 		"flow": flow.export_state(),   # scene editor P7: fired / never-again triggers
+		"weather": weather.export_state(),
 	}
 	if not _map.is_empty() and view != null:
 		# walls keep their real sight values in the saved state (LOS off only patches the live doc)
@@ -902,7 +936,7 @@ func export_state() -> Dictionary:
 		st["items"] = items.export_state()   # layersplay (wave 9); interact: + map_over (map objects' visibility …)
 	elif not _map_id.is_empty() and str(_saved_st.get("map_id", "")) == _map_id:
 		# the map cannot be resolved right now (deleted, library still loading): keep what was saved
-		for key in ["map", "environment", "gm_view", "fog_size", "map_token_ids", "object_gm", "tv", "fx", "los", "items", "picture_hold"]:
+		for key in ["map", "environment", "gm_view", "fog_size", "map_token_ids", "object_gm", "tv", "fx", "los", "items", "picture_hold", "weather"]:
 			if _saved_st.has(key):
 				st[key] = _saved_st[key]
 	return st
@@ -1104,6 +1138,7 @@ func _abort_scene() -> void:
 	clear_all_handouts()
 	audio.unload_scene()   # audio
 	flow.unload()          # scene editor P7
+	weather.unload()
 	_ensure_view()
 	items.unload()   # layersplay
 	view.set_map(_blank_map())
@@ -1136,6 +1171,15 @@ func _on_library_item_changed(item_id: String) -> void:
 ## TV frame drag …): a live reload waits for it.
 func is_interaction_busy() -> bool:
 	return interaction_busy.is_valid() and bool(interaction_busy.call())
+
+
+## Does something move on the live map right now without telling (PlayWindow.moves)? Narrower than is_interaction_busy:
+## an interaction that only waits for the GM's next click (an open fog polygon) moves nothing, and its end is told.
+## Without a play view that answers, every running interaction counts.
+func is_picture_moving() -> bool:
+	if picture_moves.is_valid():
+		return bool(picture_moves.call())
+	return is_interaction_busy()
 
 
 var _late_check := false
@@ -1182,9 +1226,9 @@ func reload_map_live(force: bool = false) -> bool:
 		picture_hold = _hold_base.duplicate(true)
 		fresh = scene_doc_for(_map_id, picture_hold)
 		mark_dirty()
-	var js := map_signature(_map_id, fresh, overlay_dir)
-	if js == _lib_json and not force:
+	if not force and _lib_base.same(_map_id, fresh, overlay_dir):
 		return false
+	var base := PlayReloadBase.of(_map_id, fresh, overlay_dir)   # as read: before the level migration below
 	var old_lib := _lib_doc
 	MapLevels.migrate(fresh)
 	# the level to fall back to when the editor deleted the shown one: the party's (playgap-fix), read before the peek ends
@@ -1210,7 +1254,7 @@ func reload_map_live(force: bool = false) -> bool:
 	var cam_z := view.get_zoom()
 	var los_was := los
 	_loading = true
-	_lib_json = js
+	_lib_base = base
 	_lib_doc = fresh.duplicate(true)
 	_map = fresh
 	var shown_it := _shown_picture_item()
@@ -1256,6 +1300,7 @@ func reload_map_live(force: bool = false) -> bool:
 		audio.reload_map_sounds()
 	_refresh_video()
 	_loading = false
+	weather.drop_levels()
 	PlayLevels.after_reload()
 	sky.apply_light()
 	sky.push_window()
@@ -1291,10 +1336,15 @@ static func map_signature(item_id: String, doc: Dictionary, overlay_dir: String 
 		var d := doc.duplicate()
 		d.erase("name")
 		return kind + ":" + JSON.stringify(d)
-	var sig := JSON.stringify(doc)
+	return JSON.stringify(doc) + signature_files(item_id, overlay_dir)
+
+
+## The part of map_signature() that comes from files, for a map file: "" when the library has no file for it, else "|"
+## and the stamps of the painted masks, the overlay's MD5 and the stamps of the scene's own masks.
+static func signature_files(item_id: String, overlay_dir: String = "") -> String:
 	var p := Library.doc_path(item_id) if not item_id.is_empty() and Library.has_method("doc_path") else ""
 	if p.is_empty():
-		return sig
+		return ""
 	var parts := PackedStringArray()
 	for key: String in ["terrain", "cave"]:
 		for f in MapLevels.level_files(p.get_basename() + "." + key + ".png"):
@@ -1305,7 +1355,7 @@ static func map_signature(item_id: String, doc: Dictionary, overlay_dir: String 
 			for f in DirAccess.get_files_at(overlay_dir):
 				if MapOverlay.is_overlay_file(f) and f.begins_with(MapOverlay.RASTER_STEM):
 					parts.append(_file_stamp(overlay_dir.path_join(f)))
-	return sig + "|" + ",".join(parts)
+	return "|" + ",".join(parts)
 
 
 static func _file_stamp(f: String) -> String:
@@ -1503,6 +1553,8 @@ static func _merge_env(env: Dictionary, old_env: Variant, new_env: Variant) -> v
 			env["base_darkness"] = nv
 		elif key == "ambient" and env.has("base_ambient"):
 			env["base_ambient"] = nv
+	if (old_env as Dictionary).has("ground") and not (new_env as Dictionary).has("ground"):
+		env.erase("ground")              # "Not set" again (GroundMap.set_map_ground)
 
 
 func _reload_missing_map() -> void:
@@ -1529,13 +1581,18 @@ func _on_workspace_changed() -> void:
 		audio.unload_scene(0.0)   # audio
 		if view != null:
 			items.unload()   # layersplay
+			weather.unload()
 			view.set_map(_blank_map())
 		state_changed.emit()
 		scene_changed.emit()
 
 
-## The UI is rebuilt in another language (main scene reload). Keep the session alive: save, park the
-## live MapView outside the scene that is about to be freed and re-label the player window.
+## The UI is rebuilt in another language or design (main scene reload; AppLooks.choose() calls this too). Keep the session
+## alive: save, park the live MapView outside the scene that is about to be freed and re-label the player window.
+func before_rebuild() -> void:
+	_on_language_changed()
+
+
 func _on_language_changed() -> void:
 	save_now()
 	if view != null and is_instance_valid(view):
@@ -2522,13 +2579,26 @@ func set_map_sounds(on: bool) -> void:
 func set_fx(key: String, value: Variant) -> void:
 	fx[key] = value
 	if window != null:
-		window.fx.set_state(fx)
+		window.fx.set_state(weather.old_fx(fx))
 	mark_dirty()
 	tv_changed.emit()
 
 
-func flash_lightning() -> void:
+## Called by PlayWeather when the map weather begins or ends: the old screen effects and the calendar's light follow.
+func weather_changed() -> void:
 	if window != null:
+		window.fx.set_state(weather.old_fx(fx))
+	sky.apply_light()
+	sky.push_window()
+	sky._recheck_heard_deferred()
+	sky.changed.emit()
+	tv_changed.emit()
+
+
+func flash_lightning() -> void:
+	if weather.covers():
+		weather.flash()
+	elif window != null:
 		window.fx.flash_now()
 	lightning_flashed.emit()
 
@@ -2619,6 +2689,51 @@ func save_profile(p: Dictionary) -> void:
 		set_calibration_screen(true)
 
 
+## Inner resolution of the players' map on the chosen display, as the GM chose it: 0 = automatic (the panel's own
+## pixels), else the factor per axis (PlayRenderScale). Kept per display, like the calibration.
+func tv_render_choice() -> float:
+	return PlayRenderScale.load_choice(profile_key())
+
+
+func set_tv_render_choice(choice: float) -> void:
+	choice = PlayRenderScale.clean(choice)
+	if is_equal_approx(choice, tv_render_choice()):
+		return
+	PlayRenderScale.save_choice(profile_key(), choice)
+	_apply_render_scale()
+	tv_changed.emit()
+
+
+## The factor that choice means: on the screen the open window stands on, else on the chosen display.
+func tv_render_scale() -> float:
+	return PlayRenderScale.resolve(tv_render_choice(), PlayRenderScale.panel_ratio(_render_screen()))
+
+
+## Pixels the players' map is rendered in (the open window's, else what the chosen display would get).
+func tv_render_size() -> Vector2i:
+	if window != null:
+		return window.rest_render_size()      # at rest: never the coarse size of a movement ("coarser while moving")
+	return PlayRenderScale.size_for(tv_logical_size(), tv_render_scale())
+
+
+func _render_screen() -> int:
+	if window != null and not App.is_headless():
+		return window.current_screen
+	return chosen_screen()
+
+
+## Hand the display's factor to the window. Only the picture's pixels change: what the players see of the map, the
+## physical scale and the saved scene stay as they are.
+func _apply_render_scale(w: PlayWindow = null, screen: int = -1) -> void:
+	if w == null:
+		w = window
+	if w == null:
+		return
+	var choice := tv_render_choice()
+	var ratio := PlayRenderScale.panel_ratio(screen if screen >= 0 else _render_screen())
+	w.set_display_scale(PlayRenderScale.resolve(choice, ratio), choice == PlayRenderScale.AUTO and ratio < 1.0)
+
+
 ## Open / close the player window, filling the configured display.
 func open_player_window() -> void:
 	_open_window(Vector2i.ZERO)
@@ -2657,6 +2772,8 @@ func _open_window(preview_size: Vector2i) -> void:
 		w.size = ssize
 	w.initial_position = Window.WINDOW_INITIAL_POSITION_ABSOLUTE
 	w.rotation_deg = posmod(Store.i(tv["rotation"]), 360) / 90 * 90   # known before the first layout: the picture is sized once
+	_apply_render_scale(w, _win_screen)                               # and in the pixels of this display
+	GfxSettings.adopt_window(w)                                       # the display's values of Settings → Graphics & performance
 	_tv_quiet += 1        # everything below tells the listeners once, at the end
 	add_child(w)
 	window = w
@@ -2672,7 +2789,8 @@ func _open_window(preview_size: Vector2i) -> void:
 	w.close_requested.connect(_on_window_close_requested)
 	w.size_changed.connect(_on_window_resized)
 	w.attach(PlayLevels.tv_view(), has_map())   # playgap: during a GM peek the party's level (live)
-	w.fx.set_state(fx)
+	w.fx.set_state(weather.old_fx(fx))
+	weather.bind_window(w)
 	apply_tv()
 	_push_overlays()
 	_push_handout()
@@ -2711,6 +2829,7 @@ func close_player_window() -> void:
 	w.detach()
 	w.hide()
 	w.queue_free()
+	weather.refresh()
 	_refresh_video()
 	state_changed.emit()
 	tv_changed.emit()
@@ -2757,11 +2876,31 @@ func _on_window_resized() -> void:
 			set_calibration_screen(true)).call_deferred()
 
 
-## With the signals of the map itself (PlayWindow.attach): after these the players' map picture is drawn anew.
+## With the signals of the map itself (PlayWindow.attach): after these the players' map picture is drawn anew. The
+## display asks is_picture_moving for every frame: a drag, a stroke or a walking figure moves nodes without telling.
+## (Moves of the players' camera need no signal from here: the camera tells the window itself.)
 func _wire_window(w: PlayWindow) -> void:
 	for s: Signal in [state_changed, scene_changed, tokens_changed, item_state_changed, fog_edited, map_reloaded, map_picture_changed,
 			tv_changed, items.changed, Library.item_changed]:
 		s.connect(w.world_changed)
+	w.moves = is_picture_moving
+
+
+## Pings, the pointer and the players' measurement live on the shared layer and tell nobody when they draw themselves
+## anew, hide or end: each of these is a new picture for the player display.
+func _watch_shared(n: Node) -> void:
+	var item := n as CanvasItem
+	if item == null:
+		return
+	for s: Signal in [item.draw, item.visibility_changed, item.tree_exited]:
+		if not s.is_connected(_shared_changed):
+			s.connect(_shared_changed)
+	_shared_changed()
+
+
+func _shared_changed() -> void:
+	if window != null:
+		window.world_changed()
 
 
 ## The main window alone waits for its screen's refresh: a slower TV would hold up the GM's view as well. While the main
@@ -2787,6 +2926,7 @@ func _watch_window() -> void:
 		_watch_timer.stop()
 		return
 	_pace_window(window)
+	_apply_render_scale()         # a window moved to another screen has that panel's pixels
 	if _win_mode == "preview":
 		return
 	if DisplayServer.get_screen_count() <= _win_screen or not window.visible:
@@ -2894,12 +3034,16 @@ func tv_view_rect() -> Rect2:
 	return Rect2(tv_center() - s * 0.5, s)
 
 
-## Push mode / center / zoom to the player camera.
-func apply_tv(smooth: bool = false) -> void:
+## Push mode / center / zoom to the player camera. status false: nothing but the players' view changed (a step of
+## "Follow GM view", a view sent in the same mode): tv_view_changed is told instead of tv_changed.
+func apply_tv(smooth: bool = false, status: bool = true) -> void:
 	if window != null and has_map() and not _calibrating:
 		window.set_view(tv_center(), tv_zoom(), smooth and bool(tv["smooth"]))
 	if _tv_quiet == 0:
-		tv_changed.emit()
+		if status:
+			tv_changed.emit()
+		else:
+			tv_view_changed.emit()
 
 
 func set_tv_mode(mode: String) -> void:
@@ -2925,10 +3069,11 @@ func set_tv_mode(mode: String) -> void:
 func send_tv_view(center: Vector2, smooth: bool = true) -> void:
 	if not has_map():
 		return
-	if str(tv["mode"]) in ["fit", "follow"]:
+	var switched := str(tv["mode"]) in ["fit", "follow"]
+	if switched:
 		tv["mode"] = "physical"
 	tv["center"] = Store.arr(center)
-	apply_tv(smooth)
+	apply_tv(smooth, switched)
 	mark_dirty()
 
 
@@ -3001,7 +3146,7 @@ func _apply_window_frozen() -> void:
 		return
 	var on := bool(tv["freeze"]) or not _tv_holds.is_empty()
 	var was := window.is_frozen()
-	window.set_frozen(on)
+	window.set_frozen(on, not bool(tv["freeze"]))    # a tool's hold alone keeps the picture exactly as it stands
 	if was and not on:
 		apply_tv()
 
@@ -3064,9 +3209,11 @@ func is_calibration_screen() -> bool:
 	return _calibrating
 
 
+## The GM's camera moved: in "Follow GM view" the players' camera goes with it. That is a move of their view, not a
+## change of the display's status; while the view is held (a GM peek) nothing moves for the players at all.
 func _on_gm_view_changed() -> void:
-	if str(tv["mode"]) == "follow" and _running:
-		apply_tv()
+	if str(tv["mode"]) == "follow" and _running and not is_follow_held():
+		apply_tv(false, false)
 
 
 ## Restore the GM camera saved with the scene (call once the MapView has its real size).
@@ -3110,6 +3257,27 @@ func ping(map_pos: Vector2) -> void:
 	if bool(tv["ping_pan"]) and not PlayLevels.is_peeking() and str(tv["mode"]) in ["physical", "free"] and not tv_view_rect().grow(-view.get_cell_px()).has_point(map_pos):
 		send_tv_view(map_pos)
 	pinged.emit(map_pos)
+
+# ================================================================ pointer
+
+var _pointer: PlayPointer
+
+## Laser pointer of the GM (tool "Pointer"): a red dot with a fading trail on the GM view and the player display.
+## Call for every pointer position while the mouse button is held, then pointer_end().
+func pointer_move(map_pos: Vector2) -> void:
+	if not has_map() or App.is_headless():
+		return
+	if _pointer == null or not is_instance_valid(_pointer) or not _pointer.is_held():
+		_pointer = PlayPointer.new()
+		_pointer.cell_px = view.get_cell_px()
+		_shared.add_child(_pointer)
+	_pointer.move_to(map_pos)
+
+
+func pointer_end() -> void:
+	if _pointer != null and is_instance_valid(_pointer):
+		_pointer.release()
+	_pointer = null
 
 # ================================================================ handouts
 

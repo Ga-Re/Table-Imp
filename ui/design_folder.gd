@@ -1,7 +1,7 @@
 class_name DesignFolder
 extends RefCounted
 ## The user's own designs as folders in <workspace>/themes/<name>/: make a template from the current design, pack one as ZIP to
-## pass it on, unpack such a ZIP. Format: ui/designs/README.md; the instructions for users are ui/designs/guide_<language>.txt.
+## pass it on, unpack such a ZIP. Format: assets/designs/README.md; the instructions for users are assets/designs/guide_<language>.txt.
 
 const GUIDE := {"de": "Anleitung.txt", "en": "Guide.txt"}
 const KEEP := ["json", "svg", "png", "webp", "jpg", "jpeg", "ttf", "otf", "txt", "md"]      # files of a design
@@ -57,10 +57,10 @@ static func create(name: String) -> Dictionary:
 			p["image"] = k + ".svg"
 		parts[k] = p
 	var from := AppDesign.folder
-	if not from.is_empty() and not from.begins_with("res://"):
-		for f in DirAccess.get_files_at(from):      # pixel pictures and fonts of an own design
+	if not from.is_empty():
+		for f in DirAccess.get_files_at(from):      # pixel pictures and fonts of the design
 			if f.get_extension().to_lower() in ["png", "webp", "jpg", "jpeg", "ttf", "otf"]:
-				Store.copy_file(from.path_join(f), to.path_join(f))
+				Store.write_bytes(to.path_join(f), FileAccess.get_file_as_bytes(from.path_join(f)))
 	var colors := {}
 	for k: String in AppLooks.KEYS:
 		colors[k] = "#" + AppDesign.color(k).to_html(false)
@@ -75,7 +75,7 @@ static func create(name: String) -> Dictionary:
 	var text := JSON.stringify(head, "\t", false).strip_edges().trim_suffix("}").strip_edges() + ",\n\t\"parts\": {\n" + ",\n".join(lines) + "\n\t}\n}\n"
 	Store.write_text(to.path_join("design.json"), text)
 	var lang := I18n.language if GUIDE.has(I18n.language) else "en"
-	Store.write_text(to.path_join(str(GUIDE[lang])), FileAccess.get_file_as_string("res://ui/designs/guide_%s.txt" % lang))
+	Store.write_text(to.path_join(str(GUIDE[lang])), AppAssets.text(AppAssets.at("designs/guide_%s.txt" % lang)))
 	return {"id": "folder:" + id, "name": name}
 
 
@@ -90,7 +90,10 @@ static func _own_colour(c: Color, taken: Dictionary) -> String:
 
 ## Newest change in a design folder (0 = none): tells whether it was edited in another program.
 static func stamp(look: String) -> int:
-	var p := path_of(look)
+	return stamp_of(path_of(look))
+
+
+static func stamp_of(p: String) -> int:
 	var out := 0
 	if p.is_empty():
 		return 0

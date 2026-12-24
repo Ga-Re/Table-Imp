@@ -11,6 +11,7 @@ extends RefCounted
 ##   env_editor(ref, rec, changed) -> Control         environments of a compendium monster (kept in the workspace)
 ##   stat_block(ref, term) -> StatBlockD              an own enemy's stat block (layout D; term = TermLinker options)
 ##   add_to_scene(owner, ref)                         scene chooser (current campaign preselected), then one entry
+##   loot_menu(owner, ref) -> Button                  the monster's loot table (LootTables): choose, none, edit tables
 
 
 static func groups_menu(owner: Node, ref: String, changed: Callable) -> Button:
@@ -163,3 +164,35 @@ static func stat_block(ref: String, term: Dictionary) -> StatBlockD:
 static func add_to_scene(owner: Node, ref: String) -> void:
 	EncounterPanel.pick_scene(owner, {"campaign_id": CompEnemies.scene_campaign()}, func(scene: Dictionary) -> void:
 		CompEnemies.add_to_scene_doc(ref, scene))
+
+
+## "Loot": the loot table this monster drops from (radio items; "None" = the rules decide, else nothing drops).
+static func loot_menu(_owner: Node, ref: String) -> Button:
+	var mb := EnemyRender.popup_button(I18n.t("Loot"), "package", I18n.t("What this monster drops when the players loot it in Play"))
+	mb.name = "Loot"
+	var pm: PopupMenu = mb.get_meta("popup")
+	var fill := func() -> void:
+		pm.clear()
+		var cur := LootTables.monster_table(ref)
+		var tables := LootTables.list()
+		pm.add_radio_check_item(I18n.t("No table of its own"), 0)
+		pm.set_item_checked(0, cur.is_empty() or LootTables.get_table(cur).is_empty())
+		for i in tables.size():
+			pm.add_radio_check_item(str(tables[i]["name"]), i + 1)
+			pm.set_item_checked(pm.item_count - 1, str(tables[i]["id"]) == cur)
+		pm.add_separator()
+		pm.add_item(I18n.t("Edit loot tables …"), 1000)
+		var via := LootTables.table_for({"ref": ref})
+		mb.text = I18n.t("Loot: %s") % LootTables.name_of(str(via["table"])) if not str(via["table"]).is_empty() else I18n.t("Loot")
+		mb.tooltip_text = I18n.t("This table comes from a rule (creature type and challenge).") if str(via.get("via", "")) == "rule" \
+			else I18n.t("What this monster drops when the players loot it in Play")
+	fill.call()
+	mb.pressed.connect(fill)
+	pm.id_pressed.connect(func(id: int) -> void:
+		if id == 1000:
+			App.navigate("generators", {"tab": "loot", "table_id": LootTables.monster_table(ref)})
+			return
+		var tables := LootTables.list()
+		LootTables.set_monster_table(ref, "" if id <= 0 or id > tables.size() else str(tables[id - 1]["id"]))
+		fill.call())
+	return mb

@@ -3,7 +3,7 @@ extends RefCounted
 ## Designs as packages (.timp, area "look"): the app ships the standard design only; the others come from the
 ## repository's official-packages/ folder (or a file). An installed design is a folder in the settings folder (all
 ## workspaces): <user>/designs/<id>/ with design.json, its pictures, fonts and licence texts — the same format as the
-## built-in ones (ui/designs/README.md). Checks and tests (DMC_WORKSPACE set) use <workspace>/designs instead.
+## built-in ones (assets/designs/README.md). Checks and tests (DMC_WORKSPACE set) use <workspace>/designs instead.
 ## A package holds one design: look/<file> for every file of the folder; its manifest entry {area: "look", id, title}.
 
 const KEEP := ["json", "svg", "png", "webp", "jpg", "jpeg", "ttf", "otf", "txt", "md"]

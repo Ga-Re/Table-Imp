@@ -3,7 +3,7 @@ extends Node
 ##   python3 tools/build_designs.py && python3 tools/fetch_phosphor.py      (sources)
 ##   C1_OUT=/tmp/x tools/shot.sh dashboard /tmp/x/end.png 5 '{}' res://tools/build_app_packs.gd
 ## Writes official-packages/design-<id>.timp + .png and icons-<id>.timp + .png and their entries in index.json
-## (types "look" and "icons"; the language entries stay).
+## (types "look" and "icons"; the language entries stay). DMC_PACKS_OUT=<folder> writes there instead (to compare first).
 
 const RAW := "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/"
 const DESIGNS := ["dwarf", "elf", "arcane", "gnome", "parchment", "scifi", "grove", "infernal", "nautical", "celestial", "crypt", "minimal", "cyberpunk"]
@@ -29,9 +29,11 @@ var failures := 0
 
 
 func run() -> void:
-	var out_dir := ProjectSettings.globalize_path("res://official-packages")
+	var official := ProjectSettings.globalize_path("res://official-packages")
+	var out_dir := OS.get_environment("DMC_PACKS_OUT") if not OS.get_environment("DMC_PACKS_OUT").is_empty() else official
+	Store.ensure_dir(out_dir)
 	var index_path := out_dir.path_join("index.json")
-	var index: Variant = Store.read_json(index_path, {})
+	var index: Variant = Store.read_json(index_path if FileAccess.file_exists(index_path) else official.path_join("index.json"), {})
 	var entries: Array = ((index as Dictionary).get("entries", []) as Array).filter(func(e: Variant) -> bool:
 		return not (e is Dictionary and str(e.get("type", "")) in ["look", "icons"]))
 	for id: String in DESIGNS:
@@ -48,7 +50,7 @@ func run() -> void:
 
 
 func _design(id: String, out_dir: String) -> Dictionary:
-	var src := "res://ui/designs/" + id
+	var src := "res://assets/designs/" + id
 	var doc: Variant = JSON.parse_string(FileAccess.get_file_as_string(src.path_join("design.json")))
 	if not (doc is Dictionary):
 		print("PACKS FAIL design %s: no design.json" % id)

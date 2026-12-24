@@ -41,6 +41,14 @@ signal level_changed(level_id: String)
 signal token_level_changed(token_id: String, from_level: String, to_level: String)
 ## wave 7 (levels): a token was put down on a stair / ladder / trapdoor (offer "Go up / down").
 signal token_on_stairs(token_id: String, stair_id: String)
+## The light in front of a players' camera (attach_player_viewport) changed without anything on the map changing: the
+## shadow budget is shared by all cameras, so a move of the GM's own camera can give or take the shadow of a light the
+## players see. A player display that renders only on changes listens to this.
+signal players_light_changed
+## Only the look of tokens changed (hit points, conditions, name, art, a condition picture of the catalogue or the
+## Library): they were redrawn where they stand, with no vision work and none of the signals above. A character sheet
+## edited on a player's phone ends here, so a player display that renders only on changes listens to this as well.
+signal token_look_changed
 
 const LAYER_ALL := 1          # visibility_layer bit: everyone
 const LAYER_GM := 2           # GM only
@@ -50,8 +58,10 @@ const PLAYER_MASK := 5
 ## wave 11 (fitcore): TOOL layer — alignment gizmos (crosshair, highlighted cell, handles) that only the GM's own map view
 ## draws: never the TV (PLAYER_MASK) and never a magnified loupe (LOUPE_MASK), where their lines would come out k× thick.
 const LAYER_TOOL := 8
+## Map weather in the GM's own view (MapWeather): not in the loupe, exports or phone pictures.
+const LAYER_WEATHER := 16
 ## Cull mask of the GM's own map view (this MapView's viewport): everyone + GM + tool gizmos.
-const GM_VIEW_MASK := GM_MASK | LAYER_TOOL
+const GM_VIEW_MASK := GM_MASK | LAYER_TOOL | LAYER_WEATHER
 ## Cull mask for extra GM viewports that magnify the map (the alignment loupe): everyone + GM, no tool gizmos.
 const LOUPE_MASK := GM_MASK
 
@@ -84,6 +94,13 @@ const D_CULL := 32
 const D_TOKENS := 64
 const D_SOUND_WALLS := 128   # sound blockers of placed composites (object_sound_walls)
 const D_DOOR := 256          # package 3: only doors changed (_door_changes) – their own wall pieces are replaced
+# Performance package 2: ONE gizmo layer is drawn again instead of all four (D_GIZMOS). On a big map the wall layer costs
+# about 9 ms and the light / sound / stairs layer 5 to 8 ms, in every frame of a drag that changes only one of them.
+const D_GIZMO_WALLS := 512   # walls, doors, sound blockers: ALL of them (MapWallGizmos.refresh_all)
+const D_GIZMO_MARKS := 1024  # lights, sounds, stairs (_draw_gizmos)
+# Performance package 4: walls changed IN PLACE (update_item / move_items of a wall: a point, a sense, a door's look) –
+# only their own pieces are worked out again (_patch_walls). Everything else about walls stays D_WALLS: the full rebuild.
+const D_WALL_SOME := 2048
 ## Placed composites' "sound_blocker" components muffle map sounds (read by AssetDoc in asset_editor/).
 const SUPPORTS_SOUND_BLOCKERS := true
 
@@ -114,6 +131,9 @@ var smooth_zoom := true
 var right_drag_pan := true
 ## Shadow-casting lights allowed at once (nearest to the view centers win).
 var max_shadow_lights := 16
+## Share of the control's pixels (per axis) this view's own picture is rendered in: set_inner_scale, MapInnerScale.
+var _inner := 1.0
+var _inner_exact := false
 ## Positional sounds are audible (set false e.g. while editing).
 var audio_active := true: set = set_audio_active
 ## Pause all video map backgrounds (they also pause automatically while the map is not shown).
@@ -166,6 +186,7 @@ var _bands: Dictionary = {}
 var _free: Dictionary = {}
 var _tok_roots: Dictionary = {}
 var _tok_gm_top: Node2D
+var weather: MapWeather              # null = no map weather (set_weather_on)
 var _tok_gm_subs: Dictionary = {}    # layersedit-fix: token frame -> sub-root of _tok_gm_top (frame eye / opacity)
 const TOKEN_ORDER: Array[String] = ["mount", "character", "attachment"]   # token roots bottom -> top
 var _attach_states: Dictionary = {}  # layersedit-fix: id -> inherited player visibility (1 unseen, 2 hidden) of attached items
@@ -182,7 +203,7 @@ var _occ_root: Node2D
 var _sounds_root: Node2D
 var _gm_root: Node2D
 var _regions_draw: MapDrawNode
-var _walls_draw: MapDrawNode
+var _walls_draw: MapWallGizmos       # performance package 4: one canvas item per wall, see there
 var _gizmo_draw: MapDrawNode
 
 var _layers: Dictionary = {}         # sub-layer id -> {data, node, img, flat, obj, roof, drw, lbl, index, band}
@@ -219,6 +240,10 @@ var _time := 0.0
 var vision_updates := 0
 var _env_factor := 1.0
 var _limited := false
+## Weather rules (PlayWeather): (view, map position) -> share of the sight that is left there, 0..1. A figure without a limit
+## of its own then sees SIGHT_CELLS cells at most. Call update_sight() when the answer changed.
+var sight_scale := Callable()
+const SIGHT_CELLS := 24.0
 var _gizmo_scale := 1.0
 var _gizmo_bucket := 0
 var _fit_pending := true
@@ -230,6 +255,13 @@ var _drag: Dictionary = {}           # token id -> start pos
 ## player display shares the map's world and shows the token moving and its sight with it. The sounds are heard at once (louder near their source, quieter away from it).
 var live_drag_vision := true
 var _vision_previewed := false       # the last vision update was such a look ahead
+var _sight_held := false             # performance package 2: an editor moves items (hold_sight)
+var _sight_waits := false            # … and something that counts for sight changed since the last look ahead
+var _sight_look := false             # … and look_ahead() is working it out right now
+## Performance package 4: a look ahead in which several figures with sight moved keeps their last picture and works
+## the new one out in the background (MapVision.compute(..., ahead), ahead_from). false = every look ahead is worked
+## out at once on the main thread, as before the package (the reference of tests/sight_jobs_test.gd).
+var sight_jobs := true
 var drag_look_interval := 0.04
 var _drag_look_timer: Timer
 var _drag_look_due := 0
@@ -243,11 +275,20 @@ var _derived_ids: Dictionary = {}
 var _obj_sound: Dictionary = {}      # object id -> {walls: Array[Dictionary], segs: Array[Dictionary]} (sound blockers)
 var _base_sound_segs: Array[Dictionary] = []   # sound segments of doc walls + derived walls
 var _door_changes: Array[String] = []           # wall ids of doors changed since the last flush (D_DOOR)
+var _wall_changes: Array[String] = []           # wall ids changed in place since the last flush (D_WALL_SOME)
+## Performance package 4: the wall pieces per wall (the lists of the walls that are no doors come from here).
+var _wallc := MapWalls.new()
+## false = every wall change rebuilds every wall in all channels, as before the package (the reference of
+## tests/wall_patch_test.gd).
+var wall_patch := true
 ## package 3: segments of all walls that are no doors (per channel), and the door walls themselves – a door switch only
 ## rebuilds the few door segments and puts them behind the unchanged rest (filtering ~3 000 segments cost ~8 ms).
 var _rest_segs := {"sight": [] as Array[Dictionary], "light": [] as Array[Dictionary], "sound": [] as Array[Dictionary], "move": [] as Array[Dictionary]}
 var _door_walls: Array = []
 var _defer_vision := false                      # package 3: the next vision update recomputes in the background
+var _exact_vision := false                      # … unless a wall changed in place since the last one (_patch_walls)
+## Goes up whenever the wall segments were rebuilt (not for a door switch: door_changed). Read by MapRoute.
+var walls_rev := 0
 var _watching_vision := false
 var _cave_timer: Timer
 var _water_on := false               # animated water is on screen
@@ -395,7 +436,8 @@ func _init() -> void:
 	_gm_root.visibility_layer = LAYER_GM
 	_world.add_child(_gm_root)
 	_regions_draw = _gizmo_node(_draw_regions)
-	_walls_draw = _gizmo_node(_draw_walls)
+	_walls_draw = MapWallGizmos.new(self)
+	_gm_root.add_child(_walls_draw)
 	_gizmo_draw = _gizmo_node(_draw_gizmos)
 	overlay = Node2D.new()
 	overlay.name = "Overlay"
@@ -524,14 +566,36 @@ func _on_shown_changed() -> void:
 
 func _on_resized() -> void:
 	var s := Vector2i(maxi(2, int(size.x)), maxi(2, int(size.y)))
-	if _viewport.size != s and not _resting:
-		_viewport.size = s
+	if not _resting:
+		MapInnerScale.fit(_viewport, _tex_rect, s, _inner, _inner_exact)
 	_tex_rect.size = size
 	camera.refresh()
 	if _fit_pending and size.x > 80.0 and size.y > 80.0 and not _doc.is_empty():
 		_fit_pending = false
 		fit(false)
 	_on_camera_moved()
+
+
+## Inner resolution of this view's own picture (Settings → "Graphics & performance", main view): 1 = every pixel of the
+## control, 0.5 = half of them per axis, enlarged again. Only the number of pixels changes; the camera, every
+## conversion, picking and the tools keep working in the control's pixels (MapInnerScale). exact: the factor is the
+## panel's own pixels. A player viewport on the same world never sees it.
+func set_inner_scale(f: float, exact: bool = false) -> void:
+	f = clampf(f, PlayRenderScale.MIN, 1.0)
+	if is_equal_approx(f, _inner) and exact == _inner_exact:
+		return
+	_inner = f
+	_inner_exact = exact
+	_on_resized()
+
+
+func inner_scale() -> float:
+	return _inner
+
+
+## Pixels this view's own picture is rendered in.
+func render_size() -> Vector2i:
+	return _viewport.size
 
 # ================================================================ document
 
@@ -619,6 +683,8 @@ func rebuild() -> void:
 				n.queue_free()
 		nodes.clear()
 	_drag.clear()
+	_sight_held = false
+	_sight_waits = false
 	vision.clear()
 	MapAssets.share_docs(true)           # every copy of an asset shares one read of its document
 	_read_basics()
@@ -653,6 +719,8 @@ func rebuild() -> void:
 	for d in _arr("walls"):
 		_put_wall_occluder(d)
 	fog.configure(_map_size, _doc.get("fog", {}), _cell)
+	if weather != null:
+		weather.fog_changed()
 	_invalidate(D_WALLS | D_VISION | D_SOUND | D_LIGHTS | D_GIZMOS | D_CULL | D_TOKENS)
 	rebuilt.emit()
 
@@ -757,13 +825,17 @@ func _refresh_items(kind: String, items: Array, moved_only: bool = false) -> voi
 				posed.append(d)
 			"light":
 				_put_light(d)
-				_invalidate(D_LIGHTS | D_GIZMOS | D_VISION)
+				_invalidate(D_LIGHTS | D_GIZMO_MARKS | D_VISION)
 			"sound":
 				_put_sound(d)
-				_invalidate(D_LIGHTS | D_SOUND | D_GIZMOS)
+				_invalidate(D_LIGHTS | D_SOUND | D_GIZMO_MARKS)
 			"wall":
 				_put_wall_occluder(d)
-				_invalidate(D_WALLS)
+				if wall_patch:
+					_wall_changes.append(id)
+					_invalidate(D_WALL_SOME)
+				else:
+					_invalidate(D_WALLS)
 			"region", "note", "stair":
 				_invalidate(D_GIZMOS)
 			"path", "shape", "water", "roof", "label", "trace":
@@ -975,6 +1047,8 @@ func update_environment() -> void:
 ## After changing doc.fog.
 func update_fog_settings() -> void:
 	fog.apply_settings(_doc.get("fog", {}), _cell)
+	if weather != null:
+		weather.fog_changed()
 	_invalidate(D_VISION | D_TOKENS)
 
 
@@ -986,6 +1060,8 @@ func update_size() -> void:
 	fog.configure(_map_size, _doc.get("fog", {}), _cell)
 	terrain.setup(_doc.get("terrain", {}), _map_size, _cell)
 	cave.setup(_doc.get("cave", {}), _map_size, _cell)
+	if weather != null:
+		weather.fit()
 	_invalidate(D_VISION | D_CULL)
 	_refresh_ghost()
 
@@ -1128,6 +1204,8 @@ func _apply_environment() -> void:
 	var ambient := Store.color(env.get("ambient", "#ffffff"))
 	ambient.a = 1.0
 	_modulate.color = ambient.lerp(DARK, darkness)
+	if weather != null:
+		weather.ambient_changed()
 	_env_factor = lerpf(0.3, 1.0, darkness)
 	_limited = darkness > 0.001 and not bool(env.get("global_light", true))
 	for t: MapToken in _tokens.values():
@@ -1198,6 +1276,8 @@ func _build_layers() -> void:
 	_layer_order.sort_custom(func(a: String, b: String) -> bool: return float(ranks.get(a, 0.0)) < float(ranks.get(b, 0.0)))
 	(_bands["map"] as Node2D).move_child(_grid, -1)   # the grid tops the map band (below drawings and props)
 	_apply_frames()
+	if weather != null:
+		weather.place()
 
 
 ## Visibility / GM-only / opacity of one sub-layer node.
@@ -1225,6 +1305,8 @@ func _apply_frames() -> void:
 		sub.visible = MapLayers.frame_visible(_doc, tf)
 		sub.modulate.a = MapLayers.frame_opacity(_doc, tf)
 	_notes_draw.visible = _gm_root.visible
+	if weather != null:
+		_invalidate(D_CULL)
 
 
 ## interact (D12): switch the GM-side dimming of hidden fixed layers / GM-only sub-layers (Play's GM view).
@@ -1586,6 +1668,7 @@ func _refresh_token_node(n: MapToken) -> void:
 	n.show_hp = show_token_hp
 	n.show_conditions = show_token_conditions
 	n.refresh_visuals()
+	token_look_changed.emit()
 
 
 ## The condition catalogue changed (ConditionStore.changed): every token re-reads its condition pictures and pills.
@@ -1593,18 +1676,23 @@ func _on_conditions_changed(_world_id: String = "") -> void:
 	for t: MapToken in _tokens.values():
 		if is_instance_valid(t):
 			t.refresh_conditions()
+	token_look_changed.emit()
 
 
 ## Library items were added / deleted (Library.changed, once per frame): tokens with conditions re-check which condition
 ## pictures exist (a deleted picture falls back to the pill, a newly imported one replaces it). Nodes are rebuilt only
 ## when a token's picture set changed; no vision work.
 func _on_library_changed() -> void:
+	var looked := false
 	for t: MapToken in _tokens.values():
 		if not is_instance_valid(t):
 			continue
 		var c: Variant = t.data.get("conditions")
 		if c is Array and not (c as Array).is_empty():
 			t.refresh_conditions()
+			looked = true
+	if looked:
+		token_look_changed.emit()
 
 
 ## A token's art or condition pictures started / stopped animating (frames arrive later): re-evaluate the animated set.
@@ -2116,40 +2204,51 @@ func _flush_deferred() -> void:
 	flush_updates()
 
 
+## Only if walls or doors changed: apply the pending recomputations now (way finding must not pay for sight and light that
+## a walking figure changes many times a second).
+func flush_walls() -> void:
+	if _dirty & (D_WALLS | D_DOOR | D_WALL_SOME):
+		flush_updates()
+
+
 ## Apply all pending recomputations now (normally coalesced to once per frame).
 func flush_updates() -> void:
 	if _dirty == 0 or not is_inside_tree() or _doc.is_empty():
 		return
 	var d := _dirty
 	_dirty = 0
+	# the sound blockers themselves changed (below the flag is also raised just to join the sound list again)
+	var own_blockers := d & D_SOUND_WALLS != 0
+	if d & D_WALL_SOME and not (d & D_WALLS):
+		d |= _patch_walls()            # D_WALLS when the change is not a simple one
 	if d & D_WALLS:
 		_door_changes.clear()          # the full rebuild covers them
+		_wall_changes.clear()
 	elif d & D_DOOR:
 		_patch_doors()
-		d |= D_VISION | D_SOUND | D_GIZMOS | D_SOUND_WALLS
+		d |= D_VISION | D_SOUND | D_SOUND_WALLS
 	if d & D_WALLS:
+		walls_rev += 1
 		var walls := _arr("walls")
 		_rebuild_derived()
 		walls.append_array(_derived)
-		var rest: Array = []
-		_door_walls = []
-		for w: Variant in walls:
-			if w is Dictionary and int((w as Dictionary).get("door", 0)) != Model.DOOR_NONE:
-				_door_walls.append(w)
-			else:
-				rest.append(w)
+		# performance package 4: worked out and kept per wall (MapWalls) — the same lists as one go over all of them
+		_wallc.rebuild(walls, _cell)
+		_door_walls = _wallc.doors
 		for ch: String in _segs:
-			_rest_segs[ch] = MapGeo.wall_segments(rest, ch, _cell)
+			_rest_segs[ch] = _wallc.segs[ch]
 			_segs[ch] = _joined(ch)
 		vision.set_walls(_segs["sight"], _segs["light"])
 		_base_sound_segs = _segs["sound"]
-		d |= D_VISION | D_SOUND | D_GIZMOS | D_SOUND_WALLS
+		d |= D_VISION | D_SOUND | D_GIZMO_WALLS | D_SOUND_WALLS
 	if d & D_SOUND_WALLS:
 		var snd: Array[Dictionary] = _base_sound_segs.duplicate()
 		for e: Dictionary in _obj_sound.values():
 			snd.append_array(e["segs"])
 		_segs["sound"] = snd
-		d |= D_SOUND | D_GIZMOS
+		d |= D_SOUND
+		if own_blockers:
+			_walls_draw.refresh_blockers()
 	if d & D_LIGHTS:
 		_collect_emitters()
 		d |= D_CULL | D_SOUND
@@ -2167,6 +2266,13 @@ func flush_updates() -> void:
 		_apply_sounds()
 	if d & D_GIZMOS:
 		_redraw_gizmos()
+	else:
+		if d & D_GIZMO_WALLS:
+			_walls_draw.refresh_all()
+		if d & D_GIZMO_MARKS:
+			_gizmo_draw.queue_redraw()
+	if d & (D_WALLS | D_DOOR | D_WALL_SOME) and weather != null:
+		weather.walls_changed()
 
 
 ## package 3: replace only the wall pieces of the changed doors in every channel and tell the vision which area changed
@@ -2175,6 +2281,8 @@ func _patch_doors() -> void:
 	var area := Rect2()
 	var first := true
 	var closing: Array[Dictionary] = []
+	_wallc.accept(_door_changes)       # their new state is known (MapWalls would find it again as a change)
+	_walls_draw.refresh(_door_changes)   # the changed doors and the badges, not every wall of the map
 	for id in _door_changes:
 		var w := find_item("wall", id)
 		if w.is_empty():
@@ -2195,6 +2303,46 @@ func _patch_doors() -> void:
 	for seg in closing:
 		vision.close_door(seg["a"], seg["b"])
 	_defer_vision = true
+
+
+## Performance package 4: walls changed in place (a point moved, a sense, the direction, a door's points): only their
+## own pieces are worked out again and the lists joined anew, the sight only of the sources whose line of sight
+## reaches the old or the new place of those walls (MapVision.update_walls) — worked out in this very flush, not in the
+## background: after a wall edit sight is exact at once, as it was — also when a door changes in the same flush or
+## before the sight is worked out (_exact_vision: the full rebuild a wall edit used to take covered the door too).
+## The same lists as the full rebuild (tests/wall_patch_test.gd compares them after every change); what is no simple
+## change (MapWalls.patch) rebuilds all.
+## -> the flags flush_updates() goes on with (D_WALLS = rebuild everything).
+func _patch_walls() -> int:
+	var ids := _wall_changes.duplicate()
+	_wall_changes.clear()
+	var walls := _arr("walls")
+	walls.append_array(_derived)
+	var res := _wallc.patch(walls, ids)
+	if res.is_empty():
+		return D_WALLS
+	if (res["ids"] as Array).is_empty():
+		return 0
+	_door_walls = _wallc.doors
+	var chs: Dictionary = res["channels"]
+	var doors := bool(res["doors"])      # a door among them: its pieces are joined from its dictionary (_joined)
+	var flags := 0
+	if doors or not chs.is_empty():
+		walls_rev += 1                 # only the look changed (a name, a colour): no way and no sight is another one
+	for ch: String in ["sight", "light", "move"]:
+		_rest_segs[ch] = _wallc.segs[ch]
+		if doors or chs.has(ch):
+			_segs[ch] = _joined(ch)
+	_rest_segs["sound"] = _wallc.segs["sound"]
+	if doors or chs.has("sound"):
+		_base_sound_segs = _joined("sound")
+		flags |= D_SOUND | D_SOUND_WALLS
+	if (doors or chs.has("sight") or chs.has("light")) and bool(res["has_area"]):
+		vision.update_walls(_segs["sight"], _segs["light"], res["area"])
+		_exact_vision = true           # also when a door changes in the same flush, or before the next sight
+		flags |= D_VISION
+	_walls_draw.refresh(res["ids"])
+	return flags
 
 
 ## The segments of a channel: those of the walls that are no doors, then those of the doors in their current state.
@@ -2264,6 +2412,7 @@ func refresh_culling() -> void:
 func _update_culling() -> void:
 	var rects := _view_rects()
 	var cands: Array = []
+	var shared := 0                      # shadow lights a players' camera sees
 	for l in _all_lights:
 		if not is_instance_valid(l) or not l.is_inside_tree():
 			continue
@@ -2272,13 +2421,30 @@ func _update_culling() -> void:
 		var box := Rect2(c - Vector2(r, r), Vector2(r, r) * 2.0)
 		var on := false
 		var best := INF
-		for vr in rects:
+		var seen := INF                 # the same for the players' cameras alone (rects[0] is this view's own camera)
+		for i in rects.size():
+			var vr := rects[i]
 			if vr.intersects(box):
 				on = true
-				best = minf(best, vr.get_center().distance_squared_to(c))
+				var d := vr.get_center().distance_squared_to(c)
+				best = minf(best, d)
+				if i > 0:
+					seen = minf(seen, d)
 		l.set_culled(not on)
 		if on and l.is_on() and l.wants_shadows():
-			cands.append([best, l])
+			cands.append([best, l, seen])
+			if seen < INF:
+				shared += 1
+	# One budget for all cameras. While it holds every light the players see, those come first, in an order their own
+	# cameras alone decide: a move of the GM's camera then never gives or takes a shadow on the players' picture (it did,
+	# several times a second on maps with more lights than the budget, so that picture could never rest), and the GM's own
+	# part gets what is left. Where the players see more than the budget holds (a display that shows the whole map), the
+	# nearest to any camera's centre get it, as ever: the part the GM works in keeps its shadows, and what that changes
+	# for the players is told (players_light_changed). players_shadows_first puts the players first there as well.
+	if shared > 0 and (players_shadows_first or shared <= max_shadow_lights):
+		for e: Array in cands:
+			if e[2] < INF:
+				e[0] = e[2] - PLAYERS_FIRST
 	cands.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 	for i in cands.size():
 		(cands[i][1] as MapLight).set_shadow_allowed(i < max_shadow_lights)
@@ -2301,7 +2467,87 @@ func _update_culling() -> void:
 	_update_token_animation(rects)
 	_update_videos()
 	_update_water(rects)
+	if weather != null:
+		weather.sync_views()
+	_note_players()
 	_refresh_continuous()
+
+
+## What moves in front of a players' camera (attach_player_viewport), as fresh as the culling: nothing, decoration that
+## may run at App.AMBIENT_FPS (a flickering light, an animated object, token picture or water, a video up to that rate),
+## or a video with more frames. What only the GM's own camera shows does not count, so a player display can let its
+## picture rest while the GM's part of the map flickers.
+const PLAYERS_STILL := 0
+const PLAYERS_AMBIENT := 1
+const PLAYERS_FAST := 2
+## Rank of the shadow budget (_update_culling): far below every squared distance on a map.
+const PLAYERS_FIRST := 1.0e15
+## The shadow budget where the players' cameras see more shadow lights than it holds. false: the nearest to any camera's
+## centre get it, as ever, so the part the GM works in keeps its shadows and a pan of the GM's camera can give or take a
+## shadow on the players' picture (told, but that picture cannot rest while the GM pans). true: the players' lights come
+## first there as well: their picture never depends on the GM's camera, and the GM's own part may be left without
+## shadows. A choice for a settings page; off, because it changes what the GM sees.
+var players_shadows_first := false:
+	set(on):
+		players_shadows_first = on
+		refresh_culling()
+var _players_anim := PLAYERS_STILL
+var _players_lit := 0                # which lights the players see and which of them cast a shadow, as one number
+
+
+func players_animation() -> int:
+	return _players_anim
+
+
+## The culling just ran: work out players_animation() and tell when the light in the players' part changed by it
+## (players_light_changed). It repeats the tests of the culling for the players' cameras alone. A layer only the GM sees
+## is not left out: one picture too many, never one too few.
+func _note_players() -> void:
+	var rects := _view_rects()
+	rects.remove_at(0)
+	var anim := PLAYERS_STILL
+	var lit := PackedInt64Array()
+	if not rects.is_empty():
+		var meets := func(box: Rect2) -> bool: return rects.any(func(vr: Rect2) -> bool: return vr.intersects(box))
+		for l in _all_lights:
+			if not is_instance_valid(l) or not l.is_inside_tree():
+				continue
+			var r := l.get_world_radius()
+			if not meets.call(Rect2(l.global_position - Vector2(r, r), Vector2(r, r) * 2.0)):
+				continue
+			if l.light != null:
+				lit.append(l.get_instance_id() * 4 + (2 if l.light.enabled else 0) + (1 if l.light.shadow_enabled else 0))
+			if animations_enabled and l.is_animated():
+				anim = PLAYERS_AMBIENT
+		if animations_enabled and anim == PLAYERS_STILL:
+			for o in _anim_objects:
+				if is_instance_valid(o) and o.is_animated():
+					var reach := o.get_reach()
+					if meets.call(Rect2(o.global_position - Vector2(reach, reach), Vector2(reach, reach) * 2.0)):
+						anim = PLAYERS_AMBIENT
+						break
+		if animations_enabled and anim == PLAYERS_STILL:
+			for t in _anim_tokens:
+				if is_instance_valid(t) and t.is_animated():
+					var r := t.get_radius_px() * 3.0 * maxf(1.0, t.scale.x)
+					if meets.call(Rect2(t.global_position - Vector2(r, r), Vector2(r, r) * 2.0)):
+						anim = PLAYERS_AMBIENT
+						break
+		if animations_enabled and water_animated and anim == PLAYERS_STILL:
+			for n: MapWater in _decor["water"].values():
+				if is_instance_valid(n) and n.is_animated() and meets.call(n.get_bounds()):
+					anim = PLAYERS_AMBIENT
+					break
+		for n: MapImage in _images.values():
+			if is_instance_valid(n) and n.is_video() and n.is_video_playing() and meets.call(n.get_bounds()):
+				anim = PLAYERS_FAST if n.get_video().get_fps() > App.AMBIENT_FPS + 0.5 else maxi(anim, PLAYERS_AMBIENT)
+				if anim == PLAYERS_FAST:
+					break
+	_players_anim = anim
+	var h := hash(lit)
+	if h != _players_lit:
+		_players_lit = h
+		players_light_changed.emit()
 
 
 ## Video backgrounds play only while the map is shown somewhere (GM view or a player viewport),
@@ -2346,7 +2592,7 @@ func _refresh_continuous() -> void:
 	var here := shown and is_inside_tree()
 	var on := (_animated or _video_on or _water_on) and here
 	# all of this is decoration (App.AMBIENT_FPS); only a video with more frames than that needs the full rate
-	App.set_continuous(_key(), on, not _video_fast)
+	App.set_continuous(_key(), on, not _video_fast, not _video_on)    # flicker and water may run at half rate, a video not
 	# animated token pictures alone need no continuous redraw: a picture that changes asks for its own
 	set_process(on or _cam_anim or (_token_anim and here))
 
@@ -2409,8 +2655,19 @@ func _vision_sources() -> Array:
 		var v: Dictionary = t.data.get("vision", {})
 		# during a drag: where the tokens stand on the screen (the dragged one and what moves with it)
 		var pos := t.position if _vision_preview() else Store.v2(t.data.get("pos", [0, 0]))
-		out.append({"id": str(t.data.get("id", "")), "pos": pos, "range": maxf(0.0, Store.f(v.get("range", 0.0))) * _cell, "darkvision": maxf(0.0, Store.f(v.get("darkvision", 0.0))) * _cell})
+		var s := {"id": str(t.data.get("id", "")), "pos": pos, "range": maxf(0.0, Store.f(v.get("range", 0.0))) * _cell, "darkvision": maxf(0.0, Store.f(v.get("darkvision", 0.0))) * _cell}
+		if sight_scale.is_valid():
+			var k := float(sight_scale.call(self, pos))
+			if k < 0.99:
+				s["range"] = (s["range"] if s["range"] > 0.0 else SIGHT_CELLS * _cell) * k
+				s["darkvision"] *= k
+		out.append(s)
 	return out
+
+
+## What sight_scale answers has changed.
+func update_sight() -> void:
+	_invalidate(D_VISION | D_TOKENS)
 
 
 func _vision_lights() -> Array:
@@ -2432,25 +2689,34 @@ func _vision_lights() -> Array:
 
 ## A token is being dragged and sight / light follow it (see live_drag_vision).
 func _vision_preview() -> bool:
-	return live_drag_vision and not _drag.is_empty()
+	return live_drag_vision and (_sight_held or not _drag.is_empty())
 
 
 func _update_vision() -> void:
+	# performance package 4: a door that changed during a hold is not held back — what MapVision.close_door cut out is
+	# shown now, as a look ahead (with looking ahead switched off the hold shows nothing new until its end, as before)
+	if _sight_held and not _sight_look and not (_defer_vision and live_drag_vision):
+		_sight_waits = true          # performance package 2: look_ahead() or the end of the hold works it out
+		return
+	if _sight_held:
+		_sight_waits = false         # this look covers whatever waited
 	vision_updates += 1
 	var preview := _vision_preview()
 	vision.set_ground(MapGeo.ground_basis(get_grid()))   # iso-fix
 	var polys: Array[PackedVector2Array] = []
 	if fog.enabled and fog.uses_vision():
-		if _defer_vision:
-			vision.start_background(_vision_sources(), _vision_lights() if _limited else [], get_map_rect(), _limited, _cell)
-		else:
-			vision.compute(_vision_sources(), _vision_lights() if _limited else [], get_map_rect(), _limited, _cell)
+		# package 3: sources a door marked wait for the background (_defer_vision); performance package 4: so do several
+		# sources that moved in a look ahead. The real sight is always worked out before this call returns.
+		if vision.busy():
+			vision.poll_background()   # results that are through are shown by this very look, not by one more
+		vision.compute(_vision_sources(), _vision_lights() if _limited else [], get_map_rect(), _limited, _cell, _defer_vision and not _exact_vision, preview and sight_jobs)
 		polys = vision.polygons()
 		if vision.busy():
 			_watch_vision()
 	else:
 		vision.compute([], [], get_map_rect(), false, _cell)
 	_defer_vision = false
+	_exact_vision = false
 	if preview:
 		# a look ahead: shown, but not explored and not passed on
 		fog.set_visible_polygons(polys, false, vision.triangles())
@@ -2472,7 +2738,15 @@ func _watch_vision() -> void:
 		if not is_inside_tree():
 			break
 		if vision.poll_background():
-			_invalidate(D_VISION)
+			if _sight_held and live_drag_vision:
+				# performance package 4: a result arrived during a hold — shown in this frame, also while the pointer
+				# rests (nothing else asks for a look then); still a look ahead: nothing explored, nobody told. At
+				# the end of the frame: when the editor's own step looks in this frame, that look shows it (one look
+				# per frame, not two — each costs a millisecond or more besides the sight itself).
+				_sight_waits = true
+				look_ahead.call_deferred()
+			else:
+				_invalidate(D_VISION)
 	_watching_vision = false
 
 
@@ -2911,6 +3185,14 @@ func move_token(id: String, pos: Vector2, animate: bool = false) -> void:
 			token_on_stairs.emit(id, on[0])
 
 
+## A walking figure between two move_token() calls (Play's walk tool): only its node and what hangs on it, every frame.
+func step_token(id: String, pos: Vector2) -> void:
+	var t: MapToken = _tokens.get(id)
+	if t != null:
+		t.position = pos
+		_drag_children(id, pos)
+
+
 ## Drag helpers: begin -> drag (visual only, cheap) -> end (commit = move_token, else snap back).
 func begin_token_drag(id: String) -> bool:
 	var t: MapToken = _tokens.get(id)
@@ -2980,6 +3262,44 @@ func end_token_drag(id: String, commit: bool = true, check_walls: bool = false) 
 		_invalidate((D_VISION if _vision_previewed else 0) | D_SOUND)
 		return false
 	move_token(id, target)
+	return true
+
+
+## Performance package 2 (drag without visible jumps): an editor moves items and writes the document at every step
+## (MapEditorView.update_move). From hold_sight(true) to hold_sight(false) nothing that changes on the map is worked
+## into the sight by itself: it waits until the host asks with look_ahead() — once per frame at most, less often when
+## it is dear — and is then a look ahead like the one of a token drag (see live_drag_vision: shown, nothing explored,
+## nobody told; switched off, sight waits for the end). Letting go works the real sight out once, where everything
+## stands then: a move that was taken back explores nothing, a finished one only its end.
+func hold_sight(on: bool) -> void:
+	if _sight_held == on:
+		return
+	_sight_held = on
+	if on:
+		_sight_waits = false
+	elif _sight_waits or _vision_previewed:
+		_sight_waits = false
+		_invalidate(D_VISION | D_TOKENS)
+
+
+func is_sight_held() -> bool:
+	return _sight_held
+
+
+## Has something that counts for sight changed during the hold and not been looked at yet?
+func sight_waits() -> bool:
+	return _sight_held and _sight_waits
+
+
+## Work the waiting sight of a hold out now, as a look ahead. False: nothing waited, or looking ahead is switched off.
+func look_ahead() -> bool:
+	if not _sight_held or not _sight_waits or not live_drag_vision or not is_inside_tree() or _doc.is_empty():
+		return false
+	_sight_waits = false
+	_sight_look = true
+	_dirty |= D_VISION
+	flush_updates()
+	_sight_look = false
 	return true
 
 # ================================================================ runtime scene items (wave 9)
@@ -3415,6 +3735,17 @@ func _on_camera_moved() -> void:
 
 # ---------------------------------------------------------------- player viewports
 
+## Map weather for this view (Play). Without it a map has no weather nodes at all.
+func set_weather_on(on: bool) -> void:
+	if on == (weather != null):
+		return
+	if on:
+		weather = MapWeather.new(self)
+	else:
+		weather.remove()
+		weather = null
+
+
 ## Turn any Viewport / Window into a player view of this map: shares the World2D, shows layers
 ## 1 + 3 (no GM layer, opaque fog) and gets its own MapCamera (returned; use set_view / fit_rect).
 func attach_player_viewport(vp: Viewport) -> MapCamera:
@@ -3441,6 +3772,8 @@ func attach_player_viewport(vp: Viewport) -> MapCamera:
 ## Preview the player view inside this MapView (hides the GM layer, shows the opaque fog).
 func set_player_preview(on: bool) -> void:
 	_viewport.canvas_cull_mask = PLAYER_MASK if on else GM_VIEW_MASK
+	if weather != null:
+		weather.sync_views()
 
 
 func is_player_preview() -> bool:
@@ -3598,7 +3931,7 @@ func _node_ok(n: Node2D, data: Dictionary, locked_ok: bool, hidden_ok: bool) -> 
 ## Items at a map position, topmost first: [{kind, id}] (walls also carry `vertex`: index or -1).
 ## kinds: subset of door, note, light, sound, token, wall, drawing, object, image, region
 ## (empty = all). opts: tolerance (screen px, default 8), include_locked (false),
-## include_hidden (false; items on hidden layers).
+## include_hidden (false; items on hidden layers), first_only (false; return at the first hit, see pick_first()).
 func pick(map_pos: Vector2, kinds: Array = [], opts: Dictionary = {}) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var px := get_px_size()
@@ -3606,6 +3939,7 @@ func pick(map_pos: Vector2, kinds: Array = [], opts: Dictionary = {}) -> Array[D
 	var locked_ok := bool(opts.get("include_locked", false))
 	var hidden_ok := bool(opts.get("include_hidden", false))
 	var all := kinds.is_empty()
+	var first := bool(opts.get("first_only", false))   # performance package 4: pick_first() stops at the first hit
 	var giz := UI.s(11) * px
 	if kinds.has("trace"):
 		for root: Node2D in [_trace_above, _trace_below]:
@@ -3614,16 +3948,22 @@ func pick(map_pos: Vector2, kinds: Array = [], opts: Dictionary = {}) -> Array[D
 				var tn: MapTrace = tk[i]
 				if (hidden_ok or tn.visible) and (locked_ok or not tn.is_locked()) and tn.contains(map_pos, tol):
 					out.append({"kind": "trace", "id": str(tn.data.get("id", ""))})
+					if first:
+						return out
 	if all or kinds.has("door"):
 		for w in _arr("walls"):
 			if int(w.get("door", 0)) != Model.DOOR_NONE and _door_center(w).distance_to(map_pos) <= giz + px:
 				out.append({"kind": "door", "id": str(w.get("id", ""))})
+				if first:
+					return out
 	for kind: String in ["note", "light", "sound"]:
 		if all or kinds.has(kind):
 			var list := _arr(ARRAYS[kind])
 			for i in range(list.size() - 1, -1, -1):
 				if Store.v2(list[i].get("pos", [0, 0])).distance_to(map_pos) <= giz:
 					out.append({"kind": kind, "id": str(list[i].get("id", ""))})
+					if first:
+						return out
 	if all or kinds.has("token"):
 		var kids := _token_nodes()
 		for i in range(kids.size() - 1, -1, -1):
@@ -3631,6 +3971,8 @@ func pick(map_pos: Vector2, kinds: Array = [], opts: Dictionary = {}) -> Array[D
 			if t.contains(map_pos) and (locked_ok or not (bool(t.data.get("locked", false)) or MapLayers.frame_locked(_doc, MapLayers.item_frame("token", t.data, [])))) \
 					and (hidden_ok or MapLayers.frame_visible(_doc, MapLayers.item_frame("token", t.data, []))):
 				out.append({"kind": "token", "id": str(t.data.get("id", ""))})
+				if first:
+					return out
 	# wave 9: objects on a fixed layer of their own and runtime scene items (topmost fixed layer first)
 	if all or kinds.has("object") or kinds.has("runtime"):
 		for f: String in ["note", "attachment", "character", "mount", "prop", "map"]:
@@ -3644,6 +3986,8 @@ func pick(map_pos: Vector2, kinds: Array = [], opts: Dictionary = {}) -> Array[D
 					continue
 				if fo.contains(map_pos) and (locked_ok or not (bool(fo.data.get("locked", false)) or _group_locked(fo.data))):
 					out.append({"kind": rk, "id": str(fo.data.get("id", ""))})
+					if first:
+						return out
 	# wave 7 (levels): stairs by their badge; named explicitly also by their whole trigger area
 	if (all and gizmos["stairs"]) or kinds.has("stair"):
 		var st_list := _arr("stairs")
@@ -3652,6 +3996,8 @@ func pick(map_pos: Vector2, kinds: Array = [], opts: Dictionary = {}) -> Array[D
 			var area := maxf(0.25, Store.f(st_list[i].get("size", 1.0), 1.0)) * _cell * 0.5 if kinds.has("stair") else 0.0
 			if sp.distance_to(map_pos) <= maxf(giz, area):
 				out.append({"kind": "stair", "id": str(st_list[i].get("id", ""))})
+				if first:
+					return out
 	if all or kinds.has("wall"):
 		for w in _arr("walls"):
 			var pts := Store.points(w.get("points", []))
@@ -3662,44 +4008,64 @@ func pick(map_pos: Vector2, kinds: Array = [], opts: Dictionary = {}) -> Array[D
 						vertex = i
 						break
 				out.append({"kind": "wall", "id": str(w.get("id", "")), "vertex": vertex})
+				if first:
+					return out
 	for li in range(_layer_order.size() - 1, -1, -1):
 		var layer: Dictionary = _layers[_layer_order[li]]
 		if not _layer_ok(layer, locked_ok, hidden_ok):
 			continue
 		if all or kinds.has("label"):
 			_pick_decor(layer["lbl"], map_pos, tol, kinds, all, locked_ok, out)
+			if first and not out.is_empty():
+				return out
 		if all or kinds.has("drawing"):
 			var kids2 := (layer["drw"] as Node).get_children()
 			for i in range(kids2.size() - 1, -1, -1):
 				if (kids2[i] as MapDrawing).hit(map_pos, tol) and _node_ok(kids2[i], (kids2[i] as MapDrawing).data, locked_ok, hidden_ok):
 					out.append({"kind": "drawing", "id": str((kids2[i] as MapDrawing).data.get("id", ""))})
+					if first:
+						return out
 		if all or kinds.has("roof"):
 			_pick_decor(layer["roof"], map_pos, tol, kinds, all, locked_ok, out)
+			if first and not out.is_empty():
+				return out
 		if all or kinds.has("object"):
 			var kids3 := (layer["obj"] as Node).get_children()
 			for i in range(kids3.size() - 1, -1, -1):
 				var o: MapObject = kids3[i]
 				if o.contains(map_pos) and (locked_ok or not bool(o.data.get("locked", false))) and _node_ok(o, o.data, locked_ok, hidden_ok):
 					out.append({"kind": "object", "id": str(o.data.get("id", ""))})
+					if first:
+						return out
 		if all or kinds.has("path") or kinds.has("shape") or kinds.has("water"):
 			_pick_decor(layer["flat"], map_pos, tol, kinds, all, locked_ok, out)
+			if first and not out.is_empty():
+				return out
 		if all or kinds.has("image"):
 			var kids4 := (layer["img"] as Node).get_children()
 			for i in range(kids4.size() - 1, -1, -1):
 				var im: MapImage = kids4[i]
 				if im.contains(map_pos) and (locked_ok or not bool(im.data.get("locked", false))) and _node_ok(im, im.data, locked_ok, hidden_ok):
 					out.append({"kind": "image", "id": str(im.data.get("id", ""))})
+					if first:
+						return out
 	if all or kinds.has("region"):
 		for r in _arr("regions"):
 			var poly := Store.points(r.get("points", []))
 			if poly.size() >= 3 and Geometry2D.is_point_in_polygon(map_pos, poly):
 				out.append({"kind": "region", "id": str(r.get("id", ""))})
+				if first:
+					return out
 	return out
 
 
 ## Topmost hit or {}.
+## Performance package 4: the same walk as pick() in the same order, left at the first hit (pick() collected every hit
+## of the map before, to throw all but one away).
 func pick_first(map_pos: Vector2, kinds: Array = [], opts: Dictionary = {}) -> Dictionary:
-	var hits := pick(map_pos, kinds, opts)
+	var o := opts.duplicate()
+	o["first_only"] = true
+	var hits := pick(map_pos, kinds, o)
 	return hits[0] if not hits.is_empty() else {}
 
 
@@ -4327,6 +4693,12 @@ func set_gizmo_visible(name: String, on: bool) -> void:
 	_redraw_gizmos()
 
 
+## Show `node` (map space, GM only) over the map but below the walls, doors and other gizmos.
+func add_below_gizmos(node: Node2D) -> void:
+	_gm_root.add_child(node)
+	_gm_root.move_child(node, 0)
+
+
 ## Show / hide the whole GM gizmo layer (walls, doors, light / sound icons, notes, regions).
 func set_gizmos_visible(on: bool) -> void:
 	_gm_root.visible = on
@@ -4335,7 +4707,7 @@ func set_gizmos_visible(on: bool) -> void:
 
 func _redraw_gizmos() -> void:
 	_regions_draw.queue_redraw()
-	_walls_draw.queue_redraw()
+	_walls_draw.refresh_all()
 	_gizmo_draw.queue_redraw()
 	_notes_draw.queue_redraw()
 
@@ -4368,57 +4740,8 @@ func _wall_color(w: Dictionary) -> Color:
 	return Store.color(p["color"])
 
 
-func _draw_walls(ci: MapDrawNode) -> void:
-	var k := _gizmo_scale * UI.s(1)
-	var show_vertices := _gizmo_scale < 6.0
-	var doors: Array = []
-	for w in _arr("walls"):
-		var pts := Store.points(w.get("points", []))
-		if pts.size() < 2:
-			continue
-		var is_door := int(w.get("door", 0)) != Model.DOOR_NONE
-		if is_door:
-			doors.append(w)
-		if not gizmos["walls"]:
-			continue
-		var col := _wall_color(w)
-		var open := is_door and int(w.get("door_state", 0)) == Model.DOOR_OPEN
-		if open:
-			col.a = 0.35
-		var line := pts.duplicate()
-		if bool(w.get("closed", false)) and pts.size() > 2:
-			line.append(pts[0])
-		ci.draw_polyline(line, Color(0, 0, 0, 0.55 * col.a), (4.5 if is_door else 3.5) * k, true)
-		ci.draw_polyline(line, col, (3.0 if is_door else 2.0) * k, true)
-		var dir := int(w.get("dir", Model.DIR_BOTH))
-		if dir != Model.DIR_BOTH:
-			for i in line.size() - 1:
-				var d := (line[i + 1] - line[i]).normalized()
-				var nrm := Vector2(d.y, -d.x) * (1.0 if dir == Model.DIR_LEFT else -1.0)
-				var mid := (line[i] + line[i + 1]) * 0.5
-				ci.draw_line(mid, mid + nrm * 9.0 * k, col, 2.0 * k, true)
-		if show_vertices:
-			var h := 2.6 * k
-			for p in pts:
-				ci.draw_rect(Rect2(p - Vector2(h, h), Vector2(h, h) * 2.0), col)
-	if gizmos["sounds"] and gizmos["walls"]:
-		# sound blockers of placed composites (GM only; the asset editor draws its own)
-		var sb_col := Color("#d59cff")
-		for e: Dictionary in _obj_sound.values():
-			for w: Dictionary in e["walls"]:
-				var line2 := Store.points(w["points"])
-				if bool(w["closed"]):
-					line2.append(line2[0])
-				for i in line2.size() - 1:
-					ci.draw_dashed_line(line2[i], line2[i + 1], sb_col, 2.0 * k, 7.0 * k, true, true)
-	if not gizmos["doors"]:
-		return
-	for w in doors:
-		var st := int(w.get("door_state", 0))
-		var col2 := Color("#e5484d") if st == Model.DOOR_LOCKED else (Color("#46a758") if st == Model.DOOR_OPEN else Color("#f5a524"))
-		var icon_name := "lock" if st == Model.DOOR_LOCKED else ("door-open" if st == Model.DOOR_OPEN else "door-closed")
-		_draw_badge(ci, _door_center(w), col2, icon_name, 10.0, int(w.get("door", 0)) == Model.DOOR_SECRET)
-
+# performance package 4: the walls, the sound blockers and the door badges are drawn by MapWallGizmos (_walls_draw),
+# one canvas item per wall, so one changed wall does not draw every wall of the map again.
 
 func _draw_badge(ci: MapDrawNode, pos: Vector2, col: Color, icon_name: String, radius: float, dashed: bool = false, alpha: float = 1.0) -> void:
 	var k := _gizmo_scale * UI.s(1)

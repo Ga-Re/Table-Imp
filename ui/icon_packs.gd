@@ -1,6 +1,6 @@
 class_name IconPacks
 extends RefCounted
-## Icons of the app: the built-in set (Lucide, ui/icon_data.gd), drawn in the style of the design ("icons" in its
+## Icons of the app: the built-in set (Lucide, assets/icons), drawn in the style of the design ("icons" in its
 ## design.json), or an icon package the user chose (.timp, area "icons") — then the package wins.
 ##
 ## An icon package: icons/<id>.json = {id, name, author, license, source, version,
@@ -96,7 +96,7 @@ static func svg(name: String) -> String:
 		var own: Variant = (_data["icons"] as Dictionary).get(name)
 		if own is String and not (own as String).is_empty():
 			return own
-	var base: String = IconData.DATA.get(name, "")
+	var base: String = IconData.svg(name)
 	return styled(base, style()) if not base.is_empty() else ""
 
 

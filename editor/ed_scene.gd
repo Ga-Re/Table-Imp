@@ -125,9 +125,17 @@ func _relocate_rasters() -> void:
 
 # ================================================================ open
 
+## Performance package 5: {map_id, doc} — the map file's document the caller read a moment ago in the same call
+## (SceneMigration.scene_needs_migration's `seen`). The next prepare() takes it instead of reading the file a second
+## time and forgets it at once, whether it used it or not.
+var just_read: Dictionary = {}
+
+
 ## Prepare the scene mode for `scene_id`. Returns {doc, error (translated, "" = ok), pending (N5: a dialog decides)}.
 ## Does not touch the editor; MapEditorView.open_scene() loads the doc.
 func prepare(sid: String, on_ready: Callable) -> Dictionary:
+	var given := just_read
+	just_read = {}
 	var sc := Campaigns.find_scene(sid)
 	if sc.is_empty():
 		return {"error": I18n.t("This scene no longer exists.")}
@@ -152,7 +160,7 @@ func prepare(sid: String, on_ready: Callable) -> Dictionary:
 		return {"pending": true}
 	if kind != "map":
 		return {"error": I18n.t("The scene's map was not found in the library.")}
-	var raw := Library.load_doc(mid)
+	var raw: Dictionary = given["doc"] if str(given.get("map_id", "")) == mid and given.get("doc") is Dictionary else Library.load_doc(mid)
 	if raw.is_empty():
 		return {"error": I18n.t("The map file could not be read.")}
 	# the only write of a map file in scene mode: items without an id get one (once), so scenes can refer to them
@@ -504,7 +512,7 @@ func caption() -> String:
 
 static func badge(text: String, color: Color) -> PanelContainer:
 	var l := UI.label(text, "Small")
-	l.add_theme_color_override("font_color", color.lightened(0.15))
+	l.add_theme_color_override("font_color", color.lightened(0.15) if AppTheme.SURFACE.get_luminance() < 0.5 else color.darkened(0.4))
 	l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	var p := PanelContainer.new()
 	p.add_theme_stylebox_override("panel", AppTheme.pill(Color(color, 0.16), 9, Color(color, 0.45), 1, 8, 1))

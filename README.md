@@ -74,9 +74,13 @@ without it.
 2. `tools/export.sh` builds `build/Table Imp.app`, `tools/export.sh dmg` a `.dmg` (universal binary, ad-hoc signed).
    Or use *Project → Export… → macOS* in the editor.
 
-The app icon is `app/icon/icon.png`. For a new picture run `tools/godot.sh -s res://tools/make_icon.gd -- <picture>`
-and the `iconutil` line documented in `tools/make_icon.gd`; it writes the window icon, the boot splash and the macOS
-`icon.icns`.
+The app icon is `assets/app/icon.png`. For a new picture run `tools/godot.sh -s res://tools/make_icon.gd -- <picture>`; it writes
+the window icon, the boot splash and the macOS `icon.icns`.
+
+## Own textures, sounds, icons …
+
+All standard files are in [`assets/`](assets/README.md): replace a file to swap it, add one to extend the app. The guide there
+(German and English) needs no programming knowledge.
 
 ## For developers
 
@@ -90,11 +94,13 @@ and the `iconutil` line documented in `tools/make_icon.gd`; it writes the window
   python3 tools/i18n_scan.py wiki      # missing German translations of a module
   tools/shot.sh settings /tmp/settings.png  # screenshot of a view
   ```
+* `tools/pack_check.sh` exports only the data pack to a temporary folder and checks that every standard file can be read from it.
 * `official-packages/` holds the packages the app offers itself (languages, designs, icon sets) and their `index.json`.
   They are made from the sources with `tools/godot.sh -s res://tools/test.gd -- res://tools/build_languages.gd`
   (languages and `core/i18n_keys.json`) and, after `python3 tools/build_designs.py`, `python3 tools/fetch_fonts.py` and
   `python3 tools/fetch_phosphor.py`, with the windowed run `tools/shot.sh dashboard /tmp/x.png 5 '{}' res://tools/build_app_packs.gd`
-  (designs with their pictures, icon sets).
+  (designs with their pictures, icon sets). `DMC_PACKS_OUT=<folder>` writes to another folder, to compare first. The scripts leave
+  files that were changed by hand alone (`--force` overwrites them).
 * Translations: *Settings → General → More languages → Add a language → Save translation template* writes every text to
   translate; a filled template becomes a language package in the same menu.
 * Contributions are welcome. Please keep user-visible strings in English and add the German translation to the module's
@@ -103,7 +109,8 @@ and the `iconutil` line documented in `tools/make_icon.gd`; it writes the window
 ## Licence
 
 Table Imp is free software under the [GNU General Public License v3.0](LICENSE). Third-party material (Godot Engine,
-Lucide and Phosphor icons, the heading fonts of the designs, SRD 5.2.1 item names, libarchive test files) is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Lucide and Phosphor icons, the heading fonts of the designs, sounds from the Nature Sounds Pack by Antoinemax (CC BY 4.0), SRD 5.2.1 item names,
+libarchive test files) is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 Rules content is loaded at runtime from the sources you enable and keeps its own licence. Assets from the marketplace
 keep the licences of their creators; the origin is stored with every library entry.
 

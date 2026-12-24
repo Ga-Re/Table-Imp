@@ -1,12 +1,15 @@
 class_name EdTexturePalette
 extends VBoxContainer
-## Compact, fast texture chooser for the drawing tools: the built-in procedural textures of the
+## Compact, fast texture chooser for the drawing tools: the textures of the app (assets/textures) of the
 ## given MapTextures categories plus the library images of the given library categories, in ONE
 ## ItemList (no control per entry). Thumbnails of library images are requested lazily in batches,
 ## built-in previews are generated once on a worker thread and shared by every palette.
 ##
 ##   var pal := EdTexturePalette.create(["path", "wall"], ["path", "wall"], src, func(s): ...)
 ##   picked(src): {"asset_id": id}  or  {"asset_id": "", "builtin": key}  — merge it into the item.
+##
+## The user's own library folders (LibFolderButton) narrow the library pictures down ("Stone" while painting); the folder stays
+## chosen per kind of textures, also after another tool was used.
 ##
 ## `EdTexturePalette.remember(tool_id, src)` / `recall(tool_id, fallback)` keep the last used
 ## texture per tool across sessions.
@@ -15,6 +18,7 @@ signal picked(src: Dictionary)
 
 const BATCH := 48
 const SETTING := "editor_tex_"
+const FOLDER_SETTING := "editor_tex_folder"   # {library categories: folder id}
 
 var lib_categories: Array = []
 var builtin_categories: Array = []
@@ -23,6 +27,8 @@ var rows := 2: set = set_rows
 
 var _list: ItemList
 var _search: LineEdit
+var _folder := ""                  # own folder of the library ("" = all, with the built-in textures)
+var _folder_btn: LibFolderButton
 var _timer: Timer
 var _current: Dictionary = {}
 var _gen := 0
@@ -163,6 +169,9 @@ func _init() -> void:
 		_timer.start())
 	_search.visible = false
 	add_child(_search)
+	_folder_btn = LibFolderButton.new()
+	_folder_btn.picked.connect(set_folder)
+	add_child(_folder_btn)
 	_list = ItemList.new()
 	_list.icon_mode = ItemList.ICON_MODE_TOP
 	_list.max_columns = 0
@@ -193,6 +202,10 @@ func _init() -> void:
 
 func _ready() -> void:
 	_list.get_v_scroll_bar().value_changed.connect(func(_v: float) -> void: _request_more())
+	var kept: Variant = App.get_setting(FOLDER_SETTING, {})
+	if kept is Dictionary:
+		_folder = str((kept as Dictionary).get("|".join(PackedStringArray(lib_categories)), ""))
+	Library.folders.changed.connect(refresh)
 	refresh()
 
 
@@ -200,6 +213,16 @@ func set_rows(n: int) -> void:
 	rows = n
 	if _list != null:
 		_list.custom_minimum_size.y = UI.s(8 + 70 * n)
+
+
+## Show only the textures of an own folder ("" = all, LibFolders.NONE = those in no folder).
+func set_folder(folder: String) -> void:
+	_folder = folder
+	var kept: Variant = App.get_setting(FOLDER_SETTING, {})
+	var all: Dictionary = (kept as Dictionary).duplicate() if kept is Dictionary else {}
+	all["|".join(PackedStringArray(lib_categories))] = folder
+	App.set_setting(FOLDER_SETTING, all)
+	refresh()
 
 
 func current() -> Dictionary:
@@ -232,11 +255,17 @@ func refresh() -> void:
 	_requested = 0
 	_list.clear()
 	var words := _text.strip_edges().to_lower()
+	var lib_filter := {"kind": "image", "category": lib_categories}
+	if lib_categories.is_empty():
+		_folder = ""
+	else:
+		_folder = LibFolderButton.usable(lib_filter, _folder)
+		_folder_btn.show_for(lib_filter, _folder)
 	if allow_none and words.is_empty():
 		var n := _list.add_item(I18n.t("None"), none_texture())
 		_list.set_item_metadata(n, {"asset_id": "", "builtin": ""})
 		_list.set_item_tooltip(n, I18n.t("None (transparent)"))
-	for cat: String in builtin_categories:
+	for cat: String in builtin_categories if _folder.is_empty() else []:      # the built-in ones lie in no folder of the user
 		for key in MapTextures.keys(cat):
 			var label := I18n.t(MapTextures.label(key))
 			if not words.is_empty() and not label.to_lower().contains(words):
@@ -247,7 +276,7 @@ func refresh() -> void:
 	_lib_from = _list.item_count
 	_lib_ids = PackedStringArray()
 	if not lib_categories.is_empty():
-		var f := {"kind": "image", "category": lib_categories, "limit": 2000}
+		var f := lib_filter.merged({"limit": 2000, "folder": _folder})
 		if not words.is_empty():
 			f["text"] = words
 		_lib_ids = Library.query_ids(f)
@@ -256,7 +285,7 @@ func refresh() -> void:
 			var i2 := _list.add_item(str(it.get("name", id)), Library.kind_icon(it))
 			_list.set_item_metadata(i2, {"asset_id": id})
 			_list.set_item_tooltip(i2, str(it.get("name", id)))
-	_search.visible = _list.item_count > 10 or not words.is_empty()
+	_search.visible = _list.item_count > 10 or not words.is_empty() or not _folder.is_empty()
 	_select_current()
 	_request_more()
 

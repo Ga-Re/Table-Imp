@@ -8,6 +8,9 @@ extends Window
 ##
 ## Play owns and drives the window; nothing here touches persistence.
 
+## The players' map picture stops (frozen, or behind blackout, pause or calibration screen) or runs again.
+signal cover_changed
+
 class Painter extends Control:
 	var fn: Callable
 	func _init(p_fn: Callable) -> void:
@@ -31,6 +34,12 @@ var _stage: Control
 var _backdrop: Painter
 var _map_rect: TextureRect
 var _freeze_rect: TextureRect
+var _freeze_vp: SubViewport              # holds the frozen picture: a copy made on the graphics card (_freeze_copy)
+var _freeze_copying := false             # the copy is drawn with the next frame: the map picture keeps its size until then
+var _freeze_resize := false              # … and a new size that was asked for meanwhile follows right after
+var _freeze_owed := false                # frozen, and the copy waits for one picture of the map in its new size (_freeze_owe)
+var _vp_blank := false                   # the map picture got a new size and no frame has rendered it since (_vp_is_blank)
+var _vp_fill := -1                       # … the frame (Engine.get_frames_drawn) that renders it again, -1 = none yet
 var _hud: Painter
 var _handout: Control
 var _handout_img: TextureRect
@@ -44,16 +53,40 @@ var _qr_layer: Painter                   # the players' pairing codes (set_qr_sc
 var _blackout: Painter
 var _calib: Painter
 
-## The players' map picture is rendered only while something on it can have changed (_before_draw), not for every blinking
-## caret of the GM window. HOT: how long it stays live after a known change; LATE: after this time at the latest it is
-## rendered again when the app drew anything, so a change nobody announced shows up too.
-const HOT_MS := 500
-const HOT_FRAMES := 4
-const LATE_MS := 250
-var _hot_until := 0
-var _hot_frames := HOT_FRAMES
-var _drawn_at := -LATE_MS
+## The players' map picture is rendered only in the frames in which something on it can have changed, not for every
+## blinking caret, hovered button or camera move of the GM window: `picture` holds the rules and counts the pictures,
+## _before_draw asks it for every frame the app draws. What reaches it:
+##   world_changed()  a change was told: the signals of the map (_watch), of Play (Play._wire_window), the players' camera,
+##                    the size, a click or drag on the live map (_on_map_input), PlayWeather for every step of the weather
+##   moves            Play answers while something moves on the map that tells nobody (a drag, a stroke, a walking figure;
+##                    Play.is_picture_moving). Not while a tool only waits for the GM's next click (an open fog polygon).
+##   the map view     what is animated in front of the players' camera (MapView.players_animation), a fog mask or a
+##                    sight that is still being worked out
+## and after PlayPictureGate.NET_MS at the latest it is rendered again when the app drew anything (_late makes up for
+## the last such frame), so a change nobody announced shows up too.
+var picture := PlayPictureGate.new()
+## Callable() -> bool, set by Play (_wire_window): something moves on the players' map right now without telling.
+var moves: Callable = Callable()
 var _late: Timer
+
+## The window's own picture (the stage: map picture, strips, screens, handouts) is drawn and sent to the display only in
+## the frames in which it can have changed as well. Drawing it for every frame of the GM window cost those frames a
+## second full-screen picture and a second wait for a display (measured on 6880 x 2880: 19.6 to 22 ms a frame instead
+## of 16.7 while the map picture rested). `surface` decides like `picture` does, from:
+##   stage_changed()  a layer of the stage redrew, moved, was shown or hidden (_watch_stage hears every node of the stage),
+##                    the layout, the rotation, a cover, the freeze, the window's focus or size
+##   the map picture  every frame that renders it shows it
+##   _stage_busy()    a layer animates (it processes while it does: PlayFx, WeatherFx, DiceTvOverlay), a handout is up
+## and after PlayPictureGate.NET_MS at the latest, like the map picture. A new layer that animates without processing
+## and without redrawing (a Tween on modulate, a shader's TIME) calls stage_changed() or is added to _stage_busy().
+var surface := PlayPictureGate.new()
+## false: the window is drawn with every frame of the app, as before (tests, drivers, a switch for later settings).
+var stage_rest := true:
+	set(on):
+		stage_rest = on
+		stage_changed()
+var _stage_on := true
+var _stage_late: Timer
 
 var _frozen := false
 var _banner := ""
@@ -77,6 +110,16 @@ var _handout_data: Dictionary = {}
 var _t_center := Vector2.ZERO
 var _t_zoom := 1.0
 var _cam_anim := false
+# Inner resolution of the map picture (PlayRenderScale): the display's own factor and the weather economy's; the
+# smaller one counts.
+var _scale := 1.0
+var _display_scale := 1.0
+var _economy_scale := 1.0
+var _pixel_exact := false               # the display's factor is the panel's own pixels: enlarged without smoothing
+## "Coarser while moving" (Settings → "Graphics & performance"): a third factor, below 1 only while the players' camera moves.
+var moving: PlayMotionScale
+## The performance display of the same page (set_meter); null while it is off.
+var meter: PerfOverlay
 
 
 func _init() -> void:
@@ -93,6 +136,8 @@ func _init() -> void:
 	_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_vp.size = Vector2i(64, 64)
 	add_child(_vp)
+	moving = PlayMotionScale.new(self)
+	add_child(moving)
 
 	_stage = Control.new()
 	_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -167,10 +212,16 @@ func _init() -> void:
 	_calib.visible = false
 	size_changed.connect(_relayout)
 	set_process(false)
+	surface.wide_ms = 0                   # the wide net is earned by a coverage test; the stage has the tight one
+	_watch_stage(_stage)
 	_late = Timer.new()
 	_late.one_shot = true
 	_late.timeout.connect(_on_late)
 	add_child(_late)
+	_stage_late = Timer.new()
+	_stage_late.one_shot = true
+	_stage_late.timeout.connect(_on_stage_late)
+	add_child(_stage_late)
 
 
 func _layer(c: Control) -> Control:
@@ -185,6 +236,15 @@ func _ready() -> void:
 
 func _enter_tree() -> void:
 	RenderingServer.frame_pre_draw.connect(_before_draw)
+	stage_changed()
+
+
+## The system showed, hid, focused or resized the window: its picture is sent anew.
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_VISIBILITY_CHANGED, NOTIFICATION_WM_WINDOW_FOCUS_IN, NOTIFICATION_WM_WINDOW_FOCUS_OUT,
+			NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_SIZE_CHANGED,
+			NOTIFICATION_WM_DPI_CHANGE, NOTIFICATION_APPLICATION_RESUMED] and _stage != null:
+		stage_changed()
 
 
 func _exit_tree() -> void:
@@ -236,10 +296,16 @@ func _relayout() -> void:
 	for c in _stage.get_children():
 		(c as Control).position = Vector2.ZERO
 		(c as Control).size = l
-	var vs := Vector2i(maxi(2, int(l.x)), maxi(2, int(l.y)))
+	var vs := PlayRenderScale.size_for(l, _scale)
 	if _vp.size != vs:
-		_vp.size = vs
-		world_changed()
+		if _freeze_copying:
+			_freeze_resize = true    # a new size would empty the picture before it is copied (_freeze_copied)
+		else:
+			_vp.size = vs
+			_vp_blank = true         # empty until a frame renders it
+			_vp_fill = -1
+			world_changed()
+	_fit_filter()
 	if _ready_layer.visible:
 		_load_ready_image()      # a larger display may need a larger picture
 	if _handout.visible:
@@ -248,6 +314,75 @@ func _relayout() -> void:
 		dice.bottom_inset = qr_band(l).size.y
 	for p in [_backdrop, _hud, _ready_layer, _blackout, _calib]:
 		(p as Control).queue_redraw()
+	stage_changed()                      # the rotation of the stage tells nobody
+
+
+## Inner resolution of the map picture (weather economy): 1 = every pixel of the display, 0.65 = less than half of
+## them, enlarged again. Texts, dice, handouts and strips always stay sharp; the visible part never changes.
+func set_render_scale(f: float) -> void:
+	_economy_scale = clampf(f, PlayRenderScale.MIN, 1.0)
+	_fit_scale()
+
+
+## Inner resolution the GM chose for this display (Play.tv_render_scale()). pixel_exact: the factor is the panel's own
+## pixels (PlayRenderScale.panel_ratio), so the picture is enlarged pixel for pixel and looks the same on the glass.
+func set_display_scale(f: float, pixel_exact: bool = false) -> void:
+	_display_scale = clampf(f, PlayRenderScale.MIN, 1.0)
+	_pixel_exact = pixel_exact
+	_fit_scale()
+
+
+func display_scale() -> float:
+	return _display_scale
+
+
+## The factor in use: the smaller one of the display's and the weather economy's.
+func render_scale() -> float:
+	return _scale
+
+
+## Pixels the map picture is rendered in right now.
+func render_size() -> Vector2i:
+	return _vp.size
+
+
+## Pixels the map picture has at rest: render_size() without "coarser while moving". What the GM is told about the
+## resolution (display menu, dock, settings page) names this size, never the coarse one of a moment.
+func rest_render_size() -> Vector2i:
+	return PlayRenderScale.size_for(logical_size(), minf(_display_scale, _economy_scale))
+
+
+# The map picture has no pixels of its present size yet: it was resized and no frame of the app has rendered it since.
+func _vp_is_blank() -> bool:
+	if _vp_blank and _vp_fill >= 0 and Engine.get_frames_drawn() > _vp_fill:
+		_vp_blank = false
+	return _vp_blank
+
+
+## The one place where the factor changes: the picture gets its new size and the camera its new zoom in the same
+## step, so the visible part of the map never changes (also in the middle of a camera glide).
+func _fit_scale() -> void:
+	var f := minf(clampf(_display_scale * moving.factor(), PlayRenderScale.MIN, 1.0), _economy_scale)
+	if is_equal_approx(f, _scale):
+		_fit_filter()
+		return
+	var before := _scale
+	_scale = f
+	_relayout()
+	if has_map():
+		moving.quiet += 1                     # the zoom step of a new resolution is not a movement
+		cam.set_view(cam.get_center(), cam.get_zoom_factor() / before * _scale)
+		moving.quiet -= 1
+
+
+# Enlarged pixel for pixel only while it is exact (the panel's own pixels, a whole factor); softly otherwise.
+func _fit_filter() -> void:
+	var exact := _pixel_exact and _scale < 1.0 and is_equal_approx(_scale, _display_scale) and PlayRenderScale.is_whole(logical_size(), _vp.size)
+	var filter := CanvasItem.TEXTURE_FILTER_NEAREST if exact else CanvasItem.TEXTURE_FILTER_PARENT_NODE
+	for r: TextureRect in [_map_rect, _freeze_rect]:
+		if r != null and r.texture_filter != filter:
+			r.texture_filter = filter
+			stage_changed()
 
 # ================================================================ map
 
@@ -266,8 +401,9 @@ func attach(p_view: MapView, has_map: bool) -> void:
 		_map_rect.visible = false
 	if cam != null:
 		cam.moved.connect(world_changed)
+		cam.moved.connect(moving.moved)
 		_t_center = cam.get_center()
-		_t_zoom = cam.get_zoom_factor()
+		_t_zoom = cam.get_zoom_factor() / _scale
 	world_changed()
 
 
@@ -302,7 +438,7 @@ func set_view(center: Vector2, zoom: float, smooth: bool = false) -> void:
 		_refresh_process()
 	else:
 		_cam_anim = false
-		cam.set_view(_t_center, _t_zoom)
+		cam.set_view(_t_center, _t_zoom * _scale)
 		_refresh_process()
 
 
@@ -333,44 +469,132 @@ func _process(delta: float) -> void:
 		return
 	var w := 1.0 - exp(-delta * 7.0)
 	var c := cam.get_center().lerp(_t_center, w)
-	var z := lerpf(cam.get_zoom_factor(), _t_zoom, w)
+	var z := lerpf(cam.get_zoom_factor() / _scale, _t_zoom, w)
 	if c.distance_to(_t_center) * _t_zoom < 0.5 and absf(z - _t_zoom) < _t_zoom * 0.002:
 		c = _t_center
 		z = _t_zoom
 		_cam_anim = false
-	cam.set_view(c, z)
+	cam.set_view(c, z * _scale)
 	if not _cam_anim:
 		_refresh_process()
 
 # ================================================================ freeze / blackout / ready
 
-func set_frozen(on: bool) -> void:
+## as_it_stands: a tool's hold (Play.set_tv_hold). The players keep exactly the picture of the last frame, whatever the
+## tool does to the map in this same turn of the loop. The GM's own Freeze (false) shows a picture at rest: "coarser
+## while moving" ends first, so the picture the players look at for minutes has all its pixels (measured before:
+## 2064 x 864 on a 3440 x 1440 panel for the whole freeze).
+func set_frozen(on: bool, as_it_stands: bool = false) -> void:
 	if on == _frozen:
 		return
+	if on and not as_it_stands:
+		moving.settle()
 	_frozen = on
 	if on:
-		var img: Image = null
 		if not App.is_headless() and _map_rect.visible:
-			img = _vp.get_texture().get_image()
-		if img != null and not img.is_empty():
-			_freeze_rect.texture = ImageTexture.create_from_image(img)
-			_freeze_rect.visible = true
+			if not as_it_stands and _vp_is_blank():
+				_freeze_owe()
+			else:
+				_freeze_copy()
 		fx.modulate.a = 0.0
 		fx.set_covered(true)
 		weather.visible = false   # playint: no weather animation over a frozen picture (and no redraw cost)
 	else:
-		_freeze_rect.visible = false
-		_freeze_rect.texture = null
+		_freeze_drop()
 		fx.modulate.a = 1.0
 		fx.set_covered(is_covered())
 		_update_weather_visible()
 		if has_map():
-			cam.set_view(_t_center, _t_zoom)
+			cam.set_view(_t_center, _t_zoom * _scale)
 	_update_vp()
+	if _freeze_owed:
+		_vp.render_target_update_mode = SubViewport.UPDATE_ONCE     # after _update_vp, which lets the map picture rest
+	stage_changed()                      # the effects fade without a signal
 
 
 func is_frozen() -> bool:
 	return _frozen
+
+
+## The frozen picture is the map picture as it stands, copied on the graphics card: a viewport of the same size draws the
+## picture's texture once and keeps it, whatever happens to the map picture afterwards (another size or resolution,
+## another level, no map). Reading the picture back into memory and loading it up again held the whole app for 50 to
+## 80 ms at 6880 x 2880. The copy is drawn with the next frame; the map picture rests from now on (_update_vp) and
+## keeps its size until then (_relayout).
+func _freeze_copy() -> void:
+	_freeze_drop()
+	var vp := SubViewport.new()
+	vp.disable_3d = true
+	vp.transparent_bg = false
+	vp.gui_disable_input = true
+	vp.size = _vp.size
+	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+	var r := TextureRect.new()
+	r.texture = _vp.get_texture()
+	r.stretch_mode = TextureRect.STRETCH_SCALE
+	r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	r.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	r.size = Vector2(_vp.size)
+	vp.add_child(r)
+	add_child(vp)
+	_freeze_vp = vp
+	_freeze_rect.texture = vp.get_texture()
+	_freeze_rect.visible = true
+	_freeze_copying = true
+	RenderingServer.frame_post_draw.connect(_freeze_copied, CONNECT_ONE_SHOT)
+
+
+## The map picture was resized in this very turn (the end of "coarser while moving", or another resolution chosen just
+## before the freeze) and has no pixels yet: a copy made now is empty, and the players would look at a black picture for
+## the whole freeze. The map renders one more picture, the one this frame would have shown them anyway, and the copy
+## is made from it. While that picture is owed nothing may rest the map picture (_set_rendering).
+func _freeze_owe() -> void:
+	_freeze_drop()
+	_freeze_owed = true
+	RenderingServer.frame_post_draw.connect(_freeze_owed_drawn, CONNECT_ONE_SHOT)
+
+
+func _freeze_owed_drawn() -> void:
+	if not _freeze_owed:
+		return
+	_freeze_owed = false
+	_vp_blank = false
+	if _frozen and _map_rect.visible:
+		_freeze_copy()
+		stage_changed()
+
+
+## The frame with the copy was drawn: the copy stands on its own now.
+func _freeze_copied() -> void:
+	if _freeze_vp == null or not _freeze_copying:
+		return
+	for c in _freeze_vp.get_children():
+		c.queue_free()
+	_freeze_settle()
+	stage_changed()
+
+
+## Thawed (or frozen anew) before the copy was drawn: nobody waits for that frame any more. Left connected, the next
+## copy could not connect (one method connects once, whatever is bound to it) and would stay "being copied" for good.
+func _freeze_drop() -> void:
+	if RenderingServer.frame_post_draw.is_connected(_freeze_copied):
+		RenderingServer.frame_post_draw.disconnect(_freeze_copied)
+	if RenderingServer.frame_post_draw.is_connected(_freeze_owed_drawn):
+		RenderingServer.frame_post_draw.disconnect(_freeze_owed_drawn)
+	_freeze_owed = false
+	_freeze_rect.visible = false
+	_freeze_rect.texture = null
+	if _freeze_vp != null:
+		_freeze_vp.queue_free()
+		_freeze_vp = null
+	_freeze_settle()
+
+
+func _freeze_settle() -> void:
+	_freeze_copying = false
+	if _freeze_resize:
+		_freeze_resize = false
+		_relayout()
 
 # ================================================================ cover (playgap, wave 8)
 #
@@ -406,64 +630,216 @@ func _update_cover() -> void:
 		fx.set_covered(covered or _frozen)
 	_update_weather_visible()
 	_update_vp()
+	stage_changed()
 
 
 ## The player viewport renders the map world only while somebody can see it (not frozen, not covered) …
 func _update_vp() -> void:
 	if _vp == null:
 		return
-	if _frozen or is_covered():
+	cover_changed.emit()
+	if _blocked():
 		_late.stop()
 		_set_rendering(false)
 	else:
 		world_changed()
 
 
+## Nobody can see the map picture: it is frozen, or behind blackout, pause or calibration screen. It rests completely.
+func _blocked() -> bool:
+	return _frozen or is_covered()
+
+
 ## … and only while it can have changed. Something on the map changed (signals of the map and of Play, camera, size): the
-## picture is rendered live from now on for HOT_MS. The arguments of the signals do not matter.
+## picture is rendered in every frame from now on for PlayPictureGate.HOT_MS. The arguments of the signals do not matter.
 func world_changed(_a: Variant = null, _b: Variant = null, _c: Variant = null, _d: Variant = null) -> void:
-	_hot_until = Time.get_ticks_msec() + HOT_MS
-	_hot_frames = HOT_FRAMES                  # a mask or shadow that is drawn a frame later is still caught
-	if not (_frozen or is_covered()):
+	picture.touch(Time.get_ticks_msec())
+	if not _blocked():
 		_set_rendering(true)
 
 
+## The culling gave or took a light or a shadow in the players' part (MapView.players_light_changed): a brief change.
+## Where the players see more shadow lights than the budget holds, a pan of the GM's own camera tells this several
+## times a second, so it is shown with the next picture the gate allows (PlayPictureGate.touch, brief) and not at once.
+## The timer asks for that picture in case no frame of the app follows.
+func light_changed() -> void:
+	picture.touch(Time.get_ticks_msec(), true)
+	if not _blocked() and _late.is_stopped() and _late.is_inside_tree():
+		_late.start(maxf(0.01, picture.net_ms / 1000.0))
+
+
 func _set_rendering(on: bool) -> void:
+	if _freeze_owed:
+		return                                # one picture is owed to the frozen copy (UPDATE_ONCE): nothing rests it before
 	var mode := SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
 	if _vp.render_target_update_mode != mode:
 		_vp.render_target_update_mode = mode
 
 
 ## Just before the app draws a frame (in low-processor mode only when something changed somewhere): does the players' map
-## take part? Without an announced change only every LATE_MS; the last such frame is made up for by the timer.
+## take part, and the window itself? The gates answer from what was told and from what is known to move. A frame that
+## rests may owe a picture (the safety net, a skipped frame of decoration): a timer brings it once the app has gone
+## quiet. It is started anew with every resting frame, so it rings only when no frame follows.
 func _before_draw() -> void:
-	if _frozen or is_covered():
-		return
 	var now := Time.get_ticks_msec()
-	if _is_live(now) or now - _drawn_at >= LATE_MS:
-		_hot_frames = maxi(0, _hot_frames - 1)
-		_drawn_at = now
-		_late.stop()
-		_set_rendering(true)
+	var wait := _picture_turn(now)
+	_ring(_late, wait)
+	_ring(_stage_late, _stage_turn(now, wait < 0))
+	if _vp_blank and _vp_fill < 0 and (wait < 0 or _freeze_owed):
+		_vp_fill = Engine.get_frames_drawn()         # this frame renders the map picture in its new size
+	if meter != null:
+		var usec := Time.get_ticks_usec()
+		meter.pace(picture.ambient_ms * 1000)        # decoration is paced on purpose; a longer gap is a picture that rested
+		meter.frame(Engine.get_process_frames(), usec)   # every frame of the app: a turn without one ends a run of pictures
+		if _stage_on:
+			meter.count(usec, wait < 0)
+
+
+func _ring(timer: Timer, ms: int) -> void:
+	if ms > 0:
+		timer.start(maxf(0.01, ms / 1000.0))
 	else:
-		_set_rendering(false)
-		if _late.is_stopped():
-			_late.start(maxf(0.01, (LATE_MS - (now - _drawn_at)) / 1000.0))
+		timer.stop()
 
 
-## Known to move: just changed, anything animated in the app (App.set_continuous), a mouse button held (drags, brushes),
-## or the map view stepping its lights, tokens or camera.
-func _is_live(now: int) -> bool:
-	if Input.get_mouse_button_mask() != 0:
-		_hot_until = now + HOT_MS             # what the release does is shown at once as well
-	return now < _hot_until or _hot_frames > 0 or not OS.low_processor_usage_mode \
-			or (view != null and is_instance_valid(view) and view.is_processing())
+## The map picture in this frame: -1 = rendered, 0 = rests, > 0 = rests and is owed after that many ms.
+func _picture_turn(now: int) -> int:
+	if _blocked():
+		picture.decide(now, true)
+		return 0
+	var anim := MapView.PLAYERS_STILL
+	var motion := moves.is_valid() and bool(moves.call())
+	if view != null and is_instance_valid(view):
+		anim = view.players_animation()
+		# never at rest while a fog mask is being drawn or a sight is worked out in the background: both end with a signal
+		motion = motion or anim == MapView.PLAYERS_FAST or view.fog.is_pending() or view.vision.busy()
+	# while the app itself is held at the rate of decoration (nobody touches it), each of its frames carries the picture
+	var pace := picture.ambient_ms
+	if pace > PlayPictureGate.AMBIENT_MS and view != null and is_instance_valid(view) and view.is_video_playing():
+		picture.ambient_ms = PlayPictureGate.AMBIENT_MS      # half rate is for flicker and water: a video keeps its pictures
+	var why := picture.decide(now, false, motion, anim == MapView.PLAYERS_AMBIENT, Library.is_busy(), own_pace(Engine.max_fps, picture.ambient_ms))
+	picture.ambient_ms = pace
+	_set_rendering(why != PlayPictureGate.Why.REST)
+	return -1 if why != PlayPictureGate.Why.REST else picture.wait_ms()
+
+
+## The app draws no faster than this picture's decoration needs (its limit in pictures a second against the least time
+## between two of them): 30 a second at the usual pace, 15 at half rate ("Map animations" of the player display).
+static func own_pace(max_fps: int, ambient_ms: int) -> bool:
+	return max_fps > 0 and max_fps * ambient_ms <= 1000
+
+
+## The performance display (Settings → "Graphics & performance", GfxSettings "tv.meter"): pictures of this window and
+## the players' map pictures among them, counted where they are decided (_before_draw). Numbers only, so the players may
+## see it; it lies above the map, the strips and a handout and below pause screen, codes, blackout and calibration.
+func set_meter(on: bool) -> void:
+	if on == (meter != null):
+		return
+	if not on:
+		_stage.remove_child(meter)
+		meter.queue_free()
+		meter = null
+		return
+	meter = PerfOverlay.new()
+	meter.auto = false
+	meter.by_size = true
+	meter.bottom = true
+	meter.font_px = 22.0
+	meter.margin = 24.0
+	meter.map_meter = PerfMeter.new()
+	meter.pixels = render_size
+	meter.told = _meter_told
+	_layer(meter)
+	_stage.move_child(meter, _ready_layer.get_index())
+	meter.size = logical_size()
+
+
+# The box has a new text: the window owes one picture (not HOT_MS of them, which a redraw of a layer means otherwise).
+func _meter_told() -> void:
+	surface.owe()
+	_set_stage(true)
+
+
+## The window's own picture in this frame, with the same three answers. A frame that renders the map shows it.
+func _stage_turn(now: int, map_rendered: bool) -> int:
+	if not stage_rest:
+		_set_stage(true)
+		return -1
+	if map_rendered:
+		surface.owe()
+	var why := surface.decide(now, false, _stage_busy())
+	_set_stage(why != PlayPictureGate.Why.REST)
+	return -1 if why != PlayPictureGate.Why.REST else surface.wait_ms()
 
 
 func _on_late() -> void:
-	if not (_frozen or is_covered()):
-		_drawn_at = -LATE_MS
+	if not _blocked():
+		picture.owe()
 		_set_rendering(true)                  # asks for a frame
+
+
+func _on_stage_late() -> void:
+	surface.owe()
+	_set_stage(true)                          # asks for a frame
+
+
+## Something on the stage changed, or may have: the window is drawn in every frame from now on for
+## PlayPictureGate.HOT_MS. The arguments of the signals do not matter.
+func stage_changed(_a: Variant = null) -> void:
+	surface.touch(Time.get_ticks_msec())
+	_set_stage(true)
+
+
+## Is the window's own picture drawn in the frames of the app right now (tests, drivers)?
+func stage_drawn() -> bool:
+	return _stage_on
+
+
+func _set_stage(on: bool) -> void:
+	if _stage_on != on:
+		_stage_on = on
+		RenderingServer.viewport_set_update_mode(get_viewport_rid(),
+			RenderingServer.VIEWPORT_UPDATE_WHEN_VISIBLE if on else RenderingServer.VIEWPORT_UPDATE_DISABLED)
+
+
+## A layer of the stage animates by itself: it processes while it does. A handout may fade or load its parts.
+func _stage_busy() -> bool:
+	if _handout.visible:
+		return true
+	for c in _stage.get_children():
+		if (c as Control).visible and c.is_processing():
+			return true
+	return false
+
+
+## Hear every node of the stage, and whatever joins it later: a redraw, a move, a new size, shown or hidden, added or
+## removed. What these cannot tell (modulate, rotation, a shader's own clock) is named where `surface` is declared.
+func _watch_stage(n: Node) -> void:
+	if n is PerfOverlay:
+		return                                # it tells its new text itself (_meter_told)
+	if n is CanvasItem:
+		var c := n as CanvasItem
+		for s: Signal in [c.draw, c.visibility_changed, c.item_rect_changed]:
+			if not s.is_connected(stage_changed):
+				s.connect(stage_changed)
+	if not n.child_entered_tree.is_connected(_stage_joined):
+		n.child_entered_tree.connect(_stage_joined)
+		n.child_exiting_tree.connect(stage_changed)
+	for ch in n.get_children(true):
+		_watch_stage(ch)
+
+
+func _stage_joined(n: Node) -> void:
+	_watch_stage(n)
+	stage_changed()
+
+
+## The GM works on the live map with the mouse: what a click or a drag step does there is shown at once, also where no
+## signal tells (a preview that only moves nodes). The pointer moving without a button changes nothing for the players;
+## the GM's own camera (wheel, pan) never comes this way (MapView keeps those events).
+func _on_map_input(event: InputEvent, _pos: Vector2 = Vector2.ZERO) -> void:
+	if event is InputEventMouseButton or (event is InputEventMouseMotion and (event as InputEventMouseMotion).button_mask != 0):
+		world_changed()
 
 
 func _watch(which: Variant, on: bool) -> void:
@@ -471,11 +847,20 @@ func _watch(which: Variant, on: bool) -> void:
 		return
 	var v: MapView = which
 	for s: Signal in [v.rebuilt, v.vision_changed, v.token_moved, v.token_rotated, v.token_level_changed, v.door_changed,
-			v.item_bounds_changed, v.roof_changed, v.derived_walls_changed, v.object_state_changed, v.level_changed, v.fog.flushed]:
+			v.item_bounds_changed, v.roof_changed, v.derived_walls_changed, v.object_state_changed, v.level_changed, v.fog.flushed,
+			v.token_look_changed]:
 		if on and not s.is_connected(world_changed):
 			s.connect(world_changed)
 		elif not on and s.is_connected(world_changed):
 			s.disconnect(world_changed)
+	if on and not v.players_light_changed.is_connected(light_changed):
+		v.players_light_changed.connect(light_changed)
+	elif not on and v.players_light_changed.is_connected(light_changed):
+		v.players_light_changed.disconnect(light_changed)
+	if on and not v.map_input.is_connected(_on_map_input):
+		v.map_input.connect(_on_map_input)
+	elif not on and v.map_input.is_connected(_on_map_input):
+		v.map_input.disconnect(_on_map_input)
 
 
 ## The viewport the players' map picture is rendered into (tests: its update mode).

@@ -41,7 +41,8 @@ static func reveal_args(p: String) -> PackedStringArray:
 
 # ================================================================ icons
 
-## Lucide icon as texture (white by default; cached). size in logical px. See ui/icon_data.gd for names.
+## Lucide icon as texture (white by default; cached). size in logical px. Names = the files in assets/icons (IconData). An unknown
+## icon is a question mark, a broken one a neutral sign.
 static func icon(name: String, size: float = 18.0, color: Color = Color.WHITE) -> Texture2D:
 	if name.is_empty():
 		return null
@@ -55,18 +56,20 @@ static func icon(name: String, size: float = 18.0, color: Color = Color.WHITE) -
 	if svg.is_empty():
 		push_warning("UI.icon: unknown icon '%s'" % name)
 		svg = IconPacks.svg("circle-help")
+	if svg.is_empty():
+		svg = IconData.NEUTRAL
 	if color != Color.WHITE:
 		svg = svg.replace("#ffffff", "#" + color.to_html(false))
 	var img := Image.new()
-	if img.load_svg_from_string(svg, px / maxf(1.0, IconPacks.declared_width(svg))) != OK:
-		return null
+	if img.load_svg_from_string(svg, px / maxf(1.0, IconPacks.declared_width(svg))) != OK or img.is_empty():
+		img.load_svg_from_string(IconData.NEUTRAL.replace("#ffffff", "#" + color.to_html(false)), px / 24.0)
 	var tex := ImageTexture.create_from_image(img)
 	_icon_cache[key] = tex
 	return tex
 
 
 static func has_icon(name: String) -> bool:
-	return IconData.DATA.has(name) or name == "home"
+	return IconData.has(name) or name == "home"
 
 
 ## Filled anti-aliased circle texture (slider knobs, color dots, token fallbacks).
@@ -939,7 +942,8 @@ static func pick_file(owner: Node, cb: Callable, mode: String = "open", filters:
 	d.popup_centered(Vector2i(s(800), s(560)))
 
 
-## Popup context menu at the mouse position. items: Array of [label, icon_name, Callable] or null (separator).
+## Popup context menu at the mouse position. items: Array of [label, icon_name, Callable] or null (separator); an Array of
+## items in place of the Callable is a submenu.
 ## checkbox-fix (wave 12, N9): an optional 4th element makes a TOGGLE row that shows the theme's full box —
 ## `true` / `false` (checked state) or a Dictionary {checked: bool, radio: bool (circle instead of box),
 ## disabled: bool}. Never fake a toggle with "check" / "square" icons.
@@ -963,6 +967,12 @@ static func context_menu_build(items: Array) -> PopupMenu:
 			continue
 		var a: Array = it
 		var icon_name: String = str(a[1]) if a.size() > 1 else ""
+		if a.size() > 2 and a[2] is Array:
+			m.add_submenu_node_item(str(a[0]), context_menu_build(a[2]))
+			if not icon_name.is_empty():
+				m.set_item_icon(m.item_count - 1, icon(icon_name, 16))
+			callbacks.append(Callable())
+			continue
 		if icon_name.is_empty():
 			m.add_item(str(a[0]))
 		else:

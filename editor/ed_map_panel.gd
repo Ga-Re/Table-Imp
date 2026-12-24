@@ -10,7 +10,7 @@ extends ScrollContainer
 ##                                    "Show grid", show on the TV, snapping, reset (arrow-key fine tuning: grid tool)
 ##   trace       "Trace image"        reference pictures to trace (GM only, never exported): add, opacity, above / below,
 ##                                    position, lock, fit, edit on the map (trace tool), remove
-##   size        "Size & levels"      name, size (resize dialog with anchor), time of day, the levels (switch, add, manage)
+##   size        "Size & levels"      name, size (resize dialog with anchor), time of day, ground (footsteps), the levels (switch, add, manage)
 ##   tv          "TV"                 the physical cell size this map gets on the calibrated player display + calibration
 ##   sounds      "Background sounds"  sounds of the map (volume, loop, fades, random interval, on / off, preview)
 ## Every change is one undo step (rapid slider / spin edits merge). Values are read back from the document after
@@ -261,6 +261,7 @@ func _build_general() -> Control:
 	v.add_child(UI.form_row(tr("Time of day"), daylight, 104))
 	_refresh.append(func() -> void:
 		daylight.set_pressed_no_signal(bool(ed.doc["environment"].get("daylight", false))))
+	v.add_child(UI.form_row(I18n.t("Ground##surface"), _build_ground(), 104))
 	_refresh.append(func() -> void:
 		var gp := maxf(1.0, Store.f(ed.doc["grid"].get("px", 100.0), 100.0))
 		var s := Store.v2(ed.doc.get("size", [0, 0]))
@@ -269,6 +270,32 @@ func _build_general() -> Control:
 			_name_edit.text = str(ed.doc.get("name", "")))
 	v.add_child(_build_levels())
 	return v
+
+
+## What figures walk on where neither a texture nor a prepared picture says it (GroundMap): the shown level's ground.
+func _build_ground() -> Control:
+	var o := UI.option(LibGroundsPanel.choices(I18n.t("Not set##ground"), GroundMap.map_ground(ed.doc)), GroundMap.map_ground(ed.doc), set_ground)
+	o.name = "MapGround"
+	o.clip_text = true
+	o.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	o.tooltip_text = I18n.t("Counts on this level wherever neither a floor texture nor the prepared map picture says what the ground is. It decides how steps sound in Play.")
+	var fill := func() -> void:
+		var now := GroundMap.map_ground(ed.doc)
+		if str(UI.option_value(o)) != now:
+			UI.option_set_items(o, LibGroundsPanel.choices(I18n.t("Not set##ground"), now), now)
+	_refresh.append(fill)
+	var edit := UI.icon_button("footprints", I18n.t("Grounds & footsteps …"), func() -> void:
+		LibGroundsPanel.open_dialog(self, GroundMap.map_ground(ed.doc), func() -> void:
+			if is_instance_valid(o) and ed != null and not ed.doc.is_empty():
+				UI.option_set_items(o, LibGroundsPanel.choices(I18n.t("Not set##ground"), GroundMap.map_ground(ed.doc)), GroundMap.map_ground(ed.doc))), 16)
+	edit.name = "OpenGrounds"
+	return UI.hbox([o, edit], 4)
+
+
+## The ground of the shown level ("" = not set), one undo step.
+func set_ground(key: Variant) -> void:
+	if str(key) != GroundMap.map_ground(ed.doc):
+		ed.edit_section(I18n.t("Change ground of the map"), "environment", func() -> void: GroundMap.set_map_ground(ed.doc, str(key)))
 
 
 ## "Colour behind the map images" (Map image section).
@@ -507,10 +534,30 @@ func set_background(asset_id: String) -> String:
 					App.toast(_estimate_text(item), "warning")
 			elif Library.needs_grid_detection(asset_id):
 				auto_grid = {"px": Store.f(ed.doc["grid"].get("px", 100.0), 100.0), "offset": Store.arr(Store.v2(ed.doc["grid"].get("offset", [0, 0])))}
+		if empty and size.x >= 64.0 and size.y >= 64.0:
+			_add_prepared_walls(item, img)
 	ed.hist.commit()
 	_watch_detection(asset_id, auto_grid)
 	ed.offer_align.call_deferred(id)   # wave 11 (fiteditor, M4): offer the alignment tool for the new background
 	return id
+
+
+## The walls and doors prepared on the picture (MapPrep), inside the open undo step: only for a map that was empty. Another
+## level may show the same picture: its wall ids are not used twice.
+func _add_prepared_walls(item: Dictionary, img: Dictionary) -> void:
+	var taken := {}
+	for lv: Dictionary in LibAlignUpdate.levels_of(ed.doc):
+		for w: Variant in (lv["data"] as Dictionary).get("walls", []):
+			if w is Dictionary:
+				taken[str((w as Dictionary).get("id", ""))] = true
+	var walls := MapPrep.build_walls(item, img, taken, str(ed.doc.get("active_level", "")))
+	if walls.is_empty():
+		return
+	for w: Dictionary in walls:
+		ed.hist.touch("wall", str(w["id"]))
+	ed.arr("wall").append_array(walls)
+	MapPrep.mark_seen(img, item)         # (the picture itself is new in this undo step)
+	ed.view.add_items("wall", walls)
 
 
 ## fitcore (wave 11): a picture with an alignment record lands on the map lattice (per-axis cells, its offset) when the

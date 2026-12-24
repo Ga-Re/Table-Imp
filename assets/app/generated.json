@@ -1,0 +1,8 @@
+{
+	"about": "Written by the tools: SHA-256 of every file as it was made. A file with another hash was changed by hand and stays.",
+	"files": {
+		"icon.icns": "05d33f0c9f1baeeb7286954cb72841ea75dc0d39959eea7469f48468ebc033e3",
+		"icon.png": "beb1acc1082147984fed46c6edd51f28ec8be72c56ed4bb9b8ba1d9357ba5dac",
+		"splash.png": "f15c141fcbca9c60cf1fc1b44cb0623c4a3cf4991f4411fff0fb934e4a6087b1"
+	}
+}

@@ -31,7 +31,7 @@ static func key_of(look: String, opts: Dictionary = {}) -> String:
 	if opts.has("accent"):
 		acc = str(opts["accent"])
 	var b := AppLooks._builtin(look)
-	var stamp := DesignFolder.stamp(look) if look.contains(":") else (FileAccess.get_modified_time(str(b[1]).path_join("design.json")) if b.size() == 2 else 0)
+	var stamp := DesignFolder.stamp(look) if look.contains(":") else (DesignFolder.stamp_of(str(b[1])) + App.VERSION.hash() if b.size() == 2 else 0)      # the exported app knows no file times
 	return "%s-%s-%d-%s-%s-%x" % [_name_of(look), acc.trim_prefix("#"), stamp, str(opts.get("ornament", AppDesign.level)), I18n.language,
 		str(opts.get("icons", IconPacks.chosen())).hash()]
 

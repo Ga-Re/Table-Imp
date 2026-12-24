@@ -20,7 +20,7 @@ random encounter tables (`EncounterTablesPanel`) — both moved here from the re
 
 ## Content and licences
 
-- `gen/data/*.json` holds the tables (exported through the `*.json` include filter). Text entries are `[English, German]`
+- `assets/data/generators/*.json` holds the tables (exported through the `*.json` include filter). Text entries are `[English, German]`
   pairs. A result is written in the UI language that is active when it is generated; `GenEngine.translate(r)` makes the
   same result again in the current language (every field remembers its seed), so restored "Recent" results follow a
   language switch.
@@ -201,3 +201,22 @@ Any other `[[…]]` stays as it is, for example an Obsidian note link.
 - `GenEngine.add_to_scene(npc_result, scene)` creates an NPC entity (`NpcStore`) and its own scene note (linked,
   returned with `npc_id`); other kinds stay notes. `GenEngine.generated_tag()` = "generated" / "generiert".
 - `GenTables.parse_all` skips tables inside fenced code (``` / ~~~).
+
+## Loot tables (December 2026)
+
+- **`LootTables`** (static, `gen/loot_tables.gd`): tables in `<workspace>/gen/loot/<id>.json` — `{id, name, notes, rows}`; a row is
+  `{kind, chance 0–100, amount "2" | "0-2" | "1d4", …}` with kind coins | gem | art | equipment | consumable | magic | entry (a
+  Compendium entry or wiki page) | wiki (random item page) | text | table. Every row is rolled on its own.
+  `list / get_table / save / create / delete / duplicate_table / create_examples / default_rows`, `roll(table | rows, {seed, name,
+  parts, magic_source})` → a `GenEngine` "treasure" result with the fields creatures?, coins, items, total (`GenEngine.treasure(opts)`
+  hands opts with `rows` / `parts` over to `LootTables.treasure`, so re-roll, locks, translate, notes and the purse work as before).
+  Item rows carry `href` (AppLinks) when they are an entry: `GenCard` shows them as links, `GenEngine.to_markdown` writes links.
+- **Assignment** (`<workspace>/gen/loot_assign.json`): `set_monster_table(ref, id)`, `rules()` / `set_rules()` (creature type + CR range,
+  first match wins), `table_for(who)` = token (`loot_table`, `LootTables.NONE` = nothing) → monster → rule → none. No table = no loot.
+  `parts_for(whos)` groups defeated creatures for one roll.
+- **UI**: `LootRowsEditor` (rows), `LootTablesPanel` (tab "loot": list, rows, test roll, monsters, rules dialog), `LootEntryPicker`,
+  `LootMonsterPicker`; the Treasure tab's kind "Own composition" is a row list that can be saved as a table. The Compendium's monster
+  page has a "Loot" button (`CompEnemyUi.loot_menu`), the scene editor's enemy a "Loot" fold, the scene page "Treasure of the scene".
+- **Play**: `PlayLoot` (play/play_loot.gd) — "Loot" on a defeated token, "Loot the defeated" (group menu, Generators dock tab), "Scene
+  treasure"; the window offers coins to the purse, items to a character, show on the TV, write to the session log. Nothing is automatic.
+- **Wiki**: category "Items" with the templates item, weapon, armour, consumable, wondrous, valuable (`LootTables.ITEM_TEMPLATES`).

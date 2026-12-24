@@ -62,8 +62,12 @@ func _row(f: Dictionary, buttons: bool) -> Control:
 	var text := str(f.get("text", ""))
 	if not text.is_empty():
 		val.add_child(_value_label(text))
-	for it: Variant in f.get("items", []):
-		val.add_child(_value_label("• " + str(it)))
+	# loot: an item that is an entry of the Compendium or the wiki is a link (hover = card, click = its window)
+	var items: Array = f.get("items", [])
+	var lrows: Array = (f.get("data", {}) as Dictionary).get("rows", []) if f.get("data") is Dictionary and str(result.get("kind", "")) == "treasure" else []
+	for i in items.size():
+		var linked := LootTables.link_line(str(items[i]), lrows[i]) if lrows.size() == items.size() and lrows[i] is Dictionary else str(items[i])
+		val.add_child(_link_label("• " + linked) if linked != str(items[i]) else _value_label("• " + str(items[i])))
 	var row := UI.hbox([lab, val], 10)
 	if not buttons or bool(f.get("derived", false)):
 		if bool(f.get("derived", false)) and buttons:
@@ -101,3 +105,18 @@ func _value_label(t: String) -> Label:
 	l.custom_minimum_size.x = UI.s(80)
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return l
+
+
+## A line of Markdown whose links are links of the app (AppLinks: hover card, click opens the window).
+func _link_label(md: String) -> RichTextLabel:
+	var rt := RichTextLabel.new()
+	rt.bbcode_enabled = true
+	rt.fit_content = true
+	rt.scroll_active = false
+	rt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	rt.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	rt.custom_minimum_size.x = UI.s(80)
+	rt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rt.text = Markdown.inline(md)
+	AppLinks.wire(rt, self)
+	return rt

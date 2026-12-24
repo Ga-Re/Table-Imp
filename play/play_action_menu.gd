@@ -23,6 +23,7 @@ var _link_open := false
 var _layer_open := false   # multiselect: the group menu's "To layer" fold
 var _rebuild_queued := false
 var _tween: Tween
+var _ask: Dictionary = {}   # kind "ask": {title, sub, icon, actions}
 ## Optional hook of the play view: func(map_pos: Vector2) -> void ("Random encounter here").
 var encounter_here := Callable()
 ## linking: paste at a map position (the play view: system-clipboard picture → layer wheel, else the copied items)
@@ -83,6 +84,16 @@ func open_map(map_pos: Vector2, screen_pos: Vector2) -> void:
 	kind = "map"
 	item_id = ""
 	anchor = map_pos
+	_open(screen_pos)
+
+
+## A short question at a map point (walk tool: "Go up to …?"): title, sub line and actions [[text, icon, fn, tooltip]]; every
+## action closes the menu first.
+func open_ask(map_pos: Vector2, screen_pos: Vector2, title: String, sub: String, icon: String, actions: Array) -> void:
+	kind = "ask"
+	item_id = ""
+	anchor = map_pos
+	_ask = {"title": title, "sub": sub, "icon": icon, "actions": actions}
 	_open(screen_pos)
 
 
@@ -237,6 +248,12 @@ func _build() -> void:
 			_build_runtime()   # layersplay (wave 9): a picture placed during play
 		"multi":
 			_build_multi()     # wave 12 (multiselect, N8): the selection as a group
+		"ask":
+			_header(str(_ask["icon"]), str(_ask["title"]), str(_ask["sub"]))
+			for a: Array in _ask["actions"]:
+				_action(str(a[0]), str(a[1]), func() -> void:
+					close()
+					(a[2] as Callable).call(), str(a[3]))
 		_:
 			_build_item()
 
@@ -413,6 +430,11 @@ func _build_token() -> void:
 	var pos := Store.v2(t.get("pos"))
 	if Play.initiative.find_by_token(id).is_empty() and str(t.get("kind", "")) != "marker":
 		_action(tr("Add to initiative"), "swords", func() -> void: PlayTools.token_to_initiative(t))
+	# loot (December 2026): a defeated monster can be looted — the GM clicks, nothing rolls by itself
+	if PlayLoot.can_loot(t) and PlayLoot.is_defeated(t):
+		_action(tr("Loot again …") if bool(t.get("looted", false)) else tr("Loot##action"), "package", func() -> void:
+			close()
+			PlayLoot.loot_tokens(self, [id]), tr("Rolls this creature's loot table"))
 	_action(tr("Ping"), "target", func() -> void: Play.ping(pos))
 	_action(tr("Center TV view on this token"), "tv", func() -> void: Play.send_tv_view(pos))
 	_token_attach_rows(t)   # layersplay (wave 9): ride a mount / get off / detach
@@ -608,6 +630,9 @@ func _build_multi() -> void:
 		bits.append(tr("%d pictures") % nrt if nrt != 1 else tr("1 picture"))
 	_header("group" if UI.has_icon("group") else "users", tr("%d selected") % ents.size(), " · ".join(bits))
 	var fighters: Array = tids.filter(func(t: String) -> bool: return str(Play.find_token(t).get("kind", "")) != "marker")
+	var lootable: Array = tids.filter(func(t: String) -> bool:
+		var d := Play.find_token(t)
+		return PlayLoot.can_loot(d) and PlayLoot.is_defeated(d))
 	# hit points of every token at once
 	if not fighters.is_empty():
 		var hp := UI.label(tr("HP"), "Small")
@@ -644,6 +669,10 @@ func _build_multi() -> void:
 			head.icon = UI.icon("chevron-down" if _cond_open else "chevron-right", 16)
 			_relayout.call_deferred())
 	_sep()
+	if not lootable.is_empty():
+		_action(tr("Loot the defeated (%d)") % lootable.size(), "package", func() -> void:
+			close()
+			PlayLoot.loot_tokens(self, lootable), tr("Rolls the loot tables of the defeated creatures in this selection"))
 	# squads (D14) with the REAL selection
 	for e: Variant in group_squad_entries(ents):
 		var cb: Callable = e[2]

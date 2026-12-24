@@ -28,6 +28,14 @@ const AMBIENT_FPS := 30
 ## How long the full rate stays after an input event: long enough for the tweens and the momentum it starts.
 const INPUT_SMOOTH := 0.6
 var _continuous: Dictionary = {}         # key -> ambient (bool)
+var _slow: Dictionary = {}               # the ambient keys that may run at ambient_slow (set_continuous, slow_ok)
+## Settings → "Graphics & performance" (GfxSettings writes both, nothing else does; 0 = the rules as they were):
+##   frame_cap     the most pictures a second the app draws at all ("Frame rate limit"). It takes the place of the 0
+##                 of the rules below: a movement runs at the cap, decoration at the lower one of cap and ambient rate.
+##   ambient_slow  pictures a second for decoration while EVERY active key is ambient and said it may run slower
+##                 (slow_ok: flicker and water on a map; not weather, not a video). Half rate of "Map animations".
+var frame_cap := 0: set = set_frame_cap
+var ambient_slow := 0: set = set_ambient_slow
 var _smooth_until := 0                   # ticks_msec, see keep_smooth
 var _ambient_only := false
 var _seen_windows := PackedInt32Array()  # native windows whose input is watched
@@ -234,14 +242,21 @@ func toast(text: String, kind: String = "info") -> void:
 ## ambient = true for decoration that may run at AMBIENT_FPS (flicker, water, weather, fog drift, animated tokens): while
 ## no other key is active the whole app draws at that rate. Any input in any window, keep_smooth() and every key without
 ## `ambient` (camera glides, drags, dice, 60 fps videos) lift the limit at once. The last call for a key counts.
-func set_continuous(key: String, on: bool, ambient: bool = false) -> void:
+## slow_ok = true for ambient decoration that may also run at ambient_slow (see there).
+func set_continuous(key: String, on: bool, ambient: bool = false, slow_ok: bool = false) -> void:
 	if on:
 		_continuous[key] = ambient
 	else:
 		_continuous.erase(key)
+	if on and ambient and slow_ok:
+		_slow[key] = true
+	else:
+		_slow.erase(key)
 	OS.low_processor_usage_mode = _continuous.is_empty()
 	var only := not _continuous.is_empty() and not _continuous.values().has(false)
 	if only == _ambient_only:
+		if only and ambient_slow > 0:
+			_limit_rate()                        # the same state, but another key may have changed the ambient rate
 		return
 	_ambient_only = only
 	set_process(only)                        # watches the end of the full rate and new windows; off when idle
@@ -254,8 +269,16 @@ func set_continuous(key: String, on: bool, ambient: bool = false) -> void:
 ## to move without input (camera glide, tween, dice, ping). Cheap, may be called on every step.
 func keep_smooth(seconds: float = INPUT_SMOOTH) -> void:
 	_smooth_until = maxi(_smooth_until, Time.get_ticks_msec() + int(seconds * 1000.0))
-	if _ambient_only and Engine.max_fps != 0:
-		Engine.max_fps = 0
+	if _ambient_only and Engine.max_fps != frame_cap:
+		Engine.max_fps = frame_cap
+
+
+## Nothing moves at full rate right now: no smooth phase (keep_smooth: a glide, a tween, input in a watched window) and
+## no key that is not ambient (a drag, a camera glide, dice, a fast video). Work that costs one long frame and can wait
+## (ViewWarmup.when_idle: hidden views built ahead) asks this first, so it never lands in a movement (performance
+## package 5: such frames of 45 to 106 ms were seen two to three seconds after an editor opened).
+func is_calm() -> bool:
+	return Time.get_ticks_msec() >= _smooth_until and not _continuous.values().has(false)
 
 
 func _process(_delta: float) -> void:
@@ -264,9 +287,26 @@ func _process(_delta: float) -> void:
 
 
 func _limit_rate() -> void:
-	var fps := AMBIENT_FPS if _ambient_only and Time.get_ticks_msec() >= _smooth_until else 0
+	var fps := frame_cap
+	if _ambient_only and Time.get_ticks_msec() >= _smooth_until:
+		fps = ambient_rate() if frame_cap <= 0 else mini(frame_cap, ambient_rate())
 	if Engine.max_fps != fps:
 		Engine.max_fps = fps
+
+
+## Pictures per second while only decoration runs.
+func ambient_rate() -> int:
+	return ambient_slow if ambient_slow > 0 and _slow.size() == _continuous.size() else AMBIENT_FPS
+
+
+func set_frame_cap(fps: int) -> void:
+	frame_cap = maxi(0, fps)
+	_limit_rate()
+
+
+func set_ambient_slow(fps: int) -> void:
+	ambient_slow = clampi(fps, 0, AMBIENT_FPS)
+	_limit_rate()
 
 
 ## Each native window (player display, dialogs, menus) gets its input on its own: watch the ones that are open now.

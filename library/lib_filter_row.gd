@@ -136,7 +136,7 @@ func apply() -> void:
 
 
 func is_active() -> bool:
-	return not (_collection.is_empty() and _campaign.is_empty() and _parts.is_empty() and browser.get_text().is_empty() and browser.get_tags().is_empty() and not browser.is_favorites_only())
+	return not (_collection.is_empty() and _campaign.is_empty() and _parts.is_empty() and browser.get_text().is_empty() and browser.get_tags().is_empty() and browser.get_folder().is_empty() and not browser.is_favorites_only())
 
 
 func _show_reset() -> void:
@@ -151,6 +151,7 @@ func reset() -> void:
 		(_chips[k] as Button).set_pressed_no_signal(false)
 	browser.set_text("")
 	browser.set_tags([])
+	browser.set_folder("")
 	browser.set_favorites_only(false)
 	_fill_options()
 	apply()

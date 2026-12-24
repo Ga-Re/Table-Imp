@@ -296,6 +296,8 @@ static func on_token_level_changed(token_id: String, from_level: String, to_leve
 	var t := _tv()
 	if t != null:
 		t.token_level_changed(token_id, from_level, to_level)   # playgap: a token reached / left the TV's level
+	if _group_move:
+		return                           # move_group() decides once for all of them
 	var doc := Play.active_map()
 	var tok: Dictionary = {}
 	for e in MapLevels.all_tokens(doc):
@@ -310,6 +312,49 @@ static func on_token_level_changed(token_id: String, from_level: String, to_leve
 			Play.send_tv_view(Store.v2(tok.get("pos")))
 	else:
 		App.toast(I18n.t("%s went to “%s”.") % [name, MapLevels.level_name(doc, to_level)], "info")
+
+
+static var _group_move := false
+
+
+## Several figures of the shown level change to another one together (walk tool): places = [{id, pos}], the first one leads.
+## The rule of a single figure (see on_token_level_changed), decided once: the view follows a party group, else one toast.
+## Returns the ids that changed.
+static func move_group(places: Array, to_level: String) -> PackedStringArray:
+	var out := PackedStringArray()
+	if not Play.has_map():
+		return out
+	var doc := Play.active_map()
+	var from := active()
+	var party := false
+	var selected := false
+	var name := ""
+	var lead_pos := Vector2.ZERO
+	_group_move = true
+	for p: Dictionary in places:
+		var id := str(p["id"])
+		var tok := Play.find_token(id)
+		if tok.is_empty() or not Play.get_view().move_token_to_level(id, to_level, p["pos"]):
+			continue
+		if out.is_empty():
+			name = str(tok.get("name", ""))
+			lead_pos = p["pos"]
+		out.append(id)
+		party = party or str(tok.get("kind", "")) in ["pc", "marker"]
+		selected = selected or Play.is_token_selected(id)
+	_group_move = false
+	if out.is_empty():
+		return out
+	if follow() and party and (selected or party_level() == to_level) and from != to_level:
+		Play.get_view().set_level(to_level)
+		Play.select_tokens(Array(out), false, out[0])
+		if str(Play.tv.get("mode", "")) in ["physical", "free"]:
+			Play.send_tv_view(lead_pos)
+	elif out.size() == 1:
+		App.toast(I18n.t("%s went to “%s”.") % [name, MapLevels.level_name(doc, to_level)], "info")
+	else:
+		App.toast(I18n.t("%d figures went to “%s”.") % [out.size(), MapLevels.level_name(doc, to_level)], "info")
+	return out
 
 # ================================================================ UI (option bar of the play view)
 

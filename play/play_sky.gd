@@ -33,6 +33,8 @@ const SET_AUTO_SOUNDS := "play_auto_weather_sounds"
 ## playgap (wave 8, calgap request): the calendar weather also over the GM's own map (default off: it animates).
 const SET_WEATHER_GM := "play_weather_gm"
 const MAX_SUGGEST := 4
+## What the map weather lets sound itself (WeatherAudio): no library sounds on top of it.
+const OWN_SOUNDS: Array[String] = ["rain", "storm", "thunder", "wind", "gust", "hail"]
 
 ## Weather / time-of-day state changed (UI refresh).
 signal changed
@@ -174,6 +176,9 @@ func prepare_scene(sc: Dictionary) -> void:
 ## level the PLAYERS are on (during a GM peek the TV's level, not the level the GM looks at).
 func _heard() -> bool:
 	var p := _play()
+	if p != null and _map_weather():
+		var w: PlayWeather = p.get("weather")       # weather of this scene alone is not the calendar's
+		return w.source == "calendar" and w.reaches_players()
 	return p != null and (not bool(p.call("has_map")) or tv_follows_daylight())
 
 
@@ -190,7 +195,10 @@ func _tags() -> Array:
 	var w := weather()
 	if w.is_empty() or not bool(w.get("enabled", true)):
 		return []
-	return w.get("sounds", []) if w.get("sounds") is Array else []
+	var tags: Array = w.get("sounds", []) if w.get("sounds") is Array else []
+	if _play() != null and _play().get("weather") is PlayWeather and (_play().get("weather") as PlayWeather).sounds_itself():
+		tags = tags.filter(func(t: Variant) -> bool: return not OWN_SOUNDS.has(str(t)))
+	return tags
 
 
 ## A library sound fits the weather (by tag or by name, like CampaignCalendar.suggest_ambience).
@@ -268,7 +276,7 @@ func _key_now() -> String:
 	if not _calendar_ok():
 		return ""
 	var w := CampaignCalendar.weather_state(campaign_id)
-	return "%s|%s" % [str(w.get("state", "")), str(w.get("enabled", true))]
+	return "%s|%s%s" % [str(w.get("state", "")), str(w.get("enabled", true)), "|" + str(w["variant"]) if w.has("variant") else ""]
 
 # ================================================================ time of day
 
@@ -422,7 +430,8 @@ func _apply_env(env: Dictionary, follows: bool, daylight: bool, force: bool) -> 
 	if not env.has("base_ambient"):
 		env["base_ambient"] = str(env.get("ambient", "#ffffff"))
 	var src := {CampaignCalendar.MAP_FLAG: true, "darkness": Store.f(env["base_darkness"]), "ambient": str(env["base_ambient"])}
-	var out := CampaignCalendar.map_environment(src, campaign_id)
+	# the map weather darkens the picture itself, and may have an hour of its own
+	var out := CampaignCalendar.map_environment(src, campaign_id, _light_minute(), not _map_weather())
 	var dark := snappedf(Store.f(out.get("darkness", 0.0)), 0.001)
 	var amb := str(out.get("ambient", "#ffffff"))
 	if not force and is_equal_approx(Store.f(env.get("darkness", 0.0)), dark) and str(env.get("ambient", "")) == amb:
@@ -444,13 +453,19 @@ func _dirty() -> void:
 		p.call("mark_dirty")
 
 
+func _light_minute() -> Variant:
+	var w: Variant = _play().get("weather") if _play() != null else null
+	return (w as PlayWeather).light_minute() if w is PlayWeather else null
+
+
 ## Phase + time text for the option bar ({} without a calendar).
 func light_info() -> Dictionary:
 	if not _calendar_ok():
 		return {}
-	var l := CampaignCalendar.light_state(campaign_id)
+	var t: Variant = _light_minute()
+	var l := CampaignCalendar.light_state(campaign_id, t)
 	return {"phase": str(l["phase"]), "label": CampaignCalendar.phase_label(str(l["phase"])), "darkness": float(l["darkness"]),
-		"time": CalendarDef.time_text(CampaignCalendar.now(campaign_id))}
+		"time": CalendarDef.time_text(CampaignCalendar.now(campaign_id) if t == null else int(t))}
 
 # ================================================================ weather on the TV
 
@@ -461,6 +476,9 @@ static func weather_tv_enabled() -> bool:
 func set_weather_tv(on: bool) -> void:
 	App.set_setting(SET_WEATHER_TV, on)
 	push_window()
+	var mw: Variant = _play().get("weather") if _play() != null else null
+	if mw is PlayWeather:
+		(mw as PlayWeather).refresh()
 	changed.emit()
 
 
@@ -493,12 +511,19 @@ func weather() -> Dictionary:
 	return CampaignCalendar.weather_state(campaign_id) if _calendar_ok() else {}
 
 
+## The running scene shows the weather on the map itself, or has it switched off: no weather effect lies over it.
+func _map_weather() -> bool:
+	var p := _play()
+	var w: Variant = p.get("weather") if p != null else null
+	return w is PlayWeather and (w as PlayWeather).owns()
+
+
 ## Hand the weather to the player window (its WeatherFx follows the campaign or stops).
 func push_window() -> void:
 	var p := _play()
 	var w: Variant = p.get("window") if p != null else null
 	if w is PlayWindow and is_instance_valid(w):
-		(w as PlayWindow).set_weather(campaign_id if weather_on_tv() else "")
+		(w as PlayWindow).set_weather(campaign_id if weather_on_tv() and not _map_weather() else "")
 
 # ================================================================ weather log + sounds
 
@@ -646,7 +671,11 @@ func suggestions() -> Array[Dictionary]:
 	if w.is_empty() or not bool(w.get("enabled", true)):
 		return out
 	var a := _audio()
+	var own: bool = _play().get("weather") is PlayWeather and (_play().get("weather") as PlayWeather).sounds_itself()
+	var tags := _tags()
 	for it in CampaignCalendar.suggest_ambience(campaign_id, MAX_SUGGEST * 2):
+		if own and not _fits(str(it["id"]), tags):
+			continue
 		if a != null and a.find_layer(str(it["id"])) >= 0:
 			continue
 		out.append(it)

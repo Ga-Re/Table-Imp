@@ -12,6 +12,9 @@ var ed: MapEditorView
 ## The live plan of the dragged item {action, parent, target} + its entry ({} when nothing would change).
 var plan: Dictionary = {}
 var plan_entry: Dictionary = {}
+## Performance package 2: the possible parents of the running move per fixed layer of a moved item
+## (MapLinkDrop.parents_for), collected at its first step — the feedback is asked for in every frame of the drag.
+var _among: Dictionary = {}
 
 
 func _init(p_ed: MapEditorView) -> void:
@@ -130,6 +133,13 @@ func squad_followers(entries: Array) -> Array:
 
 # ================================================================ drop rule (D15)
 
+## A move begins or ends: no feedback, and the possible parents are collected anew at its next step.
+func reset_plan() -> void:
+	plan = {}
+	plan_entry = {}
+	_among = {}
+
+
 ## During a move: what releasing would do for the dragged token / object (first moved item that can link).
 func update_plan(moving: Array) -> void:
 	plan = {}
@@ -144,7 +154,10 @@ func update_plan(moving: Array) -> void:
 		var d := ed.find(k, str(e["id"]))
 		if d.is_empty():
 			continue
-		var pl := MapLinkDrop.plan(ed.view, k, d, Store.v2(d.get("pos")), ex)
+		var fr := MapLinkDrop.frame_of(ed.view, k, d)
+		if not _among.has(fr):
+			_among[fr] = MapLinkDrop.parents_for(ed.view, k, d)
+		var pl := MapLinkDrop.plan(ed.view, k, d, Store.v2(d.get("pos")), ex, _among[fr])
 		if str(pl["action"]) in ["detach", "ride", "attach", "refused"]:
 			plan = pl
 			plan_entry = {"kind": k, "id": str(e["id"])}
@@ -152,11 +165,16 @@ func update_plan(moving: Array) -> void:
 
 
 ## The move was released: apply the rule to the dragged items (inside the open transaction). Returns toasts shown.
+## The possible parents are read from the whole map as it is NOW, once per fixed layer of the dragged items (not taken
+## from the feedback of the drag, and not once per item: 34 figures put down together searched 4 000 objects 34 times,
+## a quarter of a second). Nothing in this loop moves an item to another fixed layer — a mount that takes a rider
+## already was one — so every item gets the answer it would get from its own search (tests/drag_follow_test.gd, E).
 func apply_drop(moving: Array) -> int:
 	var shown := 0
 	var ex := {}
 	for e: Dictionary in moving:
 		ex[str(e["id"])] = true
+	var among := {}
 	for e: Dictionary in moving:
 		var k := str(e["kind"])
 		if not k in ["token", "object"]:
@@ -165,7 +183,10 @@ func apply_drop(moving: Array) -> int:
 		var d := ed.find(k, id)
 		if d.is_empty():
 			continue
-		var pl := MapLinkDrop.plan(ed.view, k, d, Store.v2(d.get("pos")), ex)
+		var fr := MapLinkDrop.frame_of(ed.view, k, d)
+		if not among.has(fr):
+			among[fr] = MapLinkDrop.parents_for(ed.view, k, d)
+		var pl := MapLinkDrop.plan(ed.view, k, d, Store.v2(d.get("pos")), ex, among[fr])
 		var nm := name_of(k, id)
 		if str(pl["action"]) == "detach":
 			ed.hist.touch(k, id)

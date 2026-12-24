@@ -91,6 +91,8 @@ var _save_seq := 0
 var _save_latest: Dictionary = {}      # index file path -> number of its newest save (a worker drops an older one)
 var _save_failed := false              # told the user already
 var _changed_pending := false
+## The user's own folders (LibFolders): tree, places of the items, operations with undo.
+var folders := LibFolders.new(self)
 
 var _mutex := Mutex.new()              # guards _hashes, _reserved
 var _hashes: Dictionary = {}           # content hash -> item id
@@ -332,11 +334,13 @@ func _reload() -> void:
 	_map_thumb_pending.clear(); _map_thumb_tried.clear()
 	_grid_wait.clear(); _grid_queue.clear(); _grid_running = 0
 	_jobs.clear()
+	MapPrep.forget()
 	_mask_ref_cache.clear()
 	_mutex.lock()
 	_hashes.clear()
 	_reserved.clear()
 	_mutex.unlock()
+	folders.reset(App.ws("library", "folders.json"))
 	Store.ensure_dir(_root)
 	_spawn(_load_thread.bind(_gen, _root), true, "Library index")
 
@@ -394,7 +398,8 @@ func _load_thread(gen: int, root: String) -> void:
 		cols.append([meta, items, keys, hays, upgraded, facets])
 		all_keys.append_array(PackedStringArray(keys))
 	all_keys.sort()
-	call_deferred("_load_done", gen, cols, all_keys, _ids_of_keys(all_keys), broken)
+	var own_folders := LibFolders.read_file(root.get_base_dir().path_join("folders.json"))
+	call_deferred("_load_done", gen, cols, all_keys, _ids_of_keys(all_keys), broken, own_folders)
 
 
 static func _ids_of_keys(keys: PackedStringArray) -> PackedStringArray:
@@ -404,7 +409,7 @@ static func _ids_of_keys(keys: PackedStringArray) -> PackedStringArray:
 	return ids
 
 
-func _load_done(gen: int, cols: Array, order_keys: PackedStringArray, order_ids: PackedStringArray, broken: PackedStringArray = PackedStringArray()) -> void:
+func _load_done(gen: int, cols: Array, order_keys: PackedStringArray, order_ids: PackedStringArray, broken: PackedStringArray = PackedStringArray(), own_folders: Dictionary = {}) -> void:
 	if gen != _gen:
 		return
 	for id: String in App.notices.keys():
@@ -431,6 +436,7 @@ func _load_done(gen: int, cols: Array, order_keys: PackedStringArray, order_ids:
 	if not _cols.has("local") and not broken.has("local"):   # a broken "My content" is not re-created empty
 		_cols["local"] = {"id": "local", "name": tr("My content"), "created": Store.now_iso(), "source": {}}
 	_loaded = true
+	folders.take(own_folders)
 	loaded.emit()
 	_warm_mask_refs.call_deferred()   # mapgap-fix: worker, see _doc_mask_refs
 	_spawn(_prune_thumbs.bind(App.cache_dir("thumbs"), _THUMB_DISK_MAX, _THUMB_DISK_KEEP), false, "Library thumbnail folder")
@@ -509,6 +515,7 @@ func _index_add(it: Dictionary, sortkey: String = "", haystack: String = "", fac
 	if not _query_cache.is_empty():
 		_query_cache.clear()
 	_search[id] = haystack if not haystack.is_empty() else _make_haystack(it)
+	folders.sync(id)
 	var h := str((it["meta"] as Dictionary).get("hash", ""))
 	if not h.is_empty():
 		_mutex.lock()
@@ -619,6 +626,10 @@ func _flush_changed() -> void:
 func _mark_dirty(col: String) -> void:
 	_dirty[col] = true
 	_query_cache.clear()               # every change of an item comes through here
+	_save_later()
+
+
+func _save_later() -> void:
 	if _save_timer != null and _save_timer.is_inside_tree() and _save_timer.is_stopped():
 		_save_timer.start()
 
@@ -634,6 +645,7 @@ func flush() -> void:
 	_dirty.clear()
 	for col: String in cols:
 		_save_now(col)
+	folders.flush()
 
 
 func _index_path(col: String) -> String:
@@ -665,6 +677,7 @@ func _claim_save(path: String) -> int:
 
 ## The debounce timer: small collections are written right away, one big one at a time in the background.
 func _save_pending() -> void:
+	folders.save_pending()
 	for col: String in _dirty.keys():
 		if _broken.has(col):
 			_dirty.erase(col)           # read-only until the user restores it
@@ -792,7 +805,9 @@ static func _as_list(v: Variant) -> Array:
 ## any (Array of sub-filters: an item matches if it passes at least one of them plus all other keys),
 ## map_picture (bool, wave 12: only map pictures + video maps — is_map_picture(); false = everything else),
 ## has (Array: parts a composite or map must contain: "light", "sound", "particles" … / "walls", "lights", "tokens" …),
-## ids / not_ids (Array: only / without these items)
+## ids / not_ids (Array: only / without these items),
+## folder (own folder: id or Array of ids, with sub-folders; LibFolders.NONE = in no folder; "" = ignored), folder_only (bool:
+## without the sub-folders)
 func query(filter: Dictionary = {}) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for id in query_ids(filter):
@@ -861,6 +876,8 @@ func _is_broad(filter: Dictionary) -> bool:
 	var col := str(filter.get("collection", ""))
 	if not col.is_empty():
 		least = mini(least, (_by_col.get(col, {}) as Dictionary).size())
+	if not str(filter.get("folder", "")).is_empty():
+		least = mini(least, folders.size_of(folders.wanted(filter)))
 	return least * 8 > _items.size()
 
 
@@ -905,7 +922,7 @@ func _query_in_order(filter: Dictionary) -> PackedStringArray:
 	var words := str(filter.get("text", "")).to_lower().split(" ", false)
 	var fav: Variant = filter.get("favorite")
 	var untagged: bool = filter.get("untagged", false) == true
-	var mf := _meta_filter(filter)
+	var mf := _parts_of(filter)
 	var out := PackedStringArray()
 	if not words.is_empty():           # typing in the search box: the text decides, the rest is checked for its hits
 		var first := words[0]
@@ -946,7 +963,7 @@ func _query_keys(filter: Dictionary, sort: String) -> PackedStringArray:
 	var words := str(filter.get("text", "")).to_lower().split(" ", false)
 	var fav: Variant = filter.get("favorite")
 	var untagged: bool = filter.get("untagged", false) == true
-	var mf := _meta_filter(filter)
+	var mf := _parts_of(filter)
 	var mp: Variant = filter.get("map_picture")
 	# smallest candidate set first
 	var cand: Dictionary = _items
@@ -959,6 +976,8 @@ func _query_keys(filter: Dictionary, sort: String) -> PackedStringArray:
 		cand = _by_kind.get(kinds[0], {})
 	if not col.is_empty() and (_by_col.get(col, {}) as Dictionary).size() < cand.size():
 		cand = _by_col.get(col, {})
+	if mf.has("folder") and folders.size_of(mf["folder"]) < cand.size():
+		cand = folders.set_of(mf["folder"])
 	var keys := PackedStringArray()
 	for id: String in cand:
 		var it: Dictionary = _items[id]
@@ -997,6 +1016,8 @@ func _match(it: Dictionary, kinds: Array, cats: Array, tags: Array, col: String,
 			if not hay.contains(w):
 				return false
 	if not mf.is_empty():
+		if mf.has("folder") and not (mf["folder"] as Dictionary).has(folders.folder_of(it["id"])):
+			return false
 		if mf.has("ids") and not (mf["ids"] as Dictionary).has(it["id"]) or mf.has("not_ids") and (mf["not_ids"] as Dictionary).has(it["id"]):
 			return false
 		if mf.has("has") and not _has_parts(it["meta"], mf["has"]):
@@ -1059,6 +1080,14 @@ static func _meta_filter(filter: Dictionary) -> Dictionary:
 			mf[key] = set
 	if not _as_list(filter.get("has")).is_empty():
 		mf["has"] = _as_list(filter["has"])
+	return mf
+
+
+## _meta_filter() and the own folders.
+func _parts_of(filter: Dictionary) -> Dictionary:
+	var mf := _meta_filter(filter)
+	if not str(filter.get("folder", "")).is_empty():
+		mf["folder"] = folders.wanted(filter)
 	return mf
 
 
@@ -1127,7 +1156,7 @@ func matches(id: String, filter: Dictionary) -> bool:
 		return false
 	return _match(_items[id], _as_list(filter.get("kind")), _as_list(filter.get("category")), _as_list(filter.get("tags")),
 		str(filter.get("collection", "")), str(filter.get("text", "")).to_lower().split(" ", false), filter.get("favorite"),
-		filter.get("untagged", false) == true, _meta_filter(filter), filter.get("map_picture"))
+		filter.get("untagged", false) == true, _parts_of(filter), filter.get("map_picture"))
 
 
 ## [{id, name, count, source, description, created, builtin}] — "local" first, then by name.
@@ -1196,7 +1225,7 @@ func kind_counts() -> Dictionary:
 # ---------------------------------------------------------------- mutate
 
 ## Create a doc-kind item (map / composite / creature / light) or an empty item.
-## opts: category, tags, collection, doc (Dictionary to store as the item's doc), meta, source, id
+## opts: category, tags, collection, doc (Dictionary to store as the item's doc), meta, source, id, folder (own folder)
 func create_item(kind: String, name: String, opts: Dictionary = {}) -> Dictionary:
 	var it := Model.library_item(kind, name)
 	if opts.has("id") and not _items.has(str(opts["id"])) and not str(opts["id"]).is_empty():
@@ -1223,6 +1252,7 @@ func create_item(kind: String, name: String, opts: Dictionary = {}) -> Dictionar
 		_meta_from_doc(it, doc)
 		Store.write_json(_doc_path(it), doc, kind != "map")
 	_index_add(it)
+	folders.place_new(str(it["id"]), str(opts.get("folder", "")))
 	_mark_dirty(col)
 	_emit_changed()
 	return it
@@ -1257,6 +1287,7 @@ func save_item(item: Dictionary) -> void:
 			tags.append(nt)
 	live["tags"] = tags
 	live["updated"] = Store.now_iso()
+	MapPrep.forget(id)
 	_set_erase(_by_kind, str(e[0]), id)
 	for t in e[2]:
 		_set_erase(_by_tag, str(t), id)
@@ -1269,6 +1300,7 @@ func save_item(item: Dictionary) -> void:
 	_sortkey[id] = key
 	_facet_set(id, str(e[1]), _facet_of(live))
 	_search[id] = _make_haystack(live)
+	folders.sync(id)
 	_mark_dirty(str(e[1]))
 	item_changed.emit(id)
 
@@ -1345,10 +1377,18 @@ func delete_items(ids: Array) -> void:
 				_trash(_root.path_join(col).path_join(anim_file))
 		var doc := _root.path_join(col).path_join("docs").path_join(id + ".json")
 		if FileAccess.file_exists(doc):
-			if str(it["kind"]) == "map":
-				map_docs.append({"col": col, "id": id, "refs": _doc_mask_refs(doc)})
-			DirAccess.remove_absolute(doc)
-			_mask_ref_cache.erase(doc)
+			if MapPrep.has_files(it):
+				_trash(doc)                         # what the GM prepared on a picture (MapPrep)
+			else:
+				if str(it["kind"]) == "map":
+					map_docs.append({"col": col, "id": id, "refs": _doc_mask_refs(doc)})
+				DirAccess.remove_absolute(doc)
+				_mask_ref_cache.erase(doc)
+		if MapPrep.has_files(it):
+			_trash(doc.get_basename() + MapPrep.MASK_EXT)
+			_trash(doc.get_basename() + MapPrep.GROUND_EXT)
+			MapPrep.drop_draft(id)
+			MapPrep.forget(id)
 		_thumb_file_drop(col, id)
 		_tex_drop(id)
 		_anim_drop_item(id)
@@ -1366,6 +1406,7 @@ func delete_items(ids: Array) -> void:
 	else:
 		_trash_files(files, App.is_headless())
 	if any:
+		folders.forget(ids)
 		_emit_changed()
 
 
@@ -1423,7 +1464,11 @@ func duplicate_item(id: String) -> Dictionary:
 		if src["meta"].get("shared_file", false) != true:
 			src["meta"]["shared_file"] = true
 			_mark_dirty(str(src["collection"]))
+		if MapPrep.has_files(src) and not MapPrep.copy_files(_doc_path(src), _doc_path(it)):
+			for k: String in ["prep", "prepared"]:   # no files of its own: the copy is not prepared
+				(it["meta"] as Dictionary).erase(k)
 	_index_add(it)
+	folders.duplicated(id, str(it["id"]))
 	_mark_dirty(str(it["collection"]))
 	_emit_changed()
 	return it
@@ -1539,9 +1584,11 @@ func rename_collection(id: String, name: String) -> void:
 func delete_collection(id: String) -> void:
 	if not _cols.has(id):
 		return
+	folders.forget_collection((_by_col.get(id, {}) as Dictionary).keys().map(get_item), id != "local")
 	for item_id in (_by_col.get(id, {}) as Dictionary).keys():
 		_tex_drop(str(item_id))
 		_audio.erase(item_id)
+		MapPrep.forget(str(item_id))
 		_index_remove(str(item_id))
 	_by_col.erase(id)
 	_facet_n.erase(id)
@@ -1576,7 +1623,8 @@ func import_file(path: String, opts: Dictionary = {}) -> Dictionary:
 		return {}
 	var ctx := _make_ctx(opts, true)
 	LibImport.import_path(ctx, path)
-	_job_batch(_gen, ctx.batch_items, ctx.batch_cols)
+	_job_batch(_gen, ctx.batch_items, ctx.batch_cols, false, ctx.opts)
+	folders.imported_known(ctx.dupe_ids, str(opts.get("folder", "")))
 	_last_result = ctx.result()
 	_drop_empty_collections(ctx.col_ids)
 	if not ctx.primary_id.is_empty() and _items.has(ctx.primary_id):
@@ -1590,7 +1638,8 @@ func import_file(path: String, opts: Dictionary = {}) -> Dictionary:
 
 ## Import many files / folders / archives (.zip, .7z, .rar, .dungeondraft_pack, .dd2vtt/.uvtt) in the background.
 ## Returns immediately; progress via toasts, `changed` fires when done.
-## opts: collection, tags, category, kind, source, meta, silent (no toasts), errors_only (toast
+## opts: collection, tags, category, kind, source, meta, folder (own folder, LibFolders: what fits its category goes in),
+##       silent (no toasts), errors_only (toast
 ##       only problems – the caller reports the success itself, e.g. one toast per download package),
 ##       video (Dictionary handed to VideoTools.convert: max_width, max_fps, quality)
 func import_paths(paths: PackedStringArray, opts: Dictionary = {}) -> void:
@@ -1645,7 +1694,7 @@ func _job_thread(job: Dictionary, ctx: LibImport.Ctx) -> void:
 			LibImport.import_path(ctx, p)
 	if ctx.gen != _gen:
 		var rest := ctx.take()
-		_register_late(ctx.root, rest[0], rest[1])
+		_register_late(ctx.root, rest[0], rest[1], str(ctx.opts.get("folder", "")))
 		return
 	ctx.flush()
 	call_deferred("_job_done", ctx.gen, job, ctx.result())
@@ -1655,19 +1704,19 @@ func _job_thread(job: Dictionary, ctx: LibImport.Ctx) -> void:
 func _job_take(ctx: LibImport.Ctx) -> void:
 	var b := ctx.take()
 	if ctx.gen == _gen:
-		_job_batch(ctx.gen, b[0], b[1])
+		_job_batch(ctx.gen, b[0], b[1], false, ctx.opts)
 	elif not (b[0] as Array).is_empty():
-		_spawn(_register_late.bind(ctx.root, b[0], b[1]), false, "Library late items")
+		_spawn(_register_late.bind(ctx.root, b[0], b[1], str(ctx.opts.get("folder", ""))), false, "Library late items")
 
 
 ## The app quits or leaves the workspace: enter the last files of the running import, without starting tasks for them.
 func _take_rest(ctx: LibImport.Ctx) -> void:
 	var b := ctx.take()
-	_job_batch(ctx.gen, b[0], b[1], true)
+	_job_batch(ctx.gen, b[0], b[1], true, ctx.opts)
 
 
 ## Worker: the last files of an import whose workspace was left meanwhile go into that workspace's collection files.
-func _register_late(root: String, items: Array, cols: Array) -> void:
+func _register_late(root: String, items: Array, cols: Array, folder: String = "") -> void:
 	if items.is_empty() or root == _root:      # the workspace is open again: its index is written from memory only
 		return
 	var by := {}
@@ -1688,11 +1737,12 @@ func _register_late(root: String, items: Array, cols: Array) -> void:
 		list.append_array(by[col])
 		data["items"] = list
 		Store.write_json_guarded(path, data, list.size() <= 400, false)
+	LibFolders.add_late(root.get_base_dir().path_join("folders.json"), items, folder)
 	_save_mutex.unlock()
 
 
 ## quiet: only enter them, no follow-up work (quitting / leaving the workspace).
-func _job_batch(gen: int, items: Array, cols: Array, quiet: bool = false) -> void:
+func _job_batch(gen: int, items: Array, cols: Array, quiet: bool = false, opts: Dictionary = {}) -> void:
 	if gen != _gen:
 		return
 	for meta: Dictionary in cols:
@@ -1716,6 +1766,7 @@ func _job_batch(gen: int, items: Array, cols: Array, quiet: bool = false) -> voi
 		# animated pictures imported synchronously (import_file, packages) get their canonical file on a worker
 		if it["meta"] is Dictionary and (it["meta"] as Dictionary).get("anim") is Dictionary and _anim_path(it).is_empty():
 			_ensure_canonical(str(it["id"]))
+	folders.imported(items, str(opts.get("folder", "")))
 	if not items.is_empty() or not cols.is_empty():
 		_emit_changed()
 
@@ -1766,6 +1817,7 @@ func _job_done(gen: int, job: Dictionary, result: Dictionary) -> void:
 	# that happened to finish first)
 	result["request_id"] = str((job.get("opts", {}) as Dictionary).get("request_id", ""))
 	if not starter:
+		folders.imported_known(result.get("duplicate_ids", []), str((job.get("opts", {}) as Dictionary).get("folder", "")))
 		_apply_import_aligns(job.get("opts", {}), result)   # wave 11 (fitlibrary)
 	_last_result = result
 	if _jobs.is_empty():
@@ -1830,6 +1882,13 @@ func queue_align_question(owner: Node, pic_id: String, old_item: Dictionary, use
 	_next_align_question()
 
 
+## The same queue for another question (LibPrepUpdate): ask.call(done) opens it and calls done.call(stats) once when it has
+## left the tree, or at once when there is nothing to ask. Never two questions at a time.
+func queue_question(ask: Callable, on_done: Callable = Callable()) -> void:
+	_align_asks.append({"ask": ask, "done": on_done})
+	_next_align_question()
+
+
 ## Questions waiting behind an open one (+1 while one is open) — tests.
 func align_questions_pending() -> int:
 	return _align_asks.size() + (1 if _align_asking else 0)
@@ -1843,6 +1902,9 @@ func _next_align_question() -> void:
 	var owner: Node = ow as Node if is_instance_valid(ow) and (ow as Node).is_inside_tree() else null
 	var done: Callable = e.get("done", Callable())
 	_align_asking = true
+	if e.has("ask"):
+		(e["ask"] as Callable).call(func(stats: Dictionary) -> void: _align_question_done.call_deferred(done, stats))
+		return
 	# on_done comes when the question leaves the tree (maybe in the middle of a teardown) — or at once when there is
 	# nothing to ask: go on in the next idle step either way
 	LibAlignUpdate.ask(owner, str(e["pic"]), e["old"], e["users"], func(stats: Dictionary) -> void:
@@ -1990,6 +2052,7 @@ func save_doc(id: String, doc: Dictionary) -> bool:
 		return false
 	var ok := Store.write_json(_doc_path(it), doc, str(it["kind"]) != "map")
 	_mask_ref_cache.erase(_doc_path(it))   # mapgap-fix: its mask references may have changed
+	MapPrep.forget(id)
 	_meta_from_doc(it, doc)
 	it["updated"] = Store.now_iso()
 	_search[id] = _make_haystack(it)
@@ -3665,7 +3728,7 @@ static func category_label(category: String) -> String:
 	return I18n.t(str(CATEGORY_LABELS[category])) if CATEGORY_LABELS.has(category) else category
 
 
-## Lucide icon name that represents an item (see ui/icon_data.gd).
+## Lucide icon name that represents an item (see IconData).
 static func kind_icon_name(it: Dictionary) -> String:
 	match str(it.get("kind", "")):
 		"map": return "map"
@@ -3702,11 +3765,11 @@ func kind_icon(it: Dictionary) -> Texture2D:
 	var key := name + color.to_html()
 	if _icon_tiles.has(key):
 		return _icon_tiles[key]
-	var svg: String = IconData.DATA.get(name, IconData.DATA.get("image", ""))
+	var svg: String = IconData.svg(name if IconData.has(name) else "image")
 	svg = svg.replace("#ffffff", "#" + color.to_html(false))
 	var glyph := Image.new()
-	if glyph.load_svg_from_string(svg, 52.0 / 24.0) != OK:
-		return null
+	if svg.is_empty() or glyph.load_svg_from_string(svg, 52.0 / maxf(1.0, IconPacks.declared_width(svg))) != OK:
+		glyph.load_svg_from_string(IconData.NEUTRAL, 52.0 / 24.0)
 	glyph.convert(Image.FORMAT_RGBA8)
 	var canvas := Image.create(128, 128, false, Image.FORMAT_RGBA8)
 	canvas.blit_rect(glyph, Rect2i(Vector2i.ZERO, glyph.get_size()), (Vector2i(128, 128) - glyph.get_size()) / 2)
