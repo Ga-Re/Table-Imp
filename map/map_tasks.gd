@@ -64,6 +64,23 @@ static func png_ticket(path: String) -> int:
 	return n
 
 
+## Before deleting a scene's fog, retire pending tickets for every level, including files
+## not yet created. Keep write_png's lock order. A write that already passed its ticket check
+## finishes before deletion. A worker still encoding its image will skip the obsolete write.
+static func cancel_level_pngs(path: String) -> void:
+	if path.is_empty():
+		return
+	var prefix := path.get_basename() + "."
+	var suffix := "." + path.get_extension()
+	_png_write.lock()
+	_png_lock.lock()
+	for file: String in _png_newest.keys():
+		if file == path or (file.begins_with(prefix) and file.ends_with(suffix) and file.get_base_dir() == path.get_base_dir()):
+			_png_newest.erase(file)
+	_png_lock.unlock()
+	_png_write.unlock()
+
+
 ## Encodes `img` and writes it atomically (the old file stays when it fails). Works on any thread. True also when a newer
 ## save of the path has taken over. retry: a failed write is kept and tried again (Store.write_bytes).
 static func write_png(img: Image, path: String, ticket: int, retry: bool = false) -> bool:

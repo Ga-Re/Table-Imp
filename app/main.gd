@@ -334,6 +334,7 @@ func _set_sidebar_width(w: float) -> void:
 
 
 func _exit_tree() -> void:
+	ViewWarmup.cancel_owner(self)
 	# freed mid-animation (shell rebuilt for a language or design switch): don't leave the app drawing continuously
 	if _sidebar_tween != null and _sidebar_tween.is_valid():
 		_sidebar_tween.kill()
@@ -638,11 +639,19 @@ func _warm_up_later() -> void:
 	await get_tree().process_frame
 	if is_inside_tree():
 		ViewWarmup.start()
-		ViewWarmup.when_idle(func() -> void: LinkWords.all(WorldContext.world_id()))     # the first "/" in a text
-		ViewWarmup.when_idle(func() -> void: TermIndex.shared())                         # the first text with linked terms
+		ViewWarmup.when_idle(_warm_link_words)     # the first "/" in a text
+		ViewWarmup.when_idle(_warm_term_index)     # the first text with linked terms
 		if not App.is_headless():
 			for id: String in PREBUILT:
 				ViewWarmup.when_idle(_prebuild.bind(id))
+
+
+func _warm_link_words() -> void:
+	LinkWords.all(WorldContext.world_id())
+
+
+func _warm_term_index() -> void:
+	TermIndex.shared()
 
 
 ## Makes a view that was not opened yet, hidden (one per quiet moment, see ViewWarmup.when_idle): opening it then only

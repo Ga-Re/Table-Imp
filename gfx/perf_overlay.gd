@@ -103,7 +103,7 @@ func count(now_usec: int, with_map: bool = false) -> void:
 		_own = false
 		var gap := now_usec - meter.last_usec()
 		# alone after a pause, or out of the rhythm of the pictures before it: the picture our text asked for
-		if meter.last_usec() < 0 or gap > PerfMeter.PAUSE_USEC or gap > 2 * maxi(meter.last_gap_usec(), 1):
+		if not meter.consecutive() and (meter.last_usec() < 0 or gap > PerfMeter.PAUSE_USEC or gap > 2 * maxi(meter.last_gap_usec(), 1)):
 			meter.cut()
 			if map_meter != null:
 				map_meter.cut()

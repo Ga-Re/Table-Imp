@@ -250,6 +250,7 @@ var _fit_pending := true
 var _listener_override := false
 var _listener_pos := Vector2.ZERO
 var _drag: Dictionary = {}           # token id -> start pos
+var _drag_checks_walls := false
 ## Sight, light and the map's sounds follow a token while it is dragged. Sight is a look ahead: nothing is burnt
 ## into the explored fog and nobody is told, so the phones keep the picture from before the drag until the drop. An open
 ## player display shares the map's world and shows the token moving and its sight with it. The sounds are heard at once (louder near their source, quieter away from it).
@@ -309,6 +310,7 @@ var _mouse := Vector2.ZERO
 var _level_cache: Dictionary = {}    # level id -> {fog: MapFog.snapshot(), terrain: Image, terrain_touched, cave: Image, cave_touched}
 var _fog_base := ""                  # fog_load() / fog_save() path of the first level (others: MapLevels.level_file)
 var _fog_saved_size := Vector2.ZERO
+var _fog_generation := 0             # ignore deferred completions from a previous document
 var _fog_files: Dictionary = {}      # file -> [MapFog.saved_state() written to it, file time] (_fog_file_current)
 var _ghost: MapLevelGhost
 var _ghost_under: Node2D
@@ -613,6 +615,8 @@ func set_map(doc: Dictionary, keep_view: bool = false) -> void:
 		var wrap_src := wrap_item if not wrap_id.is_empty() and str(wrap_item.get("id", "")) == wrap_id else Library.get_item(wrap_id)
 		MapProps.align_wrapped_grid(_doc, wrap_src)
 	_level_cache.clear()
+	_fog_generation += 1
+	_fog_files.clear()
 	_fog_base = ""
 	_fog_saved_size = Vector2.ZERO
 	_ghost.clear()
@@ -774,13 +778,14 @@ func add_items(kind: String, items: Array) -> void:
 
 ## Many items were only moved, rotated or scaled (dictionaries of the document, by reference): the existing nodes get the
 ## new pose, without a search and without looking at the drawing order. Items that changed otherwise need update_item().
-func move_items(kind: String, items: Array) -> void:
-	_refresh_items(kind, items, true)
+## Only skip link updates when restoring a complete snapshot that includes all moved children.
+func move_items(kind: String, items: Array, update_links: bool = true) -> void:
+	_refresh_items(kind, items, true, update_links)
 
 
 ## The work behind update_item() / add_items() / move_items(): refresh the nodes of these dictionaries, then sort each
 ## parent that needs it once, then let attached items follow.
-func _refresh_items(kind: String, items: Array, moved_only: bool = false) -> void:
+func _refresh_items(kind: String, items: Array, moved_only: bool = false, update_links: bool = true) -> void:
 	var posed: Array = []                # items whose attachments may have to follow
 	var shapes := {}                     # asset id -> sound blocker shapes
 	var resort := {}                     # parents whose order may have changed
@@ -850,7 +855,7 @@ func _refresh_items(kind: String, items: Array, moved_only: bool = false) -> voi
 			_sort_obj_parent(parent)
 	if tokens:
 		_sort_tokens()
-	if not posed.is_empty():
+	if update_links and not posed.is_empty():
 		_after_pose_changes(posed)
 
 
@@ -2647,14 +2652,29 @@ func set_light_enabled(id: String, on: bool) -> void:
 
 # ================================================================ vision / fog
 
-func _vision_sources() -> Array:
+## The dragged art stays under the pointer. A refused move must never be a viewpoint on the
+## shared player map, even for one frame. Check the current wall segments here (after door
+## patches), including followers, and use the committed positions for the whole group if blocked.
+func _drag_blocked() -> bool:
+	if not _drag_checks_walls or _drag.is_empty():
+		return false
+	for id: String in _tokens:
+		var t: MapToken = _tokens[id]
+		# Match end_token_drag's origin even when a moving token was picked up mid-animation.
+		var from: Vector2 = _drag[id] if _drag.has(id) else Store.v2(t.data.get("pos"))
+		if from != t.position and not MapGeo.has_line_of_sight(from, t.position, _segs["move"]):
+			return true
+	return false
+
+
+func _vision_sources(blocked: bool = false) -> Array:
 	var out: Array = []
 	for t: MapToken in _tokens.values():
 		if not t.is_vision_source():
 			continue
 		var v: Dictionary = t.data.get("vision", {})
 		# during a drag: where the tokens stand on the screen (the dragged one and what moves with it)
-		var pos := t.position if _vision_preview() else Store.v2(t.data.get("pos", [0, 0]))
+		var pos := t.position if not blocked and _vision_preview() else Store.v2(t.data.get("pos", [0, 0]))
 		var s := {"id": str(t.data.get("id", "")), "pos": pos, "range": maxf(0.0, Store.f(v.get("range", 0.0))) * _cell, "darkvision": maxf(0.0, Store.f(v.get("darkvision", 0.0))) * _cell}
 		if sight_scale.is_valid():
 			var k := float(sight_scale.call(self, pos))
@@ -2670,7 +2690,7 @@ func update_sight() -> void:
 	_invalidate(D_VISION | D_TOKENS)
 
 
-func _vision_lights() -> Array:
+func _vision_lights(blocked: bool = false) -> Array:
 	var out: Array = []
 	for l in _all_lights:
 		if not is_instance_valid(l) or not l.is_inside_tree() or not l.is_on() or not l.is_visible_in_tree() or not l.counts_for_vision:
@@ -2679,8 +2699,13 @@ func _vision_lights() -> Array:
 		if not _frames_gm.is_empty() and l.get_parent() is MapToken \
 				and _band_gm(MapLayers.item_frame("token", (l.get_parent() as MapToken).data, [])):
 			continue
+		var pos := l.global_position
+		if blocked:
+			var carrier := l.get_parent()
+			if carrier is MapToken:
+				pos += Store.v2(carrier.data.get("pos")) - carrier.position
 		out.append({
-			"key": str(l.get_instance_id()), "pos": l.global_position, "radius": l.get_world_radius(),
+			"key": str(l.get_instance_id()), "pos": pos, "radius": l.get_world_radius(),
 			"angle": Store.f(l.data.get("angle", 360.0), 360.0),
 			"rotation": Store.f(l.data.get("rotation", 0.0)) + rad_to_deg(l.global_rotation),
 		})
@@ -2709,7 +2734,9 @@ func _update_vision() -> void:
 		# sources that moved in a look ahead. The real sight is always worked out before this call returns.
 		if vision.busy():
 			vision.poll_background()   # results that are through are shown by this very look, not by one more
-		vision.compute(_vision_sources(), _vision_lights() if _limited else [], get_map_rect(), _limited, _cell, _defer_vision and not _exact_vision, preview and sight_jobs)
+		var blocked := _drag_blocked()
+		vision.compute(_vision_sources(blocked), _vision_lights(blocked) if _limited else [], get_map_rect(), _limited, _cell,
+				_defer_vision and not _exact_vision and not blocked, preview and sight_jobs and not blocked)
 		polys = vision.polygons()
 		if vision.busy():
 			_watch_vision()
@@ -2980,7 +3007,7 @@ func fog_save(path: String, async_save: bool = false, done: Callable = Callable(
 				if done.is_valid():
 					done.call_deferred(true)
 				return true
-			return fog.save_png_async(single, _on_fog_written.bind({single: rev}, done))
+			return fog.save_png_async(single, _on_fog_written.bind({single: rev}, done, _fog_generation))
 		return fog.save_png(single)
 	# wave 7 (levels): one file per level (MapLevels.level_file); the shown level + every level whose mask is
 	# cached in memory (visited this session). Levels never shown keep their files untouched.
@@ -3013,7 +3040,7 @@ func fog_save(path: String, async_save: bool = false, done: Callable = Callable(
 	for j: Array in jobs:
 		j.append(MapTasks.png_ticket(str(j[1])))
 	if async_save:
-		MapTasks.spawn(_save_fog_jobs.bind(jobs, _on_fog_written.bind(revs, done)), "MapView level fog save")
+		MapTasks.spawn(_save_fog_jobs.bind(jobs, _on_fog_written.bind(revs, done, _fog_generation)), "MapView level fog save")
 		return true
 	return _save_fog_jobs(jobs, Callable())
 
@@ -3025,12 +3052,13 @@ func _fog_file_current(file: String, state: int) -> bool:
 			and FileAccess.get_modified_time(file) == int(e[1])
 
 
-func _on_fog_written(ok: bool, revs: Dictionary, done: Callable) -> void:
-	for file: String in revs:
-		if ok:
-			_fog_files[file] = [revs[file], FileAccess.get_modified_time(file)]
-		else:
-			_fog_files.erase(file)
+func _on_fog_written(ok: bool, revs: Dictionary, done: Callable, generation: int = -1) -> void:
+	if generation < 0 or generation == _fog_generation:
+		for file: String in revs:
+			if ok and FileAccess.file_exists(file):
+				_fog_files[file] = [revs[file], FileAccess.get_modified_time(file)]
+			else:
+				_fog_files.erase(file)
 	if done.is_valid():
 		done.call(ok)
 
@@ -3075,7 +3103,8 @@ func has_line_of_sight(a: Vector2, b: Vector2) -> bool:
 
 ## Would a straight move from a to b cross a wall that blocks movement?
 func is_move_blocked(a: Vector2, b: Vector2) -> bool:
-	return not MapGeo.has_line_of_sight(a, b, wall_segments("move"))
+	flush_walls()
+	return not MapGeo.has_line_of_sight(a, b, _segs["move"])
 
 
 func get_door_state(id: String) -> int:
@@ -3194,10 +3223,11 @@ func step_token(id: String, pos: Vector2) -> void:
 
 
 ## Drag helpers: begin -> drag (visual only, cheap) -> end (commit = move_token, else snap back).
-func begin_token_drag(id: String) -> bool:
+func begin_token_drag(id: String, check_walls: bool = false) -> bool:
 	var t: MapToken = _tokens.get(id)
 	if t == null or bool(t.data.get("locked", false)) or is_locked_by_parent(t.data):
 		return false
+	_drag_checks_walls = check_walls or (not _drag.is_empty() and _drag_checks_walls)
 	_drag[id] = t.position
 	t.z_index = 10
 	return true
@@ -3252,7 +3282,13 @@ func end_token_drag(id: String, commit: bool = true, check_walls: bool = false) 
 	if t == null or not _drag.has(id):
 		return false
 	var start: Vector2 = _drag[id]
+	if commit and check_walls:
+		flush_walls()  # a door may have closed since the last motion, while this is still a preview
 	_drag.erase(id)
+	if _drag.is_empty():
+		_drag_look_due = 0
+		if _drag_look_timer != null:
+			_drag_look_timer.stop()
 	t.z_index = 0
 	var target := t.position
 	if not commit or (check_walls and is_move_blocked(start, target)):
@@ -3399,6 +3435,11 @@ func _put_runtime(d: Dictionary, sort: bool) -> bool:
 ## wave 10 (linking): the attachment pool for other modules (MapLinkDrop, Play, editor).
 func attach_pool() -> Array:
 	return _attach_pool()
+
+
+## The editor records the poses of followers before a bulk move. Most maps have none.
+func has_attachments() -> bool:
+	return _attach_any
 
 
 ## wave 10 (linking, D13): locked through a parent whose lock the item inherits.
@@ -3565,9 +3606,10 @@ func get_listeners() -> PackedVector2Array:
 	if _listener_override:
 		out.append(_listener_pos)
 		return out
+	var blocked := _drag_blocked()
 	for t: MapToken in _tokens.values():
 		if t.is_listener():
-			out.append(t.position)
+			out.append(Store.v2(t.data.get("pos")) if blocked else t.position)
 	return out
 
 

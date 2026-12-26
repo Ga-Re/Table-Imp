@@ -22,7 +22,10 @@
 | `play_action_menu.gd` | `PlayActionMenu`: in-window action popover next to a clicked token / object / door / light / sound / note / map point (MapView.get_actions + HP ±, conditions, rotation, ping, TV view, initiative, remove) |
 | `play_fog_legend.gd` | `PlayFogLegend`: "?" legend of the 3 fog states for the players |
 | `play_fx.gd`, `play_ping.gd` | weather shader overlay (rain, snow, fog, embers, lightning), ping ring |
-| `play_panel*.gd` | dock tabs: Initiative, Szene, Handouts, Sound, Tokens (its rows show and change the map's selection), TV, Weather (`play_panel_weather.gd`) |
+| `play_panel_initiative.gd` | `PlayInitiativePanel` = the tab "Kampf" (key `initiative`): who takes part (players' initiative in fields), order / all figures, target + number bar, ending with loot; see "Fight tab and turn strip" |
+| `play_turn_strip.gd` | `PlayTurnStrip`: round, current figure, who comes next, "Next" over the GM's map while a fight runs; foldable (`play_strip_small`) |
+| `play_fight_attacks.gd`, `figure_face.gd` | `PlayFightAttacks`: attack / damage rolls of the current enemy from its stat block; `FigureFace`: round portrait or initials, HP bar |
+| `play_panel*.gd` | dock tabs: Kampf, Szene, Handouts, Sound, Tokens (its rows show and change the map's selection), TV, Weather (`play_panel_weather.gd`) |
 
 Flow: `Play.start_scene(scene)` → loads `Library.load_doc(scene.map_id)` as a live copy (image / video
 items are wrapped into a map on the fly; no map = "Theater of the Mind"), restores
@@ -649,3 +652,18 @@ resting picture is ever stale, compared with a forced fresh one).
 * Driver: `tools/perf.sh res://tests/review_perf_save_load.gd 300 P5_PARTS=scene,reload` (cold start, warm starts,
   changes both ways, the parts one by one; `reload` = the first three live-reload checks after each of six starts).
   Tests: `tests/scene_handover_test.gd`.
+
+## Fight tab and turn strip
+
+* **Three states.** No fight: "Who takes part?" (rows of `CombatStart.candidates()`, difficulty, "Start a fight").
+  Fight: "Order" or "All figures", the bar with target, number, damage / heal / condition below. Ending: loot, take
+  defeated enemies off the map; the fight runs until "End the fight" is pressed there.
+* `PlayView.open_combat_start(ids)` (key I, menu, triggers) unfolds the dock and prepares the tab. Only a campaign
+  without the combat module, which has no such tab, still gets the window `CombatStartDialog`.
+* **Target** = the figure clicked last (row or map), also one outside the fight; at the start of a turn it is the
+  current figure. Damage rolled with an attack button never goes to the attacker: first click on the target.
+* **Conditions with a duration**: `cond_rounds` of a combatant (key -> rounds left, no key = no end), counted at the
+  start of the figure's own turn and given back by "previous turn". At 0 the row says "ends"; the GM removes it.
+* **Undo of hit points**: `PlayInitiative.hp_log` (newest first, 20 entries, this session only), `Play.undo_hp(i)`.
+* **The strip** reports its height (`reserved()`, signal `placed`); the view moves what stands at the top of the map
+  below it. The players' display does not use it.

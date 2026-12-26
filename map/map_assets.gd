@@ -168,6 +168,14 @@ static func image_size(id: String) -> Vector2:
 	return Vector2.ZERO
 
 
+## Synchronous cache hits need neither an ancestor walk for load priority nor a
+## callback per instance. Never trigger a synchronous image load on a miss.
+static func cached_texture(id: String) -> Texture2D:
+	if _textures.has(id):
+		return _textures[id]
+	return Library.get_texture(id) if Library.is_texture_cached(id) else null
+
+
 ## Asynchronous texture request. Calls `target.<method>(texture_or_null, id)` on the main thread
 ## (possibly immediately); silently dropped if `target` was freed meanwhile.
 ## `_mipmaps` is kept for API compatibility: Library textures always carry a mip chain (the Library

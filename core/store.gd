@@ -25,7 +25,7 @@ static var _settings_file := ""
 
 ## A missing file gives `default`. An existing file that is empty, cannot be opened or cannot be parsed gives `default` too,
 ## but read_failed(path) is true then.
-static func read_json(path: String, default: Variant = null) -> Variant:
+static func read_json(path: String, default: Variant = null, prepared: Dictionary = {}) -> Variant:
 	var r := read_text_checked(path)
 	var txt := str(r["text"])
 	if int(r["error"]) == ERR_FILE_NOT_FOUND:
@@ -34,6 +34,13 @@ static func read_json(path: String, default: Variant = null) -> Variant:
 	if not bool(r["ok"]):
 		_on_unreadable(path, int(r["error"]))
 		return default
+	# Prepared data is single-use. Always read first, including any pending write. Size and
+	# modification time alone cannot detect an external edit within the same second.
+	if not prepared.is_empty() and prepared.get("text") == txt:
+		_forget_read_error(path)
+		var data: Variant = prepared["data"]
+		prepared.clear()
+		return data
 	if txt.strip_edges().is_empty():
 		_on_corrupt(path, txt)
 		return default

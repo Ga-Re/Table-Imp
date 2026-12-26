@@ -11,6 +11,9 @@ extends VBoxContainer
 
 var _box: VBoxContainer
 var _queued := false
+## true = the fight tab: no card, the head folds the rows (setting play_fight_triggers) and many rows scroll.
+var foldable := false
+const FOLD_MAX_H := 150.0
 
 
 func _ready() -> void:
@@ -46,13 +49,35 @@ func rebuild() -> void:
 		return
 	var head := UI.label(tr("Triggers of this scene").to_upper(), "Small")
 	head.add_theme_color_override("font_color", AppTheme.MUTED)
-	_box = UI.vbox([head], 10)
+	_box = UI.vbox([] if foldable else [head], 10)
 	for t: Variant in list:
 		if t is Dictionary:
 			_box.add_child(_row(t))
+	if foldable:
+		head.free()
+		_add_fold(list.size())
+		return
 	var p := UI.panel(UI.margin(_box, 0, 12, 10), "Card")
 	p.name = "FlowCard"
 	add_child(p)
+
+
+func _add_fold(count: int) -> void:
+	var open := bool(App.get_setting("play_fight_triggers", true))
+	var head := UI.button("%s  %d" % [tr("Triggers of this scene"), count], "chevron-down" if open else "chevron-right", func() -> void:
+		App.set_setting("play_fight_triggers", not open)
+		rebuild.call_deferred(), "Flat")
+	head.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	head.name = "FlowFold"
+	head.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	add_child(UI.vbox([UI.sep(), head], 2))
+	if not open:
+		_box.queue_free()
+		return
+	var sc := UI.scroll(_box)
+	sc.size_flags_vertical = Control.SIZE_FILL
+	add_child(sc)
+	sc.custom_minimum_size.y = minf(_box.get_combined_minimum_size().y, UI.s(FOLD_MAX_H))
 
 
 func _row(t: Dictionary) -> Control:

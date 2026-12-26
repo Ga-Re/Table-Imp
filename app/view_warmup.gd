@@ -35,6 +35,7 @@ static var _requested: Dictionary = {}      # path -> true (asked for in the bac
 static var _ready: Dictionary = {}          # path -> GDScript
 static var _fallback: Array[String] = []    # paths left for the main thread
 static var _jobs: Array[Callable] = []       # work done once the scripts are there, one at a time while nobody uses the app
+static var _job_scheduled := false
 static var _last_input_ms := 0
 static var _started := false
 
@@ -214,17 +215,29 @@ static func _idle_step() -> void:
 ## such a key must end when its movement ends (the start screen's tile under a resting pointer once did not).
 static func when_idle(job: Callable) -> void:
 	_jobs.append(job)
-	if _jobs.size() == 1:
-		_job_step()
+	_job_step()
+
+
+## The shell can be replaced while its idle timer is still pending. Keep other owners' jobs and
+## reuse that timer, otherwise replacing the shell can start two simultaneous prebuild loops.
+static func cancel_owner(owner: Object) -> void:
+	for i in range(_jobs.size() - 1, -1, -1):
+		if _jobs[i].get_object_id() == owner.get_instance_id():
+			_jobs.remove_at(i)
 
 
 static func _job_step() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
-	if tree == null or _jobs.is_empty():
+	if tree == null or _jobs.is_empty() or _job_scheduled:
 		return
-	tree.create_timer(0.25).timeout.connect(func() -> void:
-		if not _jobs.is_empty() and done() and Time.get_ticks_msec() - _last_input_ms >= IDLE_MS and App.is_calm():
-			var job: Callable = _jobs.pop_front()
-			if job.is_valid():
-				job.call()
-		_job_step())
+	_job_scheduled = true
+	tree.create_timer(0.25).timeout.connect(_run_idle_job)
+
+
+static func _run_idle_job() -> void:
+	_job_scheduled = false
+	if not _jobs.is_empty() and done() and Time.get_ticks_msec() - _last_input_ms >= IDLE_MS and App.is_calm():
+		var job: Callable = _jobs.pop_front()
+		if job.is_valid():
+			job.call()
+	_job_step()

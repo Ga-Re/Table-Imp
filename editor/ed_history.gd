@@ -232,8 +232,8 @@ func commit() -> bool:
 		return true
 	var lvl := _level()
 	_create_action(_name)
-	ur.add_do_method(_apply_on.bind(lvl, entries, sections, true))
-	ur.add_undo_method(_apply_on.bind(lvl, entries, sections, false))
+	ur.add_do_method(_apply_on.bind(weakref(self), lvl, entries, sections, true))
+	ur.add_undo_method(_apply_on.bind(weakref(self), lvl, entries, sections, false))
 	_commit_action(weigh(entries) + weigh(sections))
 	_last_level = lvl
 	_last_value = {}
@@ -396,8 +396,8 @@ func add_custom(name: String, do_fn: Callable, undo_fn: Callable, level_bound: b
 		commit()
 	var lvl := _level() if level_bound else ""
 	_create_action(name)
-	ur.add_do_method(_guarded.bind(lvl, do_fn))
-	ur.add_undo_method(_guarded.bind(lvl, undo_fn))
+	ur.add_do_method(_guarded.bind(weakref(self), lvl, do_fn))
+	ur.add_undo_method(_guarded.bind(weakref(self), lvl, undo_fn))
 	_commit_action(bytes)
 	_last_level = lvl
 	_last_merge = ""
@@ -409,19 +409,19 @@ func add_custom(name: String, do_fn: Callable, undo_fn: Callable, level_bound: b
 
 ## Register an already-applied change of ONE value: apply_fn(value) sets it. Changes with the same non-empty merge_key
 ## within MERGE_MS (nothing else in between, same level) become one step from the first `before` to the last `after`.
-func add_value(name: String, apply_fn: Callable, before: Variant, after: Variant, merge_key: String = "") -> void:
+func add_value(name: String, apply_fn: Callable, before: Variant, after: Variant, merge_key: String = "", bytes: int = 0) -> void:
 	_interrupt()
 	if _open:
 		commit()
 	var now := Time.get_ticks_msec()
-	if not merge_key.is_empty() and not _last_value.is_empty() and _last_merge == merge_key and now - _last_time < MERGE_MS \
+	if not merge_key.is_empty() and not _last_value.is_empty() and _last_merge == merge_key and _last_value["after"] == before and now - _last_time < MERGE_MS \
 			and ur.get_version() == _last_version and _last_level == _level():
 		_last_value["after"] = after
 		_last_time = now
 		changed.emit()
 		return
 	var step := {"before": before, "after": after}
-	add_custom(name, func() -> void: apply_fn.call(step["after"]), func() -> void: apply_fn.call(step["before"]))
+	add_custom(name, func() -> void: apply_fn.call(step["after"]), func() -> void: apply_fn.call(step["before"]), true, bytes)
 	_last_value = step
 	_last_merge = merge_key
 	_last_time = now
@@ -519,12 +519,19 @@ func _ensure_level(lvl: String) -> void:
 		level_switcher.call(lvl)
 
 
-func _apply_on(lvl: String, entries: Array, sections: Dictionary, forward: bool) -> void:
-	_ensure_level(lvl)
-	_apply(entries, sections, forward)
+## UndoRedo retains the target of an action. A bound method on the history itself would keep
+## the history and its entire document alive past the last editor that owns it.
+static func _apply_on(owner: WeakRef, lvl: String, entries: Array, sections: Dictionary, forward: bool) -> void:
+	var history: EdHistory = owner.get_ref()
+	if history != null:
+		history._ensure_level(lvl)
+		history._apply(entries, sections, forward)
 
 
-func _guarded(lvl: String, fn: Callable) -> void:
-	_ensure_level(lvl)
+static func _guarded(owner: WeakRef, lvl: String, fn: Callable) -> void:
+	var history: EdHistory = owner.get_ref()
+	if history == null:
+		return
+	history._ensure_level(lvl)
 	if fn.is_valid():
 		fn.call()

@@ -139,6 +139,7 @@ var _saved_st: Dictionary = {}   # state.json as read at the last scene load (ca
 var _map_token_ids: Dictionary = {}   # ids of tokens the library map had (merge of tokens added later in the editor)
 var _loading := false
 var _restored := false           # the last load used state.json.lastgood because state.json was damaged
+var _fog_generation := 0         # includes resets of the same scene
 var _fog_saving := 0             # async fog saves in flight
 # playgap (wave 8): live reload of the running map when the editor saves it
 ## The play view sets this: true while a drag / stroke / measuring runs — a live reload waits until it ends.
@@ -329,6 +330,7 @@ func stop() -> void:
 		return
 	_close_scene()
 	_running = false
+	Library.prepare_maps(PackedStringArray())
 	_save_timer.stop()     # a state that could not be written is kept and tried again by Store
 	_dirty = false
 	_fog_dirty = false
@@ -680,6 +682,7 @@ static func picture_doc(item: Dictionary) -> Dictionary:
 
 
 func _load_scene(use_saved: bool) -> void:
+	_fog_generation += 1
 	_ensure_view()
 	_loading = true
 	_los_backup.clear()
@@ -994,15 +997,15 @@ func _save_fog(async_save: bool = true) -> void:
 			_fog_dirty = false
 		return
 	_fog_dirty = false
-	if view.fog_save(fog_path(), true, _on_fog_saved):
+	if view.fog_save(fog_path(), true, _on_fog_saved.bind(_fog_generation)):
 		_fog_saving += 1
 	else:
 		_fog_dirty = true
 
 
-func _on_fog_saved(ok: bool) -> void:
+func _on_fog_saved(ok: bool, generation: int) -> void:
 	_fog_saving = maxi(0, _fog_saving - 1)
-	if not ok and _running:
+	if not ok and _running and generation == _fog_generation:
 		mark_fog_dirty()
 
 
@@ -1994,6 +1997,7 @@ func token_add_hp(id: String, delta: int) -> void:
 	if Store.i(t.get("hp_max", 0)) > 0:
 		hp = mini(hp, Store.i(t["hp_max"]))
 	t["hp"] = hp
+	initiative.log_token_hp(id, str(t.get("name", "")), hp - before)
 	if hp == 0 and before > 0:
 		journal.token_dropped(t)   # playint: session log
 	var ch: Dictionary = Campaigns.get_character(str(t.get("character_id", "")))
@@ -2001,6 +2005,24 @@ func token_add_hp(id: String, delta: int) -> void:
 		ch["hp"] = hp
 		_dirty_chars[str(ch["id"])] = true
 	token_updated(id)
+
+
+## Take back entry `i` of the changes of hit points (PlayInitiative.hp_log, 0 = the last one).
+func undo_hp(i: int = 0) -> bool:
+	if i < 0 or i >= initiative.hp_log.size():
+		return false
+	var e: Dictionary = initiative.hp_log[i]
+	if not e.has("token"):
+		return initiative.undo_hp(i)
+	initiative.hp_log.remove_at(i)
+	var id := str(e["token"])
+	if find_token(id).is_empty():
+		return false
+	var kept := initiative.hp_log.duplicate()     # taking back is no change of its own
+	token_add_hp(id, -int(e["dhp"]))
+	initiative.hp_log = kept
+	tokens_changed.emit()
+	return true
 
 
 ## Conditions shown on a token (stable English keys of Model.CONDITIONS).

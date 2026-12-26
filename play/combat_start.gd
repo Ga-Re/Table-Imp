@@ -46,8 +46,9 @@ static func init_text(v: float) -> String:
 	return String.num(v, 1).replace(".", ",")
 
 
-## {party: rows, enemies: rows (checked), more: rows (unchecked)} for the running scene.
-static func candidates() -> Dictionary:
+## {party: rows, enemies: rows (checked), more: rows (unchecked)} for the running scene. use_selection: selected figures
+## are the enemies (else, or without a selection, the ones the party sees).
+static func candidates(use_selection: bool = true) -> Dictionary:
 	var ini: PlayInitiative = Play.initiative
 	var party: Array[Dictionary] = []
 	var enemies: Array[Dictionary] = []
@@ -66,8 +67,9 @@ static func candidates() -> Dictionary:
 	var covered := {}          # combatant ids already shown through a token row
 	if Play.has_map():
 		var selected := {}
-		for id in Play.selected_tokens:
-			selected[str(id)] = true
+		if use_selection:
+			for id in Play.selected_tokens:
+				selected[str(id)] = true
 		for t: Dictionary in Play.tokens():
 			var kind := str(t.get("kind", "pc"))
 			if kind in ["pc", "marker"]:
@@ -126,6 +128,33 @@ static func candidates() -> Dictionary:
 		r["value"] = init_text(Store.f(c.get("init", 0.0))) if bool(c.get("rolled", false)) else ""
 		(party if pc else enemies).append(r)
 	return {"party": party, "enemies": enemies, "more": more}
+
+
+## How hard a fight with the checked rows is for the party (SceneFigures.challenge); {} without a checked enemy.
+static func challenge(rows: Dictionary) -> Dictionary:
+	var entries: Array = []
+	for k: String in ["enemies", "more"]:
+		for r: Dictionary in rows.get(k, []):
+			if not bool(r["checked"]):
+				continue
+			if str(r["type"]) == "entry":
+				entries.append(r["entry"])
+				continue
+			var src := Play.find_token(str(r["token_id"]))
+			if src.is_empty():
+				src = Play.initiative.find(str(r["combatant_id"]))
+			elif not is_enemy(src):
+				continue
+			var ref := creature_ref(src)
+			entries.append(EnemyDB.encounter_entry(ref, 1) if not ref.is_empty() else Model.encounter_entry(str(r["name"])))
+	return SceneFigures.challenge(entries, str(Play.active_scene().get("campaign_id", ""))) if not entries.is_empty() else {}
+
+
+## EnemyDB reference of a token, combatant or encounter entry ("" = no creature behind it).
+static func creature_ref(src: Dictionary) -> String:
+	if not str(src.get("creature_id", "")).is_empty():
+		return "lib:" + str(src["creature_id"])
+	return "cmp:" + str(src["compendium_id"]) if not str(src.get("compendium_id", "")).is_empty() else ""
 
 
 static func _of_entry(entry_id: String) -> int:

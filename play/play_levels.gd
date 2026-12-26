@@ -235,6 +235,7 @@ static func sync_tv_fog() -> void:
 ## Remove every explored-fog file of a scene: fog.png and the per-level files (MapLevels.level_files) — reset,
 ## first start of a scene / changed map, so no level keeps the explored state of an earlier run.
 static func remove_fog_files(fog_path: String) -> int:
+	MapTasks.cancel_level_pngs(fog_path)
 	var n := 0
 	for f in MapLevels.level_files(fog_path):
 		if DirAccess.remove_absolute(f) == OK:

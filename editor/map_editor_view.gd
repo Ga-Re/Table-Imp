@@ -2563,6 +2563,8 @@ func nudge_selection(dir: Vector2, big: bool) -> void:
 	# moving parent are left to MapView — no double moves), in the same undo step — like a drag (begin_move)
 	entries = entries.map(func(s: Dictionary) -> Dictionary: return {"kind": s["kind"], "id": s["id"]})
 	_expand_move(entries)
+	if entries.size() > 64 and _nudge_many(entries, dir * step):
+		return
 	hist.begin(tr("Move"), "nudge")
 	for s: Dictionary in entries:
 		var it := find(str(s["kind"]), str(s["id"]))
@@ -2572,6 +2574,75 @@ func nudge_selection(dir: Vector2, big: bool) -> void:
 		EdOps.translate_item(str(s["kind"]), it, dir * step)
 	notify_moved(entries)
 	hist.commit()
+
+
+## A keyboard nudge only replaces coordinates. Keep the two exact arrays per item, not
+## the entire document twice. Structural edits and changed attachment offsets need the
+## full transaction above. Validate the entire selection before touching any item.
+func _nudge_many(entries: Array, delta: Vector2) -> bool:
+	if hist.is_open() or hist.is_held():
+		return false
+	var by_kind := {}
+	for e: Dictionary in entries:
+		var kind := str(e["kind"])
+		var item := find(kind, str(e["id"]))
+		if not (item.get(_position_key(kind)) is Array) or MapAttach.is_attached(item):
+			return false
+		by_kind.get_or_add(kind, []).append(item)
+	# Following a parent may round coordinates, wrap rotation and update inherited
+	# scale and flips. Keep full snapshots only for these children.
+	var followers := []
+	if view.has_attachments() and (by_kind.has("object") or by_kind.has("token")):
+		for child: Dictionary in links.pool():
+			if MapAttach.is_attached(child):
+				followers.append([child, child.duplicate()])   # follow replaces top-level fields
+	var before := {}
+	var after := {}
+	for kind: String in by_kind:
+		var key := _position_key(kind)
+		var prev := {}
+		var next := {}
+		for item: Dictionary in by_kind[kind]:
+			var id := str(item["id"])
+			prev[id] = item[key]
+			EdOps.translate_item(kind, item, delta)
+			next[id] = item[key].duplicate(true)
+		before[kind] = prev
+		after[kind] = next
+		view.move_items(kind, by_kind[kind])
+	for pair: Array in followers:
+		var child: Dictionary = pair[0]
+		if child != pair[1]:
+			var id := str(child["id"])
+			var kind := links.kind_of(id)
+			before.get_or_add(kind, {})[id] = pair[1].duplicate(true)
+			after.get_or_add(kind, {})[id] = child.duplicate(true)
+	if before != after:
+		hist.add_value(tr("Move"), _restore_positions, before, after, "nudge_many", EdHistory.weigh(before) * 2)
+	return true
+
+
+static func _position_key(kind: String) -> String:
+	return "points" if kind in EdOps.POINT_KINDS or kind in MapItems.POINT_KINDS else "pos"
+
+
+func _restore_positions(state: Dictionary) -> void:
+	var kinds := {}
+	for kind: String in state:
+		var key := _position_key(kind)
+		var moved := []
+		for id: String in state[kind]:
+			var item := find(kind, id)
+			if not item.is_empty():
+				var saved: Variant = state[kind][id]
+				if saved is Dictionary:
+					item.assign(saved.duplicate(true))
+				else:
+					item[key] = saved.duplicate(true)
+				moved.append(item)
+		view.move_items(kind, moved, false)   # child positions are already part of this step
+		kinds[kind] = true
+	hist.applied.emit(kinds)
 
 
 ## Z-order: objects change `z`, everything else moves inside its document array.
@@ -2665,7 +2736,12 @@ func _expand_move(items: Array) -> void:
 	var linkable: Array = items.filter(func(e: Dictionary) -> bool: return str(e["kind"]) in ["token", "object"]).map(func(e: Dictionary) -> String: return str(e["id"]))
 	if linkable.size() < 2:
 		return
-	var roots := MapAttach.move_roots(links.pool(), linkable)
+	var root_ids := MapAttach.move_roots(links.pool(), linkable)
+	if root_ids.size() == linkable.size():
+		return
+	var roots := {}
+	for id: String in root_ids:
+		roots[id] = true
 	for i in range(items.size() - 1, -1, -1):
 		var e: Dictionary = items[i]
 		if str(e["kind"]) in ["token", "object"] and not roots.has(str(e["id"])):

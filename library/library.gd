@@ -99,6 +99,8 @@ var _hashes: Dictionary = {}           # content hash -> item id
 var _reserved: Dictionary = {}         # absolute paths / collection ids handed out to workers
 
 var _jobs: Array = []                  # queued background jobs
+var _prepared_maps := {}               # neighbouring scene paths -> one-shot parsed JSON (main thread)
+var _preparing_map := false
 var _mask_ref_cache: Dictionary = {}    # mapgap-fix: map doc path -> {t: mtime, refs: PNG files it names} (_doc_mask_refs)
 var _file_re: RegEx
 var _job_active := false
@@ -2022,12 +2024,59 @@ func _doc_path(it: Dictionary) -> String:
 	return _root.path_join(str(it["collection"])).path_join("docs").path_join(str(it["id"]) + ".json")
 
 
+## Keep at most the two neighbours. No nodes, textures, game state or overlays are
+## prepared on the worker. A fast switch never waits for the worker to finish.
+func prepare_maps(ids: PackedStringArray) -> void:
+	var wanted := {}
+	for id in ids:
+		var it := get_item(id)
+		if it.get("kind") == "map":
+			var path := _doc_path(it)
+			wanted[path] = _prepared_maps.get(path)
+			if wanted.size() == 2:
+				break
+	_prepared_maps = wanted
+	if not _preparing_map:
+		_prepare_next_map()
+
+
+func _prepare_next_map() -> void:
+	for path: String in _prepared_maps:
+		if _prepared_maps[path] != null or Store.quitting():
+			continue
+		_preparing_map = true
+		var result: Dictionary = await Store.run_async(_parse_map.bind(path), "Prepare neighbouring map")
+		if _prepared_maps.has(path):
+			_prepared_maps[path] = result
+		_preparing_map = false
+		_prepare_next_map()
+		return
+
+
+static func _parse_map(path: String) -> Dictionary:
+	# Leave tiny files to the normal path and bound speculative memory on very large maps.
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null or file.get_length() < 128 * 1024 or file.get_length() > 8 * 1024 * 1024:
+		return {}
+	var text := file.get_as_text()
+	var json := JSON.new()
+	if json.parse(text) != OK or not (json.data is Dictionary):
+		return {}
+	return {"text": text, "data": json.data}
+
+
 ## Structured payload of a map / composite / creature / light item ({} if none).
 func load_doc(id: String) -> Dictionary:
 	var it := get_item(id)
 	if it.is_empty():
 		return {}
-	var data: Variant = Store.read_json(_doc_path(it))
+	var path := _doc_path(it)
+	var prepared := {}
+	if OS.get_thread_caller_id() == OS.get_main_thread_id() and _prepared_maps.has(path):
+		if _prepared_maps[path] is Dictionary:
+			prepared = _prepared_maps[path]
+		_prepared_maps.erase(path)
+	var data: Variant = Store.read_json(path, null, prepared)
 	if not (data is Dictionary):
 		return {}
 	var doc: Dictionary = data

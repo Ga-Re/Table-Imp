@@ -787,7 +787,7 @@ func _motion(mm: InputEventMouseMotion, pos: Vector2) -> void:
 						_tok_dup_batch = false
 						Play.items.end_batch(false)
 				walk.drop(_press_token)   # a walking figure is grabbed
-				if not _press_token.is_empty() and view.begin_token_drag(_press_token):
+				if not _press_token.is_empty() and view.begin_token_drag(_press_token, Play.check_walls):
 					_dragging = true
 					_drag_start = Store.v2(Play.find_token(_press_token).get("pos"))
 					_begin_followers(_press_token)

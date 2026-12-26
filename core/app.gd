@@ -112,7 +112,7 @@ func set_language(lang: String) -> void:
 	set_setting("language", lang)
 	I18n.setup(lang)
 	language_changed.emit()
-	if is_inside_tree():
+	if is_inside_tree() and get_tree().current_scene != null:
 		get_tree().reload_current_scene.call_deferred()
 
 

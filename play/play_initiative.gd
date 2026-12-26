@@ -9,6 +9,13 @@ var combatants: Array[Dictionary] = []
 var round_no := 0                   # 0 = combat not started
 var turn := -1                   # index into combatants (-1 = nobody)
 var rng := RandomNumberGenerator.new()
+## Changes of hit points, newest first (this session only, not saved): undo_hp() takes one back.
+## {id (combatant) | token (a figure that is not in the list), name, dhp, dmax, dtemp, before, after (flags, _flags())}
+var hp_log: Array[Dictionary] = []
+const HP_LOG_MAX := 20
+## Turns that counted conditions down, oldest first: prev_turn() gives the rounds back. {id, round, rounds}
+var _ticks: Array[Dictionary] = []
+const TICKS_MAX := 60
 
 
 func _init() -> void:
@@ -22,6 +29,7 @@ static func combatant(name: String = "", kind: String = "monster") -> Dictionary
 		"init": 0.0, "init_bonus": 0, "rolled": false,
 		"hp": 0, "hp_max": 0, "hp_temp": 0, "ac": 0,
 		"conditions": [], "concentration": false, "dead": false,
+		"cond_rounds": {},               # condition key -> rounds left (0 = ends now); no key = no end
 		"hidden": false,                 # not listed on the player display
 		"token_id": "", "character_id": "", "creature_id": "", "compendium_id": "",
 	}
@@ -161,6 +169,7 @@ func remove(id: String) -> void:
 	if i < 0:
 		return
 	combatants.remove_at(i)
+	hp_log = hp_log.filter(func(e: Dictionary) -> bool: return str(e.get("id", "")) != id)
 	if turn > i:
 		turn -= 1
 	elif turn == i:
@@ -170,6 +179,7 @@ func remove(id: String) -> void:
 			turn = turn % combatants.size()
 			if _alive_count() > 0 and bool(combatants[turn]["dead"]):
 				_step(1, false)
+			_begin_turn()
 	if combatants.is_empty():
 		round_no = 0
 		turn = -1
@@ -178,6 +188,7 @@ func remove(id: String) -> void:
 
 func clear() -> void:
 	combatants.clear()
+	_forget()
 	round_no = 0
 	turn = -1
 	changed.emit()
@@ -312,6 +323,8 @@ func start() -> void:
 	turn = 0
 	if _alive_count() > 0 and bool(combatants[0]["dead"]):
 		_step(1, false)
+	_forget()
+	_begin_turn()
 	changed.emit()
 
 
@@ -319,7 +332,44 @@ func start() -> void:
 func stop() -> void:
 	round_no = 0
 	turn = -1
+	_forget()
 	changed.emit()
+
+
+func _forget() -> void:
+	hp_log.clear()
+	_ticks.clear()
+
+
+## The turn of the current combatant begins: its conditions with a duration count one round down (0 = "ends now"; the
+## GM takes it off or gives it another round — nothing disappears by itself).
+func _begin_turn() -> void:
+	var c := current()
+	if c.is_empty() or not in_combat():
+		return
+	var rounds: Dictionary = c["cond_rounds"]
+	_ticks.append({"id": str(c["id"]), "round": round_no, "rounds": rounds.duplicate()})
+	if _ticks.size() > TICKS_MAX:
+		_ticks.pop_front()
+	for k: String in rounds.keys():
+		if not has_cond(c, k):
+			rounds.erase(k)
+		else:
+			rounds[k] = maxi(0, Store.i(rounds[k]) - 1)
+
+
+## The turn that is left again (prev_turn): what it counted down comes back.
+func _unbegin_turn() -> void:
+	if _ticks.is_empty():
+		return
+	var e: Dictionary = _ticks.back()
+	if str(e["id"]) != current_id() or int(e["round"]) != round_no:
+		return
+	_ticks.pop_back()
+	var c := current()
+	for k: String in e["rounds"]:
+		if has_cond(c, k):
+			(c["cond_rounds"] as Dictionary)[k] = e["rounds"][k]
 
 
 func _step(dir: int, count_rounds: bool = true) -> void:
@@ -352,6 +402,7 @@ func next_turn() -> Dictionary:
 		start()
 		return current()
 	_step(1)
+	_begin_turn()
 	changed.emit()
 	return current()
 
@@ -362,6 +413,7 @@ func prev_turn() -> Dictionary:
 	var first := _first_alive()
 	if round_no <= 1 and turn == first:
 		return current()
+	_unbegin_turn()
 	_step(-1)
 	changed.emit()
 	return current()
@@ -380,6 +432,7 @@ func damage(id: String, amount: int) -> Dictionary:
 	var c := find(id)
 	if c.is_empty() or amount <= 0:
 		return {}
+	var was := _hp_state(c)
 	var left := amount
 	var temp := Store.i(c["hp_temp"])
 	var absorbed := mini(temp, left)
@@ -399,6 +452,7 @@ func damage(id: String, amount: int) -> Dictionary:
 			_add_cond(c, "Unconscious")
 		else:
 			c["dead"] = true
+	_log_hp(c, was)
 	changed.emit()
 	return {"hp": c["hp"], "hp_temp": c["hp_temp"], "dealt": amount, "down": down, "concentration_dc": dc}
 
@@ -408,6 +462,7 @@ func heal(id: String, amount: int) -> Dictionary:
 	var c := find(id)
 	if c.is_empty() or amount <= 0:
 		return {}
+	var was := _hp_state(c)
 	var hp := Store.i(c["hp"]) + amount
 	var cap := Store.i(c["hp_max"])
 	if cap > 0:
@@ -416,6 +471,7 @@ func heal(id: String, amount: int) -> Dictionary:
 	if hp > 0:
 		c["dead"] = false
 		(c["conditions"] as Array).erase("Unconscious")
+	_log_hp(c, was)
 	changed.emit()
 	return {"hp": hp, "hp_temp": c["hp_temp"]}
 
@@ -424,17 +480,81 @@ func set_hp(id: String, hp: int, hp_max: int = -1) -> void:
 	var c := find(id)
 	if c.is_empty():
 		return
+	var was := _hp_state(c)
 	if hp_max >= 0:
 		c["hp_max"] = hp_max
 	c["hp"] = maxi(0, hp)
+	_log_hp(c, was)
 	changed.emit()
 
 
 func set_temp_hp(id: String, value: int) -> void:
 	var c := find(id)
 	if not c.is_empty():
+		var was := _hp_state(c)
 		c["hp_temp"] = maxi(0, value)
+		_log_hp(c, was)
 		changed.emit()
+
+
+func _hp_state(c: Dictionary) -> Dictionary:
+	return {"hp": Store.i(c["hp"]), "hp_max": Store.i(c["hp_max"]), "hp_temp": Store.i(c["hp_temp"]), "flags": _flags(c)}
+
+
+## What a change of hit points can switch besides the numbers.
+static func _flags(c: Dictionary) -> Dictionary:
+	return {"dead": bool(c["dead"]), "concentration": bool(c["concentration"]), "Unconscious": (c["conditions"] as Array).has("Unconscious")}
+
+
+func _log_hp(c: Dictionary, was: Dictionary) -> void:
+	var now := _hp_state(c)
+	if now == was:
+		return
+	_push_log({"id": str(c["id"]), "name": str(c["name"]), "dhp": now["hp"] - was["hp"], "dmax": now["hp_max"] - was["hp_max"],
+		"dtemp": now["hp_temp"] - was["hp_temp"], "before": was["flags"], "after": now["flags"]})
+
+
+## Play.token_add_hp: a figure that is not in the list.
+func log_token_hp(token_id: String, name: String, dhp: int) -> void:
+	if dhp != 0:
+		_push_log({"token": token_id, "name": name, "dhp": dhp, "dmax": 0, "dtemp": 0, "before": {}, "after": {}})
+
+
+func _push_log(e: Dictionary) -> void:
+	hp_log.push_front(e)
+	if hp_log.size() > HP_LOG_MAX:
+		hp_log.resize(HP_LOG_MAX)
+
+
+## Take back entry `i` of hp_log (0 = the last change): only what this change did, later ones stay. A change that put
+## the combatant down (dead, unconscious, concentration lost) gives that back too. Figures that are not in the list:
+## Play.undo_hp. False when there is nothing to take back.
+func undo_hp(i: int = 0) -> bool:
+	if i < 0 or i >= hp_log.size():
+		return false
+	var e := hp_log[i]
+	var c := find(str(e.get("id", "")))
+	hp_log.remove_at(i)
+	if c.is_empty():
+		return false
+	c["hp_max"] = maxi(0, Store.i(c["hp_max"]) - int(e["dmax"]))
+	c["hp"] = maxi(0, Store.i(c["hp"]) - int(e["dhp"]))
+	if Store.i(c["hp_max"]) > 0:
+		c["hp"] = mini(c["hp"], c["hp_max"])
+	c["hp_temp"] = maxi(0, Store.i(c["hp_temp"]) - int(e["dtemp"]))
+	var now := _flags(c)
+	for k: String in e["before"]:
+		if e["before"][k] == e["after"][k] or now[k] != e["after"][k]:
+			continue
+		if k == "Unconscious":
+			if bool(e["before"][k]):
+				_add_cond(c, k)
+			else:
+				(c["conditions"] as Array).erase(k)
+		else:
+			c[k] = e["before"][k]
+	changed.emit()
+	return true
 
 
 func _add_cond(c: Dictionary, cond: String) -> void:
@@ -447,11 +567,39 @@ func has_condition(id: String, cond: String) -> bool:
 	return not c.is_empty() and PlayPanel.condition_on(c["conditions"], cond)   # playgap: any exhaustion level
 
 
+## Is the condition on (any exhaustion level; "Concentration" = the flag)?
+static func has_cond(c: Dictionary, cond: String) -> bool:
+	return bool(c["concentration"]) if cond == "Concentration" else PlayPanel.condition_on(c["conditions"], cond)
+
+
+static func _rounds_key(cond: String) -> String:
+	return "Exhaustion" if cond.begins_with("Exhaustion") else cond
+
+
+## Rounds a condition of `c` still lasts: -1 = no end, 0 = it ends now.
+static func rounds_left(c: Dictionary, cond: String) -> int:
+	var r: Variant = c.get("cond_rounds")
+	return maxi(0, Store.i(r[_rounds_key(cond)])) if r is Dictionary and (r as Dictionary).has(_rounds_key(cond)) else -1
+
+
+## How many rounds a condition that is on still lasts (counted at the start of the combatant's own turns); < 1 = no end.
+func set_rounds(id: String, cond: String, rounds: int) -> void:
+	var c := find(id)
+	if c.is_empty() or not has_cond(c, cond):
+		return
+	if rounds > 0:
+		(c["cond_rounds"] as Dictionary)[_rounds_key(cond)] = rounds
+	else:
+		(c["cond_rounds"] as Dictionary).erase(_rounds_key(cond))
+	changed.emit()
+
+
 ## Returns true if the condition is set afterwards. "Concentration" maps to the concentration flag.
 func toggle_condition(id: String, cond: String) -> bool:
 	var c := find(id)
 	if c.is_empty():
 		return false
+	(c["cond_rounds"] as Dictionary).erase(_rounds_key(cond))
 	if cond == "Concentration":
 		c["concentration"] = not bool(c["concentration"])
 		changed.emit()
@@ -473,14 +621,17 @@ func set_dead(id: String, dead: bool) -> void:
 	var c := find(id)
 	if c.is_empty():
 		return
+	var was := _hp_state(c)
 	c["dead"] = dead
 	if dead:
 		c["hp"] = 0
 		c["concentration"] = false
 	elif Store.i(c["hp"]) <= 0:
 		c["hp"] = 1
+	_log_hp(c, was)
 	if dead and current_id() == id and _alive_count() > 0:
 		_step(1)
+		_begin_turn()
 	changed.emit()
 
 # ================================================================ player display / persistence
@@ -509,6 +660,7 @@ func to_dict() -> Dictionary:
 
 func from_dict(d: Dictionary) -> void:
 	combatants.clear()
+	_forget()
 	var list: Variant = d.get("combatants", [])
 	if list is Array:
 		for c in list:
@@ -518,6 +670,10 @@ func from_dict(d: Dictionary) -> void:
 					cc[k] = Store.i(cc[k])
 				cc["init"] = Store.f(cc["init"])
 				take_concentration(cc)
+				if not (cc["cond_rounds"] is Dictionary):
+					cc["cond_rounds"] = {}
+				for k: Variant in (cc["cond_rounds"] as Dictionary).keys():
+					cc["cond_rounds"][k] = maxi(0, Store.i(cc["cond_rounds"][k]))
 				combatants.append(cc)
 	round_no = maxi(0, Store.i(d.get("round", 0)))
 	turn = clampi(Store.i(d.get("turn", -1), -1), -1, combatants.size() - 1)

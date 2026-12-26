@@ -45,7 +45,8 @@ func refresh() -> void:
 
 
 func set_view(center: Vector2, p_zoom: float) -> void:
-	p_zoom = clampf(p_zoom, 0.005, 64.0)
+	# The player camera is expressed in render pixels, including at the lowest motion scale.
+	p_zoom = clampf(p_zoom, 0.005 * PlayRenderScale.MIN, 64.0)
 	if center.is_equal_approx(_center) and is_equal_approx(p_zoom, _zoom):
 		return
 	_center = center

@@ -7,8 +7,8 @@ extends RefCounted
 ## (it counts turns of the main loop), would show a made-up number there. This counts the pictures it is told of
 ## (add) and measures the time between two of them only while they follow one another:
 ##
-##   time of a picture   the gap between two counted pictures that are at most PAUSE_USEC apart, the wait for the
-##                       screen included. That is what a viewer sees as smoothness, and what every table of
+##   time of a picture   the gap between two consecutive counted pictures, including long frames and the wait for the
+##                       screen. That is what a viewer sees as smoothness, and what every table of
 ##                       docs/PLAN-performance.md reports. Time on the graphics card alone is not available.
 ##                       Only while the app drew in every turn of its main loop between the two (frame): after a
 ##                       movement single pictures still follow 50 to 200 ms apart (a late redraw, the other box's
@@ -27,7 +27,7 @@ extends RefCounted
 ##
 ## No node and no clock: the owner passes the time (PerfOverlay), so the rules can be tested alone.
 
-## Two pictures further apart than this are not a frame time: the picture rested between them. Shorter than
+## Without main-loop information this is the fallback to distinguish a pause from a long frame. Shorter than
 ## REST_USEC on purpose: the picture that a box's own "At rest" text asks for comes REST_USEC after the last one, and
 ## the other box (main view / player display) must not read that gap as the longest picture of the run.
 const PAUSE_USEC := 200000
@@ -52,11 +52,16 @@ var _skipped := 0                            # frames of the app since the last 
 var pace_usec := 0
 
 
+## Consecutive main-loop turns distinguish a genuine hitch from a redraw after idle.
+func consecutive() -> bool:
+	return _turn >= 0 and not _cut and _skipped == 1
+
+
 ## A picture was drawn (or is about to be) at this time.
 func add(now_usec: int) -> void:
 	_count += 1
 	var gap := now_usec - _last
-	var run := _last >= 0 and not _cut and gap <= PAUSE_USEC and gap >= 0
+	var run := _last >= 0 and not _cut and (gap <= PAUSE_USEC or consecutive()) and gap >= 0
 	if run and _turn >= 0 and _skipped > 1 and gap > pace_usec + _step:
 		run = false                          # frames of the app lay between, more than the pace explains: it rested
 	_skipped = 0

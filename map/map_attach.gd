@@ -574,17 +574,28 @@ static func free_squad_name(items: Array, base: String) -> String:
 
 ## `ids` plus the other members of their squads (each once).
 static func squad_expand(items: Array, ids: Array) -> Array[String]:
-	var out: Array[String] = []
+	# Dictionary insertion order preserves the original ids first, then squads in the
+	# order they were selected, and members in document order. Scan the pool just once.
+	var selected := {}
 	for id: Variant in ids:
-		if not out.has(str(id)):
-			out.append(str(id))
+		selected[str(id)] = true
 	var idx := index(items)
-	for id: Variant in ids:
-		var sq := squad_of(idx.get(str(id), {}))
-		for m in squad_members(items, sq):
-			var mid := str(m.get("id", ""))
-			if not out.has(mid):
-				out.append(mid)
+	var groups := {}
+	for id: String in selected:
+		var sq := squad_of(idx.get(id, {}))
+		if not sq.is_empty():
+			groups.get_or_add(sq, [])
+	if not groups.is_empty():
+		for it: Variant in items:
+			if it is Dictionary:
+				var sq := squad_of(it)
+				if groups.has(sq):
+					groups[sq].append(str(it.get("id", "")))
+		for members: Array in groups.values():
+			for id: String in members:
+				selected[id] = true
+	var out: Array[String] = []
+	out.assign(selected.keys())
 	return out
 
 

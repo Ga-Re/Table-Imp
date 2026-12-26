@@ -155,19 +155,29 @@ func _build() -> void:
 		_sprite = Sprite2D.new()
 		_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		add_child(_sprite)
-		var known := MapAssets.image_size(_asset)
-		if known.x > 0.0:
-			_size = known * cell_px / MapAssets.ppc(_asset)
-		MapAssets.request_texture(_asset, self, &"_on_texture")
+		var cached := MapAssets.cached_texture(_asset)
+		if cached != null:
+			# setup() already updates the occluder, label and redraw after _build().
+			_set_texture(cached)
+			bounds_changed.emit()
+		else:
+			var known := MapAssets.image_size(_asset)
+			if known.x > 0.0:
+				_size = known * cell_px / MapAssets.ppc(_asset)
+			MapAssets.request_texture(_asset, self, &"_on_texture")
+
+
+func _set_texture(tex: Texture2D) -> void:
+	_sprite.texture = tex
+	var k := cell_px / MapAssets.ppc(_asset) * MapAssets.texture_scale(_asset)
+	_sprite.scale = Vector2(k, k)
+	_size = tex.get_size() * k
 
 
 func _on_texture(tex: Texture2D, id: String) -> void:
 	if id != _asset or _sprite == null or tex == null:
 		return
-	_sprite.texture = tex
-	var k := cell_px / MapAssets.ppc(_asset) * MapAssets.texture_scale(_asset)
-	_sprite.scale = Vector2(k, k)
-	_size = tex.get_size() * k
+	_set_texture(tex)
 	_update_occluder()
 	_update_label()
 	queue_redraw()

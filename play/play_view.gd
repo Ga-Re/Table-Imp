@@ -10,7 +10,7 @@ const DOCK_W := 400.0
 ## [stable key (node name), icon, English title, English tooltip] — title + tooltip are translated
 ## where they are displayed (_build / _on_tab_changed).
 const TABS: Array = [
-	["initiative", "swords", "Initiative", "Initiative tracker"],
+	["initiative", "swords", "Fight##tab", "Order, damage, conditions, triggers"],
 	["scene", "scroll", "Scene", "Scene description and notes"],
 	["handouts", "image", "Handouts", "Show handouts on the player display"],
 	["sound", "music", "Sound", "Music, ambience and map sounds"],
@@ -112,6 +112,7 @@ var _import_pending: Dictionary = {}   # assets-fix: request id -> {pos, rows, c
 # view settings play_qb_*), the flow's banners above it (PlayFlowOverlay)
 var _quickbar: QuickBar
 var _flow_overlay: PlayFlowOverlay
+var _turns: PlayTurnStrip              # round, current figure, next ones, "Next": over the map while a fight runs
 ## The open "Start a fight" window (P8: one at a time) and the figures triggers let appear while it is open (they join
 ## the fight once it starts).
 var _combat_dlg: ConfirmationDialog
@@ -149,9 +150,35 @@ func _queue_sync() -> void:
 			_sync()).call_deferred()
 
 
-## package 4: the window "Start a fight" (not during a fight); afterwards the side panel shows the initiative. P8: one
-## window at a time (an open one is brought to the front).
+## "Start a fight" (not during a fight): the side panel's fight tab with who takes part; `preselect` = figures that are
+## ticked (a trigger let them appear). A campaign without the combat module has no such tab: the window of package 4
+## opens instead (and is returned).
 func open_combat_start(preselect: PackedStringArray = PackedStringArray()) -> ConfirmationDialog:
+	if not Play.is_running() or Play.initiative.in_combat():
+		return null
+	if _dock.is_page_hidden("initiative"):
+		return _open_combat_window(preselect)
+	_show_dock()
+	open({"tab": "initiative"})
+	(_dock.page("initiative").get_child(0) as PlayInitiativePanel).prepare(preselect)
+	return null
+
+
+## The side panel folds out (a fight is prepared there).
+func _show_dock() -> void:
+	if _dock_fold.is_expanded():
+		return
+	_dock_auto_folded = false
+	_dock_fold.expanded = true
+	App.set_setting("play_dock_hidden", false)
+	if outliner_open() and narrow_window():
+		_outline_fold.expanded = false
+		_outline_btn.set_pressed_no_signal(false)
+	_apply_compact()
+
+
+## package 4: the window "Start a fight". P8: one window at a time (an open one is brought to the front).
+func _open_combat_window(preselect: PackedStringArray) -> ConfirmationDialog:
 	if not Play.is_running() or Play.initiative.in_combat():
 		return null
 	if combat_start_open():
@@ -296,7 +323,8 @@ func _build() -> void:
 	for i in panels.size():
 		var m := UI.margin(panels[i], 12)
 		m.name = str(TABS[i][0])
-		_dock.add_page(str(TABS[i][0]), tr(str(TABS[i][2])), str(TABS[i][1]), m, "%s – %s" % [tr(str(TABS[i][2])), tr(str(TABS[i][3]))])
+		var title := I18n.t(str(TABS[i][2]))
+		_dock.add_page(str(TABS[i][0]), title, str(TABS[i][1]), m, "%s – %s" % [title, tr(str(TABS[i][3]))])
 	_dock.select(saved_dock_tab())
 	_dock.page_changed.connect(_on_tab_changed)
 
@@ -415,6 +443,18 @@ func _build() -> void:
 	_build_gm_weather()
 	_build_save_card()
 	_build_quickbar()
+	_turns = PlayTurnStrip.new().setup(_map_host)
+	_turns.placed.connect(_place_top)
+	_turns.next_pressed.connect(func() -> void:
+		Play.initiative.next_turn()
+		_focus_current())
+	_turns.prev_pressed.connect(func() -> void:
+		Play.initiative.prev_turn()
+		_focus_current())
+	_turns.figure_pressed.connect(func(id: String) -> void:
+		var c := Play.initiative.find(id)
+		if not c.is_empty():
+			PlayInitiativePanel.focus_token(c, true))
 	_flow_overlay = PlayFlowOverlay.new().setup(_map_host)
 	# P8: the banner stack stands above the tool hint (bottom left) instead of covering it
 	var hint_box := _hint.get_meta("panel") as Control
@@ -861,17 +901,25 @@ func _sync() -> void:
 	_kind.text = " · ".join(bits)
 	# scene switcher
 	var list := Play.session_scenes()
+	var current := -1
 	_scene_opt.clear()
 	var ids: Array = []
 	for i in list.size():
 		_scene_opt.add_item("%d. %s" % [i + 1, str(list[i].get("title", tr("Scene")))])
 		ids.append(str(list[i]["id"]))
 		if list[i]["id"] == sc.get("id", ""):
+			current = i
 			_scene_opt.select(i)
 	_scene_opt.set_meta("ids", ids)
 	_scene_opt.disabled = list.size() < 2
-	_prev.disabled = Play.neighbour_scene(-1).is_empty()
-	_next.disabled = Play.neighbour_scene(1).is_empty()
+	_prev.disabled = current <= 0
+	_next.disabled = current < 0 or current + 1 >= list.size()
+	var neighbours := PackedStringArray()
+	if not _next.disabled:
+		neighbours.append(str(list[current + 1].get("map_id", "")))
+	if not _prev.disabled:
+		neighbours.append(str(list[current - 1].get("map_id", "")))
+	Library.prepare_maps(neighbours)
 	# fog / light
 	if Play.has_map():
 		var fog: Dictionary = Play.active_map().get("fog", {})
@@ -1145,6 +1193,21 @@ func _place_hint_panel(panel: Control) -> void:
 	panel.offset_top = -UI.s(10) - lift - m.y
 	if _flow_overlay != null:
 		_flow_overlay.relayout()   # P8: the banner stack stays above the hint
+
+
+## What stands at the top of the map keeps below the turn strip.
+func _place_top() -> void:
+	var top := UI.s(10) + _turns.reserved()
+	for p: Control in [_spawn_bar, _save_card]:
+		var h := p.offset_bottom - p.offset_top
+		p.offset_top = top
+		p.offset_bottom = top + h
+	_nomap.offset_top = _turns.reserved()
+
+
+## The strip with round and turns over the map (tests / drivers).
+func turn_strip() -> PlayTurnStrip:
+	return _turns
 
 
 func _on_initiative_changed() -> void:
@@ -1741,6 +1804,7 @@ func _wire_fit() -> void:
 func _on_fit_changed(on: bool) -> void:
 	if on and _menu != null:
 		_menu.close()
+	_turns.blocked = on            # the step bar of the alignment stands there
 	for c: Control in [_save_card]:
 		if c == null:
 			continue

@@ -123,8 +123,11 @@ func squad_followers(entries: Array) -> Array:
 	var all := MapAttach.squad_expand(p, ids)
 	if all.size() == ids.size():
 		return out
+	var selected := {}
+	for id: String in ids:
+		selected[id] = true
 	for id: String in all:
-		if ids.has(id):
+		if selected.has(id):
 			continue
 		var k := kind_of(id)
 		if not k.is_empty() and not ed.is_locked(k, ed.find(k, id)):
