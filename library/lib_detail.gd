@@ -559,16 +559,16 @@ static func grid_row(owner: Object, id: String, detect: bool = not App.is_headle
 	return UI.vbox([UI.hbox([edit, unit, UI.spacer()], 6), lbl, type_lbl, align], 2)
 
 
-## Prepare map: the button that opens the window (grid, zones, walls and doors) and what the picture has so far. The pane
+## Prepare map: the button that opens the window (grid and ground) and what the picture has so far. The pane
 ## is built again when the entry changes, so the row shows a fixed state.
 static func prepare_row(owner: Node, id: String) -> Control:
 	var it := Library.get_item(id)
 	var state := AssetBrowser.prep_state(it)
 	var btn := UI.button(I18n.t("Prepare map …"), "wand-sparkles", func() -> void: LibPrepareDialog.open_item(owner, id), "",
-		I18n.t("Set the grid, the zones, the walls and doors, and the ground in one window. It is saved on the picture; every new map made from it gets them."))
+		I18n.t("Set the grid and the ground in one window. It is saved on the picture; every new map made from it gets them."))
 	btn.name = "PrepareMap"
 	btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	var text := UI.muted(AssetBrowser.prep_text(it, "\n") + ("\n" + I18n.t("Ground set") if MapPrep.has_ground(it) else ""), true)
+	var text := UI.muted(AssetBrowser.prep_text(it, "\n"), true)
 	text.name = "PrepareStatus"
 	text.theme_type_variation = "Small"
 	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL

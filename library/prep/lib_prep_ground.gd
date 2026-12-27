@@ -1,6 +1,6 @@
 class_name LibPrepGround
 extends LibPrepMask
-## Step 4 of "Prepare map": what figures walk on (GroundKinds), for the sound of their steps. One ground for the whole
+## Step 2 of "Prepare map": what figures walk on (GroundKinds), for the sound of their steps. One ground for the whole
 ## picture, exceptions painted over it with the same tools as the zones, on a mask of its own (dlg.ground_mask): grounds
 ## and zones do not touch each other, and a picture with grounds alone does not count as prepared.
 ##
@@ -294,7 +294,9 @@ func _put_base(key: String) -> void:
 func _load_small() -> void:
 	if small != null or _loading or _no_picture:
 		return
-	small = (dlg.steps[1] as LibPrepZones).small        # the zones step has it already
+	for s in dlg.steps:
+		if s is LibPrepZones:
+			small = (s as LibPrepZones).small            # the zones step has it already
 	if small != null:
 		return
 	_loading = true

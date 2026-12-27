@@ -96,6 +96,7 @@ func _ready() -> void:
 	_list.open_page.connect(_open_page)
 	_list.new_page.connect(_new_page)
 	_list.new_page_in.connect(func(key: String, rel: String) -> void: _new_page(key, rel))
+	_list.new_page_below.connect(func(key: String, parent_id: String) -> void: _new_page(key, "", parent_id))
 	_list.show_folder.connect(show_folder)
 	_list.files_on_page.connect(func(id: String, files: PackedStringArray) -> void:
 		if id == _page_id and _page.visible:
@@ -649,19 +650,19 @@ func _new_menu() -> void:
 
 
 ## "New …": name and "applies to", then the entry opens to be edited. rel: made inside that folder of the template's
-## category ("New entry here …" of a folder in the list).
-func _new_page(key: String, rel: String = "") -> void:
+## category ("New entry here …" of a folder in the list). below: put below that entry (WikiNest), by default in its campaign.
+func _new_page(key: String, rel: String = "", below: String = "") -> void:
 	var t := WikiTpl.get_tpl(_wid, key)
 	var scope_opt := UI.option([[tr("The whole world"), ""]], "")
 	scope_opt.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	if not _cid.is_empty():
 		UI.option_set_items(scope_opt, [[tr("The whole world"), ""], [tr("Only the campaign “%s”") % str(Campaigns.get_campaign(_cid).get("name", "")), _cid]],
-			_cid if WikiScope.default_scope(_wid, key, _cid) == "campaign" else "")
+			_cid if WikiScope.default_scope(_wid, key, _cid) == "campaign" or not below.is_empty() and str(Notes.get_note(below).get("campaign", "")) == _cid else "")
 	var name_edit := UI.line_edit(tr("Name"))
 	name_edit.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	var box := UI.vbox([UI.label(tr("Name")), name_edit, UI.label(tr("Applies to")), scope_opt], 6)
 	var make := func() -> void:
-		var n := make_entry(key, name_edit.text, str(UI.option_value(scope_opt)), rel)
+		var n := make_entry(key, name_edit.text, str(UI.option_value(scope_opt)), rel, below)
 		if n.is_empty():
 			return
 		_open_page(str(n["id"]))
@@ -679,9 +680,12 @@ func _new_page(key: String, rel: String = "") -> void:
 
 
 ## A new entry of template key in the world (scope_cid "") or a campaign, inside the folder rel of its category ("" =
-## the top). -> the entry ({} = not made).
-func make_entry(key: String, title: String, scope_cid: String = "", rel: String = "") -> Dictionary:
+## the top) or below another entry. -> the entry ({} = not made).
+func make_entry(key: String, title: String, scope_cid: String = "", rel: String = "", below: String = "") -> Dictionary:
 	var n := Wiki.new_entry(_wid, key, title, scope_cid)
+	if not n.is_empty() and not below.is_empty():
+		_list.put_below([str(n["id"])], below)
+		return Notes.get_note(str(n["id"]))
 	if n.is_empty() or rel.strip_edges().is_empty():
 		return n
 	if WikiFolders.move_pages(_wid, [str(n["id"])], rel, WikiTpl.category_of(_wid, key)) > 0:

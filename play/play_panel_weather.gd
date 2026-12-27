@@ -30,7 +30,6 @@ var _icon: TextureRect
 var _title: Label
 var _line: Label
 var _why: Label
-var _prepare: Button
 var _calendar_on: Button
 var _by_hand: Control
 var _by_hand_text: Label
@@ -199,11 +198,10 @@ func _build_status() -> void:
 	_on_map.add_child(UI.hbox([_icon, UI.expand(UI.vbox([_title, _line], 0), true, false), _pause, _flash], 8))
 	_why = _small("")
 	_why.add_theme_color_override("font_color", AppTheme.WARNING)
-	_prepare = UI.button(tr("Prepare map …"), "wand-sparkles", _prepare_map, "", tr("Mark what lies outside and inside, so that rooms stay dry"))
 	_calendar_on = UI.button(tr("Switch on weather in the calendar"), "cloud-rain", func() -> void:
 		CampaignCalendar.set_option(Play.weather.campaign_id(), "weather_enabled", true), "", tr("The campaign's weather goes on, and this scene follows it again"))
 	_on_map.add_child(_why)
-	_on_map.add_child(UI.flow([_prepare, _calendar_on], 6))
+	_on_map.add_child(UI.flow([_calendar_on], 6))
 	_by_hand_text = _small("")
 	_by_hand_text.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var all := UI.button(tr("All automatic"), "rotate-ccw", func() -> void: Play.weather.auto_all(), "", tr("These values follow the kind or the calendar again"))
@@ -401,7 +399,7 @@ func _rules_box() -> Control:
 
 func _look_box() -> Control:
 	return UI.vbox([
-		_slider("cloud_opacity", tr("Visible clouds"), tr("How clearly the clouds themselves are seen, not only their shadows")),
+		_slider("cloud_opacity", tr("Visible clouds"), tr("At 0 only their shadows drift over the ground; higher, the clouds themselves are seen too")),
 		_slider("cloud_speed", tr("Speed of the clouds")),
 		_slider("cloud_change", tr("Clouds change")),
 		_slider("cloud_scale", tr("Size of the clouds")),
@@ -523,14 +521,6 @@ func _offer_sounds() -> void:
 		App.toast(tr("Matching sounds are offered in the Sound tab."), "info")
 
 
-func _prepare_map() -> void:
-	for img: Variant in Play.active_map().get("images", []):
-		if img is Dictionary and LibPrepareDialog.can_prepare(Library.get_item(str(img.get("asset_id", "")))):
-			LibPrepareDialog.open_item(self, str(img["asset_id"]))
-			return
-	App.toast(tr("This map has no picture that can be prepared."), "info")
-
-
 func _place_mist() -> void:
 	var v := play_view()
 	if v == null:
@@ -622,7 +612,6 @@ static func _show_auto(parts: Array, auto: bool) -> void:
 func _sync_why() -> void:
 	var w := Play.weather
 	var text := ""
-	var prepare := false
 	var calendar_on := false
 	if not w.covers():
 		if w.source == "calendar":
@@ -638,16 +627,14 @@ func _sync_why() -> void:
 		text = tr("The players do not see it: “Weather on the player display” is off (below, in “Display & sound”).")
 	elif w.level_open() and not w.has_zones():
 		text = tr("This map does not know yet what lies inside: the weather covers everything.")
-		prepare = true
 	elif w.is_dry():
 		text = tr("No open sky on this level: it stays dry here.")
 	elif not Play.get_view().animations_enabled:
 		text = tr("Animations are switched off: the picture stands still.")
 	_why.text = text
 	_why.visible = not text.is_empty()
-	_prepare.visible = prepare
 	_calendar_on.visible = calendar_on
-	_prepare.get_parent_control().visible = prepare or calendar_on
+	_calendar_on.get_parent_control().visible = calendar_on
 
 
 # why the calendar gives no weather
@@ -729,7 +716,7 @@ func _sync_openings() -> void:
 	_openings_sig = sig
 	UI.clear(_openings)
 	if list.is_empty():
-		_openings.add_child(_small(tr("No openings on this level. Mark holes in a roof or in the ground as “Breakthrough” with “Prepare map”; rain, snow and light then fall through them.")))
+		_openings.add_child(_small(tr("No openings on this level.")))
 		return
 	_openings.add_child(_small(tr("Rain, snow and light fall through an open hole. They reach deeper levels only where the holes lie above each other. You see them as pills on your map: click one to open or close it.")))
 	for i in list.size():

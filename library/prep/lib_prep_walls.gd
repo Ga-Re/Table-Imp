@@ -1,6 +1,6 @@
 class_name LibPrepWalls
 extends LibPrepStep
-## Step 3 of "Prepare map": walls, doors, windows and open passages on the picture.
+## Parked step of "Prepare map" (LibPrepareDialog, PARKED): walls, doors, windows and open passages on the picture.
 ##
 ## SELECT    click = select, drag a point, drag a line = new point there; doors & co. slide along their wall. ⌥click removes
 ##           a point or a piece, X splits, J joins, Del removes. Points lying on each other move together (⌘ = only this one).

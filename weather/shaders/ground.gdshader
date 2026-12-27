@@ -27,7 +27,7 @@ uniform bool holes = false;
 uniform vec2 sun_axis;
 uniform vec2 sample_offset;
 uniform float shadow_strength = .78;
-uniform float cloud_opacity = .1;
+uniform float cloud_opacity = 0.;
 uniform float cloud = 0.;
 uniform float rays = 0.;
 uniform float mist = 0.;

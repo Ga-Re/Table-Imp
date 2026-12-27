@@ -1089,7 +1089,7 @@ func _offer_folders(ids: Array) -> void:
 			LibFolderSuggestPanel.open_dialog(self, _browser.list, now, _show_sorted))
 
 
-## Prepare map: imported map pictures / video maps nobody prepared yet → a banner offers it (grid, zones, walls): one
+## Prepare map: imported map pictures / video maps nobody prepared yet → a banner offers it (grid, ground): one
 ## picture directly, several one after the other. It never opens by itself. Finished maps (Universal VTT) bring grid and
 ## walls, so they are not offered. (Pictures whose alignment record an import changed get the M6 question from Library
 ## itself, for every import caller: fitlibrary-fix.)
@@ -1113,7 +1113,7 @@ func _after_import(result: Dictionary) -> void:
 
 ## Prepare map: a map picture that is worth offering: nothing prepared yet and not the picture of a finished map.
 static func wants_prepare(it: Dictionary) -> bool:
-	return is_map_picture(it) and not MapPrep.has_prep(it) and str((it.get("source", {}) as Dictionary).get("via", "")) != "uvtt"
+	return is_map_picture(it) and AssetBrowser.prep_state(it).is_empty() and str((it.get("source", {}) as Dictionary).get("via", "")) != "uvtt"
 
 
 ## The map pictures / video maps among `ids`, in this order.

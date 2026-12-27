@@ -15,6 +15,8 @@ extends VBoxContainer
 ##                  smart folders and before the entries; entries without a folder stay at the top of the category,
 ##                  entries inside a folder still nest below the place they lie in. Players' view: no empty folder and
 ##                  none of only entries they do not know. While searching the list is flat (no folders).
+## Entries of a category can be put below each other by hand (WikiNest, up to 3 steps): dropped onto an entry, or with the
+## menu. Dropped onto the category or a folder they are back on top there.
 ## A click on a folder row folds / unfolds it (it opens no entry). Right click: the menus of categories, folders, smart
 ## folders and entries (players' view: a folder's gallery and print only; a smart folder's tooltip is its name, not its
 ## rules). "Show as gallery" of a folder: the signal show_folder (the wiki view shows its entries; has_folder() follows
@@ -23,6 +25,7 @@ extends VBoxContainer
 signal open_page(id: String)
 signal new_page(template_key: String)
 signal new_page_in(template_key: String, rel: String)  # "New entry here …" of a folder: made, then moved into folder rel
+signal new_page_below(template_key: String, parent_id: String)   # "New entry below …": made, then put below that entry
 signal show_folder(meta: String)                       # "Show as gallery": META_SMART + id or META_FOLDER + "<cat>|<rel>"
 signal files_on_page(id: String, files: PackedStringArray)   # picture files from the Finder dropped onto an entry's tile
 signal folded_changed
@@ -32,6 +35,7 @@ const NOTES_CAT := "notes"
 const META_CAT := "cat:"
 const META_FOLDER := "folder:"           # folder:<category id>|<rel> (one folder merged over the category's template folders)
 const META_SMART := "smart:"             # smart:<smart folder id>
+const META_SUB := "sub:"                 # folded["sub:<page id>"]: an entry with entries below it is folded
 const OPEN_KEY := "open:"                # folded["open:smart:<id>"]: an unfolded smart folder (they start folded)
 const OPEN_FILTERS := "open:filters"      # folded[…]: the filter is unfolded
 ## prefs.view: how the entries show ("tree", else a mode of WikiBrowser).
@@ -145,8 +149,12 @@ func _init() -> void:
 				folded[meta] = true
 			else:
 				folded.erase(meta)
-		else:
+		elif meta.is_empty() or item.has_meta("smart"):
 			return
+		elif item.collapsed:
+			folded[META_SUB + meta] = true
+		else:
+			folded.erase(META_SUB + meta)
 		_guard(folded_changed.emit))
 	_tree.gui_input.connect(_tree_input)
 	_tree.set_drag_forwarding(_drag_data, _can_drop, _drop)
@@ -719,6 +727,11 @@ func _fill_nested(g: TreeItem, rows: Array, flat: bool) -> void:
 		if items.get(str(p["id"])) == null:
 			items.erase(str(p["id"]))
 		add.call(add, p, 0)
+	if not flat:
+		for id: String in items:
+			var it: TreeItem = items[id]
+			if it != null and it.get_first_child() != null and folded.has(META_SUB + id):
+				it.collapsed = true
 
 
 ## The normal folders of a category (WikiFolders.tree: merged over its template folders, world + campaign) with the
@@ -952,49 +965,52 @@ func _on_button(item: TreeItem, _col: int, id: int, _mb: int) -> void:
 ## "+" of a category / "New entry here …" of a folder (rel): one switched-on template and none switched off: made
 ## right away; else a choice — the switched-on templates, then the switched-off ones ("<template> (off) – switch on and
 ## create": switched on, then made). A folder offers the templates that can lie in folders.
-func _new_in_category(cat_id: String, rel: String = "") -> void:
-	var direct := new_direct(cat_id, rel)
+func _new_in_category(cat_id: String, rel: String = "", below: String = "") -> void:
+	var direct := new_direct(cat_id, rel, below)
 	if not direct.is_empty():
-		_make_new(direct, rel)
+		_make_new(direct, rel, below)
 		return
-	var items := new_items(cat_id, rel)
+	var items := new_items(cat_id, rel, below)
 	if not items.is_empty():
 		UI.context_menu(self, items)
 
 
 ## [switched-on keys, switched-off keys] a new entry of the category (rel: of a folder there) can take.
-func _new_keys(cat_id: String, rel: String) -> Array:
-	var keys: Array = WikiFolders.folder_keys(wid, cat_id) if not rel.is_empty() else WikiSmart.category_templates(wid, cat_id)
+## below: only those that can be put below an entry (no places).
+func _new_keys(cat_id: String, rel: String, below: String = "") -> Array:
+	var keys: Array = WikiFolders.folder_keys(wid, cat_id) if not rel.is_empty() or not below.is_empty() else WikiSmart.category_templates(wid, cat_id)
 	return [keys.filter(func(k: String) -> bool: return WikiTpl.is_on(wid, k)), keys.filter(func(k: String) -> bool: return not WikiTpl.is_on(wid, k))]
 
 
 ## The template a new entry gets without a choice: the only one, switched on, and none switched off ("" = a choice).
-func new_direct(cat_id: String, rel: String = "") -> String:
-	var k := _new_keys(cat_id, rel)
+func new_direct(cat_id: String, rel: String = "", below: String = "") -> String:
+	var k := _new_keys(cat_id, rel, below)
 	return str(k[0][0]) if (k[0] as Array).size() == 1 and (k[1] as Array).is_empty() else ""
 
 
 ## The choice of "+" / "New entry here …" as menu items [label, icon, callable] (null = separator): the switched-on
 ## templates, then the switched-off ones ("<template> (off) – switch on and create").
-func new_items(cat_id: String, rel: String = "") -> Array:
-	var k := _new_keys(cat_id, rel)
+func new_items(cat_id: String, rel: String = "", below: String = "") -> Array:
+	var k := _new_keys(cat_id, rel, below)
 	var w := wid
 	var items: Array = []
 	for key: String in k[0]:
 		var t := _tpl(key)
-		items.append([_label(str(t.get("label", key))), str(t.get("icon", "file-text")), func() -> void: _make_new(key, rel)])
+		items.append([_label(str(t.get("label", key))), str(t.get("icon", "file-text")), func() -> void: _make_new(key, rel, below)])
 	if not (k[0] as Array).is_empty() and not (k[1] as Array).is_empty():
 		items.append(null)
 	for key: String in k[1]:
 		var t := _tpl(key)
 		items.append([I18n.t("%s (off) – switch on and create") % _label(str(t.get("label", key))), str(t.get("icon", "file-text")), func() -> void:
 			WikiTpl.set_on(w, key, true)
-			_make_new(key, rel)])
+			_make_new(key, rel, below)])
 	return items
 
 
-func _make_new(key: String, rel: String) -> void:
-	if rel.is_empty():
+func _make_new(key: String, rel: String, below: String = "") -> void:
+	if not below.is_empty():
+		new_page_below.emit(key, below)
+	elif rel.is_empty():
 		new_page.emit(key)
 	else:
 		new_page_in.emit(key, rel)
@@ -1129,8 +1145,63 @@ func menu_items(meta: String) -> Array:
 		var cat := _move_category(meta, ids)
 		if gm and not cat.is_empty():
 			items.append([I18n.t("Move to folder …"), "folder", func() -> void: _move_dialog(ids, cat)])
+		if gm:
+			items.append_array(_nest_items(meta, ids))
 		items.append([I18n.t("Show in Finder"), "folder-open", func() -> void: UI.reveal(str(Notes.get_note(meta).get("path", "")))])
 	return items
+
+
+## Entries below entries: "New entry below …", "Indent below “<the row above>”", "Put below another entry …", "One step up".
+func _nest_items(meta: String, ids: Array) -> Array:
+	if not WikiNest.takes(wid, meta):
+		return []
+	var items: Array = [null]
+	if WikiNest.depth(wid, meta) < WikiNest.MAX:
+		items.append([I18n.t("New entry below …"), "plus", func() -> void: _new_in_category(WikiTpl.category_of(wid, Wiki.kind_of(_light_of(meta))), "", meta)])
+	var above := _row_above(ids)
+	if not above.is_empty() and WikiNest.can_put(wid, ids, above):
+		items.append([I18n.t("Indent below “%s”") % str(_light_of(above)["title"]).left(40), "chevron-right", func() -> void: put_below(ids, above)])
+	if not WikiNest.choices(wid, ids, visible_pages()).is_empty():
+		items.append([I18n.t("Put below another entry …"), "list-tree", func() -> void: _below_dialog(ids)])
+	if ids.any(func(id: Variant) -> bool: return WikiNest.is_put(wid, str(id))):
+		items.append([I18n.t("One step up"), "chevron-left", func() -> void: lift(ids)])
+	items.append(null)
+	return items if items.size() > 2 else []
+
+
+## The entry shown right above these on the same level ("" = none).
+func _row_above(ids: Array) -> String:
+	for id: Variant in ids:
+		var it := _find(_tree.get_root(), str(id))
+		if it == null or it.has_meta("smart") or ids.has(str(it.get_parent().get_metadata(0))):
+			continue
+		var up := it.get_prev()
+		while up != null and ids.has(str(up.get_metadata(0))):
+			up = up.get_prev()
+		return str(up.get_metadata(0)) if up != null and up.has_meta("page") else ""
+	return ""
+
+
+func _below_dialog(ids: Array) -> void:
+	var opt := UI.option(WikiNest.choices(wid, ids, visible_pages()), "")
+	opt.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	UI.dialog(self, I18n.t("Put below another entry"), UI.vbox([UI.label(I18n.t("Entry##wiki below")), opt]), func() -> void:
+		put_below(ids, str(UI.option_value(opt))), I18n.t("Indent"), 380)
+
+
+## Put entries below another one (they move into its folder, what is below them comes along). -> how many
+func put_below(ids: Array, parent_id: String) -> int:
+	var n := WikiNest.put(wid, ids, parent_id)
+	folded.erase(META_SUB + parent_id)
+	refresh()
+	return n
+
+
+## One step up. -> how many
+func lift(ids: Array) -> int:
+	var n := WikiNest.lift(wid, ids)
+	refresh()
+	return n
 
 
 ## Gallery, print and (GM view) Markdown export of a folder row's entries. The GM's "What the players know" print takes
@@ -1199,9 +1270,10 @@ func _move_dialog(ids: Array, cat_id: String) -> void:
 
 
 ## Move entries into a folder of a category ("" = its top; only entries of that category that can lie in folders).
-## -> how many moved.
+## They are not below another entry any more; what is below them comes along. -> how many moved.
 func move_to(ids: Array, cat_id: String, rel: String) -> int:
-	var n := WikiFolders.move_pages(wid, ids, rel, cat_id)
+	var freed := WikiNest.release(wid, ids)
+	var n := maxi(WikiFolders.move_pages(wid, WikiNest.with_children(wid, ids), rel, cat_id), freed)
 	if not rel.is_empty():
 		folded.erase(META_FOLDER + cat_id + "|" + rel)
 	refresh()
@@ -1365,6 +1437,7 @@ func _drag_pages(meta: String, text: String) -> Variant:
 
 
 func _can_drop(at: Vector2, data: Variant) -> bool:
+	_tree.drop_mode_flags = Tree.DROP_MODE_ON_ITEM       # (the tree forgets it after every drag) marks the row
 	var it := _tree.get_item_at_position(at)
 	return it != null and can_drop_on(str(it.get_metadata(0)), data)
 
@@ -1388,11 +1461,14 @@ func _drop_target(meta: String) -> Array:
 
 ## Can data be dropped on the row meta? Entries (dmc_wiki and the like: wiki_ids) onto a folder or the category row of
 ## THEIR category (all of them; places never); a folder onto another folder or the top of its own category (not into
-## itself, not where it is). GM view only.
+## itself, not where it is); entries onto an entry of their category: below it (WikiNest). GM view only.
 func can_drop_on(meta: String, data: Variant) -> bool:
 	if not view_cid.is_empty() or not (data is Dictionary):
 		return false
 	var d: Dictionary = data
+	if not meta.is_empty() and not _is_group(meta):      # an entry takes entries below it (a search shows no levels)
+		return d.has("wiki_ids") and str(d.get("world_id", wid)) == wid and _search.text.strip_edges().is_empty() \
+			and WikiNest.can_put(wid, d["wiki_ids"], meta)
 	var t := _drop_target(meta)
 	if t.is_empty():
 		return false
@@ -1423,6 +1499,8 @@ func drop_on(meta: String, data: Variant) -> int:
 	if not can_drop_on(meta, data):
 		return 0
 	var d: Dictionary = data
+	if not _is_group(meta):
+		return put_below(d["wiki_ids"], meta)
 	var t := _drop_target(meta)
 	if str(d.get("type", "")) == DRAG_FOLDER:
 		var moved := WikiFolders.move_folder(wid, str(t[0]), str(d["rel"]), str(t[1]), cid, scope())

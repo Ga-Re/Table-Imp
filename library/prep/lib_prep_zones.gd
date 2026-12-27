@@ -1,6 +1,6 @@
 class_name LibPrepZones
 extends LibPrepMask
-## Step 2 of "Prepare map": what every place of the picture is (MapPrep.KINDS), painted on the window's zone mask.
+## Parked step of "Prepare map" (LibPrepareDialog, PARKED): what every place of the picture is (MapPrep.KINDS), painted on the window's zone mask.
 ##
 ## Select and Magic wand make a SELECTION, a click on a kind gives it that kind. Brush and Polygon paint with the chosen
 ## kind, the eraser sets nothing. Where nothing is set yet, Select picks a ready area of the suggestion.

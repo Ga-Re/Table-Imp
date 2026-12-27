@@ -18,7 +18,7 @@ const TABS: Array = [
 	["tv", "tv", "TV", "Player display: screen, calibration, view, mood"],
 	["weather", "cloud-rain", "Weather", "Weather on the map: kind, wind, snow, fronts, openings, sound"],
 	# playint (wave 7): session log (journal/) + quick generators (gen/)
-	["log", "notebook-pen", "Session log", "Running session log: events, your notes, summary for next time"],
+	["log", "notebook-pen", "Log##tab", "Running session log: events, your notes, summary for next time"],
 	["gen", "wand-sparkles", "Generators", "Names, NPCs, loot, rumours and taverns in two clicks"],
 	# wiki stage 4: pages of the scene, search, what the players know (cards over the map, ⌘K)
 	["wiki", "book", "Wiki", "Pages of this scene and of the world: open them as cards, set what the players know (⌘K searches)"],

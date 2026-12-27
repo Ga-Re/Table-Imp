@@ -805,9 +805,9 @@ static func watch(wid: String) -> void:
 
 # ================================================================ lists
 
-## The page this one lies in / belongs to (located_in, else part_of): its title, "" = none.
+## The page this one is put below (WikiNest), lies in or belongs to (located_in, part_of): its title, "" = none.
 static func parent_title(n: Dictionary) -> String:
-	for rel: String in ["located_in", "part_of"]:
+	for rel: String in [WikiNest.KEY, "located_in", "part_of"]:
 		var v: Variant = (n.get("extra", {}) as Dictionary).get(rel)
 		var first: Variant = (v as Array)[0] if v is Array and not (v as Array).is_empty() else v
 		if first is String and not (first as String).is_empty():

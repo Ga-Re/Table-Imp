@@ -190,7 +190,7 @@ func _init() -> void:
 		var it := Library.get_item(_ids[i])
 		if it.is_empty():
 			return ""
-		return "%s\n%s" % [str(it["name"]), Library.describe(it)] + ("\n" + prep_text(it) if MapPrep.has_prep(it) else "")
+		return "%s\n%s" % [str(it["name"]), Library.describe(it)] + ("\n" + prep_text(it) if not prep_state(it).is_empty() else "")
 	list.tooltip_maker = func(i: int, text: String) -> Control: return LibHover.card(text, [_ids[i], list.get_item_icon(i)])
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -863,10 +863,10 @@ static func badge_color(badge: String, it: Dictionary) -> Color:
 
 # ---- prepare map: what was prepared on a map picture (MapPrep; from the metadata, no file is read)
 
-## "" (nothing prepared) | "check" (zones still marked unsure) | "ready".
+## "" (nothing prepared) | "check" (zones still marked unsure) | "ready" (its grid or ground is set, or it has zones / walls).
 static func prep_state(it: Dictionary) -> String:
 	if not MapPrep.has_prep(it):
-		return ""
+		return "ready" if str(it.get("kind", "")) in ["image", "video"] and (MapFit.has_align(it) or MapPrep.has_ground(it)) else ""
 	return "check" if Store.i((it["meta"]["prep"] as Dictionary).get("unsure", 0)) > 0 else "ready"
 
 
@@ -884,7 +884,7 @@ static func prep_color(state: String) -> Color:
 	return AppTheme.MUTED
 
 
-## "Not prepared yet" / "3 areas to check · 24 walls, 2 doors" / "Prepared · 24 walls, 2 doors, 1 window" (translated).
+## "Not prepared yet" / "Prepared · grid set, ground set" / "3 areas to check · 24 walls, 2 doors" (translated).
 ## `sep` stands between the state and the counts.
 static func prep_text(it: Dictionary, sep: String = " · ") -> String:
 	var state := prep_state(it)
@@ -892,6 +892,10 @@ static func prep_text(it: Dictionary, sep: String = " · ") -> String:
 		return I18n.t("Not prepared yet")
 	var n := MapPrep.wall_count(it)
 	var parts := PackedStringArray()
+	if MapFit.has_align(it):
+		parts.append(I18n.t("grid set"))
+	if MapPrep.has_ground(it):
+		parts.append(I18n.t("ground set"))
 	for row: Array in [["walls", "1 wall", "%d walls"], ["doors", "1 door", "%d doors"], ["windows", "1 window", "%d windows"]]:
 		var c := int(n[row[0]])
 		if c > 0:
@@ -900,7 +904,7 @@ static func prep_text(it: Dictionary, sep: String = " · ") -> String:
 	if state == "check":
 		var u := Store.i((it["meta"]["prep"] as Dictionary).get("unsure", 0))
 		head = I18n.t("1 area to check") if u == 1 else I18n.t("%d areas to check") % u
-	return head + sep + (", ".join(parts) if not parts.is_empty() else I18n.t("no walls yet"))
+	return head + (sep + ", ".join(parts) if not parts.is_empty() else "")
 
 
 ## Where the state badge goes on a thumbnail `pic`: its upper right corner (tiles) / upper left corner (compact list) —

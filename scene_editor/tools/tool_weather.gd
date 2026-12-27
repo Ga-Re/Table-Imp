@@ -10,7 +10,7 @@ extends SeTool
 ## remove_mist(i), move_mist(i, pos), openings() -> [{id, center}], set_open(id, on).
 
 const LABELS := {
-	"auto": ["Automatic##weather", "Prepared maps under the open sky follow the calendar, all others start without weather"],
+	"auto": ["Automatic##weather", "Maps under the open sky that know what lies inside follow the calendar, all others start without weather"],
 	"calendar": ["Follows the calendar", "Kind, wind, temperature and time of day come from the campaign calendar"],
 	"scene": ["Only this scene", "You choose the weather here. The calendar stays as it is."],
 	"off": ["Off##weather", "No weather on this map"],
@@ -364,7 +364,7 @@ func _explain(source: String) -> String:
 			if not _open_sky():
 				return I18n.t("Starts without weather: the party's level is not under the open sky.")
 			if not _has_zones():
-				return I18n.t("Starts without weather: this map does not know yet what lies inside. Mark it in the library with “Prepare map”.")
+				return I18n.t("Starts without weather: this map does not know what lies inside. Choose another source to start with weather.")
 			return I18n.t("Starts with the weather of the campaign calendar.")
 	if source == "calendar" and not _calendar_ok():
 		return I18n.t("Starts without weather: this campaign does not use the weather of the calendar.")

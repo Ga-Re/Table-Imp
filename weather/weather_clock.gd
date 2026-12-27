@@ -67,7 +67,7 @@ var strike := Vector2.ZERO
 var cloud_speed := 1.0
 var cloud_change := 1.0
 var cloud_scale := 1.0
-var cloud_opacity := 0.1
+var cloud_opacity := 0.0
 var shadow_strength := 0.78
 var shaft_frequency := 0.36
 ## Sun and daylight through windows and open doors, 0 = none.
@@ -462,7 +462,7 @@ func _finish_blend() -> void:
 func to_dict() -> Dictionary:
 	var out := {"v": VERSION, "seed": _seed, "rng": str(_rng.state), "kind": kind, "power": power, "hour": hour, "heading": direction_target,
 		"channels": target.duplicate(), "overrides": overrides.duplicate(), "bolt_in": [_next_bolt, _next_glow],
-		"clouds": {"speed": cloud_speed, "change": cloud_change, "scale": cloud_scale, "opacity": cloud_opacity, "shadow": shadow_strength,
+		"clouds": {"speed": cloud_speed, "change": cloud_change, "scale": cloud_scale, "seen": cloud_opacity, "shadow": shadow_strength,
 			"shafts": shaft_frequency, "windows": window_light, "offset": [cloud_offset.x, cloud_offset.y], "age": cloud_age, "cycle": shaft_cycle, "phase": shaft_phase},
 		"climate": climate.to_dict()}
 	if _transition < _duration:
@@ -535,7 +535,9 @@ func _read_clouds(c: Dictionary) -> void:
 	cloud_speed = WeatherKinds.in_range("cloud_speed", c.get("speed"))
 	cloud_change = WeatherKinds.in_range("cloud_change", c.get("change"))
 	cloud_scale = WeatherKinds.in_range("cloud_scale", c.get("scale"))
-	cloud_opacity = WeatherKinds.in_range("cloud_opacity", c.get("opacity"))
+	# "opacity" (up to 0.1.5): 0.1 was what every scene got by itself, not a choice of the GM
+	var old: Variant = c.get("opacity")
+	cloud_opacity = WeatherKinds.in_range("cloud_opacity", c.get("seen", null if old is float and is_equal_approx(old, 0.1) else old))
 	shadow_strength = WeatherKinds.in_range("shadow_strength", c.get("shadow"))
 	shaft_frequency = WeatherKinds.in_range("shaft_frequency", c.get("shafts"))
 	window_light = WeatherKinds.in_range("window_light", c.get("windows"))

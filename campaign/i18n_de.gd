@@ -422,7 +422,7 @@ const DATA := {
 	"Align map …": "Karte ausrichten …",
 	# prepare map: a scene's map was made from a picture
 	"Prepare map …": "Karte vorbereiten …",
-	"Map “%s” created. Prepare grid, walls and doors now?": "Karte „%s“ angelegt. Jetzt Raster, Wände und Türen vorbereiten?",
+	"Map “%s” created. Prepare grid and ground now?": "Karte „%s“ angelegt. Jetzt Raster und Untergrund vorbereiten?",
 	"The grid is hidden, its size is only a guess (step 1).": "Das Raster ist ausgeblendet, seine Größe ist nur geschätzt (Schritt 1).",
 	"Map “%s” created with what you prepared on the picture.": "Karte „%s“ angelegt, mit allem, was du am Bild vorbereitet hast.",
 	# wave 12 (KEY library, N7)

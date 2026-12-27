@@ -1697,7 +1697,7 @@ The window is in library/ (README "Prepare map"); the data and the maths are her
 * **Packages:** own grounds named by a map, a level, a texture or a prepared picture travel in the manifest (`grounds`:
   table rows with name, symbol, colour; no sounds); only those that are needed and do not exist yet are made (`GroundKinds.adopt`).
 * **`PlaySteps`** (`play/play_steps.gd`) plays them while figures walk.
-* **Where it is set:** step 4 of "Prepare map", Library detail pane, "Grounds & footsteps" (library/README, "Ground"); ground of a
+* **Where it is set:** the step "Ground" of "Prepare map", Library detail pane, "Grounds & footsteps" (library/README, "Ground"); ground of a
   map or level: map settings → Size & levels (`EdMapPanel.set_ground`, one undo step).
 * Tests: `tests/ground_test.gd`, `tests/ground_ui_test.gd`.
 

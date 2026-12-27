@@ -46,7 +46,7 @@ var _loading := false
 var _title_edit: LineEdit
 var _title_was := ""                     # the title field's text as filled or saved (a changed one waits until the field is left)
 var _summary_edit: LineEdit
-var _tags_edit: LineEdit
+var _tags_edit: TagField
 var _field_edits: Dictionary = {}        # field key -> Control (LineEdit / SpinBox / OptionButton) for plain fields
 var _values: Dictionary = {}             # select field key -> refs (edit mode)
 var _values_was: Dictionary = {}         # the same as filled or saved
@@ -424,10 +424,10 @@ func _titles() -> Control:
 		_summary_edit.name = "SummaryEdit"
 		_summary_edit.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		_summary_edit.text_changed.connect(func(_x: String) -> void: _mark())
-		_tags_edit = UI.line_edit(_t("Tags, separated by commas"), _tags_text(note))
-		_tags_edit.name = "TagsEdit"
-		_tags_edit.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-		_tags_edit.text_changed.connect(func(_x: String) -> void: _mark())
+		_tags_edit = TagField.new().setup("notes", note.get("tags", []), _tag_counts)
+		_tags_edit.name = "Tags"
+		_tags_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_tags_edit.changed.connect(_mark)
 		box.add_child(_title_edit)
 		box.add_child(_summary_edit)
 		box.add_child(UI.hbox([UI.icon_rect("tags", 15, AppTheme.MUTED), _tags_edit], 6))
@@ -1784,6 +1784,9 @@ func save_now() -> void:
 		n = note.duplicate(true)                # leaving: Store keeps the unreadable file beside the new one
 	elif n.has("blank"):                        # the file was cut off to nothing: the editors have the whole page
 		n = note.duplicate(true)
+	if _tags_edit != null and not _from_timer:
+		_tags_edit.commit()                      # leaving: half-typed text is a tag
+		_timer.stop()
 	var edited := _unsaved()
 	_dirty = false
 	var outside := _changed_outside(n)
@@ -1797,14 +1800,9 @@ func save_now() -> void:
 		_title_was = _title_edit.text
 	if _summary_edit != null:
 		clash = _put_field(n, "summary", _summary_edit.text.strip_edges(), outside) or clash
-	if _tags_edit != null and not (outside and _tags_edit.text == _tags_text(note)):
+	if _tags_edit != null and not (outside and ", ".join(PackedStringArray(_tags_edit.get_tags())) == _tags_text(note)):
 		clash = clash or outside and _tags_text(n) != _tags_text(note)
-		var tags: Array = []
-		for part in _tags_edit.text.split(",", false):
-			var tag := part.strip_edges().trim_prefix("#").strip_edges()
-			if not tag.is_empty() and not tags.has(tag):
-				tags.append(tag)
-		n["tags"] = tags
+		n["tags"] = _tags_edit.get_tags()
 	var numbers: Array = []
 	for key: String in _field_edits:
 		var c: Control = _field_edits[key]
@@ -1893,6 +1891,15 @@ func _put_field(n: Dictionary, key: String, v: Variant, outside: bool) -> bool:
 	return both
 
 
+## Tags of the world's entries with their number, for the suggestions.
+func _tag_counts() -> Dictionary:
+	var out := {}
+	for p: Dictionary in Wiki.pages(wid):
+		for t: Variant in p.get("tags", []):
+			out[str(t)] = int(out.get(str(t), 0)) + 1
+	return out
+
+
 func _tags_text(n: Dictionary) -> String:
 	return ", ".join(PackedStringArray((n.get("tags", []) as Array).map(func(t: Variant) -> String: return str(t))))
 
@@ -1948,6 +1955,9 @@ func _refill_now() -> void:
 		caret = (focus as LineEdit).caret_column
 		if focus == _title_edit and _title_changed() or focus.has_meta(SHOWN) and (focus as LineEdit).text != str(focus.get_meta(SHOWN)):
 			typed = (focus as LineEdit).text
+		elif _tags_edit != null and focus == _tags_edit.input:
+			typed = (focus as LineEdit).text
+			(focus as LineEdit).text = ""                # not a tag yet: it goes on in the new field
 	for k: String in _texts:
 		if focus != null and (_texts[k] as Control).is_ancestor_of(focus):
 			section = k

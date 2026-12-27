@@ -570,23 +570,27 @@ The record (`item.meta.align`, owner = the library PICTURE, map/README §43 `Map
 
 ## Prepare map (`prep/`, `lib_prep_update.gd`)
 
-One window makes a map picture (or video map) ready for play: **1 Grid · 2 Zones · 3 Walls & openings · 4 Ground**. The result
-belongs to the PICTURE (`MapPrep`, map/README §47); every new map made from it gets the walls and doors.
+One window makes a map picture (or video map) ready for play: **1 Grid · 2 Ground**. The result
+belongs to the PICTURE (`MapPrep`, map/README §47); every new map made from it gets it.
+
+**Parked:** the steps "Zones" and "Walls & openings" (`LibPrepZones`, `LibPrepWalls`) are out of the window while they are being
+redone. What pictures already have of them is kept, saved again unchanged and still used by maps and weather.
+`LibPrepareDialog.with_parked_steps = true` puts them back between Grid and Ground (their tests do).
 
 * `LibPrepareDialog.open_item(owner, id)` / `open_queue(owner, ids)` (one after the other, never two windows; "Skip this
   map"). Nothing is written before Done. The steps are `LibPrepStep` subclasses (`LibPrepGrid`, `LibPrepZones`,
-  `LibPrepWalls`, `LibPrepGround`) on ONE `MapView` with ONE undo history. A picture where only the grid was set is not "prepared".
+  `LibPrepWalls`, `LibPrepGround`) on ONE `MapView` with ONE undo history. A picture counts as "prepared" once its grid or its ground is set.
   A half-drawn wall or polygon is finished when the step or tool changes and on Done. Quitting the app or changing the
   workspace with open work keeps a draft (`MapPrep.save_draft`); opening the picture again brings it back, still unsaved.
-* `LibPrepMask` is the shared painting (Select, Brush, Polygon, Magic wand, Eraser) of steps 2 and 4. A step says which mask it
+* `LibPrepMask` is the shared painting (Select, Brush, Polygon, Magic wand, Eraser) of Ground and the parked Zones. A step says which mask it
   paints (`mask()`, `layer()`, `last_number()`, `tint_of()`) and builds its own list (`_kind_list()`).
 * **Ground** (`LibPrepGround`; what figures walk on, map/README §48): one ground for the whole picture (`dlg.ground_base`) and
   painted exceptions on a mask of their own (`dlg.ground_mask`, numbers in `dlg.ground_table`). A click with Select takes a
   painted area; where nothing is painted it takes the zone there, so a room gets its floor with two clicks. Nothing is
   suggested. `dlg.ground_state()` is null while the grounds are the ones the picture has (nothing changed, or all undone): Done
-  then leaves them as they are, also unreadable ones. Grounds alone do not make a picture "prepared". Twelve tints are too
+  then leaves them as they are, also unreadable ones. Twelve tints are too
   close to tell apart (also with red-green weakness), so symbol and name stand in the painted areas (icon only or nothing where
-  there is no room) and "Here: …" at the lower left names what is under the pointer. `open_item(owner, id, 3)` opens this step.
+  there is no room) and "Here: …" at the lower left names what is under the pointer. `open_item(owner, id, 1)` opens this step.
 * A draft whose painted pictures cannot be read back (`load_draft().lost`) shows what was saved there, and says so.
 * The zone suggestion (`ZoneSuggest`) runs on this computer, on a worker, and never overwrites zones.
 * `LibPrepUpdate`: after Done, maps and started picture scenes that use the picture are offered the walls in one question.
@@ -612,7 +616,7 @@ belongs to the PICTURE (`MapPrep`, map/README §47); every new map made from it 
 * `LibGroundsPanel.open_dialog(owner, key := "", closed := Callable())`: the switch, volume and "also visible NPCs and enemies" of
   the footsteps, and per ground colour, symbol, volume, steps per cell and sounds (built-in ones on / off, Library sounds, files from
   the Finder); own grounds with a name. Everything counts at once, there is no Cancel; "Back to the original" asks when sounds were
-  added or switched off. Opened from the Library header, step 4, the
+  added or switched off. Opened from the Library header, the step "Ground", the
   detail row, the map settings, the walk tool and Settings → Content.
 * `LibGroundsPanel.choices(none_text, current)` = the entries for a ground menu; a deleted ground that is still set stays in the list.
 * Detail pane (`LibDetail.ground_row(owner, id)`): textures show their guess as "Wood (guess)" until one is set; object pictures have

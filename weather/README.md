@@ -41,6 +41,8 @@ Lengths inside are weather px (60 per cell); positions in the API of the layer a
   after new masks and after `MapView` changed its walls or doors; the light moves with `clock.hour`, stops at walls that block light and at
   the edge of the shelter, and is dimmed by clouds. Windows facing away from the sun give plain daylight. `window_light` 0 … 1 (default 0.8).
   Rooms need zones; without them nothing is "inside".
+* Clouds show only as shadows on the ground: `cloud_opacity` (panel "Visible clouds") is 0 unless the GM raises it. Saved as `clouds.seen`; the old
+  `clouds.opacity` 0.1 was the automatic value and reads as 0.
 * **Sound**: 25 % under a roof, silent on a level the weather does not reach; it changes within a second. Thunder after distance / 343 m/s.
 
 ## Dock tab "Weather" (`play/play_panel_weather.gd`, `PlayWeatherPanel`)

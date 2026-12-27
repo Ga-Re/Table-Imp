@@ -382,9 +382,9 @@ func _map_created(item: Dictionary, map_item: Dictionary) -> void:
 	_set_map(str(map_item["id"]))
 	var host: Control = view if view != null and is_instance_valid(view) else self
 	var mid := str(map_item["id"])
-	if not MapPrep.has_prep(item):
-		# prepare map: the work belongs on the picture (grid, zones, walls); Done asks to add it to this new map
-		var text: String = tr("Map “%s” created. Prepare grid, walls and doors now?") % map_item["name"]
+	if AssetBrowser.prep_state(item).is_empty():
+		# prepare map: the work belongs on the picture (grid, ground); Done asks to add it to this new map
+		var text: String = tr("Map “%s” created. Prepare grid and ground now?") % map_item["name"]
 		var guess := MapProps.is_grid_guess(item) and not MapFit.has_align(item)
 		if guess:
 			text += " " + tr("The grid is hidden, its size is only a guess (step 1).")

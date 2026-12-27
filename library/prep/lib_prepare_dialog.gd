@@ -1,7 +1,7 @@
 class_name LibPrepareDialog
 extends VBoxContainer
-## "Prepare map": one window that makes a library picture ready for play in four steps — 1 Grid, 2 Zones, 3 Walls &
-## openings, 4 Ground. Everything is kept on the PICTURE (MapPrep), every map made from it gets it. Nothing is written before Done.
+## "Prepare map": one window that makes a library picture ready for play in two steps — 1 Grid, 2 Ground.
+## Everything is kept on the PICTURE (MapPrep), every map made from it gets it. Nothing is written before Done.
 ##
 ##   LibPrepareDialog.open_item(owner, id, step = 0)  # one picture; null + toast when it cannot be prepared
 ##   LibPrepareDialog.open_queue(owner, ids)          # one after the other: Done → next, "Skip this map", Cancel ends it
@@ -17,9 +17,15 @@ extends VBoxContainer
 ## UNDO    one history (EdHistory) for all steps: commit() and set_walls(). Undoing a change of another step shows that step.
 ##         Wall dictionaries of the record are never changed in place: replace them (duplicate, change, set_walls()).
 
+## PARKED  The steps "Zones" and "Walls & openings" (LibPrepZones, LibPrepWalls) are out of the window while they are being
+##         redone. What a picture already has of them is kept, saved again unchanged and still used by maps and weather.
+##         with_parked_steps = true puts them back between Grid and Ground (their tests).
+
 signal done(id: String)
 signal closed
 signal skipped
+
+static var with_parked_steps := false
 
 const PICTURE := "prep-picture"
 const TEX_PREFIX := "lib-prep-"
@@ -182,7 +188,9 @@ func setup(opts: Dictionary) -> void:
 	_opts = opts
 	item_id = str(opts.get("item_id", ""))
 	theme = AppDesign.calm_theme()   # the map needs the room (as in the map editor); null = the app's theme
-	steps = [LibPrepGrid.new(self), LibPrepZones.new(self), LibPrepWalls.new(self), LibPrepGround.new(self)]
+	steps = [LibPrepGrid.new(self), LibPrepGround.new(self)]
+	if with_parked_steps:
+		steps = [steps[0], LibPrepZones.new(self), LibPrepWalls.new(self), steps[1]]
 	_build()
 	_load()
 

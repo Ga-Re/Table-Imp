@@ -55,7 +55,7 @@ const RANGES := {
 	"cloud_speed": [0.0, 3.0, 0.05, 1.0],
 	"cloud_change": [0.0, 3.0, 0.05, 1.0],
 	"cloud_scale": [0.45, 2.0, 0.05, 1.0],
-	"cloud_opacity": [0.0, 1.0, 0.01, 0.1],
+	"cloud_opacity": [0.0, 1.0, 0.01, 0.0],         # the clouds themselves: only their shadows unless the GM wants them
 	"shadow_strength": [0.0, 1.0, 0.01, 0.78],
 	"shaft_frequency": [0.0, 1.0, 0.01, 0.36],
 	"window_light": [0.0, 1.0, 0.01, 0.8],
