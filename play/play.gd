@@ -1998,6 +1998,9 @@ func token_add_hp(id: String, delta: int) -> void:
 		hp = mini(hp, Store.i(t["hp_max"]))
 	t["hp"] = hp
 	initiative.log_token_hp(id, str(t.get("name", "")), hp - before)
+	if hp != before and not _undoing_hp:
+		initiative.struck.emit({"id": "", "token_id": id, "name": str(t.get("name", "")), "kind": "pc" if not str(t.get("character_id", "")).is_empty() else "monster",
+			"hidden": bool(t.get("hidden", false)), "change": hp - before, "down": hp == 0, "dead": hp == 0 and str(t.get("character_id", "")).is_empty()})
 	if hp == 0 and before > 0:
 		journal.token_dropped(t)   # playint: session log
 	var ch: Dictionary = Campaigns.get_character(str(t.get("character_id", "")))
@@ -2005,6 +2008,9 @@ func token_add_hp(id: String, delta: int) -> void:
 		ch["hp"] = hp
 		_dirty_chars[str(ch["id"])] = true
 	token_updated(id)
+
+
+var _undoing_hp := false                 # taking back is no event (GameEvents)
 
 
 ## Take back entry `i` of the changes of hit points (PlayInitiative.hp_log, 0 = the last one).
@@ -2019,7 +2025,9 @@ func undo_hp(i: int = 0) -> bool:
 	if find_token(id).is_empty():
 		return false
 	var kept := initiative.hp_log.duplicate()     # taking back is no change of its own
+	_undoing_hp = true
 	token_add_hp(id, -int(e["dhp"]))
+	_undoing_hp = false
 	initiative.hp_log = kept
 	tokens_changed.emit()
 	return true

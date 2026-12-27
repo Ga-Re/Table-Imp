@@ -1,6 +1,6 @@
 class_name QuickBar
 extends PanelContainer
-## The floating quick bar at the bottom centre of a map canvas (map editor, scene editor, play view): VIEW-only switches
+## The floating quick bar of a map canvas (map editor, scene editor, play view): VIEW-only switches
 ## that are never written into the map document.
 ##
 ##   Grid · Snap · Animation   │   Select · Pan · Fit
@@ -15,7 +15,9 @@ extends PanelContainer
 ## (the Tool variation), Fit is a plain action. On a narrow canvas the labels fold away (icons and dots stay).
 ## Styling comes from the theme variations only ("Overlay" panel, "Flat" / "Tool" buttons), so every design dresses it.
 
-const MARGIN := 16.0      # gap to the bottom edge of the host (logical px)
+signal bottom_reserve_changed
+
+const MARGIN := 16.0      # gap to the edge of the host (logical px)
 
 var _opts: Dictionary = {}
 var _state := {"grid": true, "snap": true, "anim": true, "mode": "select"}
@@ -27,6 +29,14 @@ var _pan: Button
 var _fit: Button
 var _compact := false
 var _host: Control
+var _row := BoxContainer.new()
+var _switches := BoxContainer.new()
+var _actions := BoxContainer.new()
+var _divider := VSeparator.new()
+var _across := HSeparator.new()
+var _grip: Button
+var _edge := "bottom"
+var _obstacles: Array[Control] = []
 
 
 ## Builds the bar. opts: callables grid(on) / snap(on) / anim(on) / select() / pan() / fit().
@@ -35,9 +45,10 @@ func setup(opts: Dictionary) -> QuickBar:
 	name = "QuickBar"
 	theme_type_variation = "Overlay"
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", UI.s(4))
-	add_child(row)
+	for box: BoxContainer in [_row, _switches, _actions]:
+		box.add_theme_constant_override("separation", UI.s(4))
+	add_child(_row)
+	_row.add_child(_switches)
 	var toggles: Array = [
 		["grid", "grid-3x3", I18n.t("Grid##quickbar"), I18n.t("Grid on/off (⇧G)")],
 		["snap", "crosshair", I18n.t("Snap##quickbar"), I18n.t("Snap on/off (hold ⇧ to bypass it for a moment)")],
@@ -49,11 +60,15 @@ func setup(opts: Dictionary) -> QuickBar:
 		var b := _toggle(key, str(t[1]), str(t[2]), str(t[3]))
 		b.visible = (_opts.get(key, Callable()) as Callable).is_valid()
 		any_toggle = any_toggle or b.visible
-		row.add_child(b)
-	var sep := VSeparator.new()
-	sep.custom_minimum_size.y = UI.s(20)
-	sep.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(sep)
+		_switches.add_child(b)
+	_divider.custom_minimum_size.y = UI.s(20)
+	_divider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_across.custom_minimum_size.x = UI.s(20)
+	_across.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_across.hide()
+	_row.add_child(_divider)
+	_row.add_child(_across)
+	_row.add_child(_actions)
 	var group := ButtonGroup.new()
 	group.allow_unpress = true
 	_select = UI.tool_button("mouse-pointer-2", I18n.t("Select (V)"), group)
@@ -66,11 +81,14 @@ func setup(opts: Dictionary) -> QuickBar:
 	_fit.name = "QbFit"
 	for b: Button in [_select, _pan, _fit]:
 		b.custom_minimum_size = UI.sv(32, 32)
-		row.add_child(b)
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_actions.add_child(b)
 	_select.visible = (_opts.get("select", Callable()) as Callable).is_valid()
 	_pan.visible = (_opts.get("pan", Callable()) as Callable).is_valid()
 	_fit.visible = (_opts.get("fit", Callable()) as Callable).is_valid()
-	sep.visible = any_toggle and (_select.visible or _pan.visible or _fit.visible)
+	_switches.visible = any_toggle
+	_actions.visible = _select.visible or _pan.visible or _fit.visible
+	_divider.visible = _switches.visible and _actions.visible
 	set_state(_state)
 	return self
 
@@ -88,6 +106,54 @@ func attach(host: Control) -> void:
 	minimum_size_changed.connect(_reserve)
 	_reserve()
 	_fit_host.call_deferred()
+
+
+## Editors opt into a movable bar. Play keeps its bottom-centre anchors.
+func enable_docking(on_input: Callable) -> void:
+	_grip = UI.icon_button("grip-vertical", I18n.t("Drag to a canvas edge or click to rotate"), Callable(), 14)
+	_grip.name = "QuickBarGrip"
+	_grip.mouse_default_cursor_shape = CURSOR_MOVE
+	_grip.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_grip.gui_input.connect(on_input)
+	_row.add_child(_grip)
+	_row.move_child(_grip, 0)
+	set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	grow_horizontal = Control.GROW_DIRECTION_END
+	grow_vertical = Control.GROW_DIRECTION_END
+	minimum_size_changed.connect(_place_on_edge, CONNECT_DEFERRED)
+
+
+func avoid(other: Control) -> void:
+	_obstacles.append(other)
+	other.item_rect_changed.connect(_place_on_edge, CONNECT_DEFERRED)
+	other.visibility_changed.connect(_place_on_edge, CONNECT_DEFERRED)
+
+
+func place_on(edge: String, editing: bool) -> void:
+	_edge = edge
+	_grip.visible = editing
+	_fit_host()
+
+
+func _place_on_edge() -> void:
+	if not is_inside_tree() or _grip == null:
+		return
+	reset_size()
+	var room := (_host.size - size).max(Vector2.ZERO)
+	var pos := room * 0.5
+	var margin := UI.s(MARGIN)
+	match _edge:
+		"left": pos.x = margin
+		"right": pos.x = room.x - margin
+		"top": pos.y = margin
+		"bottom": pos.y = room.y - margin
+	# Keep the level switch and the scene hint reachable on narrow canvases.
+	if _edge != "bottom":
+		for other in _obstacles:
+			if is_instance_valid(other) and other.visible and other.get_rect().grow(UI.s(6)).intersects(Rect2(pos, size)):
+				pos.y = other.get_rect().end.y + UI.s(8)
+	position = pos.clamp(Vector2.ZERO, room).round()
+	_reserve()
 
 
 ## Shows the state without calling anything: {grid?, snap?, anim?, mode?} (missing keys keep their value).
@@ -112,11 +178,16 @@ func get_state() -> Dictionary:
 
 ## Labels hidden (dots + icons only).
 func set_compact(on: bool) -> void:
+	if on == _compact:
+		return
 	_compact = on
 	for l in _labels:
 		l.visible = not on
 	for k: String in _toggles:
-		_sync_toggle_size(_toggles[k] as Button)
+		var b: Button = _toggles[k]
+		(b.get_node("Content") as MarginContainer).add_theme_constant_override("margin_left", UI.s(8 if on else 22))
+		(_dots[k] as _Dot).set_compact(on)
+		_sync_toggle_size(b)
 	reset_size()
 
 
@@ -159,14 +230,17 @@ func _toggle(key: String, icon_name: String, text: String, tip: String) -> Butto
 	var lbl := UI.label(text, "Small")
 	lbl.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	_labels.append(lbl)
-	var row := UI.hbox([dot, UI.icon_rect(icon_name, 16), lbl], 6)
+	var row := UI.hbox([UI.icon_rect(icon_name, 16), lbl], 6)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	var m := UI.margin(row, 0, 8, 4)
+	m.add_theme_constant_override("margin_left", UI.s(22)) # padding + dot + gap
 	m.name = "Content"
 	for c: Control in [row, m]:
 		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(m)
 	m.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	b.add_child(dot)
+	dot.set_compact(false)
 	m.minimum_size_changed.connect(func() -> void: _sync_toggle_size(b))
 	b.toggled.connect(func(on: bool) -> void:
 		_state[key] = on
@@ -206,12 +280,38 @@ func _call(key: String) -> void:
 
 func _reserve() -> void:
 	if _host != null and is_instance_valid(_host):
-		_host.set_meta(LibActionBanner.RESERVE_META, get_combined_minimum_size().y + UI.s(MARGIN) + UI.s(8))
+		var reserve := get_combined_minimum_size().y + UI.s(MARGIN) + UI.s(8) if _edge == "bottom" else 0.0
+		if _host.get_meta(LibActionBanner.RESERVE_META, -1.0) == reserve:
+			return
+		_host.set_meta(LibActionBanner.RESERVE_META, reserve)
+		if _grip != null and _host.has_meta(LibActionBanner.META_KEY):
+			var banner: Variant = _host.get_meta(LibActionBanner.META_KEY)
+			if is_instance_valid(banner) and banner is LibActionBanner:
+				banner.position.y = _host.size.y - UI.s(18) - reserve - banner.size.y
+		bottom_reserve_changed.emit()
 
 
 ## Narrow canvas: the labels fold away so the bar never covers the whole width.
 func _fit_host() -> void:
 	if _host == null or not is_instance_valid(_host) or _host.size.x <= 1.0:
+		return
+	if _grip != null:
+		var vertical := _edge in ["left", "right"]
+		_switches.vertical = vertical
+		_actions.vertical = vertical
+		_row.vertical = vertical
+		_divider.visible = not vertical
+		_across.visible = vertical
+		set_compact(vertical)
+		if not vertical and get_combined_minimum_size().x + UI.s(48) > _host.size.x:
+			set_compact(true)
+		# Extremely short or narrow canvas: put the two groups alongside one another.
+		var axis := 1 if vertical else 0
+		if get_combined_minimum_size()[axis] > _host.size[axis]:
+			_row.vertical = not vertical
+			_divider.visible = vertical
+			_across.visible = not vertical
+		_place_on_edge()
 		return
 	var was := _compact
 	set_compact(false)
@@ -226,9 +326,16 @@ class _Dot extends Control:
 	var _on := true
 
 	func _init() -> void:
-		custom_minimum_size = UI.sv(8, 8)
-		size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	# Keep the icon centred independently of the status dot in icon-only rows.
+	func set_compact(compact: bool) -> void:
+		var diameter := UI.s(5 if compact else 8)
+		set_anchors_preset(PRESET_TOP_RIGHT if compact else PRESET_CENTER_LEFT)
+		offset_left = -UI.s(4) - diameter if compact else UI.s(8)
+		offset_top = UI.s(4) if compact else -diameter * 0.5
+		offset_right = offset_left + diameter
+		offset_bottom = offset_top + diameter
 
 	func set_on(on: bool) -> void:
 		_on = on

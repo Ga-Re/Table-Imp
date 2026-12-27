@@ -455,6 +455,7 @@ func _build() -> void:
 		var c := Play.initiative.find(id)
 		if not c.is_empty():
 			PlayInitiativePanel.focus_token(c, true))
+	DiceStage.map_area = dice_area
 	_flow_overlay = PlayFlowOverlay.new().setup(_map_host)
 	# P8: the banner stack stands above the tool hint (bottom left) instead of covering it
 	var hint_box := _hint.get_meta("panel") as Control
@@ -1193,6 +1194,22 @@ func _place_hint_panel(panel: Control) -> void:
 	panel.offset_top = -UI.s(10) - lift - m.y
 	if _flow_overlay != null:
 		_flow_overlay.relayout()   # P8: the banner stack stays above the hint
+
+
+## The part of the map without the turn strip, the quick bar and the hint (window coordinates): dice of an extension roll
+## here (DiceStage). Empty when the battle map is not to be seen.
+func dice_area() -> Rect2:
+	if not is_inside_tree() or not is_visible_in_tree() or not _built or not Play.has_map() or world_open():
+		return Rect2()
+	var r := _map_host.get_global_rect()
+	var top := _turns.reserved()
+	var bottom := Store.f(_map_host.get_meta(LibActionBanner.RESERVE_META, 0.0))
+	var hint := _hint.get_meta("panel") as Control
+	if hint != null and hint.visible:
+		bottom = maxf(bottom, r.size.y - hint.position.y)
+	r.position.y += top
+	r.size.y -= top + bottom
+	return r
 
 
 ## What stands at the top of the map keeps below the turn strip.

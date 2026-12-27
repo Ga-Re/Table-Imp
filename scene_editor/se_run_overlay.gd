@@ -51,6 +51,8 @@ func setup(p_run: SeDryRun) -> SeRunOverlay:
 	_build_ask()
 	_bottom.add_child(_build_banner())
 	resized.connect(_layout)
+	if run.ed.quick_bar() != null:
+		run.ed.quick_bar().bottom_reserve_changed.connect(_layout, CONNECT_DEFERRED)
 	_layout.call_deferred()
 	return self
 

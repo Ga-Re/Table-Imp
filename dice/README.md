@@ -219,3 +219,14 @@ dice_fx.set_blocked(on: bool) / blocked / is_covered() -> bool        # wave 8
 ```
 ~0.9 s tumble (dice shapes by type, flickering faces, staggered landing) → result card held 4.5 s → 0.45 s fade.
 `App.set_continuous` only during the tumble and the fade. Sizes relative to 1080p. GM-only rolls never reach it.
+
+## Thrown dice (DiceThrow, DiceStage)
+With an extension in the dock "dice.source" (see `extensions/`), rolls whose caller can wait are really thrown:
+```gdscript
+DiceTray.roll("2d20kh1+5", {"live": true, "then": func(res): …})   # {ok, pending: true}; without an extension the result at once
+```
+The engine takes the numbers from outside (`opts.faces`) and says what is missing (`need`), so explosions and rerolls are thrown,
+too. `result.thrown` = true; `app_dice` = dice that found no rest and were rolled by the app. Rolled at once as before: save groups,
+initiative, death saves, hit dice, phones, a seed / rng, d3, dF, more than 15 dice. Marks per die: `DiceThrow.marks_of`.
+`DiceStage` shows the picture over the free map area (`map_area`, set by Play) or in the tray; the player display shows the same
+picture for public rolls only.

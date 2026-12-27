@@ -23,6 +23,7 @@ var _last_after: Dictionary = {}      # snapshot after the last structure edit (
 var _last_after_version := -1
 
 var _bar: PanelContainer
+var _bar_items: BoxContainer
 var _bar_menu: MenuButton
 var _bar_up: Button
 var _bar_down: Button
@@ -445,14 +446,24 @@ func build_bar() -> Control:
 	_bar_menu.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	_bar_up = UI.icon_button("arrow-up", I18n.t("Level above (⇧PgUp)"), func() -> void: switch_relative(1), 16)
 	_bar_down = UI.icon_button("arrow-down", I18n.t("Level below (⇧PgDn)"), func() -> void: switch_relative(-1), 16)
-	_bar = UI.panel(UI.hbox([_bar_menu, _bar_up, _bar_down], 2), "Overlay")
+	_bar_up.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_bar_down.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_bar_items = BoxContainer.new()
+	_bar_items.add_theme_constant_override("separation", UI.s(2))
+	for control in [_bar_menu, _bar_up, _bar_down]:
+		_bar_items.add_child(control)
+	_bar = UI.panel(_bar_items, "Overlay")
 	_bar.name = "LevelBar"
 	_bar.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	_bar.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_bar.offset_right = -UI.s(12)
-	_bar.offset_top = UI.s(12)
+	_bar.minimum_size_changed.connect(_place_bar)
 	refresh_bar()
+	_place_bar()
 	return _bar
+
+
+func _place_bar() -> void:
+	_bar.set_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, UI.s(12))
 
 
 func _fill_menu() -> void:
@@ -498,13 +509,26 @@ func show_manager() -> void:
 	ed.show_dock_tab("layers")
 
 
+func set_bar_vertical(vertical: bool) -> void:
+	if _bar_items.vertical == vertical:
+		return
+	_bar_items.vertical = vertical
+	_bar_menu.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER if vertical else HORIZONTAL_ALIGNMENT_LEFT
+	_bar_menu.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP if vertical else VERTICAL_ALIGNMENT_CENTER
+	_bar_menu.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	refresh_bar()
+	_place_bar()
+
+
 func refresh_bar() -> void:
 	if _bar == null or ed.doc.is_empty():
 		return
 	var lid := active()
 	var n := MapLevels.list(ed.doc).size()
 	var i := MapLevels.index_of(ed.doc, lid)
-	_bar_menu.text = MapLevels.level_name(ed.doc, lid) + ("  %d/%d" % [i + 1, n] if n > 1 else "")
+	var caption := MapLevels.level_name(ed.doc, lid) + ("  %d/%d" % [i + 1, n] if n > 1 else "")
+	_bar_menu.text = str(i + 1) if _bar_items.vertical else caption
+	_bar_menu.tooltip_text = (caption + "\n" if _bar_items.vertical else "") + I18n.t("Level shown and edited — click to switch, add or manage levels")
 	_bar_up.disabled = MapLevels.above(ed.doc, lid).is_empty()
 	_bar_down.disabled = MapLevels.below(ed.doc, lid).is_empty()
 	_bar_up.visible = n > 1

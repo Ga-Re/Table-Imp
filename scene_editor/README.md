@@ -213,7 +213,8 @@ view inherits it and SceneMapOps / Play / lib_align_update find editors as `MapE
 - Shell: top bar (back to the scene page, "Scene editor", campaign › session › scene, map chip + "Edit the map ↗",
   undo / redo, save state, "Test run" = `test_run_button` (a toggle: package P6, §7d), "Start in play ▶"), flat EdRail
   (`SCENE_TOOLS` / `SCENE_GROUPS`, text footer "The map is fixed …"), hint chip top left of the canvas (`tool.chip()`),
-  quick bar (`scene_qb_*`), ONE right panel (`SePanel`), status bar (tool hint · "Cell x · y · zoom %").
+  quick bar (`scene_qb_*`), dockable properties (`SePanel`) and Assets, status bar (tool hint · "Cell x · y · zoom %").
+  The [editor workspace](../editor/README.md#editor-workspace) saves scene layouts separately from map layouts.
 - Tools: `scene_editor/tools/tool_<id>.gd` (select, lineup, enemy, npc, start, asset, flow, area, states, fog, music,
   weather, note, testfig). `SeTool` (se_tool.gd) is their base: `panel_info()`, `panel_head()`, `chip()`, `panel_follows_doc()`,
   helpers `section / card / row / note / items_of / scene_items_of / show_item`. Select = the map editor's select tool +

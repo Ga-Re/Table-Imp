@@ -286,6 +286,7 @@ func roll(key: String, mods: Dictionary = {}) -> Dictionary:
 	for k: String in ["visibility", "open", "seed", "rng"]:
 		if mods.has(k):
 			opts[k] = mods[k]
+	opts["live"] = bool(mods.get("live", false)) and key != "death"      # a death save needs its number at once
 	var res := DiceTray.roll(str(f["formula"]), opts)
 	if key == "death" and bool(res.get("ok", false)) and SheetActions.is_dying(doc):
 		var n := _natural(res)

@@ -49,6 +49,7 @@ static var _badge_texts: Dictionary = {}
 ## or first-start switch makes, so only the very first build maximizes the window.
 static var _window_opened := false
 var _window_save_timer: Timer
+var _display_scale := 1.0
 var _nav_badges: Dictionary = {}         # view id -> Label
 
 
@@ -57,24 +58,49 @@ func _enter_tree() -> void:
 
 
 func _apply_scale() -> void:
-	# HiDPI: no viewport stretching — scale the theme instead (keeps map rendering pixel-exact).
-	var k := 1.0
+	# A fresh shell bakes the whole scale into the theme, including any previous live adjustment.
 	if not App.is_headless():
-		k = DisplayServer.screen_get_scale(DisplayServer.window_get_current_screen())
-	UI.scale = clampf(k * float(App.get_setting("ui_scale", 1.0)), 0.75, 4.0)
+		_display_scale = DisplayServer.screen_get_scale(DisplayServer.window_get_current_screen())
+	get_window().content_scale_factor = 1.0
+	UI.scale = _effective_scale(float(App.get_setting("ui_scale", 1.0)))
 	get_tree().root.theme = AppTheme.build()
+
+
+func _effective_scale(factor: float) -> float:
+	return clampf(_display_scale * factor, 0.75, 4.0)
+
+
+func _update_min_size(target: float) -> void:
+	var win := get_window()
+	var minimum := Vector2i(roundi(MIN_W * target), roundi(MIN_H * target))
+	# At large scales the preferred minimum can exceed a laptop's usable screen.
+	if not App.is_headless():
+		var frame := win.get_size_with_decorations() - win.size
+		minimum = minimum.min(DisplayServer.screen_get_usable_rect(win.current_screen).size - frame)
+	win.min_size = minimum
+
+
+func _on_interface_scale(factor: float, commit: bool) -> void:
+	# Controls were built in UI.scale units. Apply only the difference to the main window's
+	# canvas so the existing views (including unsaved edits) and the player window stay alive.
+	var target := _effective_scale(factor)
+	get_window().content_scale_factor = target / UI.scale
+	if commit:
+		_update_min_size(target)
+		if not is_equal_approx(factor, float(App.get_setting("ui_scale", 1.0))):
+			App.set_setting("ui_scale", factor)
 
 
 func _ready() -> void:
 	var win := get_window()
 	win.title = "Table Imp"
-	win.min_size = Vector2i(UI.s(MIN_W), UI.s(MIN_H))
+	_update_min_size(UI.scale)
 	var starting := StartWindow.active() and take_window_start(false)
 	if starting:
 		modulate.a = StartWindow.UNSEEN          # only the icon is seen until the first view is complete
 		await StartWindow.prepare(win)
 		_apply_scale()                           # it may stand on another screen now
-		win.min_size = Vector2i(UI.s(MIN_W), UI.s(MIN_H))
+		_update_min_size(UI.scale)
 	elif take_window_start(App.is_headless()):
 		# the window as the user left it last time (WindowState); nothing usable saved → maximized.
 		# integrate (wave 7): deferred — maximizing inside _ready made the engine add a child to the busy root
@@ -110,6 +136,8 @@ func _ready() -> void:
 		await StartWindow.ready_to_show(_views.get(_current))
 		await StartWindow.reveal(win, self)
 		_warm_up_later()
+	if not App.is_headless():
+		Extensions.start_all.call_deferred()
 	StartChecks.run.call_deferred()          # once per app start: missing language/design, updates
 
 
@@ -689,6 +717,8 @@ func _create_view(def: Dictionary, shown: bool = true) -> Control:
 		view = (load("res://app/views/placeholder_view.gd") as GDScript).new()
 		view.set("title", I18n.t(def["title"]))
 	view.name = str(def["id"]).to_pascal_case()
+	if view.has_signal("interface_scale_requested"):
+		view.connect("interface_scale_requested", _on_interface_scale)
 	if AppDesign.CALM_VIEWS.has(str(def["id"])):
 		view.theme = AppDesign.calm_theme()      # null = the app's theme
 	view.visible = shown

@@ -416,7 +416,7 @@ static func roll_button(w: SheetWidget, key: String, text: String, tip: String =
 	if not rows.is_empty():
 		b.tooltip_text = (tip + "\n" if not tip.is_empty() else "") + situational_text(rows)
 	b.disabled = not w.editable()
-	b.pressed.connect(func() -> void: do_roll(w.session, key, DiceTray.current_mods()))
+	b.pressed.connect(func() -> void: do_roll(w.session, key, DiceTray.current_mods().merged({"live": true})))
 	b.gui_input.connect(func(e: InputEvent) -> void:
 		var mb := e as InputEventMouseButton
 		if mb != null and mb.pressed and mb.button_index == MOUSE_BUTTON_RIGHT and w.editable():
@@ -442,9 +442,9 @@ static func own_value_menu(w: SheetWidget, key: String) -> Array:
 ## Menu rows of the roll menu: [label, icon, Callable] (null = separator).
 static func roll_menu(s: SheetSession, key: String) -> Array:
 	var items: Array = [
-		[I18n.t("Advantage"), "", func() -> void: do_roll(s, key, {"adv": true})],
-		[I18n.t("Disadvantage"), "", func() -> void: do_roll(s, key, {"dis": true})],
-		[I18n.t("Hidden roll"), "eye-off", func() -> void: do_roll(s, key, {"hidden": true})],
+		[I18n.t("Advantage"), "", func() -> void: do_roll(s, key, {"adv": true, "live": true})],
+		[I18n.t("Disadvantage"), "", func() -> void: do_roll(s, key, {"dis": true, "live": true})],
+		[I18n.t("Hidden roll"), "eye-off", func() -> void: do_roll(s, key, {"hidden": true, "live": true})],
 	]
 	var rows := situational(s, key)
 	if not rows.is_empty():
@@ -452,7 +452,7 @@ static func roll_menu(s: SheetSession, key: String) -> Array:
 		for r: Variant in rows:
 			var adv := str((r as Dictionary).get("adv", ""))
 			var mods := {"adv": true} if adv == "adv" else ({"dis": true} if adv == "dis" else {})
-			items.append([sit_line(r), "info", func() -> void: do_roll(s, key, mods)])
+			items.append([sit_line(r), "info", func() -> void: do_roll(s, key, mods.merged({"live": true}))])
 	return items
 
 
@@ -461,7 +461,7 @@ static func do_roll(s: SheetSession, key: String, mods: Dictionary = {}) -> Dict
 	if s == null or s.is_closed():
 		return {"ok": false}
 	var m := {"adv": bool(mods.get("adv", false)), "dis": bool(mods.get("dis", false)), "hidden": bool(mods.get("hidden", false))}
-	for k: String in ["seed", "open", "visibility"]:
+	for k: String in ["seed", "open", "visibility", "live"]:
 		if mods.has(k):
 			m[k] = mods[k]
 	var r := s.roll(key, m)

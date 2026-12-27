@@ -2,6 +2,7 @@ extends RefCounted
 ## German translations for dice/. See core/i18n.gd.
 
 const DATA := {
+	"%d of the dice did not lie flat: rolled by the app": "%d der Würfel lagen nicht flach: von der App gewürfelt",
 	# ---- tray
 	"Dice": "Würfel",
 	"Public": "Öffentlich",

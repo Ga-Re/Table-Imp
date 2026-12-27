@@ -908,6 +908,8 @@ static func notation_of(terms: Array) -> String:
 ## Roll a formula. opts: seed (int) | rng (RandomNumberGenerator), crit (bool: double the dice of every
 ## dice group, SRD critical-hit damage), mode ("adv" | "dis": applied like the words), label (overrides),
 ## target (int, like "vs N"). Never fails loudly: check result.ok / result.error.
+## faces: dice thrown outside instead of rng (DiceThrow): {"base": {sides: [face, …]}, "extra": {…}}. When faces are missing the
+## result is not ok and has need: [{sides, kind "base" | "extra"}]; throw them, append them to the queues and roll again.
 static func roll(formula: String, opts: Dictionary = {}) -> Dictionary:
 	var f := formula
 	var mode := str(opts.get("mode", ""))
@@ -930,12 +932,17 @@ static func roll_parsed(p: Dictionary, opts: Dictionary = {}) -> Dictionary:
 	if not bool(p.get("ok", false)):
 		return res
 	var rng := _rng_for(opts)
+	if opts.has("faces"):
+		opts = opts.duplicate()
+		opts["faces"] = (opts["faces"] as Dictionary).duplicate(true)     # used up while rolling
 	var crit_dmg := bool(opts.get("crit", false))
 	var terms: Array = (p["terms"] as Array).duplicate(true)
 	var total := 0
 	var cand: Array = []                        # kept dice that can crit / fumble (d20 groups, groups with cs / cf)
 	var cand_sides: Array = []                  # sides of each candidate's group (crit_text: "Natural 20" only on a d20)
 	var st := {"extra": 0, "capped": false}     # extra dice of the whole roll (MAX_EXTRA)
+	if opts.has("faces"):
+		st.merge({"faces": opts["faces"], "need": [], "taken": {}, "seen": []})
 	for t: Dictionary in terms:
 		if t["kind"] == "num":
 			t["subtotal"] = int(t["value"])
@@ -972,6 +979,9 @@ static func roll_parsed(p: Dictionary, opts: Dictionary = {}) -> Dictionary:
 		t["dice"] = dice
 		t["subtotal"] = sub
 		total += int(t["sign"]) * sub
+	if st.has("faces") and not (st["need"] as Array).is_empty():
+		res["need"] = st["need"]
+		return res
 	res["terms"] = terms
 	res["critical_damage"] = crit_dmg
 	res["capped"] = bool(st["capped"])
@@ -1001,7 +1011,23 @@ static func roll_parsed(p: Dictionary, opts: Dictionary = {}) -> Dictionary:
 	return res
 
 
-static func _one(sides: int, rng: RandomNumberGenerator) -> int:
+## Dice thrown outside (opts.faces, see roll()): a missing face is noted in st.need and NO_FACE stops this die; the formula is
+## evaluated again after the next throw. Base dice and extra dice (rerolls, explosions) are separate queues, so that the first
+## throw of a formula is complete.
+const NO_FACE := -999
+
+
+static func _one(sides: int, rng: RandomNumberGenerator, st: Dictionary = {}, kind: String = "base") -> int:
+	if st.has("faces"):
+		var q: Array = ((st["faces"] as Dictionary).get(kind, {}) as Dictionary).get(sides, [])
+		if q.is_empty():
+			(st["need"] as Array).append({"sides": sides, "kind": kind})
+			return NO_FACE
+		var key := "%s:%d" % [kind, sides]
+		var n := int((st["taken"] as Dictionary).get(key, 0))
+		st["taken"][key] = n + 1
+		(st["seen"] as Array).append([key, n])
+		return int(q.pop_front())
 	return rng.randi_range(-1, 1) if sides == 0 else rng.randi_range(1, sides)
 
 
@@ -1014,9 +1040,13 @@ static func _roll_dice(t: Dictionary, rng: RandomNumberGenerator, st: Dictionary
 	var compound := bool(t.get("compound", false))
 	var out: Array = []
 	var queue := int(t["count"])
+	var base_left := queue
 	while queue > 0:
 		queue -= 1
-		var raw := _face_after_rerolls(t, sides, rng, st, out)
+		var raw := _face_after_rerolls(t, sides, rng, st, out, "base" if base_left > 0 else "extra")
+		base_left -= 1
+		if raw == NO_FACE:
+			continue
 		var v := _clampv(raw, mn, mx)
 		# "exploded" marks a die whose result added another die
 		var boom := _match(t["explode"], raw)
@@ -1029,7 +1059,9 @@ static func _roll_dice(t: Dictionary, rng: RandomNumberGenerator, st: Dictionary
 			var go := boom
 			while go:
 				st["extra"] = int(st["extra"]) + 1
-				var nxt := _face_after_rerolls(t, sides, rng, st, out)
+				var nxt := _face_after_rerolls(t, sides, rng, st, out, "extra")
+				if nxt == NO_FACE:
+					break
 				chain.append(nxt)
 				v += _clampv(nxt, mn, mx)
 				go = _match(t["explode"], nxt)
@@ -1037,8 +1069,10 @@ static func _roll_dice(t: Dictionary, rng: RandomNumberGenerator, st: Dictionary
 					go = false
 					st["capped"] = true
 			out.append({"value": v, "raw": raw, "kept": true, "exploded": chain.size() > 1, "rerolled": false, "chain": chain})
+			_note_faces(out, st)
 			continue
 		out.append({"value": v, "raw": raw, "kept": true, "exploded": boom, "rerolled": false})
+		_note_faces(out, st)
 		if boom:
 			st["extra"] = int(st["extra"]) + 1
 			queue += 1
@@ -1046,18 +1080,26 @@ static func _roll_dice(t: Dictionary, rng: RandomNumberGenerator, st: Dictionary
 
 
 ## One face after the group's reroll rule; rerolled faces are appended to out (faded, not kept).
-static func _face_after_rerolls(t: Dictionary, sides: int, rng: RandomNumberGenerator, st: Dictionary, out: Array) -> int:
-	var v := _one(sides, rng)
-	while _match(t["reroll"], v):
+static func _face_after_rerolls(t: Dictionary, sides: int, rng: RandomNumberGenerator, st: Dictionary, out: Array, kind: String = "base") -> int:
+	var v := _one(sides, rng, st, kind)
+	while v != NO_FACE and _match(t["reroll"], v):
 		if int(st["extra"]) >= MAX_EXTRA:
 			st["capped"] = true
 			break
 		out.append({"value": v, "raw": v, "kept": false, "exploded": false, "rerolled": true})
-		v = _one(sides, rng)
+		_note_faces(out, st)
+		v = _one(sides, rng, st, "extra")
 		st["extra"] = int(st["extra"]) + 1
 		if t["reroll_once"]:
 			break
 	return v
+
+
+## Dice thrown outside: which faces made this die ([[queue, place], …]), so that the thrown die can be marked.
+static func _note_faces(out: Array, st: Dictionary) -> void:
+	if st.has("faces"):
+		out[-1]["faces"] = st["seen"]
+		st["seen"] = []
 
 
 static func _apply_keep(t: Dictionary, dice: Array) -> void:

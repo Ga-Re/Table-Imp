@@ -105,6 +105,7 @@ var _grid_dirty := false
 var _detail_fold: Collapsible          # animated wrapper of the detail pane
 var _gallery: MarketGallery            # gallery panel of a Piwigo source (FA Live Gallery), while one is selected
 var _gallery_holder: VBoxContainer
+var _ext: ExtMarket                    # the extensions, while that category is chosen
 var _filter_row: Control
 var _multi: Array[String] = []         # package ids selected with ⌘ / Shift-click (several packages)
 var _multi_anchor := ""
@@ -137,6 +138,8 @@ func _ready() -> void:
 	Downloads.browser_file_ambiguous.connect(_on_browser_file_ambiguous)
 	Downloads.review_requested.connect(_on_review_requested)
 	App.workspace_changed.connect(_on_workspace_changed)
+	ExtCatalog.bus().changed.connect(_update_categories)
+	Extensions.bus().changed.connect(_update_categories)
 	visibility_changed.connect(_on_visibility_changed)
 	_update_tab_titles()
 	_update_watch()
@@ -521,6 +524,7 @@ func _update_categories() -> void:
 			for c: String in MarketRules.categories_of(p):
 				counts[c] = int(counts.get(c, 0)) + 1
 	counts["galleries"] = _galleries().size()
+	counts["extensions"] = ExtCatalog.entries().size()
 	for key: String in _cat_rows:
 		var row: Dictionary = _cat_rows[key]
 		var on := key == _category
@@ -702,7 +706,7 @@ func _select_source(sid: String) -> void:
 	_sel_source = sid
 	if MarketRules.is_gallery(_source(sid)):
 		_category = "galleries"
-	elif _category == "galleries":
+	elif _category in ["galleries", "extensions"]:
 		_category = ""
 	_limit = PAGE_CARDS
 	_clear_multi()
@@ -719,8 +723,24 @@ func _gallery_mode() -> bool:
 	return not _sel_source.is_empty() and str(_source(_sel_source).get("type", "")) == "piwigo"
 
 
+## The extensions have a panel of their own too: they are no packages of the sources.
+func _ext_mode() -> bool:
+	return _category == "extensions"
+
+
 func _update_mode() -> void:
 	var on := _gallery_mode()
+	var ext := _ext_mode()
+	if ext and _ext == null:
+		_ext = ExtMarket.new()
+		_ext.status_changed.connect(func(t: String) -> void:
+			if _ext_mode():
+				_count.text = t)
+		_ext.set_query(_query)
+		_gallery_holder.add_child(_ext)
+	elif not ext and _ext != null:
+		_ext.queue_free()
+		_ext = null
 	if on and (_gallery == null or str(_gallery.source.get("id", "")) != _sel_source):
 		if _gallery != null:
 			_gallery.queue_free()
@@ -735,9 +755,9 @@ func _update_mode() -> void:
 	elif not on and _gallery != null:
 		_gallery.queue_free()
 		_gallery = null
-	_gallery_holder.visible = on
+	_gallery_holder.visible = on or ext
 	var tiles := _category == "galleries" and _sel_source.is_empty()
-	_filter_row.visible = not on and not tiles
+	_filter_row.visible = not on and not tiles and not ext
 	_back_btn.visible = _category == "galleries" and not _sel_source.is_empty()
 	_update_sub_chips()
 	_update_categories()
@@ -746,9 +766,13 @@ func _update_mode() -> void:
 		_empty_holder.visible = false
 		if not _selected.is_empty() and not bool(_selected.get("gallery", false)):
 			_select_package({})
+	elif ext:
+		_grid_scroll.visible = false
+		_empty_holder.visible = false
+		_select_package({})
 	elif bool(_selected.get("gallery", false)):
 		_select_package({})
-	_search.placeholder_text = tr("Search the whole gallery …") if on else tr("Search packages …")
+	_search.placeholder_text = tr("Search the whole gallery …") if on else (tr("Search extensions …") if ext else tr("Search packages …"))
 
 
 func _set_enabled(sid: String, on: bool) -> void:
@@ -889,8 +913,8 @@ func _scope() -> Array[String]:
 	if not _sel_source.is_empty():
 		out.append(_sel_source)
 		return out
-	if _category == "galleries":
-		return out                           # tiles only, nothing to fetch
+	if _category in ["galleries", "extensions"]:
+		return out                           # tiles or a panel of its own, nothing to fetch
 	for s in _sources:
 		if bool(s["enabled"]) and not MarketRules.is_gallery(s):
 			out.append(str(s["id"]))
@@ -903,6 +927,9 @@ func _server_query(src: Dictionary) -> String:
 
 ## Make sure every source in scope has its first page (for the current query).
 func _refresh_scope(force: bool) -> void:
+	ExtCatalog.refresh(force and _ext_mode())
+	if _ext_mode():
+		return
 	if force:
 		MarketThumbs.forget_failures()
 		_thumb_timer.start()
@@ -986,6 +1013,9 @@ func _apply_search() -> void:
 	_limit = PAGE_CARDS
 	if _gallery_mode() and _gallery != null:
 		_gallery.set_query(q)
+		return
+	if _ext_mode():
+		_ext.set_query(q)
 		return
 	_grid_scroll.scroll_vertical = 0
 	_refresh_grid()
@@ -1119,7 +1149,7 @@ func _build_grid() -> void:
 		_grid_dirty = true
 		return
 	_grid_dirty = false
-	if _gallery_mode():
+	if _gallery_mode() or _ext_mode():
 		_update_notices()
 		return
 	var all := _filtered()

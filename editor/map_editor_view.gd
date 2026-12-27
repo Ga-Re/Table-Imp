@@ -139,7 +139,9 @@ var _unsaved_since := 0               # ticks (ms) of the first change after the
 var _autosave_ms := 0.0               # how long the last autosave blocked the window (ms)
 var _calm_wait_since := 0             # ticks (ms) since a costly autosave waits for a calm moment (0 = it does not)
 var _save_error_told := false         # scene mode: the user knows that saving fails
-var _dock: Control                    # AppTabPages here; the scene editor's own right panel (SePanel)
+const Workspace = preload("res://editor/ed_workspace.gd")
+var _workspace: Workspace
+var _dock: AppTabPages                # group currently containing Properties
 var _opt_box: VBoxContainer
 var _opt_title: Label
 var _inspector: EdInspector
@@ -344,6 +346,8 @@ func _build_editor() -> Control:
 		_bump_rev()
 		redraw())
 	view.mouse_entered.connect(_on_view_mouse_entered)
+	# Deliver queued motion before the tool clears its hover on mouse_exited.
+	view.mouse_exited.connect(_flush_motion)
 	view.set_drag_forwarding(Callable(), _can_drop_on_map, _drop_on_map)
 	_overlay = MapDrawNode.new()
 	_overlay.material = MapView.unshaded_material()
@@ -371,31 +375,27 @@ func _build_editor() -> Control:
 	fit = EdFit.new(self)
 	map_host = center
 	scene_list = EdScenes.new(self)
-	center.add_child(levels.build_bar())
+	var level_bar := levels.build_bar()
+	center.add_child(level_bar)
 	hist.level_switcher = func(lid: String) -> void: levels.switch_level(lid)
 	_quickbar = _build_quickbar()
 	if _quickbar != null:
 		_quickbar.attach(center)
+		_quickbar.avoid(level_bar)
+		_quickbar.avoid(_banner)
 	_map_settings = _build_map_settings()
 
-	_dock = _build_dock()
-	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	# the side panel: one width for every tab, dragged at its edge and remembered
-	var grip := DockResizer.new().setup(_dock, dock_setting(), dock_default_width())
-	_dock.resized.connect(_queue_rail_layout)
-	var parts: Array = []
-	var pal := _build_palette()
-	if pal != null:
-		parts.append(pal)
-	parts.append_array([center, grip, _dock])
-	var body := UI.hbox(parts, 0)
-	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_workspace = Workspace.new()
+	_workspace.bind_toolbars(_quickbar, levels)
+	_workspace.register("tools", tr("Tools"), "wrench", _build_palette())
+	_build_dock()
+	_workspace.layout_changed.connect(_dock_changed)
+	_workspace.setup(center, dock_setting(), dock_default_width())
 	var rows: Array = []
 	var top := _build_topbar()
 	if top != null:
 		rows.append(top)
-	rows.append(body)
+	rows.append(_workspace)
 	var status := _build_statusbar()
 	if status != null:
 		rows.append(status)
@@ -473,7 +473,7 @@ func _build_topbar() -> Control:
 	var bar := UI.hbox([
 		back, _name_edit, UI.sep(true), _undo_btn, _redo_btn, UI.sep(true),
 		_overlay_menu, _preview_btn, UI.sep(true), _props_btn, _scenes_btn, _new_scene_btn,
-		UI.spacer(), _save_lbl, save, export, _more_btn,
+		UI.spacer(), _workspace.menu_button(), _workspace.edit_button(), _save_lbl, save, export, _more_btn,
 	], 6)
 	_topbar = bar
 	for c in bar.get_children():
@@ -563,10 +563,12 @@ func _fit_topbar() -> void:
 		fit_topbar(size.x)
 
 
-## Separators next to hidden groups disappear with them (no double separators).
+## Both editors collapse labelled buttons to centred icons as space runs out.
 func _sync_topbar_seps() -> void:
 	var seen_item := false
 	for c in _topbar.get_children():
+		if c is Button and c.icon != null:
+			c.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER if c.text.is_empty() else HORIZONTAL_ALIGNMENT_LEFT
 		if c is Separator:
 			(c as Control).visible = seen_item
 			seen_item = false
@@ -703,6 +705,10 @@ func sync_rail_layout(avail: float = -1.0) -> bool:
 	if avail < 0.0:
 		avail = size.x
 	var dock_w := _dock.size.x if _dock != null and _dock.size.x > 1.0 else float(UI.s(dock_default_width()))
+	if _workspace != null and _workspace.layout != null:
+		var edge := _workspace.layout.locate("props")
+		if not edge in ["left", "right"] or edge in _workspace.layout.folded:
+			dock_w = 0.0
 	_rail.set_compact(avail - dock_w - _rail.full_width() < UI.s(RAIL_CANVAS_MIN))
 	return _rail.is_compact()
 
@@ -747,18 +753,22 @@ func _build_map_settings() -> EdMapSettings:
 	return w
 
 
-## The right panel (map editor: tabs Properties · Layers · Assets). Subclasses may return any Control.
-func _build_dock() -> Control:
-	var tabs := AppTabPages.new()
-	tabs.fixed_width = true
-	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	tabs.add_page("props", tr("Properties"), "sliders-horizontal", _build_props_page())
+func _dock_changed() -> void:
+	if _dock != null and is_instance_valid(_dock) and _dock.resized.is_connected(_queue_rail_layout):
+		_dock.resized.disconnect(_queue_rail_layout)
+	_dock = _workspace.pages_for("props")
+	if _dock != null:
+		_dock.resized.connect(_queue_rail_layout)
+	_queue_rail_layout()
+
+
+func _build_dock() -> void:
+	_workspace.register("props", tr("Properties"), "sliders-horizontal", _build_props_page())
 	_layers = EdLayers.new()
 	_layers.name = "layers"
 	_layers.setup(self)
-	tabs.add_page("layers", tr("Layers"), "layers", _layers)
-	tabs.add_page("assets", tr("Assets"), "package", _build_assets())
-	return tabs
+	_workspace.register("layers", tr("Layers"), "layers", _layers)
+	_workspace.register("assets", tr("Assets"), "package", _build_assets())
 
 
 ## Dock tab "Properties": the options of the active tool on top, the inspector of the selection below, and a pointer to
@@ -1905,17 +1915,15 @@ func show_dock_tab(tab_name: String) -> void:
 			show_map_properties()
 			return
 		"tool", "inspector":
-			if _dock is AppTabPages:
-				(_dock as AppTabPages).select("props")
+			_workspace.reveal("props")
 			_scroll_props(tab_name == "inspector")
 			return
-	if _dock is AppTabPages:
-		(_dock as AppTabPages).select(tab_name)
+	_workspace.reveal(tab_name)
 
 
 ## The dock tab that is shown ("props" | "layers" | "assets"; "" without a dock).
 func dock_tab() -> String:
-	return (_dock as AppTabPages).current_key() if _dock is AppTabPages else ""
+	return _dock.current_key() if _dock != null else ""
 
 
 func _scroll_props(to_inspector: bool) -> void:

@@ -123,7 +123,8 @@ func setup(opts: Dictionary) -> EdRail:
 			footer_button = UI.button(str(_footer_def.get("button", "")), str(_footer_def.get("icon", "")), _footer_def.get("action", Callable()), "", str(_footer_def.get("text", "")))
 			footer_button.name = "RailFooterButton"
 			footer_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			footer_button.clip_text = true
+			# The dock measures the full footer label. Compact mode removes the text.
+			footer_button.clip_text = false
 			parts.append(footer_button)
 		footer = UI.panel(UI.margin(UI.vbox(parts, 6), 8), "Inset")
 		footer.name = "RailFooter"
@@ -255,6 +256,7 @@ func _apply_compact() -> void:
 			_footer_title.visible = not _compact
 		if footer_button != null:
 			footer_button.text = "" if _compact else str(_footer_def.get("button", ""))
+			footer_button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER if _compact else HORIZONTAL_ALIGNMENT_LEFT
 			footer_button.icon = UI.icon(str(_footer_def.get("icon", "film")), 16)
 		_apply_fold()   # the text (and a text-only box: nothing to show in the icon strip) by compact + fold level
 	_sync_heads()

@@ -22,6 +22,7 @@
 | `piwigo.gd` `MarketPiwigo` | Piwigo-Galerien (FA Live Gallery): Gast-API-URLs, Alben/Bilder/Tags parsen, Kategorie/ppc/Footprint, Album-Pakete (Welle 6) |
 | `fa_shop.gd` `MarketFaShop` | Forgotten-Adventures-Shop: Store-API-Produkte + `downloadGroups` (Versionen), Patreon-Dateien (Welle 6) |
 | `gallery.gd` `MarketGallery` | Galerie-Bereich der Ansicht: Albumbaum, ItemList-Raster (virtualisiert), Suche, Mehrfachauswahl, Download (Welle 6) |
+| `../extensions/ext_market.gd` `ExtMarket` | Kategorie „Erweiterungen“: eigener Bereich wie eine Galerie, keine Quelle (`extensions/README.md`) |
 | `market_view.gd`, `market_card.gd`, `source_dialog.gd`, `downloads_panel.gd` | Ansicht `market` |
 
 ## Normalisiertes Paket (`MarketPkg.make`)

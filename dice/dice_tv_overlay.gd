@@ -25,6 +25,8 @@ const ROLL_T := 0.9
 const HOLD_T := 4.5
 const FADE_T := 0.45
 const MAX_SHOWN := 10
+## Height of the card when the dice themselves lie above it (1080p px).
+const THROWN_H := 216.0
 
 const _LEVELS := "res://play/play_levels.gd"
 
@@ -42,12 +44,19 @@ var _phase := ""                        # "" | "roll" | "hold" | "fade"
 var _alpha := 1.0
 var _hold_id := 0
 var _rng := RandomNumberGenerator.new()
+var _pic := TextureRect.new()            # dice an extension throws (DiceThrow): the GM's picture, seen here too
 
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_process(false)
 	_rng.randomize()
+	_pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_pic.material = DiceStage.premult()
+	_pic.visible = false
+	add_child(_pic)
 
 
 func _ready() -> void:
@@ -56,6 +65,42 @@ func _ready() -> void:
 		var h := DiceHub.get_hub()
 		if not h.tv_requested.is_connected(show_result):
 			h.tv_requested.connect(show_result)
+		DiceThrow.bus().started.connect(show_throw)
+		DiceThrow.bus().finished.connect(_after_throw)
+
+
+## A public roll whose dice are thrown now: they roll here at the same time, the card with the result follows.
+func show_throw(job: Dictionary) -> void:
+	if not bool(job.get("public", false)) or is_covered() or str(job.get("place", "")) == "off":
+		if not _res.is_empty() and _pic.visible:
+			clear()                       # the picture now shows a roll the players do not see
+		return
+	var src := DiceThrow.source()
+	if src == null:
+		return
+	clear()
+	_res = {}
+	_phase = "throw"
+	_alpha = 1.0
+	_pic.texture = src.call("texture")
+	_pic.modulate.a = 1.0
+	_pic.visible = true
+	_place_pic()
+	set_process(true)
+	App.set_continuous(_key(), true)
+
+
+## The roll was not shown after all (no result for the players).
+func _after_throw(_job: Dictionary, _r: Dictionary) -> void:
+	if _phase == "throw":
+		clear()
+
+
+## Above the card, so that it never covers a die.
+func _place_pic() -> void:
+	_pic.position = Vector2.ZERO
+	_pic.size = Vector2(size.x, maxf(64.0, size.y - bottom_inset - (THROWN_H + 48.0 + 70.0) * k()))
+
 
 
 ## Make sure a player window shows dice: reuses an overlay that is already inside it (e.g. one play/ adds
@@ -87,6 +132,9 @@ func _exit_tree() -> void:
 	if play != null and play.is_connected("tv_changed", _on_play_tv_changed):
 		play.disconnect("tv_changed", _on_play_tv_changed)
 	App.set_continuous(_key(), false)
+	if DiceThrow.bus().started.is_connected(show_throw):
+		DiceThrow.bus().started.disconnect(show_throw)
+		DiceThrow.bus().finished.disconnect(_after_throw)
 
 
 func _enter_tree() -> void:
@@ -158,6 +206,13 @@ func show_result(res: Dictionary) -> void:
 	_res = res
 	_dice.clear()
 	_more = 0
+	if _pic.visible and DiceThrow.on_table(res):
+		_place_pic()
+		_alpha = 1.0
+		_hold_id += 1
+		_enter_hold()
+		return
+	_pic.visible = false
 	if str(res.get("kind", "")) == "saves":
 		for sv: Variant in res.get("saves", []):
 			if not (sv is Dictionary):
@@ -182,6 +237,7 @@ func show_result(res: Dictionary) -> void:
 			var sides := int(t["sides"])
 			_dice.append({"sides": sides, "value": int(d["value"]), "kept": bool(d["kept"]),
 				"crit": bool(d.get("crit", false)), "fumble": bool(d.get("fumble", false)),   # engine flags (cs / cf ranges)
+				"pick": DiceThrow.mark_of(t, d) == "kept",
 				"from": Vector2(_rng.randf_range(-0.9, -0.4), _rng.randf_range(0.6, 1.4)),
 				"rot0": _rng.randf_range(-7.0, 7.0), "flick": _rng.randi()})
 	_t = 0.0
@@ -208,8 +264,11 @@ func _process(delta: float) -> void:
 				_enter_hold()
 		"fade":
 			_alpha = clampf(1.0 - (_t / FADE_T), 0.0, 1.0)
+			_pic.modulate.a = _alpha
 			if _alpha <= 0.0:
 				_phase = ""
+				_pic.visible = false
+				_pic.texture = null
 				set_process(false)
 				App.set_continuous(_key(), false)
 	queue_redraw()
@@ -236,6 +295,8 @@ func _enter_hold() -> void:
 func clear() -> void:
 	_hold_id += 1
 	_phase = ""
+	_pic.visible = false
+	_pic.texture = null
 	set_process(false)
 	App.set_continuous(_key(), false)
 	queue_redraw()
@@ -248,7 +309,7 @@ func _font() -> Font:
 
 
 func _draw() -> void:
-	if _phase.is_empty() or _res.is_empty():
+	if _phase.is_empty() or _phase == "throw" or _res.is_empty():
 		return
 	var kk := k()
 	var f := _font()
@@ -271,6 +332,10 @@ func _draw() -> void:
 	if saves:
 		has_sub = false
 		card_h = 340.0 * kk
+	var thrown := _pic.visible
+	if thrown:
+		card_h = (THROWN_H + (48.0 if has_sub else 0.0)) * kk
+		card_w = clampf(maxf(560.0 * kk, title_w), 0.0, size.x - 80.0 * kk)
 	var card := Rect2(Vector2((size.x - card_w) * 0.5, maxf(20.0 * kk, size.y - bottom_inset - card_h - 70.0 * kk)), Vector2(card_w, card_h))
 	var crit := bool(_res.get("crit", false))
 	var fumble := bool(_res.get("fumble", false))
@@ -448,6 +513,10 @@ func _draw_die(f: Font, pos: Vector2, px: float, rot: float, sides: int, face: i
 	var closed := shape.duplicate()
 	closed.append(shape[0])
 	draw_polyline(closed, Color(line, aa), maxf(1.0, px * 0.04), true)
+	if not rolling and bool(d.get("pick", false)):       # the die that counts (advantage, 4d6kh3)
+		var ring := die_shape(sides, r * 1.16)
+		ring.append(ring[0])
+		draw_polyline(ring, Color(AppTheme.ACCENT, aa), maxf(2.0, px * 0.06), true)
 	var txt := DiceEngine._face(face, sides)
 	var fs := int(px * (0.36 if txt.length() >= 3 else 0.42))
 	var w := f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x

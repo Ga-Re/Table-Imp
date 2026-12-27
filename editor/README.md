@@ -5,7 +5,7 @@
 
 ```
 top bar      All maps · name · undo/redo · View ▾ · Player view · Map settings … · Scenes with this map (N) ▾ ·
-             + New scene with this map · save · Export ▾ · ⋯ · save state
+             + New scene with this map · Layout ▾ · save · Export ▾ · ⋯ · save state
 rail (left)  EdRail — labelled tool rail, five sections + Select, footer "Set up a scene …"
 canvas       MapView · level bar · hint for maps that still hold tokens / areas · quick bar (bottom centre)
 dock (right) Properties · Layers · Assets   (AppTabPages, width setting "editor_dock_w")
@@ -76,9 +76,32 @@ Global: ⌘Z / ⇧⌘Z undo / redo · ⌘S save · ⌘C / ⌘V / ⌘D copy / pas
 ⌘A select all · `[` `]` z-order (select tool) · arrows nudge · ⌫ delete · + / − zoom · ⇧1 fit · ⇧0 100 % ·
 ⇧G view grid · ⇧S snap · ⇧P player view · ⇧PgUp / ⇧PgDn level above / below.
 
-## Dock: Properties · Layers · Assets
+## Editor workspace
 
-`_build_dock()` returns an `AppTabPages` with three tabs (`show_dock_tab(id)`, `dock_tab()`):
+The map and scene editors start in **Studio** with pinned tools on the left and a tab group on the right.
+The Layout menu also offers **Adaptive docks** (hover drawers), **Asset workspace** (library below the map)
+and **Free workspace** (floating panels inside the editor). Each editor remembers each preset independently.
+Choose a panel by name in the Layout menu to bring it back.
+
+Click the pencil next to **Layout** to edit the interface. Click the checkmark to finish. New workspaces start
+with editing off. Both editors remember their own edit mode. When editing is off, the move grips disappear.
+You can still select tabs, resize panels and floating windows, collapse or pin docks, and maximize a tab.
+Turn editing on to move tabs, reposition toolbars or use **Reset this layout**.
+
+* Drag a tab onto a header to reorder it. The centre of the docking cross groups tabs. Its arrows split
+  the target horizontally or vertically. Repeat on either child to nest splits. Drag a divider to resize.
+* Drop on the canvas to float a panel or on an outer edge to dock it. A floating panel moves by its grip
+  and resizes from its lower right corner. Right-click a tab or grip for placement and visibility options.
+* The arrow collapses a whole side into an icon strip. Hover over an icon to open the drawer over the canvas.
+  Pin it to reserve space again. Double-click a tab to maximize it. Escape restores it. F2 toggles the docks.
+* Select previews the first visible hit before a click. Image objects use a translucent silhouette
+  (`hover.gdshader`) on the GM overlay. Figures and other foreground items use their map outlines.
+
+`ed_dock_layout.gd` holds the split trees and validates saved settings. `ed_workspace.gd` builds an
+`AppTabPages` for each group and reuses the panel contents across layout changes. The editor stores
+layouts under `dock_setting() + "_layout_v1"` in app settings, outside the document and its undo history.
+
+The map editor registers the following pages in `_build_dock()` and adds the tool rail separately.
 
 * **Properties** (`props`): ONE scroll with the active tool's options on top (heading "Tool: …", foldable), the
   inspector of the selection (`EdInspector`, its own scroll disabled) below, and a pointer box "Map settings …" at the
@@ -126,8 +149,11 @@ map editor (`allows_tokens()` false) token pictures that arrive (library drops, 
 
 ## Quick bar (ui/quick_bar.gd)
 
-`QuickBar` floats at the bottom centre of the canvas (map editor, scene editor, Play): **Grid · Snap · Animation │
-Select · Pan · Fit**. Grid / Snap / Animation are VIEW settings — never written into the document, never an undo step:
+`QuickBar` starts at the bottom centre of the canvas with **Grid · Snap · Animation │ Select · Pan · Fit**.
+With layout editing on, drag its grip to the left or right edge for a vertical strip, or to the top or bottom for a
+horizontal strip. Click the grip to rotate. Escape cancels a drag. The Layout menu also offers these four
+positions and an independent vertical layout for the level bar. Each preset remembers both choices.
+Play keeps its bottom bar. Grid, Snap and Animation are view settings outside the document and undo history.
 
 | Button | Effect | Setting | Key |
 |---|---|---|---|
@@ -156,7 +182,8 @@ these overridable methods of `MapEditorView`:
 | `quickbar_prefix()` | `editor_qb_` | `scene_qb_` |
 | `dock_setting()` / `dock_default_width()` | `editor_dock_w` / `DOCK_W` | its own |
 | `pickable_kinds(kinds)` | unchanged | structural map kinds left out |
-| `_build_start()` / `_build_editor()` / `_build_topbar()` / `_build_dock()` / `_build_statusbar()` / `_build_quickbar()` / `_build_map_settings()` | the map editor's | its own (no map settings window; `SePanel` instead of the tab dock); any may return null — every editor path is null-guarded |
+| `_build_dock()` | registers Properties, Layers and Assets | registers `SePanel` as Properties and the scene asset library |
+| `_build_start()` / `_build_editor()` / `_build_topbar()` / `_build_statusbar()` / `_build_quickbar()` / `_build_map_settings()` | the map editor's | scene-specific controls, no map settings window |
 | `open(args)` / `open_scene(sid)` / `open_map(id)` | maps; `{scene_id}` redirects | scenes; never opens a map file |
 
 `tests/mapeditor_shell_test.gd` (I) checks a subclass without top bar / status bar / quick bar / start screen.

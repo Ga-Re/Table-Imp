@@ -37,7 +37,7 @@ static func roll_button(session: SheetSession, text: String, key: String, target
 	b.set_meta("roll_key", key)
 	b.pressed.connect(func() -> void:
 		if session != null and not session.is_closed():
-			session.roll(key, DiceTray.current_mods()))
+			session.roll(key, DiceTray.current_mods().merged({"live": true})))
 	b.gui_input.connect(func(e: InputEvent) -> void:
 		var mb := e as InputEventMouseButton
 		if mb != null and mb.pressed and mb.button_index == MOUSE_BUTTON_RIGHT:
@@ -49,10 +49,10 @@ static func roll_button(session: SheetSession, text: String, key: String, target
 ## targets – choosing one rolls with its advantage / disadvantage.
 static func roll_menu(session: SheetSession, key: String, targets: Array = []) -> Array:
 	var items: Array = [
-		[I18n.t("Roll"), "dices", func() -> void: session.roll(key)],
-		[I18n.t("Advantage"), "", func() -> void: session.roll(key, {"adv": true})],
-		[I18n.t("Disadvantage"), "", func() -> void: session.roll(key, {"dis": true})],
-		[I18n.t("Hidden roll"), "eye-off", func() -> void: session.roll(key, {"hidden": true})],
+		[I18n.t("Roll"), "dices", func() -> void: session.roll(key, {"live": true})],
+		[I18n.t("Advantage"), "", func() -> void: session.roll(key, {"adv": true, "live": true})],
+		[I18n.t("Disadvantage"), "", func() -> void: session.roll(key, {"dis": true, "live": true})],
+		[I18n.t("Hidden roll"), "eye-off", func() -> void: session.roll(key, {"hidden": true, "live": true})],
 	]
 	var sit := situational(session, key, targets)
 	if not sit.is_empty():
@@ -63,7 +63,7 @@ static func roll_menu(session: SheetSession, key: String, targets: Array = []) -
 				mods["adv"] = true
 			elif str(s["adv"]) == "dis":
 				mods["dis"] = true
-			items.append([str(s["label"]), "", func() -> void: session.roll(key, mods)])
+			items.append([str(s["label"]), "", func() -> void: session.roll(key, mods.merged({"live": true}))])
 	return items
 
 

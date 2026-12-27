@@ -19,6 +19,9 @@ var _cond_only := false                  # review fix B: the package holds condi
 ## Read the package at `path` and show the preview (an alert when it is no package). A big one is read on a worker: the
 ## preview then opens some frames later.
 static func open(owner: Node, path: String) -> void:
+	if ExtFile.is_extension(path):               # code, signed: installs into the settings folder (Settings → Extensions)
+		ExtPage.install_path(owner, path)
+		return
 	var p: Dictionary = await PkgProgress.inspect(owner, path)
 	if not is_instance_valid(owner):             # the view was closed while a big package was read
 		owner = (Engine.get_main_loop() as SceneTree).root

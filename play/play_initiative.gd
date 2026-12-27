@@ -4,6 +4,9 @@ extends RefCounted
 ## JSON-safe through to_dict() / from_dict(); persisted per scene by Play.
 
 signal changed
+## Hit points went down or up in the game (damage, healing, a figure marked dead; not typed corrections, not undo), for
+## GameEvents: {id, token_id, name, kind, hidden, change, down, dead}.
+signal struck(info: Dictionary)
 
 var combatants: Array[Dictionary] = []
 var round_no := 0                   # 0 = combat not started
@@ -454,6 +457,7 @@ func damage(id: String, amount: int) -> Dictionary:
 			c["dead"] = true
 	_log_hp(c, was)
 	changed.emit()
+	_tell_struck(c, -amount, down)
 	return {"hp": c["hp"], "hp_temp": c["hp_temp"], "dealt": amount, "down": down, "concentration_dc": dc}
 
 
@@ -473,7 +477,14 @@ func heal(id: String, amount: int) -> Dictionary:
 		(c["conditions"] as Array).erase("Unconscious")
 	_log_hp(c, was)
 	changed.emit()
+	_tell_struck(c, hp - int(was["hp"]), false)
 	return {"hp": hp, "hp_temp": c["hp_temp"]}
+
+
+func _tell_struck(c: Dictionary, change: int, down: bool) -> void:
+	if change != 0 or down:
+		struck.emit({"id": str(c["id"]), "token_id": str(c["token_id"]), "name": str(c["name"]), "kind": str(c["kind"]), "hidden": bool(c["hidden"]),
+			"change": change, "down": down, "dead": bool(c["dead"])})
 
 
 func set_hp(id: String, hp: int, hp_max: int = -1) -> void:
@@ -633,6 +644,8 @@ func set_dead(id: String, dead: bool) -> void:
 		_step(1)
 		_begin_turn()
 	changed.emit()
+	if dead and not bool((was["flags"] as Dictionary)["dead"]):
+		_tell_struck(c, 0, true)
 
 # ================================================================ player display / persistence
 

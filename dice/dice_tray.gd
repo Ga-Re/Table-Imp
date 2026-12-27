@@ -41,6 +41,10 @@ var _recall: Array[String] = []     # formulas typed (for ↑ / ↓)
 var _recall_at := -1
 var _picker: SavePicker               # dicegap (wave 8): save target picker (top of the scroll area)
 var _picker_fold: Collapsible
+var _stage := DiceStage.new()        # dice of an extension over the map or in _throw_box
+var _throw_fold: Collapsible
+var _ext_fold: Collapsible           # its settings (where, design) in the drawer
+var _ext_slot: VBoxContainer
 
 
 static func hub() -> DiceHub:
@@ -62,8 +66,25 @@ static func default_visibility() -> String:
 ## visibility ("gm" | "public"; default = tray setting), kind, who, damage (Array of formulas, attacks),
 ## versus (int: a DC shown without a verdict → result.versus; save links, whose saver's bonus is unknown),
 ## open (bool, default true: slide the tray in). Invalid formulas are not recorded (result.ok false).
+## live (bool): the caller can wait. With a dice extension the dice are thrown first: the return value is only
+## {ok: true, pending: true}, the result is recorded when they lie still and goes to `then` (Callable(result), only called then).
 static func roll(formula: String, opts: Dictionary = {}) -> Dictionary:
-	var res := DiceEngine.roll(formula, opts)
+	if bool(opts.get("live", false)) and DiceThrow.takes(formula, opts):
+		var o := opts.duplicate()
+		if not (str(o.get("visibility", "")) in ["gm", "public"]):
+			o["visibility"] = default_visibility()          # as chosen at the click, not when the dice lie still
+		var tray := instance()
+		if tray != null and bool(o.get("open", true)):
+			tray.open_tray(false)                             # before the throw: the dice keep clear of the drawer
+		return DiceThrow.start(formula, o, func(r: Dictionary) -> void:
+			_keep(r, o)
+			if o.get("then") is Callable and (o["then"] as Callable).is_valid():
+				(o["then"] as Callable).call(r))
+	return _keep(DiceEngine.roll(formula, opts), opts)
+
+
+## Record a rolled result with what the caller said about it.
+static func _keep(res: Dictionary, opts: Dictionary) -> Dictionary:
 	if not bool(res["ok"]):
 		return res
 	var vis := str(opts.get("visibility", ""))
@@ -87,11 +108,11 @@ static func roll(formula: String, opts: Dictionary = {}) -> Dictionary:
 	return res
 
 
-## Roll a stat-block link payload (see DiceText). mods: {adv, dis, crit, visibility, seed, rng, open}.
+## Roll a stat-block link payload (see DiceText). mods: {adv, dis, crit, visibility, seed, rng, open, live, then}.
 static func roll_payload(p: Dictionary, mods: Dictionary = {}) -> Dictionary:
 	var kind := str(p.get("k", ""))
 	var opts := {"kind": kind, "who": str(p.get("w", "")), "label": DiceText.describe(p), "payload": p}
-	for k in ["visibility", "seed", "rng", "open"]:
+	for k in ["visibility", "seed", "rng", "open", "live", "then"]:
 		if mods.has(k):
 			opts[k] = mods[k]
 	var mode := ""
@@ -143,7 +164,7 @@ static func roll_damage(attack: Dictionary, formula: String, mods: Dictionary = 
 	var label := (I18n.t("%s · damage") % DiceText.action_label(str(p.get("l", "")))) if not str(p.get("l", "")).is_empty() else I18n.t("Damage")
 	var opts := {"kind": "damage", "who": str(attack.get("who", "")), "label": label, "crit": crit,
 		"visibility": str(attack.get("visibility", default_visibility()))}
-	for k in ["seed", "rng", "open"]:
+	for k in ["seed", "rng", "open", "live", "then"]:
 		if mods.has(k):
 			opts[k] = mods[k]
 	return roll(formula, opts)
@@ -156,6 +177,7 @@ static func handle_meta(meta: Variant) -> bool:
 	if p.is_empty():
 		return false
 	var mods := current_mods()
+	mods["live"] = true
 	# dicegap (wave 8): a save link asks WHO saves (party / combatants / manual) instead of rolling a bare d20
 	if str(p.get("k", "")) == "save" and ask_save(p, mods):
 		return true
@@ -347,7 +369,7 @@ static func show_on_tv(result: Dictionary) -> void:
 
 ## Roll a recorded result again with the same formula and options: un-doubled formula + crit flag,
 ## advantage mode, DC / target, label, damage formulas, visibility. Stat-block rolls re-roll their payload.
-static func reroll(r: Dictionary) -> Dictionary:
+static func reroll(r: Dictionary, live: bool = false) -> Dictionary:
 	if r.get("save_request") is Dictionary:
 		# a save group: the same targets, DC, ability, damage and options again (dicegap, wave 8)
 		var q: Dictionary = r["save_request"]
@@ -356,8 +378,8 @@ static func reroll(r: Dictionary) -> Dictionary:
 		return roll_saves(int(q["dc"]), str(q["ability"]), q["targets"], o)
 	var p: Variant = r.get("payload")
 	if p is Dictionary and not (p as Dictionary).is_empty() and str(r.get("kind", "")) != "damage":
-		return roll_payload(p, {"adv": r.get("mode") == "adv", "dis": r.get("mode") == "dis", "visibility": r.get("visibility", "gm"), "open": false})
-	var opts := {"visibility": r.get("visibility", "gm"), "kind": r.get("kind", "roll"), "who": r.get("who", ""), "open": false,
+		return roll_payload(p, {"adv": r.get("mode") == "adv", "dis": r.get("mode") == "dis", "visibility": r.get("visibility", "gm"), "open": false, "live": live})
+	var opts := {"visibility": r.get("visibility", "gm"), "kind": r.get("kind", "roll"), "who": r.get("who", ""), "open": false, "live": live,
 		"crit": bool(r.get("critical_damage", false)), "mode": str(r.get("mode", "")), "target": int(r.get("target", -1))}
 	if not str(r.get("label", "")).is_empty():
 		opts["label"] = r["label"]
@@ -395,7 +417,7 @@ static func make_clickable(c: Control, payload_d: Dictionary, tooltip: String = 
 	c.gui_input.connect(func(e: InputEvent) -> void:
 		var mb := e as InputEventMouseButton
 		if mb != null and mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
-			roll_payload(payload_d, {"adv": mb.shift_pressed, "dis": mb.alt_pressed, "crit": mb.meta_pressed or mb.ctrl_pressed})
+			roll_payload(payload_d, {"adv": mb.shift_pressed, "dis": mb.alt_pressed, "crit": mb.meta_pressed or mb.ctrl_pressed, "live": true})
 			c.accept_event())
 
 # ================================================================ build
@@ -403,6 +425,8 @@ static func make_clickable(c: Control, payload_d: Dictionary, tooltip: String = 
 func _ready() -> void:
 	_instance = self
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_build_throw_box()
+	add_child(UI.full_rect(_stage))
 	var row := HBoxContainer.new()
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_theme_constant_override("separation", 0)
@@ -434,6 +458,8 @@ func _ready() -> void:
 
 	var h := hub()
 	h.history_changed.connect(_sync)
+	ExtDocks.bus().changed.connect(_on_dock)
+	_on_dock("dice.source")
 	_sync()
 	_watch_player_window()
 
@@ -491,7 +517,7 @@ func _build_content() -> Control:
 	_picker.submitted.connect(_on_picker_submitted)
 	_picker.raw_d20.connect(func(pl: Dictionary, mods: Dictionary) -> void:
 		hide_picker()
-		roll_payload(pl, {"adv": mods.get("adv", false), "dis": mods.get("dis", false), "open": false}))
+		roll_payload(pl, {"adv": mods.get("adv", false), "dis": mods.get("dis", false), "open": false, "live": true}))
 	_picker.cancelled.connect(hide_picker)
 	var pick_panel := PanelContainer.new()
 	pick_panel.add_theme_stylebox_override("panel", AppTheme.frame(AppTheme.SURFACE2, 8, AppTheme.ACCENT, 1.0, 10, 8))
@@ -512,7 +538,38 @@ func _build_content() -> Control:
 
 	_apply_visibility_buttons()
 	_update_hint()
-	return UI.vbox([head, UI.hbox([_formula, go], 6), _hint, quick, UI.sep(), _scroll, _tv_note, foot], 8)
+	return UI.vbox([head, UI.hbox([_formula, go], 6), _hint, quick, _ext_fold, _throw_fold, UI.sep(), _scroll, _tv_note, foot], 8)
+
+# ================================================================ thrown dice (extension in the dock "dice.source")
+
+const THROW_H := 236.0
+
+
+func _build_throw_box() -> void:
+	var b := Control.new()
+	b.custom_minimum_size = UI.sv(W - 30, THROW_H)
+	b.clip_contents = true
+	_throw_fold = UI.collapsible(b, false)
+	_ext_slot = UI.vbox([], 6)
+	_ext_fold = UI.collapsible(_ext_slot, false)
+	_stage.box = b
+	_stage.drawer_open = func() -> float: return float(UI.s(W + 4 + M)) if _open else 0.0
+	_stage.on_box = func(show: bool) -> void:
+		if show:
+			open_tray(false)
+		_throw_fold.expanded = show
+
+
+## An extension that throws dice came or went: its settings for this panel.
+func _on_dock(name: String) -> void:
+	if name != "dice.source" or _ext_slot == null:
+		return
+	UI.clear(_ext_slot)
+	var m := Extensions.manifest_at(name)
+	var rows := ExtSettings.rows(m, true) if not m.is_empty() else []
+	for r: Array in rows:
+		_ext_slot.add_child(UI.form_row(str(r[0]), r[1], 92))
+	_ext_fold.expanded = not rows.is_empty()
 
 
 func _vis_button(text: String, icon_name: String, tip: String, group: ButtonGroup, value: String) -> Button:
@@ -645,7 +702,7 @@ func _roll_field() -> void:
 	var f := _formula.text.strip_edges()
 	if f.is_empty():
 		f = "1d20"
-	var res := roll(f, {"open": false})
+	var res := roll(f, {"open": false, "live": true})
 	if not bool(res["ok"]):
 		_hint.text = str(res["error"])
 		_hint.add_theme_color_override("font_color", AppTheme.DANGER)
@@ -660,7 +717,7 @@ func _roll_mode(mode: String) -> void:
 	var f := _formula.text.strip_edges()
 	if f.is_empty():
 		f = "1d20"
-	var res := roll(f, {"mode": mode, "open": false})
+	var res := roll(f, {"mode": mode, "open": false, "live": true})
 	if not bool(res["ok"]):
 		_hint.text = str(res["error"])
 		_hint.add_theme_color_override("font_color", AppTheme.DANGER)
@@ -681,7 +738,7 @@ func _on_quick_input(e: InputEvent, b: Button, sides: int) -> void:
 		_formula.caret_column = _formula.text.length()
 		_update_hint()
 		return
-	roll("1" + die, {"open": false})
+	roll("1" + die, {"open": false, "live": true})
 
 
 func _remember(f: String) -> void:
@@ -870,6 +927,12 @@ func _card(r: Dictionary) -> Control:
 	bd.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	rows.append(bd)
 
+	if int(r.get("app_dice", 0)) > 0:
+		var ad := UI.label(tr("%d of the dice did not lie flat: rolled by the app") % int(r["app_dice"]), "Small")
+		ad.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		ad.add_theme_color_override("font_color", AppTheme.FAINT)
+		rows.append(ad)
+
 	var outcome := _outcome(r)
 	if not outcome.is_empty():
 		var o := UI.label(outcome[0], "Small")
@@ -889,7 +952,7 @@ func _card(r: Dictionary) -> Control:
 				break
 			var fs := str(f)
 			var label := (tr("Critical damage") if crit else tr("Damage")) if n == 0 else "+ " + _short(fs)
-			var b := UI.button(_fit(label), "swords" if n == 0 else "", func() -> void: roll_damage(r, fs, {"open": false}), "Flat",
+			var b := UI.button(_fit(label), "swords" if n == 0 else "", func() -> void: roll_damage(r, fs, {"open": false, "live": true}), "Flat",
 				(tr("Roll %s (critical hit: dice doubled)") if crit else tr("Roll %s")) % fs)
 			b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 			flow.add_child(b)
@@ -897,7 +960,7 @@ func _card(r: Dictionary) -> Control:
 	var icons := UI.hbox([], 2)
 	if not pub or not bool(r.get("shown_on_tv", false)):
 		icons.add_child(UI.icon_button("tv", tr("Show on the player display"), func() -> void: show_on_tv(r), 15))
-	icons.add_child(UI.icon_button("rotate-ccw", tr("Roll again"), func() -> void: reroll(r), 15))
+	icons.add_child(UI.icon_button("rotate-ccw", tr("Roll again"), func() -> void: reroll(r, true), 15))
 	icons.size_flags_vertical = Control.SIZE_SHRINK_END
 	rows.append(UI.hbox([flow, icons], 4))
 	p.add_child(UI.vbox(rows, 4))
@@ -1067,7 +1130,7 @@ func _dice_flow(r: Dictionary) -> Control:
 				border = AppTheme.SUCCESS
 			elif bool(d.get("fumble", false)):
 				border = AppTheme.DANGER
-			elif bool(d["exploded"]):
+			elif bool(d["exploded"]) or DiceThrow.mark_of(t, d) == "kept":     # the die that counts (advantage, 4d6kh3)
 				border = AppTheme.ACCENT
 			var l := UI.label(DiceEngine._face(v, sides), "Small")
 			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

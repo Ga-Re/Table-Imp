@@ -583,20 +583,28 @@ func _open_block(c: Dictionary) -> void:
 # ---- attacks of the current enemy
 
 func _attack(c: Dictionary, a: Dictionary) -> void:
-	var res := PlayFightAttacks.roll_attack(c, a)
+	var res := PlayFightAttacks.roll_attack(c, a, _attacked)
 	if not bool(res.get("ok", false)):
 		App.toast(str(res.get("error", "")), "warning")
-		return
+	elif not res.has("pending"):
+		_attacked(res)
+
+
+func _attacked(res: Dictionary) -> void:
 	_last = res
 	_note = ""
 	invalidate()
 
 
 func _strike(c: Dictionary, a: Dictionary, formula: String) -> void:
-	var res := PlayFightAttacks.roll_damage(c, a, formula, _last)
+	var res := PlayFightAttacks.roll_damage(c, a, formula, _last, _hit.bind(c))
 	if not bool(res.get("ok", false)):
 		App.toast(str(res.get("error", "")), "warning")
-		return
+	elif not res.has("pending"):
+		_hit(res, c)
+
+
+func _hit(res: Dictionary, c: Dictionary) -> void:
 	var total := maxi(0, int(res["total"]))
 	_amount.text = str(total)
 	_struck = str(c["id"])

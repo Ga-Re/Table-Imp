@@ -4,10 +4,13 @@ extends Control
 ## the player display, GfxSettings) · Devices (phones and
 ## tablet) · Notes & sync · Content (compendium and marketplace sources, packages, linked terms, character sheets, video maps) ·
 ## About (version, licences incl. the installed rules packages).
-## open(args): {tab = "general" | "appearance" | "start" | "table" | "graphics" | "devices" | "notes" | "content" | "accounts" | "about"}.
+## open(args): {tab = "general" | "appearance" | "start" | "table" | "graphics" | "devices" | "notes" | "content" | "extensions" | "accounts" | "about"}.
 
+signal interface_scale_requested(factor: float, commit: bool)
+
+const InterfaceScale := preload("res://app/views/interface_scale.gd")
 const TABS := [["general", "General##settings", "settings"], ["appearance", "Appearance##settings", "palette"], ["start", "Start screen", "house"], ["table", "Table##settings", "tv"],
-	["graphics", "Graphics & performance", "activity"], ["devices", "Devices", "cast"], ["notes", "Notes & sync", "refresh-cw"], ["content", "Content##settings", "library"], ["accounts", "Accounts", "key"], ["about", "About", "info"]]
+	["graphics", "Graphics & performance", "activity"], ["devices", "Devices", "cast"], ["notes", "Notes & sync", "refresh-cw"], ["content", "Content##settings", "library"], ["extensions", "Extensions", "puzzle"], ["accounts", "Accounts", "key"], ["about", "About", "info"]]
 ## Width of the list of sections (logical px): room for the longest name, "Graphics & performance".
 const NAV_W := 236.0
 const SETTING_TAB := "settings_tab"
@@ -170,6 +173,8 @@ func _build_tab(key: String, title: String, icon_name: String) -> void:
 			body.add_child(UI.panel(UI.margin(sync, 12), "Card"))
 		"content":
 			_content(body)
+		"extensions":
+			body.add_child(ExtPage.new())
 		"accounts":
 			_accounts(body)
 		"about":
@@ -189,10 +194,8 @@ func _intro(body: VBoxContainer, icon_name: String, text: String) -> void:
 
 func _general(body: VBoxContainer) -> void:
 	var lang_opt := UI.option(I18n.languages(), App.language(), func(v: Variant) -> void: App.set_language(str(v)))
-	var scale_opt := UI.option([[tr("Automatic (100 %)"), 1.0], [tr("Smaller (85 %)"), 0.85], [tr("Larger (115 %)"), 1.15], [tr("Large (130 %)"), 1.3], [tr("Very large (150 %)"), 1.5]],
-		float(App.get_setting("ui_scale", 1.0)), func(v: Variant) -> void:
-			App.set_setting("ui_scale", v)
-			App.toast(tr("The new interface size applies after a restart.")))
+	var scale_opt := InterfaceScale.new()
+	scale_opt.scale_requested.connect(interface_scale_requested.emit)
 	body.add_child(UI.card(tr("Language"), UI.vbox([
 		UI.form_row(tr("Language"), UI.hbox([lang_opt, UI.button(tr("More languages …"), "globe", func() -> void:
 			LanguageDialog.open(self, func() -> void:

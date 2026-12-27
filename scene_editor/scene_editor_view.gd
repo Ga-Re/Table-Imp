@@ -234,9 +234,10 @@ func _build_map_settings() -> EdMapSettings:
 	return null
 
 
-func _build_dock() -> Control:
+func _build_dock() -> void:
 	panel = SePanel.new()
-	return panel
+	_workspace.register("props", tr("Properties"), "sliders-horizontal", panel)
+	_workspace.register("assets", tr("Assets"), "package", _build_assets())
 
 
 func _build_editor() -> Control:
@@ -285,7 +286,7 @@ func _build_topbar() -> Control:
 	_play_btn.tooltip_text = tr("Saves the scene and starts it in the play view")
 	var save := UI.icon_button("save", tr("Save (⌘S)"), func() -> void: save_now())
 	var bar := UI.hbox([_back_btn, _title_lbl, _crumb, UI.sep(true), _undo_btn, _redo_btn, UI.sep(true), _map_chip, _edit_map_btn,
-		UI.spacer(), _save_lbl, save, test_run_button, _play_btn], 6)
+		UI.spacer(), _workspace.menu_button(), _workspace.edit_button(), _save_lbl, save, test_run_button, _play_btn], 6)
 	_topbar = bar
 	for c in bar.get_children():
 		if c is Control and not (c is Separator):
@@ -386,6 +387,8 @@ func _build_hint_chip() -> void:
 	_chip.position = UI.sv(12, 12)
 	_chip.visible = false
 	map_host.add_child(_chip)
+	if _quickbar != null:
+		_quickbar.avoid(_chip)
 	for c: Control in [map_host, _chip, _level_bar()]:
 		if c != null:
 			c.resized.connect(_place_hint_chip)
@@ -1265,10 +1268,14 @@ func focus_inspector() -> void:
 	if tool != null and tool.id != "select" and not sel.is_empty():
 		set_tool("select")
 	_queue_panel(true)
+	_workspace.reveal("props")
 
 
-func show_dock_tab(_tab_name: String) -> void:
-	focus_inspector()
+func show_dock_tab(tab_name: String) -> void:
+	if tab_name in ["assets", "tools"]:
+		_workspace.reveal(tab_name)
+	else:
+		focus_inspector()
 
 
 ## The panel's header title (tests).
@@ -1335,7 +1342,11 @@ func place_assets(ids: Array, p: Vector2, frame: String = "", char_mode: String 
 
 ## An asset picked elsewhere (palette, "use") goes to the Assets tool.
 func use_asset(item: Dictionary, _activate: bool = false) -> void:
-	if not scene.active() or doc.is_empty() or item.is_empty():
+	if not scene.active() or doc.is_empty() or item.is_empty() or is_test_running():
+		return
+	if item.get("kind") == "creature":
+		set_tool("enemy")
+		get_tool("enemy").call("choose_type", "lib:" + str(item.get("id", "")))
 		return
 	set_tool("asset")
 	var at := get_tool("asset")

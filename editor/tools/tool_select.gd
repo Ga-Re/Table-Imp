@@ -66,11 +66,16 @@ var _box_area: Dictionary = {}    # area under the press point: a release withou
 var _pending_single: Dictionary = {}
 var _xf: Dictionary = {}         # transform drag: {pivot, items: [{kind, id, orig, size}], a0, d0}
 var _chips: Dictionary = {}
+var _hover := {}
+var _glow: Sprite2D
 var _rot: EdTokenRotate
 var _tsize: EdTokenSize           # interact-fix (D4): corner handles of the single selected token (size + flip)
 
 
 func _init_tool() -> void:
+	view.mouse_exited.connect(_clear_hover)
+	view.visibility_changed.connect(_clear_hover)
+	ed.selection_changed.connect(_clear_hover)
 	_rot = EdTokenRotate.new(ed)
 	_tsize = EdTokenSize.new(ed)
 	for k in FILTER_KINDS:
@@ -330,6 +335,7 @@ func _build_align_options(box: VBoxContainer) -> void:
 # ---------------------------------------------------------------- input
 
 func on_press(p: Vector2, m: Dictionary) -> void:
+	_clear_hover()
 	_start = p
 	_cur = p
 	_pending_single = {}
@@ -349,7 +355,7 @@ func on_press(p: Vector2, m: Dictionary) -> void:
 		_begin_transform(handle, p)
 		return
 	# interact (D10): double-click / ⌘click reach locked items (the box keeps ⌥ = include locked)
-	var hits := visible_hits(view.pick(p, pick_kinds(), {"include_locked": mod(m, "double") or mod(m, "cmd")}))
+	var hits := _hits_at(p, m)
 	if hits.is_empty() or is_background(hits):
 		# box selection; the selection only changes on release (ESC keeps it as it was)
 		_mode = "marquee"
@@ -393,6 +399,78 @@ func visible_hits(hits: Array[Dictionary]) -> Array[Dictionary]:
 		if EdSelectBox.gizmo_visible(view, kind, item):
 			out.append(h)
 	return out
+
+
+func _hits_at(p: Vector2, m: Dictionary, first := false) -> Array[Dictionary]:
+	var kinds := pick_kinds()
+	if kinds.is_empty():
+		return [] # MapView treats an empty filter as "all".
+	var opts := {"include_locked": mod(m, "double") or mod(m, "cmd"), "first_only": first}
+	var hits := view.pick(p, kinds, opts)
+	var shown := visible_hits(hits)
+	if first and not hits.is_empty() and shown.is_empty():
+		return _hits_at(p, m) # an invisible gizmo may cover the actual target
+	return shown
+
+
+func _clear_hover() -> void:
+	if _hover.is_empty():
+		return
+	_hover = {}
+	if is_instance_valid(_glow):
+		_glow.hide()
+		_glow.texture = null
+	redraw()
+
+
+func _preview_hit(p: Vector2, m: Dictionary) -> void:
+	var hits := _hits_at(p, m, true)
+	if hits.is_empty():
+		_clear_hover()
+		return
+	if hits[0] == _hover:
+		return
+	_clear_hover()
+	var kind := str(hits[0].kind)
+	var key := str(hits[0].id)
+	if kind in AREA_KINDS or ed.is_selected(kind, key):
+		return
+	_hover = hits[0]
+	var obj := view.get_item_node(kind, key) as MapObject
+	if obj != null and obj.art_texture() != null:
+		if _glow == null:
+			_glow = Sprite2D.new()
+			_glow.visibility_layer = MapView.LAYER_GM
+			var mat := ShaderMaterial.new()
+			mat.shader = preload("res://editor/hover.gdshader")
+			_glow.material = mat
+			_glow.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+			view.overlay.add_child(_glow)
+		_glow.texture = obj.art_texture()
+		_glow.transform = obj.transform.scaled_local(obj.get_local_bounds().size / _glow.texture.get_size())
+		_glow.show()
+	redraw()
+
+
+func _draw_hover(ci: MapDrawNode) -> void:
+	if _hover.is_empty() or (_glow != null and _glow.visible):
+		return
+	var kind := str(_hover.kind)
+	var key := str(_hover.id)
+	var line := view.item_outline(kind, key)
+	if kind in ["wall", "door"]:
+		var wall := ed.find("wall", key)
+		line = EdOps.pts(wall)
+		if line.size() > 2 and bool(wall.get("closed", false)):
+			line.append(line[0])
+	elif kind in ["light", "note", "sound"]:
+		line = MapGeo.circle_polygon(Store.v2(ed.find(kind, key).get("pos")), 15.0 * px(), 32)
+		line.append(line[0])
+	elif line.size() > 2:
+		line.append(line[0])
+	if line.size() >= 2:
+		ci.draw_polyline(line, Color(AppTheme.ACCENT, 0.44), 6.0 * px(), true)
+		ci.draw_polyline(line, Color.WHITE, 1.6 * px(), true)
 
 
 ## Only floor areas under the cursor and none of them is selected: the press starts a box.
@@ -446,6 +524,10 @@ func on_move(p: Vector2, m: Dictionary) -> void:
 				h = "rotate"
 			elif _tsize.hit(p):
 				h = "scale"
+			if h.is_empty() and not view.is_player_preview() and not view.pan_mode:
+				_preview_hit(p, m)
+			else:
+				_clear_hover()
 			view.mouse_default_cursor_shape = Control.CURSOR_CROSS if h == "rotate" else (Control.CURSOR_FDIAGSIZE if h == "scale" else Control.CURSOR_ARROW)
 
 
@@ -486,6 +568,7 @@ func on_release(p: Vector2, m: Dictionary) -> void:
 
 
 func cancel() -> bool:
+	_clear_hover()
 	if aligning():
 		ed.fit.cancel()
 		return true
@@ -577,6 +660,7 @@ func on_doc_changed() -> void:
 
 
 func _invalidate_index() -> void:
+	_clear_hover()
 	_gen += 1
 	_box_dirty = true
 	_schedule_warm()
@@ -640,6 +724,7 @@ func _schedule_warm() -> void:
 ## send no mouse motion, so the running box is re-evaluated for the cursor's new map position.
 ## Called by the editor's view_changed handler with the cursor in map space.
 func on_view_changed(cursor_map: Vector2) -> void:
+	_clear_hover()
 	if _mode != "marquee":
 		return
 	update_box(cursor_map)
@@ -655,6 +740,7 @@ func deactivate() -> void:
 func draw(ci: MapDrawNode) -> void:
 	if aligning():
 		return   # the session draws its own gizmo on the tool layer (never in the loupe, never on the TV)
+	_draw_hover(ci)
 	_rot.draw(ci)
 	if _mode != "token_rot":
 		_tsize.draw(ci)

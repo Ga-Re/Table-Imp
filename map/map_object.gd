@@ -188,6 +188,11 @@ func is_placeholder() -> bool:
 	return _kind != "composite" and (_sprite == null or _sprite.texture == null)
 
 
+## Plain image objects have a single silhouette. Composites use their full outline.
+func art_texture() -> Texture2D:
+	return _sprite.texture if _sprite != null else null
+
+
 ## Unscaled local bounding box, centered on the origin.
 func get_local_bounds() -> Rect2:
 	var s := _size if _size.x > 0.0 and _size.y > 0.0 else Vector2(cell_px, cell_px)

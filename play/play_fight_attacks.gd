@@ -60,13 +60,18 @@ static func _mods(c: Dictionary) -> Dictionary:
 	return m
 
 
-static func roll_attack(c: Dictionary, a: Dictionary) -> Dictionary:
-	return DiceTray.roll_payload(a["payload"], _mods(c))
+## then: Callable(result) when the dice are thrown by an extension (the return value is only {ok, pending}, DiceTray.roll).
+static func roll_attack(c: Dictionary, a: Dictionary, then: Callable = Callable()) -> Dictionary:
+	return DiceTray.roll_payload(a["payload"], _mods(c).merged(_live(then)))
+
+
+static func _live(then: Callable) -> Dictionary:
+	return {"live": true, "then": then} if then.is_valid() else {}
 
 
 ## Damage of attack `a`; `last` = the attack roll before it ({} = none): a critical hit doubles the dice.
-static func roll_damage(c: Dictionary, a: Dictionary, formula: String, last: Dictionary) -> Dictionary:
-	var m := _mods(c)
+static func roll_damage(c: Dictionary, a: Dictionary, formula: String, last: Dictionary, then: Callable = Callable()) -> Dictionary:
+	var m := _mods(c).merged(_live(then))
 	if not last.is_empty():
 		var hit := last.duplicate()
 		if m.has("visibility"):
