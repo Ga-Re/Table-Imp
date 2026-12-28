@@ -13,6 +13,11 @@ uniform vec4 ring : source_color = vec4(1.0, 1.0, 1.0, 0.0);
 uniform float ring_w = 1.0;
 uniform vec2 spot = vec2(0.0);
 uniform float spot_a = 0.0;
+// the tile fades out where the row of tiles is cut off (StartCard.soft_edge): place and strength of the near / far edge
+uniform vec2 edge_near = vec2(-100000.0, 0.0);
+uniform vec2 edge_far = vec2(100000.0, 0.0);
+uniform float edge_depth = 40.0;
+uniform bool edge_down = true;
 
 varying vec2 at;
 
@@ -40,5 +45,8 @@ void fragment() {
 	col.rgb += spot_a * smoothstep(0.75 * tile.x, 0.0, distance(src, spot));
 	col.rgb = mix(col.rgb, ring.rgb, ring.a * clamp(d + ring_w + 0.5, 0.0, 1.0));
 	col.a *= clamp(0.5 - d, 0.0, 1.0);
+	float along = edge_down ? at.y : at.x;
+	col.a *= 1.0 - edge_near.y * (1.0 - smoothstep(0.0, edge_depth, along - edge_near.x));
+	col.a *= 1.0 - edge_far.y * (1.0 - smoothstep(0.0, edge_depth, edge_far.x - along));
 	COLOR *= col;
 }

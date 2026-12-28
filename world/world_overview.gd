@@ -68,7 +68,7 @@ func _steps_card() -> Control:
 	var actions := {
 		"map": [tr("Add map …"), func() -> void: view.open_map("", true)],
 		"page": [tr("New page …"), _new_page_menu],
-		"cover": [tr("Choose …"), func() -> void: view.open({"tab": "settings", "group": "general"})],
+		"cover": [tr("Choose …"), func() -> void: view.open_settings("look")],
 	}
 	var list := UI.vbox([], 6)
 	var done := 0

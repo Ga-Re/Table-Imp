@@ -117,6 +117,8 @@ var _src_ids: Dictionary = {}          # source id -> {entry id: row}
 var _rows: Array[Dictionary] = []      # rows of all ENABLED sources, sorted by name
 var _names := PackedStringArray()      # lower-case names parallel to _rows
 var _names_en := PackedStringArray()   # lower-case source names parallel to _rows ("" = same as the name)
+var _off := PackedByteArray()          # parallel to _rows: 1 = not part of the world in use (WorldPrefs "compendium")
+var _filter: Array = []                # [sources, what does not exist] of the world in use; [] = everything counts
 var _buckets: Dictionary = {}          # bucket file path -> {id: entry}
 var _bucket_order: Array[String] = []
 var _queue: Array[String] = []
@@ -132,6 +134,69 @@ func _ready() -> void:
 	App.workspace_changed.connect(reload)
 	App.language_changed.connect(_rebuild_outdated)
 	reload()
+	_watch_world.call_deferred()
+
+
+func _watch_world() -> void:
+	Wiki.bus().changed.connect(_world_saved)
+	WorldContext.bus().changed.connect(_check_world)
+	Play.scene_changed.connect(_check_world)
+	Play.state_changed.connect(_check_world)
+	_check_world()
+
+
+func _world_saved(_wid: String) -> void:
+	_check_world()
+
+
+## The world in use decides which compendia count and what does not exist in it.
+func _check_world() -> void:
+	var now := _world_filter()
+	if now != _filter:
+		_filter = now
+		_mark_off()
+		changed.emit()
+
+
+func _world_filter() -> Array:
+	var wid := WorldPrefs.world_in_use()
+	if wid.is_empty():
+		return []
+	var s := WorldPrefs.sec(wid, "compendium")
+	var from: Array = (s["sources"] as Array).filter(func(id: Variant) -> bool: return _manifests.has(str(id)) and bool(_manifests[str(id)].get("enabled", true)))
+	var gone := {}
+	for t: String in s["banned"]:
+		var b: Dictionary = s["banned"][t]
+		if not b.is_empty():
+			gone[t] = b.duplicate()
+	return [from, gone] if not from.is_empty() or not gone.is_empty() else []
+
+
+func _mark_off() -> void:
+	_off.resize(_rows.size())
+	_off.fill(0)
+	if _filter.is_empty():
+		return
+	for i in _rows.size():
+		var row := _rows[i]
+		if not (_filter[0] as Array).is_empty() and str(row["source"]) != OWN and not (_filter[0] as Array).has(row["source"]) \
+				or (_filter[1] as Dictionary).has(row["type"]) and (_filter[1][row["type"]] as Dictionary).has(WorldPrefs.slug(row)):
+			_off[i] = 1
+
+
+func _fit_off() -> void:
+	if _off.size() != _rows.size():
+		_mark_off()
+
+
+## Does the world in use leave something out?
+func is_filtered() -> bool:
+	return not _filter.is_empty()
+
+
+## Is a source part of the world in use?
+func in_world(source_id: String) -> bool:
+	return _filter.is_empty() or (_filter[0] as Array).is_empty() or source_id == OWN or (_filter[0] as Array).has(source_id)
 
 
 # ================================================================ paths
@@ -246,6 +311,7 @@ func _rebuild() -> void:
 		_names[i] = keyed[i][0]
 		var en := str(keyed[i][1]["name_en"]).to_lower()
 		_names_en[i] = en if en != keyed[i][0] else ""
+	_mark_off()
 
 
 func _save_state() -> void:
@@ -257,7 +323,8 @@ func _save_state() -> void:
 ## Index rows matching text (all words must occur in the name – or the English name of a packaged entry –,
 ## case-insensitive; names starting with the text come first). types = [] means all. limit <= 0 = unlimited.
 ## opts: system (String), source (String), tags (Array, all must match), num_min / num_max (float,
-##       spell level / CR / rarity rank), favorites (bool), sort ("name" default | "num")
+##       spell level / CR / rarity rank), favorites (bool), sort ("name" default | "num"),
+##       all (bool) = also what the world in use leaves out (_check_world)
 func search(text: String, types: Array = [], limit: int = 100, opts: Dictionary = {}) -> Array[Dictionary]:
 	var words := text.strip_edges().to_lower().split(" ", false)
 	var first := words[0] if not words.is_empty() else ""
@@ -277,8 +344,12 @@ func search(text: String, types: Array = [], limit: int = 100, opts: Dictionary 
 	var by_num := str(opts.get("sort", "name")) == "num"
 	var head: Array[Dictionary] = []
 	var tail: Array[Dictionary] = []
+	var every := bool(opts.get("all", false))
 	var simple := words.is_empty() and not by_num and limit > 0
+	_fit_off()
 	for i in _rows.size():
+		if _off[i] == 1 and not every:
+			continue
 		var row := _rows[i]
 		if not type_set.is_empty() and not type_set.has(row["type"]):
 			continue
@@ -330,10 +401,11 @@ func _has_words(name: String, words: PackedStringArray) -> bool:
 	return true
 
 
-## Number of cached entries of enabled sources. opts: system, source.
+## Number of cached entries of enabled sources. opts: system, source, all.
 func count(types: Array = [], opts: Dictionary = {}) -> int:
 	if types.is_empty() and opts.is_empty():
-		return _rows.size()
+		_fit_off()
+		return _off.count(0)
 	return search("", types, 0, opts).size()
 
 
@@ -342,7 +414,11 @@ func type_counts(opts: Dictionary = {}) -> Dictionary:
 	var out := {}
 	var system := str(opts.get("system", ""))
 	var source := str(opts.get("source", ""))
-	for row in _rows:
+	_fit_off()
+	for i in _rows.size():
+		var row := _rows[i]
+		if _off[i] == 1 and not bool(opts.get("all", false)):
+			continue
 		if not system.is_empty() and row["system"] != system:
 			continue
 		if not source.is_empty() and row["source"] != source:
@@ -355,7 +431,7 @@ func type_counts(opts: Dictionary = {}) -> Dictionary:
 ## "category:", "cr:") among rows of the given types. Sorted. opts: system, source.
 func tag_values(prefix: String, types: Array = [], opts: Dictionary = {}) -> PackedStringArray:
 	var seen := {}
-	for row in search("", types, 0, {"system": opts.get("system", ""), "source": opts.get("source", "")}):
+	for row in search("", types, 0, {"system": opts.get("system", ""), "source": opts.get("source", ""), "all": opts.get("all", false)}):
 		for t: Variant in row["tags"]:
 			var ts := str(t)
 			if ts.begins_with(prefix):
@@ -402,6 +478,8 @@ func get_entry(id: String, opts: Dictionary = {}) -> Dictionary:
 	var man: Dictionary = _manifests.get(str(row["source"]), {})
 	if CompUnits.applies(man):
 		out = CompUnits.convert_entry(out, str(opts.get("cid", "")))
+	else:
+		out = CompUnits.convert_entry(out, str(opts.get("cid", "")), true)
 	if str(man.get("type", "")) == PACKAGED:
 		out["attr"] = _attr(str(row["source"]), str(out.get("url", "")))
 	return out
@@ -443,16 +521,15 @@ func creature_attr(doc: Dictionary, item: Dictionary = {}) -> Dictionary:
 
 
 ## The summary of an index row as shown: distances of a source written in metres in the campaign's unit
-## (CompUnits.convert_distances; rows of other sources unchanged).
+## (CompUnits.convert_distances), of the others where the campaign does not show plain feet (convert_feet).
 func row_summary(row: Dictionary, cid: String = "") -> String:
 	var s := str(row.get("summary", ""))
-	if s.is_empty() or not uses_units(str(row.get("id", ""))):
-		return s
-	return CompUnits.convert_distances(s, cid)
+	s = CompUnits.convert_distances(s, cid) if uses_units(str(row.get("id", ""))) else CompUnits.convert_feet(s, cid)
+	return Measures.convert_text(s, cid if not cid.is_empty() else CompUnits.current_campaign())
 
 
 ## True when the shown text of an entry depends on the campaign's distance unit (its source writes metres):
-## views show such an entry again when the campaign changes.
+## views show such an entry again when the campaign changes (see also CompUnits.signature).
 func uses_units(id: String) -> bool:
 	var row := get_row(id)
 	return not row.is_empty() and CompUnits.applies(_manifests.get(str(row["source"]), {}))

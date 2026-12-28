@@ -56,7 +56,7 @@ Everything goes through `Play.weather`, never directly to the clock or a layer.
   (`MapView.sight_scale`), difficult ground is only a hint in the tab and in the text of the walk tool (`is_hard_way`).
 * `PlayWeatherMarks` (`play/play_weather_marks.gd`, `PlayTools.marks`): openings and mists as pills on the GM's map while the tab is open.
   Click = open / close an opening, right click = its kind; drag = move a mist, click = its style or remove (`mists`, `change_mist`, `remove_mist`).
-* `PlayWeatherPanel.device_rows()` = the settings of the device, also in Settings → Table. Without a map the tab offers the old screen effects.
+* `PlayWeatherPanel.device_rows()` = the settings of the device; Settings → Weather & sound shows the same values. Without a map the tab offers the old screen effects.
 * `by_hand()` / `auto_all()`: the row "By hand: …". Calendar weather switched off: the tab says so and offers to switch it on.
 * `slow_changed(true)` (5 s below 27 pictures a second, weather runs at 30): dot on the tab and a hint that offers economy; never switched by itself.
 * Real mouse and pictures: `tests/play_weather_panel_shot.gd`.

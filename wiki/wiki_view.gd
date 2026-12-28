@@ -74,7 +74,8 @@ func _ready() -> void:
 		o.custom_minimum_size.x = UI.s(150)
 	_phones = UI.toggle(tr("On the phones"), false, func(on: bool) -> void:
 		if not _cid.is_empty():
-			Wiki.set_phones(_cid, on))
+			Wiki.set_phones(_cid, on)
+			_phones.set_pressed_no_signal(Wiki.phones_on(_cid)))
 	_phones.tooltip_text = tr("The players' phones show “What we know”: the pages this campaign knows (rumours by title only), never the parts only for you")
 	_graph_btn = UI.button(tr("Graph"), "waypoints", func() -> void: set_graph(not _graph_on), "", tr("All entries of the world and how they are connected"))
 	_graph_btn.toggle_mode = true
@@ -569,7 +570,7 @@ func _fill_crumb() -> void:
 		var t := WikiTpl.get_tpl(_wid, Wiki.kind_of(p))
 		var b := UI.button(str(p["title"]), str(t.get("icon", "")), func() -> void: _open_page(id), "Flat")
 		b.add_theme_constant_override("icon_max_width", UI.s(15))
-		b.add_theme_color_override("icon_normal_color", Color(str(t.get("color", WikiTpl.DEFAULT_COLOR))))
+		b.add_theme_color_override("icon_normal_color", AppTheme.ink(Color(str(t.get("color", WikiTpl.DEFAULT_COLOR)))))
 		b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		_crumb.add_child(b)
 
@@ -619,12 +620,19 @@ func _go(step: int) -> void:
 	_show_current()
 
 
+## Is the entry read only because its world is protected? Entries of a single campaign are not.
+func _guarded(page: Dictionary) -> bool:
+	return str(page.get("campaign", "")).is_empty() and WorldPrefs.refuse(_wid)
+
+
 func _toggle_edit() -> void:
 	if _page_id.is_empty():
 		return
 	if _editing:
 		_page.flush()
 		_editing = false
+	elif _guarded(Notes.get_note(_page_id)):
+		return
 	else:
 		_players = ""
 		_editing = true
@@ -662,6 +670,8 @@ func _new_page(key: String, rel: String = "", below: String = "") -> void:
 	name_edit.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	var box := UI.vbox([UI.label(tr("Name")), name_edit, UI.label(tr("Applies to")), scope_opt], 6)
 	var make := func() -> void:
+		if str(UI.option_value(scope_opt)).is_empty() and WorldPrefs.refuse(_wid):
+			return
 		var n := make_entry(key, name_edit.text, str(UI.option_value(scope_opt)), rel, below)
 		if n.is_empty():
 			return
@@ -729,8 +739,15 @@ func _print(ids: Array, title: String) -> void:
 
 
 func _delete(page: Dictionary) -> void:
+	if _guarded(page):
+		return
 	if not WikiText.marker(page).is_empty():
-		UI.alert(self, tr("Delete entry"), tr("This place lies on a world map. Delete it on the map; its page goes with it."))
+		UI.confirm(self, tr("Delete entry"), tr("“%s” is on a world map. Delete the entry and take it off the map too?") % page["title"], func() -> void:
+			_editing = false
+			var id := str(page["id"])
+			Atlas.remove_by_page(Wiki.world_id_of(page), id)
+			Notes.delete_note(id)
+			_after_delete(), tr("Delete"))
 		return
 	var npc_id := str(Wiki.field(page, "dmc_npc"))
 	var npc := NpcStore.get_npc(npc_id) if not npc_id.is_empty() else {}
@@ -742,10 +759,14 @@ func _delete(page: Dictionary) -> void:
 			NpcStore.delete(npc_id)
 		else:
 			Notes.delete_note(str(page["id"]))
-		_page_id = ""
-		_hist = [""]
-		_hist_i = 0
-		_refresh_all(), tr("Delete"))
+		_after_delete(), tr("Delete"))
+
+
+func _after_delete() -> void:
+	_page_id = ""
+	_hist = [""]
+	_hist_i = 0
+	_refresh_all()
 
 # ================================================================ header menu
 

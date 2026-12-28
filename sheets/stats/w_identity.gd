@@ -86,6 +86,8 @@ func _fields() -> Array[String]:
 		var sub: Variant = H.eff(session, "subclass_text")
 		if sub != null and not str(sub).strip_edges().is_empty():
 			out.insert(out.find("class") + 1, "subclass")
+	if not str(session.doc.get("deity", "")).is_empty() or not WorldGods.list(WorldGods.world_of(session.doc)).is_empty():
+		out.append("deity")                  # the gods of the world the character lives in
 	return out
 
 
@@ -108,6 +110,17 @@ func _field(f: String) -> Control:
 			return H.field(I18n.t("Level"), _level(), 110)
 		"xp":
 			return H.field(I18n.t("Experience points"), _xp(), 120)
+		"deity":
+			var god := str(session.doc.get("deity", ""))
+			var o := UI.option(WorldGods.choices(WorldGods.world_of(session.doc), god), god, func(v: Variant) -> void:
+				var r := session.set_value("deity", str(v))
+				H.report(r)
+				if bool(r.get("ok", false)):
+					WorldGods.follow(session.doc, str(v)))
+			o.name = "Deity"
+			o.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+			o.disabled = not editable()
+			return H.field(I18n.t("Deity"), o, 140)
 		"alignment":
 			var a := H.line(str(session.doc.get("alignment", "")), "", func(t: String) -> void:
 				H.report(session.set_value("alignment", t.strip_edges())), not editable())

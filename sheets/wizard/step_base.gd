@@ -28,7 +28,7 @@ func applies(_before: Dictionary) -> bool:
 	return true
 
 
-## Fills values that are still unset (presets: recommended scores, hit point mode …). Called before the page is shown.
+## Fills values that are still unset (presets: recommended scores, hit point mode …). Called when Next leads to the page.
 func defaults(_before: Dictionary) -> void:
 	pass
 

@@ -479,7 +479,8 @@ static func _random_item(row: Dictionary, r: RandomNumberGenerator, src: String,
 				nm = "%s (%s)" % [GenEngine.loc(GenEngine.pick((td.get("gems", {}) as Dictionary).get(str(gp), []), r)), GenEngine.loc(GenEngine.pick(td.get("gem_forms", []), r))]
 			else:
 				nm = GenEngine.loc(GenEngine.pick((td.get("art", {}) as Dictionary).get(str(gp), []), r))
-			return {"name": nm, "kind": kind, "gp": gp}
+			var page := WorldEntries.item_page(WorldContext.world_id(), nm)      # its entry in the wiki
+			return {"name": nm, "kind": kind, "gp": gp} if page.is_empty() else {"name": nm, "kind": kind, "gp": gp, "page": page}
 		"equipment":
 			var cat := str(row.get("category", ""))
 			var pool: Array = (GenEngine.data("shop").get("items", []) as Array).filter(func(e: Variant) -> bool:
@@ -520,7 +521,7 @@ static func _random_item(row: Dictionary, r: RandomNumberGenerator, src: String,
 			if pages.is_empty():
 				return {}
 			var p: Dictionary = pages[r.randi_range(0, pages.size() - 1)]
-			return {"name": str(p.get("title", "")), "kind": "wiki", "gp": 0, "href": TypeLinks.href(Wiki.kind_of(p), str(p["id"]))}
+			return {"name": str(p.get("title", "")), "kind": "wiki", "gp": roundi(maxf(0.0, WorldEntries.worth(wid, p)) / 100.0), "href": TypeLinks.href(Wiki.kind_of(p), str(p["id"]))}
 	return {}
 
 
@@ -536,6 +537,10 @@ static func _entry_row(row: Dictionary) -> Dictionary:
 		var info := AppLinks.resolve(href)
 		if not str(info.get("title", "")).is_empty():
 			out["name"] = str(info["title"])
+		var page := WorldEntries.page_of_link(href)
+		if not page.is_empty():
+			var n := Notes.get_note(page)
+			out["gp"] = roundi(maxf(0.0, WorldEntries.worth(Wiki.world_id_of(n), n)) / 100.0)
 		if str(l.get("kind", "")) == "cmp":
 			var crow: Dictionary = Compendium.get_row(str(l["id"]))
 			if str(crow.get("type", "")) == "magic_item":
@@ -584,6 +589,8 @@ static func href_of(row: Dictionary) -> String:
 		return str(row["href"])
 	if not str(row.get("id", "")).is_empty():
 		return AppLinks.href("cmp", str(row["id"]))
+	if Notes.has_note(str(row.get("page", ""))):
+		return WorldEntries.link_of(str(row["page"]))
 	var en := str(row.get("name_en", ""))
 	if en.is_empty() or not row.has("rarity"):
 		return ""
@@ -736,7 +743,8 @@ static func table_for(who: Dictionary) -> Dictionary:
 			for rule: Dictionary in rules():
 				if rule_fits(rule, str(rec.get("type", "")), maxf(0.0, float(rec.get("cr_num", 0.0)))) and not get_table(str(rule.get("table", ""))).is_empty():
 					return {"table": str(rule["table"]), "via": "rule", "rule_id": str(rule.get("id", ""))}
-	return {"table": "", "via": ""}
+	var usual := WorldPrefs.table(WorldPrefs.world_in_use(), "loot")      # what the world falls back to
+	return {"table": usual, "via": "world"} if not usual.is_empty() and not get_table(usual).is_empty() else {"table": "", "via": ""}
 
 
 ## EnemyDB ref of a token / combatant / encounter entry ("" = no monster behind it).

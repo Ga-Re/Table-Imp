@@ -229,6 +229,14 @@ func on_pending_writes() -> void:
 
 
 ## kind: "info" | "success" | "warning" | "error"
+## A question that waits in the corner until the GM answers it (nothing is blocked meanwhile). answer.call(yes).
+signal ask_requested(text: String, yes: String, no: String, answer: Callable)
+
+
+func ask(text: String, yes: String, no: String, answer: Callable) -> void:
+	ask_requested.emit(text, yes, no, answer)
+
+
 func toast(text: String, kind: String = "info") -> void:
 	toast_requested.emit(text, kind)
 	if kind == "error":
@@ -345,7 +353,8 @@ func _exit_tree() -> void:
 
 
 ## At exit (App leaves the tree last): let go of the pictures, shaders and themes the classes keep in static variables
-## while the renderer still runs. Otherwise Godot frees them after the renderer and reports them as leaked.
+## while the renderer still runs. Otherwise Godot frees them after the renderer and reports them as leaked. Functions kept
+## there have to go, too: a lambda that outlives the script language aborts the process ("recursive_mutex lock failed").
 func _release_statics() -> void:
 	for c: Dictionary in ProjectSettings.get_global_class_list():
 		var path := str(c.get("path", ""))
@@ -359,7 +368,9 @@ func _release_statics() -> void:
 				continue
 			var n := str(p["name"])
 			var v: Variant = s.get(n)
-			if v is Resource:
+			if v is Callable:
+				s.set(n, Callable())
+			elif v is Resource or v is RefCounted and (v as RefCounted).get_script() != null:      # e.g. a bus: its signals hold lambdas
 				s.set(n, null)
 			elif (v is Dictionary or v is Array) and _holds_resources(v):
 				v.clear()
@@ -367,7 +378,7 @@ func _release_statics() -> void:
 
 static func _holds_resources(v: Variant, depth: int = 0) -> bool:
 	for x: Variant in ((v as Dictionary).values() if v is Dictionary else v):
-		if x is Resource or (depth < 1 and (x is Dictionary or x is Array) and _holds_resources(x, depth + 1)):
+		if x is Resource or x is Callable or x is RefCounted and (x as RefCounted).get_script() != null or (depth < 1 and (x is Dictionary or x is Array) and _holds_resources(x, depth + 1)):
 			return true
 	return false
 

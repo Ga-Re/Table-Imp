@@ -58,6 +58,11 @@ func base_doc() -> Dictionary:
 	return {}
 
 
+## The campaign the character belongs to ("" = none): units, what exists in its world.
+func campaign() -> String:
+	return ""
+
+
 ## The rule set of the draft (null: no rules package).
 func rules() -> RuleSet:
 	return null
@@ -227,6 +232,10 @@ func next() -> bool:
 	if j >= steps.size():
 		return false
 	cur = j
+	var before := steps[j].values.duplicate(true)
+	steps[j].defaults(doc_before(j))
+	if steps[j].values != before:
+		invalidate(j)
 	refresh_ui()
 	return true
 

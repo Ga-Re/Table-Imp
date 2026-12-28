@@ -14,12 +14,18 @@ const LIST_MAX := 40
 
 var mode := ""
 var asset_id := ""
+var mixed := false
+var encounter := {}
+var roll_angle := 0.0
+var roll_scale := 1.0
 var light_tpl: Dictionary = {}
 var sound_tpl: Dictionary = {}
 var obj_tpl: Dictionary = {"rotation": 0.0, "scale": 1.0, "gm_only": false}
 var filter := "objects"
 var search := ""
 var _cur := Vector2.ZERO
+var _turning := false
+var _press := Vector2.ZERO
 var _ghost: MapObject
 var _list_box: VBoxContainer
 var _assets_box: VBoxContainer
@@ -41,7 +47,7 @@ func panel_info() -> String:
 func hint() -> String:
 	match mode:
 		"object":
-			return I18n.tf("Assets – click: place “%s” · ⌥ without snapping · Esc: done", [MapAssets.item_name(asset_id)])
+			return I18n.tf("Click to place “%s” · drag to rotate · ⌥ without snapping · Esc to finish", [MapAssets.item_name(asset_id)])
 		"light":
 			return I18n.t("Assets – click: place a light · ⌥ without snapping · Esc: done")
 		"sound":
@@ -53,7 +59,7 @@ func chip() -> Dictionary:
 	var what := ""
 	match mode:
 		"object":
-			what = I18n.tf("Click: place “%s” · Esc: done", [MapAssets.item_name(asset_id)])
+			what = I18n.tf("Click to place “%s” · drag to rotate", [MapAssets.item_name(asset_id)])
 		"light":
 			what = I18n.t("Click: place a light · Esc: done")
 		"sound":
@@ -62,6 +68,7 @@ func chip() -> Dictionary:
 
 
 func deactivate() -> void:
+	_turning = false
 	_free_ghost()
 
 
@@ -83,9 +90,29 @@ func arm_object(id: String) -> bool:
 	if not str(it.get("kind", "")) in ["image", "composite"]:
 		return false
 	mode = "object"
-	asset_id = id
-	_armed_changed()
+	choose_variant(id, false)
 	return true
+
+
+func choose_variant(id: String, randomize_form: bool) -> void:
+	mode = "object"
+	_free_ghost()
+	encounter = {}
+	mixed = randomize_form
+	asset_id = Library.organizer.next_variant(id) if mixed else id
+	roll_angle = randf_range(-180, 180) if mixed else 0.0
+	roll_scale = randf_range(0.85, 1.15) if mixed else 1.0
+	_armed_changed()
+
+
+func arm_set(data: Dictionary) -> void:
+	if not LibEncounter.ready_set(data):
+		return
+	mode = "object"
+	mixed = false
+	asset_id = data.items.front().id
+	encounter = data.duplicate(true)
+	_armed_changed()
 
 
 ## A light: from a library light preset (its radii, colour, animation) or the last used settings.
@@ -121,6 +148,7 @@ func disarm() -> void:
 
 
 func _armed_changed() -> void:
+	_turning = false
 	_update_ghost()
 	if ed.tool == self:
 		se().rebuild_options()
@@ -130,20 +158,26 @@ func _armed_changed() -> void:
 # ================================================================ placing
 
 ## Place the armed asset at p (snapped unless ⌥). Returns the new item's id ("" = nothing armed).
-func place(p: Vector2, m: Dictionary = {}) -> String:
+func place(p: Vector2, m: Dictionary = {}, angle: float = INF) -> String:
 	var q := p if mod(m, "alt") else ed.snap(p)
 	match mode:
 		"object":
+			if not encounter.is_empty():
+				return LibEncounter.stamp(ed, encounter, q, angle)
 			var it := Library.get_item(asset_id)
 			if it.is_empty():
 				return ""
 			var o := ed.assets.new_object(it, q, "prop")
 			o["pos"] = Store.arr(q)
-			o["rotation"] = wrapf(Store.f(o.get("rotation", 0.0)) + Store.f(obj_tpl.get("rotation", 0.0)), -180.0, 180.0)
-			o["scale"] = maxf(0.05, Store.f(o.get("scale", 1.0), 1.0) * Store.f(obj_tpl.get("scale", 1.0), 1.0))
+			o["rotation"] = wrapf(Store.f(o.get("rotation", 0.0)) + roll_angle + Store.f(obj_tpl.get("rotation", 0.0)), -180.0, 180.0)
+			if is_finite(angle):
+				o.rotation = angle
+			o["scale"] = maxf(0.05, Store.f(o.get("scale", 1.0), 1.0) * roll_scale * Store.f(obj_tpl.get("scale", 1.0), 1.0))
 			if bool(obj_tpl.get("gm_only", false)):
 				o["gm_only"] = true
 			ed.add_items(I18n.t("Place scene asset"), [{"kind": "object", "item": o}])
+			if mixed:
+				choose_variant(asset_id, true)
 			return str(o["id"])
 		"light":
 			var l := Model.light()
@@ -174,7 +208,7 @@ func place(p: Vector2, m: Dictionary = {}) -> String:
 ## A library item at p (drops on the map): objects / composites, light presets, sounds. Returns {kind, id} ({} = not a
 ## scene asset).
 func place_item(item: Dictionary, p: Vector2) -> Dictionary:
-	var keep := [mode, asset_id]
+	var keep := [mode, asset_id, encounter, mixed, roll_angle, roll_scale]
 	var out := {}
 	match str(item.get("kind", "")):
 		"image", "composite":
@@ -189,6 +223,11 @@ func place_item(item: Dictionary, p: Vector2) -> Dictionary:
 	if out.is_empty() or str(out["id"]).is_empty():
 		mode = str(keep[0])
 		asset_id = str(keep[1])
+		encounter = keep[2]
+		mixed = keep[3]
+		roll_angle = keep[4]
+		roll_scale = keep[5]
+		_armed_changed()
 		return {}
 	return out
 
@@ -204,10 +243,29 @@ func on_press(p: Vector2, m: Dictionary) -> void:
 			if mod(m, "double"):
 				ed.focus_inspector()
 		return
-	place(p, m)
+	if mode == "object":
+		_turning = true
+		_press = p
+		_cur = p if mod(m, "alt") else ed.snap(p)
+		_update_ghost()
+	else:
+		place(p, m)
+
+
+func on_release(p: Vector2, _m: Dictionary) -> void:
+	if _turning:
+		_turning = false
+		var angle := rad_to_deg((p - _press).angle()) if p.distance_to(_press) > 5.0 * px() else INF
+		place(_cur, {"alt": true}, angle)
+		_update_ghost()
 
 
 func on_move(p: Vector2, m: Dictionary) -> void:
+	if _turning:
+		if p.distance_to(_press) > 5.0 * px() and is_instance_valid(_ghost):
+			_ghost.rotation_degrees = rad_to_deg((p - _press).angle())
+			redraw()
+		return
 	_cur = p if mod(m, "alt") else ed.snap(p)
 	if _ghost != null and is_instance_valid(_ghost):
 		_ghost.position = _cur
@@ -217,7 +275,11 @@ func on_move(p: Vector2, m: Dictionary) -> void:
 
 ## ⌘Z keeps the armed asset (the last placement is undone).
 func cancel_gesture() -> bool:
-	return false
+	if not _turning:
+		return false
+	_turning = false
+	_update_ghost()
+	return true
 
 
 func cancel() -> bool:
@@ -241,12 +303,16 @@ func _update_ghost() -> void:
 	if it.is_empty():
 		_free_ghost()
 		return
+	if not encounter.is_empty():
+		_free_ghost()
+		_ghost = LibEncounter.ghost(ed, encounter, _cur)
+		return
 	var g := ed.assets.new_object(it, _cur, "prop")
 	g["opacity"] = Store.f(g.get("opacity", 1.0), 1.0) * 0.6
 	g["blocks_light"] = false
 	g["gm_only"] = false
-	g["rotation"] = Store.f(g.get("rotation", 0.0)) + Store.f(obj_tpl.get("rotation", 0.0))
-	g["scale"] = Store.f(g.get("scale", 1.0), 1.0) * Store.f(obj_tpl.get("scale", 1.0), 1.0)
+	g["rotation"] = Store.f(g.get("rotation", 0.0)) + roll_angle + Store.f(obj_tpl.get("rotation", 0.0))
+	g["scale"] = Store.f(g.get("scale", 1.0), 1.0) * roll_scale * Store.f(obj_tpl.get("scale", 1.0), 1.0)
 	if _ghost == null or not is_instance_valid(_ghost):
 		_ghost = MapObject.new()
 		view.overlay.add_child(_ghost)
@@ -272,7 +338,7 @@ func draw(ci: MapDrawNode) -> void:
 				ci.draw_line(ring[i], ring[i + 1], Color(AppTheme.INFO, 0.85), 1.5 * px(), true)
 			draw_handle(ci, _cur, AppTheme.INFO)
 		"object":
-			if _ghost != null and is_instance_valid(_ghost):
+			if encounter.is_empty() and _ghost != null and is_instance_valid(_ghost):
 				var c := _ghost.get_corners()
 				if c.size() == 4:
 					for i in 4:
@@ -295,6 +361,19 @@ func library_items() -> Array:
 
 
 func build_options(box: VBoxContainer) -> void:
+	var grouped := mode == "object" and (not encounter.is_empty() or not Library.organizer.group(asset_id).is_empty())
+	if grouped:
+		_armed_card(box)
+	box.add_child(UI.button(I18n.t("Encounter sets"), "layers", func() -> void: LibEncounter.browse(ed, arm_set), "Flat"))
+	var palette := UI.flow()
+	for id: Variant in doc().get("quick_assets", []):
+		var item := Library.get_item(str(id))
+		if not item.is_empty():
+			palette.add_child(CampaignUi.click_card(CampaignUi.thumb(str(id), 36, 36), arm_object.bind(str(id)), 0, 0, str(item.name)))
+	if palette.get_child_count() > 0:
+		box.add_child(palette)
+	else:
+		palette.free()
 	# ---- library
 	var lib := section(box, I18n.t("Asset library"))
 	lib.name = "Library"
@@ -320,7 +399,7 @@ func build_options(box: VBoxContainer) -> void:
 	qs.name = "QuickSound"
 	quick.add_child(UI.flow([ql, qs], 6))
 	# ---- what a click places (the template)
-	if not mode.is_empty():
+	if not grouped and not mode.is_empty():
 		_armed_card(box)
 	# ---- scene assets
 	_assets_box = section(box, I18n.t("Scene assets"), "0")
@@ -385,7 +464,7 @@ func _armed_card(box: VBoxContainer) -> void:
 	var icon := "box"
 	match mode:
 		"object":
-			title = MapAssets.item_name(asset_id)
+			title = str(encounter.get("name", MapAssets.item_name(asset_id)))
 		"light":
 			title = I18n.t("New light")
 			icon = "lightbulb"
@@ -395,6 +474,10 @@ func _armed_card(box: VBoxContainer) -> void:
 	var done := UI.button(I18n.t("Done"), "check", disarm, "Flat", "Esc")
 	done.name = "DoneArmed"
 	row(c, icon, title, I18n.t("A click on the map places it"), [done])
+	if mode == "object":
+		if not encounter.is_empty():
+			return
+		c.add_child(LibVariants.picker(asset_id, mixed, choose_variant))
 	var f := EdForm.new()
 	match mode:
 		"object":

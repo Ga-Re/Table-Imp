@@ -49,7 +49,7 @@ func _fill() -> void:
 		_hits.append(r)
 		var cr := str(r.get("cr", ""))
 		var sub := ("%s · %s" % [I18n.t("CR %s") % cr, r.get("source_name", "")]) if not cr.is_empty() else str(r.get("source_name", ""))
-		_list.add_item("%s  ·  %s" % [r["name"], sub], UI.icon("skull", 16))
+		_list.add_item("%s  ·  %s" % [r["name"], sub], UI.icon("skull", 16, AppTheme.TEXT))
 		if _hits.size() >= LIMIT:
 			break
 

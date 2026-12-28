@@ -42,6 +42,9 @@ var _modules: Dictionary = {}            # key -> bool
 var _units: Dictionary = {}              # campaign.settings sections edited by the forms
 var _currency: Dictionary = {}
 var _rules: Dictionary = {}
+var _rules_box: VBoxContainer
+var _modules_box: VBoxContainer
+var _start_from := ""                    # world whose start values are in _rules and _modules
 var _world_id := ""                      # the world the campaign plays in ("" = a new one named after the campaign)
 var _world_opt: OptionButton
 var _world_only: Array[Control] = []     # controls for a NEW world (calendar, units, currency come from an existing one)
@@ -358,14 +361,39 @@ func _apply_world() -> void:
 	for l: Label in _world_info:
 		l.text = tr("These settings come from the world “%s” and apply to all its campaigns.") % str(w.get("name", ""))
 		l.visible = not w.is_empty()
+	_take_start()
 	_calendar_changed()
 
 
+## A world can give its new campaigns house rules and areas (WorldPrefs "start").
+func _take_start() -> void:
+	var s := WorldPrefs.sec(_world_id, "start")
+	var from := _world_id if bool(s["on"]) else ""
+	if from == _start_from or _rules_box == null:
+		return
+	_start_from = from
+	_rules = (s["rules"] as Dictionary).duplicate(true) if not from.is_empty() else {}
+	_modules = (s["modules"] as Dictionary).duplicate() if not from.is_empty() else {}
+	for box: Array in [[_rules_box, _rules_form()], [_modules_box, _modules_form()]]:
+		UI.clear(box[0])
+		(box[0] as Control).add_child(box[1])
+
+
 func _page_rules() -> Control:
+	_rules_box = UI.vbox([_rules_form()], 0)
+	return _rules_box
+
+
+func _rules_form() -> Control:
 	return CampaignRules.form(_rules, func() -> void: pass)
 
 
 func _page_modules() -> Control:
+	_modules_box = UI.vbox([_modules_form()], 0)
+	return _modules_box
+
+
+func _modules_form() -> Control:
 	var form := CampaignSettings.modules_form(
 		func(key: String) -> bool: return bool(_modules.get(key, true)),
 		func(key: String, on: bool) -> void: _modules[key] = on)

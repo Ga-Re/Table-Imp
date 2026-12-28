@@ -84,13 +84,8 @@ func _build() -> void:
 		thumb.side = 512
 		thumb.cover = true
 		thumb.show_asset(pic)
-		var clip := Panel.new()            # cuts the picture to the card's round upper corners
-		var cs := StyleBoxFlat.new()
-		cs.bg_color = Color.WHITE
-		cs.corner_radius_top_left = card_sb.corner_radius_top_left
-		cs.corner_radius_top_right = card_sb.corner_radius_top_right
-		clip.add_theme_stylebox_override("panel", cs)
-		clip.clip_children = CanvasItem.CLIP_CHILDREN_ONLY
+		SoftEdge.round_off(thumb, Vector4(card_sb.corner_radius_top_left, card_sb.corner_radius_top_right, 0, 0))   # the card's upper corners
+		var clip := Control.new()
 		clip.mouse_filter = Control.MOUSE_FILTER_PASS
 		clip.add_child(UI.full_rect(thumb))
 		_pic_box = clip

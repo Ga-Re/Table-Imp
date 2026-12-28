@@ -181,7 +181,7 @@ func refresh() -> void:
 	_tv.visible = weather_on and tv_state(campaign_id) == "on"
 	_phase_icon.visible = true
 	_phase_icon.texture = UI.icon(str(CampaignCalendar.PHASE_ICONS.get(l["phase"], "sun")), 16, AppTheme.ACCENT if l["phase"] != "night" else AppTheme.INFO)
-	_time.text = CalendarDef.time_text(t)
+	_time.text = CalendarDef.time_text(t, def)
 	_date.text = CalendarDef.short_date_text(def, t)
 	if not walking:
 		_info.tooltip_text = tooltip_text_for(campaign_id)

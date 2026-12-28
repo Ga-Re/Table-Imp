@@ -47,6 +47,16 @@ const WIDE_FROM := 1300.0                      # width of the view without the m
 
 var _browser: AssetBrowser
 var _detail: LibDetail
+var _panel: VBoxContainer
+var _pinned := false
+var _floating_details: AcceptDialog
+var _tray := LibTray.new()
+var _special := {}
+var _types := {}
+var _biomes := {}
+var _facets := UI.flow([], 4)
+var _special_row := UI.hbox()
+var _shortcuts := UI.vbox([], 2)
 var _kinds: LibFolderTree               # categories with their own folders
 var _folder := ""                      # own folder inside the current rail entry ("" = all, LibFolders.NONE = in no folder)
 var _parked := ""                      # the folder that was shown before folders.json could not be read
@@ -84,11 +94,15 @@ var _pending_open: Dictionary = {}
 func _ready() -> void:
 	var import_btn := _menu_button(tr("Import …"), "download", [
 		[tr("Files …"), "file-plus", _import_files_dialog],
+		[I18n.t("Example variants …"), "layers", func() -> void: LibVariants.examples(self)],
 		[tr("Folder …"), "folder-open", _import_folder_dialog],
 	], true)
 	import_btn.tooltip_text = tr("Import images, sounds, video maps, archives (ZIP, 7z, RAR), Dungeondraft packs and Universal VTT maps.\nYou can also drop files onto the window.")
 	var new_btn := _menu_button(tr("New"), "plus", [
 		[tr("Map"), "map", _new_map],
+		[I18n.t("Encounter sets"), "layers", _sets],
+		[I18n.t("Smart folder"), "sparkles", _rule],
+		[tr("Texture biome …"), "trees", func() -> void: LibBiomeEditor.edit(self)],
 		[tr("Composite asset"), "component", _new_composite],
 		[tr("Creature"), "skull", _new_creature],
 		[tr("Light preset"), "lightbulb", _new_light],
@@ -110,6 +124,7 @@ func _ready() -> void:
 
 	_browser = AssetBrowser.new()
 	_browser.multi_select = true
+	_browser.group_variants = true
 	_browser.show_tags = false
 	_browser.folder_mode = "off"          # the rail shows the folders
 	_browser.icon_size = Store.f(App.get_setting("library_icon_size", 104.0), 104.0)
@@ -121,6 +136,7 @@ func _ready() -> void:
 	_browser.list.gui_input.connect(_on_list_input)
 
 	_detail = LibDetail.new()
+	_detail.explorer = true
 	_detail.custom_minimum_size.x = UI.s(330)
 	_detail.size_flags_horizontal = Control.SIZE_FILL
 	_detail.action_requested.connect(_on_action)
@@ -129,15 +145,34 @@ func _ready() -> void:
 	_cat_flow = UI.flow([], 4)
 	_cat_bar = UI.collapsible(_cat_flow, false)
 	_offer = LibFolderOffer.new()
-	var middle := UI.vbox([_offer, _cat_bar, _browser], 6)
+	var middle := UI.vbox([_offer, _special_row, _facets, _cat_bar, _browser], 6)
+	_special_row.hide()
 	middle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var right := UI.hsplit(middle, _detail, 0)
+	var pin := UI.icon_button("bookmark", I18n.t("Pin details"), func() -> void:
+		_pinned = not _pinned
+		App.set_setting("library_pin", _pinned))
+	pin.toggle_mode = true
+	_pinned = App.get_setting("library_pin", false)
+	pin.button_pressed = _pinned
+	var close := UI.icon_button("x", I18n.t("Close"), func() -> void:
+		_pinned = false
+		pin.button_pressed = false
+		App.set_setting("library_pin", false)
+		_browser.clear_selection()
+		_panel.hide())
+	_panel = UI.vbox([UI.hbox([UI.h3(I18n.t("Details")), UI.spacer(), pin, close]), _detail], 4)
+	_detail.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_panel.size_flags_horizontal = Control.SIZE_FILL
+	_panel.visible = _pinned
+	var right := UI.hsplit(middle, _panel, 0)
 	_browse_area = right
 	var body := UI.hsplit(_build_rail(), right, 0)
 	_split = body
 	body.drag_ended.connect(func() -> void: App.set_setting(RAIL_KEY, roundf(_rail.size.x / UI.s(100.0) * 100.0)))
 	body.resized.connect(_fit_rail)
-	add_child(UI.full_rect(UI.margin(UI.vbox([header, _progress_row, body], 12), AppDesign.view_margin(20))))
+	_tray.setup("", "", true)
+	_tray.activated.connect(_use)
+	add_child(UI.full_rect(UI.margin(UI.vbox([header, _progress_row, body, _tray], 10), AppDesign.view_margin(20))))
 
 	_rail_timer = Timer.new()
 	_rail_timer.one_shot = true
@@ -146,6 +181,8 @@ func _ready() -> void:
 	add_child(_rail_timer)
 
 	Library.changed.connect(_mark_rail_dirty)
+	Library.organizer.changed.connect(_organizer_changed)
+	_refresh_shortcuts()
 	Library.loaded.connect(_on_library_loaded)
 	Library.item_changed.connect(func(_id: String) -> void: _mark_rail_dirty())
 	Library.folders.changed.connect(_on_folders_changed)
@@ -166,6 +203,10 @@ func _exit_tree() -> void:
 
 ## args: {kind, text, item_id, folder (id of an own folder: its category opens by itself)}
 func open(args: Dictionary) -> void:
+	if args.has("tray_session"):
+		_tray.cid = args.tray_campaign
+		_tray.sid = args.tray_session
+		_tray.refresh()
 	if args.is_empty():
 		return
 	if not Library.is_loaded():
@@ -174,6 +215,12 @@ func open(args: Dictionary) -> void:
 	_pending_open = {}
 	var changed := false
 	if args.has("kind"):
+		changed = true
+		_types.clear()
+		_biomes.clear()
+		_special = {}
+		_special_row.hide()
+		_browser.recent_order = false
 		var key := str(args["kind"])
 		if key.is_empty():
 			key = "all"
@@ -212,7 +259,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if not is_visible_in_tree() or not (event is InputEventKey) or not event.pressed:
 		return
 	var e := event as InputEventKey
-	if (e.meta_pressed or e.ctrl_pressed) and e.keycode == KEY_F:
+	if ((e.meta_pressed or e.ctrl_pressed) and e.keycode == KEY_F) or (e.keycode == KEY_SLASH and not get_viewport().gui_get_focus_owner() is LineEdit):
 		_browser.focus_search()
 		accept_event()
 	elif UI.is_cmd_key(e, KEY_Z):
@@ -231,9 +278,16 @@ func _on_visibility() -> void:
 
 
 func _on_library_loaded() -> void:
+	_types.clear()
+	_biomes.clear()
+	_special = {}
+	_special_row.hide()
+	_browser.recent_order = false
+	_browser.expanded_groups.clear()
+	_refresh_shortcuts()
 	if _place_of != App.workspace:       # another workspace: what was shown there last
 		_recall_place()
-		_apply_filter()
+	_apply_filter()
 	_mark_rail_dirty()
 	if not _pending_open.is_empty():
 		open.call_deferred(_pending_open)
@@ -295,7 +349,12 @@ func _build_rail() -> Control:
 	_tag_reset.visible = false
 	var tag_head := UI.hbox([UI.label(tr("TAGS"), "Small"), UI.spacer(), _tag_reset], 4)
 
-	var v := UI.vbox([kind_head, _kinds, col_head, _cols, tag_head, _tag_search, _tags], 6)
+	var hover := UI.icon_button("eye", I18n.t("Hover preview"), func() -> void: App.set_setting("library_hover", not App.get_setting("library_hover", true)), 15)
+	hover.toggle_mode = true
+	hover.button_pressed = App.get_setting("library_hover", true)
+	var quick := UI.hbox([UI.label(I18n.t("Quick access"), "Small"), UI.spacer(), UI.icon_button("filter", I18n.t("Filter"), _filters, 15), hover, UI.icon_button("sparkles", I18n.t("Smart folder"), _rule, 15)])
+	var v := UI.vbox([quick, _shortcuts, _section(kind_head, SoftEdge.wrap(_kinds), "categories"),
+		_section(col_head, SoftEdge.wrap(_cols), "collections"), _section(tag_head, UI.vbox([_tag_search, SoftEdge.wrap(_tags)]), "tags")], 6)
 	v.custom_minimum_size.x = UI.s(RAIL_WIDTH)
 	# gate (token art B2): with "Effects" and "Conditions" the rail is taller than the smallest window (680 px) once there
 	# are a few collections – it scrolls then instead of pushing the tag list out of the window
@@ -330,8 +389,12 @@ func _cat(key: String = _rail_key) -> String:
 
 ## Show a category ("" = everything in it) or one of its folders.
 func _go_to(key: String, folder: String) -> void:
-	if key == _rail_key and folder == _folder:
+	if key == _rail_key and folder == _folder and _special.is_empty() and _types.is_empty():
 		return
+	_special = {}
+	_special_row.hide()
+	_browser.recent_order = false
+	_types.clear()
 	if key != _rail_key:
 		_sub_cat = ""
 	_rail_key = key
@@ -396,6 +459,7 @@ func _check_folder() -> bool:
 
 
 func _on_folders_changed() -> void:
+	_refresh_shortcuts()
 	if not _parked.is_empty() and not Library.folders.broken:      # restored: back to where the user was
 		if _folder.is_empty() and Library.folders.has_folder(_parked) and str(Library.folders.get_folder(_parked)["cat"]) == _cat():
 			_folder = _parked
@@ -415,8 +479,11 @@ func rail_menu(key: String, folder: String) -> Array:
 	var host := _browser.list
 	var items: Array = [[tr("New folder …") if folder.is_empty() else tr("New subfolder …"), "folder-plus", func() -> void: _make_folder(key, folder)]]
 	if folder.is_empty():
+		items.append([I18n.t("Smart folder"), "sparkles", func() -> void: LibExplorer.rule(self, RAIL, key, {})])
 		items.append([tr("Suggest folders …"), "wand-sparkles", func() -> void: _suggest(cat)])
 		return items
+	var starred := Library.organizer.records("stars").has(folder)
+	items.append([I18n.t("Unpin folder") if starred else I18n.t("Pin folder"), "bookmark", func() -> void: Library.organizer.put("stars", folder, {} if starred else {"key": key})])
 	items.append([tr("Rename …"), "pencil", func() -> void: LibFolderOps.rename(self, host, folder)])
 	items.append([tr("Symbol and colour …"), "palette", func() -> void: LibFolderOps.look(self, host, folder)])
 	items.append([tr("Move folder …"), "move", func() -> void: LibFolderOps.choose_parent(self, host, folder)])
@@ -493,6 +560,8 @@ func _mark_rail_dirty() -> void:
 
 func _refresh_rail_if_visible() -> void:
 	if _rail_dirty and is_visible_in_tree():
+		if not _special.is_empty():
+			_apply_filter()
 		_refresh_rail()
 
 
@@ -519,6 +588,21 @@ func _base_filter() -> Dictionary:
 			if str(chip[0]) == _sub_cat:
 				f.merge(_todo_filter() if _sub_cat == TODO_CHIP else (chip[2] as Dictionary).duplicate(true), true)
 	f.merge(_scope(), true)
+	if not _special.is_empty():
+		f["ids"] = LibExplorer.matches(_special)
+	if not _biomes.is_empty():
+		var seen := {}
+		for b: Dictionary in LibBiomes.list_all():
+			if _biomes.has(b.id):
+				for id: String in b.get("members", []) + LibBiomes.subset(b).ids:
+					seen[id] = true
+		f["ids"] = f.ids.filter(func(id: String) -> bool: return seen.has(id)) if f.has("ids") else seen.keys()
+	var union := []
+	for r: Dictionary in RAIL:
+		if _types.has(r.key):
+			union.append(r.filter)
+	if not union.is_empty():
+		f.any = union
 	return f
 
 
@@ -534,6 +618,7 @@ func _todo_filter() -> Dictionary:
 
 
 func _apply_filter() -> void:
+	_refresh_facets()
 	_browser.filter = _base_filter()
 	_browser.set_folder(_folder)
 	_browser.set_tags(_sel_tags)
@@ -573,8 +658,10 @@ func _refresh_cat_bar() -> void:
 			chip.set_meta("cat", cat)
 			chip.pressed.connect(_on_cat_chip.bind(cat))
 			_cat_flow.add_child(chip)
+		if _rail_key == "surface":
+			_cat_flow.add_child(UI.button(tr("Biomes …"), "trees", func() -> void: LibBiomeEditor.manage(self)))
 	for c in _cat_flow.get_children():
-		if c is Button:
+		if c is Button and c.has_meta("cat"):
 			(c as Button).set_pressed_no_signal(str(c.get_meta("cat", "")) == _sub_cat)
 
 
@@ -734,6 +821,24 @@ func _collection_menu(id: String) -> void:
 # ================================================================ selection / actions
 
 func _on_selection(ids: PackedStringArray) -> void:
+	if not ids.is_empty() and _split.size.x > 0 and _split.size.x < UI.s(850) and not App.is_headless():
+		_panel.hide()
+		if is_instance_valid(_floating_details):
+			_floating_details.queue_free()
+		var details := LibDetail.new()
+		details.explorer = true
+		_floating_details = UI.dialog(self, I18n.t("Details"), details, Callable(), I18n.t("Close"), 410, 500)
+		App.workspace_leaving.connect(_floating_details.queue_free)
+		details.action_requested.connect(func(action: String, keys: PackedStringArray) -> void:
+			if is_instance_valid(_floating_details):
+				_floating_details.hide()
+				_floating_details.queue_free()
+			_on_action.call_deferred(action, keys))
+		details.show_items(ids)
+		return
+	if ids.is_empty() and _pinned and not _detail.shown_ids().is_empty():
+		return
+	_panel.visible = _pinned or not ids.is_empty()
 	_detail.show_items(ids)
 
 
@@ -742,6 +847,7 @@ func _on_activated(item: Dictionary) -> void:
 
 
 func _open_item(id: String) -> void:
+	Library.organizer.remember(id)
 	var it := Library.get_item(id)
 	if it.is_empty():
 		return
@@ -775,6 +881,18 @@ func _on_context(item: Dictionary) -> void:
 	var id := str(item["id"])
 	var ids := _browser.selected_ids()
 	var items: Array = []
+	var selection := ids if ids.size() > 1 else PackedStringArray([id])
+	items.append([I18n.t("Add to session tray"), "list-plus", _tray.add.bind(Array(selection))])
+	if LibVariants.possible(Array(selection)) or (selection.size() == 1 and not Library.organizer.group(id).is_empty()):
+		items.append([I18n.t("Object variants"), "layers", LibVariants.edit.bind(self, Array(selection))])
+	var textures := PackedStringArray()
+	for key in selection:
+		var it := Library.get_item(key)
+		if it.get("kind") == "image" and it.get("category") in LibBiomeEditor.CATEGORIES:
+			textures.append(key)
+	if not textures.is_empty():
+		items.append([tr("Assign textures to biome …"), "trees", LibBiomeEditor.assign.bind(self, textures)])
+		items.append(null)
 	if ids.size() > 1:
 		var maps := map_pictures(ids)
 		if not maps.is_empty():
@@ -844,6 +962,14 @@ func _on_action(action: String, ids: PackedStringArray) -> void:
 	if ids.is_empty():
 		return
 	match action:
+		"tray": _tray.add(Array(ids))
+		"biome": LibExplorer.assign(self, Array(ids))
+		"play": _use(ids[0])
+		"brush":
+			var id := ids[0]
+			AssetPicker.pick(self, {"kind": "map"}, func(map: Dictionary) -> void:
+				Library.organizer.remember(id)
+				App.navigate("map_editor", {"map_id": map.id, "brush_id": id}), I18n.t("Choose the map to paint"))
 		"delete": _delete(ids)
 		"duplicate": _duplicate(ids[0])
 		"map_from_image": _map_from_image(ids[0])
@@ -881,7 +1007,16 @@ func _duplicate(id: String) -> void:
 func _show_item(id: String) -> void:
 	if not Library.has_item(id):
 		return
+	var g := Library.organizer.group(id)
+	if not g.is_empty() and g.cover != id:
+		_browser.expanded_groups[g.id] = true
+		_browser.refresh()
 	if not Library.matches(id, _browser.effective_filter()):
+		_types.clear()
+		_biomes.clear()
+		_special = {}
+		_special_row.hide()
+		_browser.recent_order = false
 		# wave 12 (KEY library): a cross-link lands in the item's own rail entry (Maps / Map pictures …), else "All"
 		_rail_key = "all"
 		for r in RAIL:
@@ -1152,3 +1287,166 @@ func _menu_button(text: String, icon_name: String, items: Array, primary: bool =
 		if items[i] != null:
 			(items[i][2] as Callable).call())
 	return mb
+func _section(head: HBoxContainer, body: Control, key: String) -> Control:
+	var fold := UI.icon_button("chevron-down", I18n.t("Collapse section"), Callable(), 14)
+	var show_body := func(opened: bool) -> void:
+		body.visible = opened
+		fold.icon = UI.icon("chevron-down" if opened else "chevron-right", 14)
+	show_body.call(App.get_setting("library_section_" + key, true))
+	fold.pressed.connect(func() -> void:
+		show_body.call(not body.visible)
+		App.set_setting("library_section_" + key, body.visible))
+	head.add_child(fold)
+	head.move_child(fold, 0)
+	return UI.vbox([head, body], 3)
+
+
+func _use(id: String) -> void:
+	var it := Library.get_item(id)
+	if it.get("kind") in ["sound", "handout"] or Library.folders.cat_of(it) == "surface":
+		Library.organizer.remember(id)
+		_show_item(id)
+		return
+	App.navigate("play", {"tray_item": id, "tray_session": _tray.sid, "tray_campaign": _tray.cid})
+
+
+func _sets() -> void:
+	LibEncounter.browse(self, func(d: Dictionary) -> void: _use(d.id), _tray.add)
+
+
+func _rule(rule := {}) -> void:
+	LibExplorer.rule(self, RAIL, _rail_key, rule)
+
+
+func _shortcut(title: String, icon: String, fn: Callable) -> void:
+	var b := UI.button(title, icon, fn, "Flat", title)
+	b.clip_text = true
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_shortcuts.add_child(b)
+
+
+func _refresh_shortcuts() -> void:
+	UI.clear(_shortcuts)
+	var recent := {"name": I18n.t("Recently used"), "recent": true}
+	_shortcut(recent.name, "history", _special_filter.bind(recent))
+	_shortcut(I18n.t("Encounter sets"), "layers", _sets)
+	_shortcut(I18n.t("Texture biomes"), "trees", func() -> void: LibBiomeEditor.manage(self))
+	var stars := Library.organizer.records("stars")
+	for id: String in stars:
+		if Library.folders.has_folder(id):
+			_shortcut(Library.folders.path_text(id), "bookmark", _go_to.bind(stars[id].key, id))
+	for rule: Dictionary in Library.organizer.records("rules").values():
+		_shortcut(rule.name, "sparkles", _special_filter.bind(rule))
+
+
+func _special_filter(d: Dictionary) -> void:
+	_types.clear()
+	_special = d
+	_browser.recent_order = d.has("recent")
+	_rail_key = d.get("key", "all")
+	_folder = ""
+	_sub_cat = ""
+	UI.clear(_special_row)
+	_special_row.show()
+	var label := UI.h3(d.name)
+	label.clip_text = true
+	_special_row.add_child(UI.expand(label, true, false))
+	if d.has("recent"):
+		_special_row.add_child(UI.icon_button("trash-2", I18n.t("Clear history"), Library.organizer.remember.bind("")))
+	else:
+		_special_row.add_child(UI.icon_button("pencil", I18n.t("Edit"), _rule.bind(d)))
+		_special_row.add_child(UI.icon_button("trash-2", I18n.t("Delete"), func() -> void:
+			UI.confirm(self, I18n.t("Delete"), d.name, Library.organizer.put.bind("rules", d.id, {}))))
+	_special_row.add_child(UI.icon_button("x", I18n.t("Close"), _go_to.bind("all", "")))
+	_apply_filter()
+	_refresh_rail()
+
+
+func _organizer_changed(section: String) -> void:
+	if section in ["stars", "rules", "biomes"]:
+		_refresh_shortcuts()
+	if section == "biomes" and not _biomes.is_empty():
+		_apply_filter()
+	if section == "groups":
+		_browser.refresh()
+		_detail._queue_rebuild()
+	if not _special.is_empty():
+		if _special.has("recent"):
+			_apply_filter()
+		else:
+			var r: Dictionary = Library.organizer.records("rules").get(_special.id, {})
+			if r.is_empty():
+				_go_to("all", "")
+			else:
+				_special_filter(r)
+func _refresh_facets() -> void:
+	UI.clear(_facets)
+	_facets.visible = not _types.is_empty() or not _biomes.is_empty()
+	for group: Dictionary in [_types, _biomes]:
+		for id: String in group:
+			_facets.add_child(UI.button(group[id], "x", func() -> void:
+				group.erase(id)
+				_apply_filter(), "Flat"))
+
+
+func _filters() -> void:
+	var types := _types.duplicate()
+	var biomes := _biomes.duplicate()
+	var category := UI.vbox()
+	var biome := UI.vbox()
+	var buttons := []
+	var update := func() -> void:
+		var scope := _scope()
+		scope.text = _browser.get_text()
+		scope.tags = _sel_tags
+		if _browser.is_favorites_only():
+			scope.favorite = true
+		var union := []
+		var members := {}
+		for entry: Dictionary in buttons:
+			if entry.has("filter") and types.has(entry.id):
+				union.append(entry.filter)
+			elif entry.has("members") and biomes.has(entry.id):
+				for id: String in entry.members:
+					members[id] = true
+		for entry: Dictionary in buttons:
+			var f := scope.duplicate()
+			if entry.has("filter"):
+				f.merge(entry.filter)
+				if not biomes.is_empty():
+					f.ids = members.keys()
+			else:
+				f.ids = entry.members
+				if not union.is_empty():
+					f.any = union
+			entry.button.text = entry.title + " · " + str(Library.count(f))
+	var add := func(box: VBoxContainer, group: Dictionary, entry: Dictionary) -> void:
+		var cb := UI.check(entry.title, group.has(entry.id))
+		entry.button = cb
+		cb.toggled.connect(func(on: bool) -> void:
+			if on:
+				group[entry.id] = entry.title
+			else:
+				group.erase(entry.id)
+			update.call())
+		buttons.append(entry)
+		box.add_child(cb)
+	for r: Dictionary in RAIL:
+		if r.key != "all":
+			add.call(category, types, {"id": r.key, "title": tr(r.label), "filter": r.filter})
+	for b: Dictionary in LibBiomes.list_all():
+		add.call(biome, biomes, {"id": b.id, "title": b.name, "members": b.get("members", []) + LibBiomes.subset(b).ids})
+	update.call()
+	var box := UI.hbox([UI.vbox([UI.h3(tr("CATEGORIES")), category]), UI.vbox([UI.h3(I18n.t("Texture biomes")), biome])], 24)
+	var popup := UI.dialog(self, I18n.t("Filter"), UI.scroll(box), func() -> void:
+		_rail_key = "all"
+		_sub_cat = ""
+		_folder = ""
+		_special = {}
+		_special_row.hide()
+		_browser.recent_order = false
+		_types = types
+		_biomes = biomes
+		_apply_filter()
+		_refresh_rail(), I18n.t("Apply"), 570, 490)
+	App.workspace_leaving.connect(popup.queue_free)

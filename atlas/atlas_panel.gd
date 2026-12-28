@@ -2,15 +2,19 @@ class_name AtlasPanel
 extends VBoxContainer
 ## "World maps" tab of the campaign page: tools, the map (AtlasCanvas) and a card floating over its right edge with the
 ## list (AtlasTray), the selected place, the journey, the veil or the settings of the map (AtlasPages).
+## With Atlas.world_key() as cid it edits the maps of a world without a campaign (world settings): no party, no veil, no
+## player display, no scenes.
 ## set_big(): the whole thing over the full window. Keys: ⌘Z / ⇧⌘Z, ⌘F search, Esc.
 
 const CARD_W := 316.0
 
 var cid := ""
+var plain := false                       # stands in the world window: colours of the design only
 var canvas: AtlasCanvas
 var tray: AtlasTray
 
 var _map_opt: OptionButton
+var _mood: WorldMood.Bar                 # suggests the mood where the party has arrived
 var _tools: Dictionary = {}              # mode -> Button
 var _bar: HFlowContainer
 var _side: VBoxContainer                 # page in the card (everything but the list)
@@ -20,7 +24,7 @@ var _stage: Control
 var _card: PanelContainer
 var _scroll: ScrollContainer
 var _card_btn: Button
-var _up: Button
+var _nest: AtlasNestBar
 var _undo: Button
 var _redo: Button
 var _tv: Button
@@ -30,9 +34,12 @@ var _holding := false                    # a slider is being dragged (hold_savin
 var _held: Array = []                    # [undo tag] of its changes that are not written yet
 var _own := false                        # this panel writes: the fields in the card keep their focus
 var _put: Dictionary = {}                # {data, title}: waits for a click on the map (mode "place")
+var who := ""                            # whose way is measured in a town (AtlasStroll)
+var _coming := "-"                       # who is walking for this panel: at the end it asks at the door of a town
 var _arrival := ""                       # message for the end of the walk
 var _over: Control                       # the full-window view (null = in the tab)
-var _typed: Dictionary = {}              # {id, name}: the name being typed for a place, not saved yet (commit_name)
+var _draw_page := ""                     # the region being drawn belongs to this wiki page
+var _typed: Dictionary = {}              # {id, name}: the name being typed for a place or region, not saved yet (commit_name)
 
 
 func setup(p_cid: String) -> void:
@@ -45,16 +52,18 @@ func setup(p_cid: String) -> void:
 	canvas = AtlasCanvas.new()
 	canvas.accepts = accepts
 	canvas.place_clicked.connect(_place_clicked)
-	canvas.place_activated.connect(_open_submap)
-	canvas.empty_activated.connect(_new_place)
+	canvas.place_activated.connect(open_map_of)
+	canvas.empty_activated.connect(_ground_activated)
 	canvas.menu_requested.connect(_menu)
 	canvas.place_moved.connect(func(id: String, pos: Vector2) -> void: Atlas.move_place(cid, id, pos))
 	canvas.party_moved.connect(_party_dropped)
+	canvas.group_clicked.connect(show_who)
+	canvas.mark_menu.connect(_mark_menu)
 	canvas.tapped.connect(_tapped)
 	canvas.route_changed.connect(_fill_side)
 	canvas.dropped.connect(put)
 	canvas.frame_moved.connect(func(section: Rect2) -> void: Play.move_atlas(section))
-	canvas.shape_picked.connect(func(_id: String) -> void: _fill_side())
+	canvas.shape_picked.connect(_shape_clicked)
 	canvas.shape_edited.connect(func(id: String, points: PackedVector2Array) -> void: AtlasLand.set_points(cid, id, points))
 	canvas.shape_drawn.connect(_shape_drawn)
 	canvas.painted.connect(func() -> void:
@@ -67,6 +76,7 @@ func setup(p_cid: String) -> void:
 	_stage.clip_contents = true
 	_stage.add_child(UI.full_rect(canvas))
 	tray = AtlasTray.new()
+	tray.canvas = canvas
 	tray.setup(cid)
 	tray.place_chosen.connect(show_place)
 	tray.place_hovered.connect(func(id: String) -> void: canvas.pointed = id)
@@ -74,6 +84,9 @@ func setup(p_cid: String) -> void:
 		canvas.only = ids
 		canvas.queue_redraw())
 	tray.put_requested.connect(func(data: Dictionary, title: String) -> void:
+		if str(data["type"]) == "dmc_region":
+			draw_region(str(data["page_id"]))
+			return
 		set_mode("place")
 		_put = {"data": data, "title": title}
 		_fill_side())
@@ -84,7 +97,11 @@ func setup(p_cid: String) -> void:
 	_stage.resized.connect(_layout_card)
 	tray.minimum_size_changed.connect(_layout_card_soon)
 	_side.minimum_size_changed.connect(_layout_card_soon)
-	_main = UI.vbox([_bar, _stage], 8)
+	_mood = WorldMood.Bar.new()
+	_mood.setup(cid)
+	_nest = AtlasNestBar.new()
+	_nest.setup(self)
+	_main = UI.vbox([_bar, _nest, _mood, _stage], 8)
 	_main.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(_main)
 	Atlas.bus().changed.connect(_on_changed)
@@ -92,6 +109,10 @@ func setup(p_cid: String) -> void:
 	Atlas.bus().walking.connect(func(c: String) -> void:
 		if c == cid:
 			_fill_side()
+			_mood.follow()
+			if _coming != "-" and not AtlasWalk.is_walking(cid):
+				_nest.ask_door.call_deferred(_coming)
+				_coming = "-"
 			if not _arrival.is_empty() and not AtlasWalk.is_walking(cid):
 				App.toast(_arrival, "success")
 				_arrival = "")
@@ -131,24 +152,26 @@ func _build_bar() -> void:
 	_map_opt.clip_text = true
 	_map_opt.fit_to_longest_item = false
 	_map_opt.custom_minimum_size.x = UI.s(150)
-	_up = UI.icon_button("arrow-up", tr("Back to the larger map"), _go_up)
 	var group := ButtonGroup.new()
 	for t: Array in [["select", "mouse-pointer-2", tr("Select and move places. Double-click the map for a new place.")],
 			["place", "map-pin", tr("New place: click the map")], ["measure", "footprints", tr("Measure a way and travel: click point after point")],
 			["land", "pentagon", tr("Regions and routes: how fast the party travels and what it meets")],
-			["veil", "cloud-fog", tr("Unexplored land: cover the map with a veil and lift it")], ["map", "sliders-horizontal", tr("Map: name, look, scale …")]]:
+			["veil", "cloud-fog", tr("Unexplored land: cover the map with a veil and lift it")],
+			["town", "landmark", tr("The town at a glance: state, notice board, people, helpers")], ["map", "sliders-horizontal", tr("Map: name, look, scale …")]]:
 		var b := UI.tool_button(str(t[1]), str(t[2]), group)
 		var key := str(t[0])
 		b.pressed.connect(func() -> void: set_mode(key))
+		b.visible = not (of_world() and key in ["measure", "veil"])
 		_tools[key] = b
 	_undo = UI.icon_button("undo-2", tr("Undo (⌘Z)"), undo)
 	_redo = UI.icon_button("redo-2", tr("Redo (⇧⌘Z)"), redo)
 	_tv = UI.button(tr("Show to players"), "tv", _tv_pressed)
+	_tv.visible = not of_world()
 	_card_btn = UI.icon_button("panel-right", tr("Show / hide the card on the right"), func() -> void: _show_card(not _card.visible))
 	_big_btn = UI.icon_button("maximize", "", func() -> void: set_big(not is_big()))
 	_big_tip()
-	_bar = UI.flow([_up, _map_opt, UI.icon_button("plus", tr("Add another map (region, city …)"), add_map_dialog),
-		_tools["select"], _tools["place"], _tools["measure"], _tools["land"], _tools["veil"], _tools["map"], _undo, _redo,
+	_bar = UI.flow([_map_opt, UI.icon_button("plus", tr("Add another map (region, city …)"), add_map_dialog),
+		_tools["select"], _tools["place"], _tools["measure"], _tools["land"], _tools["veil"], _tools["town"], _tools["map"], _undo, _redo,
 		UI.icon_button("zoom-out", tr("Show the whole map"), func() -> void: canvas.fit_free()), _tv, _card_btn, _big_btn], 4)
 
 # ================================================================ card and big view
@@ -241,10 +264,33 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	accept_event()
 
 
+## The maps of a world without a campaign.
+func of_world() -> bool:
+	return Atlas.is_world(cid)
+
+
+## Draw the borders of a region; page_id: its wiki page when it has one already.
+func draw_region(page_id: String = "") -> void:
+	if _refused():
+		return
+	set_mode("land")
+	_draw_page = page_id
+	canvas.draft_kind = "region"
+	canvas.grab_focus()
+	_fill_side()
+
+
 func _shape_drawn(kind: String, points: PackedVector2Array) -> void:
-	var r := AtlasLand.add_region(cid, canvas.map_id, points) if kind == "region" else AtlasLand.add_route(cid, canvas.map_id, points)
+	var page := _draw_page
+	_draw_page = ""
+	var r := AtlasLand.add_region(cid, canvas.map_id, points, page) if kind == "region" else AtlasLand.add_route(cid, canvas.map_id, points)
 	canvas.shape = str(r.get("id", ""))
 	_fill_side()
+	if kind == "region" and page.is_empty():      # the name comes next
+		var name := _side.find_child("RegionName", true, false) as LineEdit
+		if name != null:
+			name.grab_focus.call_deferred()
+			name.select_all.call_deferred()
 
 
 func undo() -> void:
@@ -262,6 +308,7 @@ func redo() -> void:
 func _on_changed(c: String) -> void:
 	if c.is_empty() or c == cid:
 		refresh()
+		_mood.follow()
 
 
 ## Undo, sync: the fields in the card hold dead dictionaries, so they are built anew even while one has the focus.
@@ -283,7 +330,8 @@ func refresh() -> void:
 	if not maps.is_empty() and Atlas.get_map(cid, canvas.map_id).is_empty():
 		show_map(str(maps[0]["id"]))
 	UI.option_set_items(_map_opt, maps.map(func(m: Dictionary) -> Array: return [str(m["name"]), str(m["id"])]), canvas.map_id)
-	_up.visible = not Atlas.parent_place(cid, canvas.map_id).is_empty()
+	_nest.follow()
+	(_tools["town"] as Button).visible = AtlasTown.is_town_map(cid, canvas.map_id)
 	_undo.disabled = not Atlas.can_undo(cid)
 	_redo.disabled = not Atlas.can_redo(cid)
 	if not _own and not CampaignUi.text_focus_inside(_side):
@@ -296,8 +344,9 @@ func show_map(map_id: String) -> void:
 	canvas.show_map(cid, map_id)
 	App.set_setting("atlas_map_" + cid, map_id)
 	UI.option_select(_map_opt, map_id)
-	_up.visible = not Atlas.parent_place(cid, map_id).is_empty()
+	_nest.follow()
 	set_mode("select")
+	(_tools["town"] as Button).visible = AtlasTown.is_town_map(cid, map_id)
 	_sync_tv()
 
 
@@ -308,12 +357,49 @@ func show_place(place_id: String) -> void:
 		return
 	show_map(str(p["map_id"]))
 	canvas.pointed = ""
+	canvas.shape = ""
 	canvas.selected = place_id
 	canvas.centre_on(Store.v2(p["pos"]))
 	_fill_side()
 
 
+## Open the map of a region with its card.
+func show_region(id: String) -> void:
+	var r := AtlasLand.get_shape(cid, id)
+	if r.is_empty():
+		return
+	show_map(str(r["map_id"]))
+	canvas.selected = ""
+	canvas.shape = id
+	var sum := Vector2.ZERO
+	var points := AtlasLand.unpack(r["points"])
+	for v in points:
+		sum += v
+	canvas.centre_on(sum / points.size())
+	_fill_side()
+
+
+## A region or route was clicked. While a map page, an encounter or a journey is open the card keeps showing that.
+func _shape_clicked(id: String) -> void:
+	_leave_town_page(id)
+	if not _page() in ["select", "land"]:
+		canvas.shape = ""
+		return
+	_fill_side()
+	if not id.is_empty() and not _card.visible:
+		_show_card(true)
+
+
+## A click on something closes the page of the town.
+func _leave_town_page(id: String) -> void:
+	if _page() == "town" and not id.is_empty():
+		_open = "select"
+		(_tools["town"] as Button).set_pressed_no_signal(false)
+		(_tools["select"] as Button).set_pressed_no_signal(true)
+
+
 func _place_clicked(id: String) -> void:
+	_leave_town_page(id)
 	if _page() == "map" or _page() == "measure" and not id.is_empty():
 		set_mode("select")
 	else:
@@ -322,12 +408,15 @@ func _place_clicked(id: String) -> void:
 
 ## "select" | "place" | "measure" | "land" | "scale" | "veil" | "map" (the settings page; the pointer works as in "select")
 func set_mode(mode: String) -> void:
-	if mode == "map":
+	if mode in ["place", "scale"] and _refused():
+		mode = "select"
+	if mode in ["map", "town"]:
 		canvas.selected = ""
 	_open = mode
-	canvas.mode = "select" if mode in ["map", "meet"] else mode
+	canvas.mode = "select" if mode in ["map", "meet", "town"] else mode
 	canvas.scale_points.clear()
 	_put = {}
+	_draw_page = ""
 	canvas.draft_kind = ""
 	canvas.show_sight = false
 	canvas.shape = ""
@@ -339,7 +428,7 @@ func set_mode(mode: String) -> void:
 		canvas.clear_route()
 	for k: String in _tools:
 		(_tools[k] as Button).set_pressed_no_signal(k == mode)
-	if mode in ["veil", "land", "map", "meet", "scale", "measure"] and not _card.visible:
+	if mode in ["veil", "land", "map", "meet", "scale", "measure", "town"] and not _card.visible:
 		_show_card(true)
 	_fill_side()
 
@@ -354,7 +443,13 @@ func _page() -> String:
 
 # ================================================================ maps
 
+func _refused() -> bool:
+	return WorldPrefs.refuse(WorldPrefs.world_for(cid))
+
+
 func add_map_dialog() -> void:
+	if _refused():
+		return
 	AssetPicker.pick_map(self, func(it: Dictionary) -> void:
 		if it.is_empty():
 			return
@@ -366,13 +461,31 @@ func add_map_dialog() -> void:
 func _go_up() -> void:
 	var p := Atlas.parent_place(cid, canvas.map_id)
 	if not p.is_empty():
-		show_place(str(p["id"]))
+		show_thing(str(p["id"]))
 
 
-func _open_submap(place_id: String) -> void:
-	var sub := str(Atlas.get_place(cid, place_id).get("submap_id", ""))
+func show_thing(id: String) -> void:
+	if AtlasLand.is_region(AtlasNest.thing(cid, id)):
+		show_region(id)
+	else:
+		show_place(id)
+
+
+## The own map of a place or region.
+func open_map_of(id: String) -> void:
+	var sub := AtlasNest.detail(cid, AtlasNest.thing(cid, id))
 	if not sub.is_empty():
 		show_map(sub)
+		canvas.fit_free()
+
+
+## A double click on the land: the map of the region there, else a new place.
+func _ground_activated(pos: Vector2) -> void:
+	for r: Dictionary in AtlasLand.regions_around(cid, canvas.map_id, pos):
+		if not AtlasNest.detail(cid, r).is_empty():
+			open_map_of(str(r["id"]))
+			return
+	_new_place(pos)
 
 
 func _start_scale() -> void:
@@ -385,7 +498,7 @@ func _tapped(pos: Vector2) -> void:
 			_new_place(pos)
 		else:
 			var id := canvas.place_at(canvas.to_screen(pos))
-			put(_put["data"], "" if id == AtlasCanvas.PARTY_ID else id, pos)
+			put(_put["data"], "" if AtlasCanvas.is_marker(id) else id, pos)
 		return
 	if canvas.scale_points.size() < 2:
 		return
@@ -401,6 +514,8 @@ func _tapped(pos: Vector2) -> void:
 # ================================================================ places
 
 func _new_place(pos: Vector2) -> void:
+	if _refused():
+		return
 	var map_id := canvas.map_id
 	UI.prompt(self, tr("New place"), tr("Name"), tr("New place"), func(t: String) -> void:
 		var p := Atlas.add_place(cid, map_id, pos, t)
@@ -410,43 +525,191 @@ func _new_place(pos: Vector2) -> void:
 
 
 func _menu(id: String, pos: Vector2) -> void:
+	if id.begins_with(AtlasCanvas.GROUP):
+		_group_menu(AtlasCanvas.who_of(id))
+		return
 	if id == AtlasCanvas.PARTY_ID:
-		UI.context_menu(self, [[tr("Choose a picture …"), "image", set_mode.bind("map")], [tr("Delete the trail of the journey"), "footprints", func() -> void: Atlas.clear_trail(cid)],
+		var out := AtlasNest.owner(cid, canvas.map_id)
+		var town: Array = []
+		if CampaignOps.party_of(cid).size() > 1:
+			town.append([tr("Split the party …"), "user-plus", AtlasStrollPages.split_dialog.bind(self)])
+		if not AtlasStroll.door(cid, "").is_empty():
+			town.append([tr("Into “%s” …") % AtlasStroll.door(cid, "")["name"], "door-open", func() -> void: _nest.ask_door("")])
+		if not out.is_empty() and not AtlasLand.is_region(out):
+			town.append([tr("Leave “%s”") % out["name"], "arrow-up", leave_town.bind("")])
+		UI.context_menu(self, town + ([null] if not town.is_empty() else []) + [[tr("Choose a picture …"), "image", set_mode.bind("map")], [tr("Delete the trail of the journey"), "footprints", func() -> void: Atlas.clear_trail(cid)],
 			[tr("Remove the party from the map"), "x", func() -> void: Atlas.remove_party(cid)]])
 		return
 	if id.is_empty():
 		var map_id := canvas.map_id
-		UI.context_menu(self, ([[tr("Travel here"), "footprints", travel_to.bind(pos)]] if can_travel_to(pos) else []) + [[tr("New place here …"), "map-pin", _new_place.bind(pos)], [tr("The party is here"), "users", func() -> void: Atlas.move_party(cid, map_id, pos)]])
+		UI.context_menu(self, ([[_go_here(), "footprints", travel_to.bind(pos)]] if can_travel_to(pos) else []) + [[tr("New place here …"), "map-pin", _new_place.bind(pos)]] \
+			+ ([] if of_world() else [[tr("The party is here"), "users", func() -> void: Atlas.move_party(cid, map_id, pos)]]))
 		return
 	canvas.selected = id
 	_fill_side()
 	var p := Atlas.get_place(cid, id)
-	var items: Array = Atlas.STATES.map(func(st: Array) -> Array:
-		return [I18n.t(str(st[2])), str(st[1]), func() -> void: Atlas.set_status(cid, id, str(st[0])), {"radio": true, "checked": Atlas.status(p) == str(st[0])}])
-	items.append(null)
+	var items: Array = []
+	if not of_world():
+		items = Atlas.STATES.map(func(st: Array) -> Array:
+			return [I18n.t(str(st[2])), str(st[1]), func() -> void: Atlas.set_status(cid, id, str(st[0])), {"radio": true, "checked": Atlas.status(p) == str(st[0])}])
+		items.append(null)
 	if can_travel_to(Store.v2(p["pos"])):
-		items.append([tr("Travel here"), "footprints", travel_to.bind(Store.v2(p["pos"]))])
-	items.append([tr("The party is here"), "users", func() -> void: Atlas.party_to_place(cid, id)])
-	if not str(p["submap_id"]).is_empty():
-		items.append([tr("Open the detailed map"), "map", _open_submap.bind(id)])
-	items.append_array([null, [tr("Delete place …"), "trash-2", _delete_place.bind(id)]])
+		items.append([_go_here(), "footprints", travel_to.bind(Store.v2(p["pos"]))])
+	if not of_world():
+		items.append([tr("The party is here"), "users", func() -> void:
+			Atlas.party_to_place(cid, id)
+			_nest.ask_door.call_deferred("")])
+	if not AtlasNest.detail(cid, p).is_empty():
+		items.append([tr("Open its map"), "map", open_map_of.bind(id)])
+	if Notes.has_note(str(p.get("page_id", ""))):
+		items.append([tr("Open in the wiki"), "book-open", open_page.bind(str(p["page_id"]))])
+	items.append_array(([null] if not items.is_empty() else []) + [[tr("Delete place …"), "trash-2", _delete_place.bind(id)]])
 	UI.context_menu(self, items)
 
 
 func _delete_place(id: String) -> void:
+	if _refused():
+		return
 	var p := Atlas.get_place(cid, id)
-	UI.confirm(self, tr("Delete place"), tr("Delete “%s”? The scenes, notes and NPCs themselves stay, and so does its wiki page.") % p["name"] + Atlas.shared_note(cid), func() -> void:
+	ask_delete(tr("Delete place"), tr("Delete “%s”? The scenes, notes and NPCs themselves stay.") % p["name"], str(p.get("page_id", "")), func(with_page: bool) -> void:
 		canvas.selected = ""
-		Atlas.remove_place(cid, id), tr("Delete"))
+		Atlas.remove_place(cid, id, with_page))
 
 
-func _party_dropped(pos: Vector2) -> void:
+func delete_region(id: String) -> void:
+	if _refused():
+		return
+	var r := AtlasLand.get_shape(cid, id)
+	ask_delete(tr("Delete region"), tr("Delete “%s”? The places in it stay.") % AtlasLand.title(r), str(r.get("page_id", "")), func(with_page: bool) -> void:
+		canvas.shape = ""
+		AtlasLand.remove(cid, id, with_page))
+
+
+## Off the map only, or its wiki page too? remove.call(with_page).
+func ask_delete(title: String, text: String, page_id: String, remove: Callable) -> void:
+	text += Atlas.shared_note(cid)
+	if not Notes.has_note(page_id):
+		UI.confirm(self, title, text, remove.bind(false), tr("Delete"))
+		return
+	var l := UI.label(text + "\n\n" + tr("What shall happen to its wiki page?"))
+	l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size.x = UI.s(400)
+	var d := UI.dialog(self, title, l, remove.bind(false), tr("Only take it off the map"), 420)
+	var both := d.add_button(tr("Delete the wiki page too"), true, "page")
+	both.name = "DeletePage"
+	d.custom_action.connect(func(_a: StringName) -> void:
+		remove.call(true)
+		d.hide())
+
+
+func open_page(page_id: String) -> void:
+	App.navigate("wiki", {"page_id": page_id})
+
+
+## "Lies in" and the way to the wiki page, for the cards of places and regions (null = no page).
+func page_row(thing: Dictionary) -> Control:
+	var pid := str(thing.get("page_id", ""))
+	var n := Notes.get_note(pid) if not pid.is_empty() else {}
+	if n.is_empty():
+		return null
+	var up := Wiki.parent_title(n)
+	var where := UI.muted(tr("Lies in: %s") % up if not up.is_empty() else tr("Lies in no region"), true)
+	where.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	where.name = "LiesIn"
+	where.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	where.tooltip_text = tr("The entry in the wiki follows the map. If you choose something else in the wiki, that stays.")
+	where.mouse_filter = Control.MOUSE_FILTER_STOP
+	var open := UI.button(tr("Wiki page"), "book-open", open_page.bind(pid), "Flat", tr("Open in the wiki"))
+	open.name = "WikiPage"
+	return UI.hbox([where, open], 6)
+
+
+func _party_dropped(pos: Vector2, whose: String) -> void:
 	# dropped on a place: the party is at that place
 	var id := canvas.place_at(canvas.to_screen(pos))
-	if not id.is_empty() and id != AtlasCanvas.PARTY_ID:
-		Atlas.party_to_place(cid, id)
+	if not id.is_empty() and not AtlasCanvas.is_marker(id):
+		AtlasStroll.put(cid, whose, canvas.map_id, Store.v2(Atlas.get_place(cid, id)["pos"]), id)
+		_nest.ask_door.call_deferred(whose)
 	else:
-		Atlas.move_party(cid, canvas.map_id, pos)
+		AtlasStroll.put(cid, whose, canvas.map_id, pos)
+
+# ================================================================ in a town (AtlasStroll)
+
+func _go_here() -> String:
+	return tr("Go here") if AtlasTown.is_town_map(cid, canvas.map_id) else tr("Travel here")
+
+
+## A marker of a player: keep it as a place, or take it away.
+func _mark_menu(id: String) -> void:
+	for m: Dictionary in AtlasMarks.of(cid, canvas.map_id):
+		if str(m["id"]) != id:
+			continue
+		UI.context_menu(self, [[AtlasMarks.text(m), "message-square", func() -> void: pass, {"disabled": true}], null,
+			[tr("Make a place of it"), "map-pin", func() -> void:
+				if _refused():
+					return
+				var p := Atlas.add_place(cid, str(m["map_id"]), Store.v2(m["pos"]), str(m["text"]))
+				AtlasMarks.remove(cid, id)
+				show_place(str(p["id"]))],
+			[tr("Delete the marker"), "trash-2", func() -> void: AtlasMarks.remove(cid, id)]])
+		return
+
+
+func _group_menu(whose: String) -> void:
+	var out := AtlasNest.owner(cid, canvas.map_id)
+	var items: Array = [[tr("They go somewhere"), "footprints", show_who.bind(whose)], [tr("Back to the party"), "users-round", func() -> void: AtlasStroll.join(cid, whose)]]
+	if not AtlasStroll.door(cid, whose).is_empty():
+		items.append([tr("Into “%s” …") % AtlasStroll.door(cid, whose)["name"], "door-open", func() -> void: _nest.ask_door(whose)])
+	if not out.is_empty() and not AtlasLand.is_region(out):
+		items.append([tr("Leave “%s”") % out["name"], "arrow-up", leave_town.bind(whose)])
+	UI.context_menu(self, items)
+
+
+## The map with a part of the party, and the card for its next way.
+func show_who(whose: String) -> void:
+	var at := AtlasStroll.spot(cid, whose)
+	if at.is_empty():
+		return
+	if canvas.map_id != str(at["map_id"]):
+		show_map(str(at["map_id"]))
+	who = whose
+	canvas.selected = ""
+	set_mode("measure")
+	if canvas.is_zoomed():
+		canvas.centre_on(Store.v2(at["pos"]))
+
+
+func enter_town(whose: String, town: Dictionary, gate: String) -> void:
+	var map_id := AtlasStroll.enter(cid, whose, town, gate)
+	if map_id.is_empty():
+		return
+	show_map(map_id)
+	canvas.fit_free()
+	show_who(whose)
+
+
+func leave_town(whose: String) -> void:
+	var map_id := AtlasStroll.leave(cid, whose)
+	if not map_id.is_empty():
+		show_map(map_id)
+
+
+## The chosen part of the party walks the measured way.
+func stroll() -> void:
+	if canvas.route.size() < 2:
+		return
+	var way := canvas.route.duplicate()
+	_show_way(way)
+	_coming = who
+	canvas.clear_route()
+	AtlasStroll.go(cid, who, canvas.map_id, way)
+	_fill_side()
+
+
+func stroll_wait(minutes: int) -> void:
+	AtlasStroll.wait(cid, who, minutes)
+	_fill_side()
 
 
 # ================================================================ things dragged onto the map
@@ -459,6 +722,7 @@ func accepts(data: Variant) -> bool:
 		CampaignTree.DRAG_TYPE:
 			var meta: Dictionary = data["meta"]
 			return str(meta.get("kind", "")) == "scene" and str(meta.get("campaign_id", "")) == cid
+		"dmc_atlas": return true                  # a place of the larger map (AtlasNest.missing)
 		"dmc_notes": return CampaignSettings.module_on(cid, "notes")
 		"dmc_npc": return true
 		"dmc_wiki", "dmc_pc", "dmc_enemy":       # wiki merge: entries from the wiki list / ⌘K
@@ -468,13 +732,19 @@ func accepts(data: Variant) -> bool:
 
 ## Link it with a place, or make a new place of its name.
 func put(data: Variant, place_id: String, pos: Vector2) -> void:
-	if not accepts(data):
+	if not accepts(data) or _refused():
 		return
 	var scene := {}
 	var key := ""
 	var ids: Array = []
 	var title := ""
 	match str(data["type"]):
+		"dmc_atlas":
+			var taken := AtlasNest.take(cid, str(data["id"]), canvas.map_id, pos)
+			set_mode("select")
+			canvas.selected = str(taken.get("id", ""))
+			_fill_side()
+			return
 		"dmc_npc":
 			key = "npc_ids"
 			ids = [str(data["id"])]
@@ -491,6 +761,7 @@ func put(data: Variant, place_id: String, pos: Vector2) -> void:
 			if ids.size() == 1 and Wiki.is_place(first) and WikiText.marker(first).is_empty() and place_id.is_empty():
 				var np := Atlas.add_place(cid, canvas.map_id, pos, title)
 				np["page_id"] = str(first["id"])
+				Atlas._put_status(np, str(Atlas._known_map(cid).get(np["page_id"], "unknown")))
 				Atlas.save(cid)
 				set_mode("select")
 				canvas.selected = str(np["id"])
@@ -573,19 +844,24 @@ static func present(p_cid: String, map_id: String, section: Rect2 = Rect2()) -> 
 # ================================================================ card
 
 func _fill_side() -> void:
+	if plain and AppDesign.level != "off":       # in a window without the drawn frames of the design
+		AppDesign.plainly(_fill_side)
+		return
 	if _side == null:
 		return
 	commit_name()                            # its field goes away
 	UI.clear(_side)
 	tray.map_id = canvas.map_id
 	var p := Atlas.get_place(cid, canvas.selected)
-	var list := _page() == "select" and p.is_empty() and not AtlasWalk.is_walking(cid)
+	var land := _page() == "select" and p.is_empty() and not AtlasLand.get_shape(cid, canvas.shape).is_empty()
+	var list := _page() == "select" and p.is_empty() and not land and not AtlasWalk.is_walking(cid)
 	tray.visible = list
 	if _page() != "select" and canvas.only != null:
 		canvas.only = null                   # the search only fades places while you look for one
 	match _page():
 		"map": AtlasPages.map(self, _side)
 		"veil": AtlasPages.veil(self, _side)
+		"town": AtlasNewsPages.town(self, _side)
 		"land": AtlasLandPages.land(self, _side)
 		"meet": AtlasMeetPages.page(self, _side)
 		"scale":
@@ -600,6 +876,8 @@ func _fill_side() -> void:
 		_:
 			if not p.is_empty():
 				_fill_place(p)
+			elif land:
+				AtlasLandPages.land(self, _side)
 			elif not list:
 				_side.add_child(UI.h3(tr("On the road")))
 				_side.add_child(UI.muted(tr("The party walks the way. Everything is already saved."), true))
@@ -644,7 +922,9 @@ func commit_name() -> void:
 		return
 	var t := _typed
 	_typed = {}
-	var p := Atlas.get_place(cid, str(t["id"]))        # by id: after undo the old dictionaries are dead
+	var p := Atlas.get_place(cid, str(t["id"]))
+	if p.is_empty():
+		p = AtlasLand.get_shape(cid, str(t["id"]))         # by id: after undo the old dictionaries are dead
 	var name := str(t["name"]).strip_edges()
 	if p.is_empty() or name.is_empty() or name == str(p["name"]):
 		return
@@ -652,17 +932,35 @@ func commit_name() -> void:
 	save_quiet()
 
 
+## The field for the name of a place or region: see commit_name().
+func name_field(thing: Dictionary) -> LineEdit:
+	var id := str(thing["id"])
+	var name := UI.line_edit(tr("Name"), str(thing["name"]), func(t: String) -> void: _typed = {"id": id, "name": t})
+	name.editable = not WorldPrefs.locked_for(cid)
+	name.text_submitted.connect(func(_t: String) -> void: commit_name())
+	name.focus_exited.connect(commit_name)
+	return name
+
+
 func _fill_place(p: Dictionary) -> void:
 	var id := str(p["id"])
 	_side.add_child(UI.hbox([UI.icon_button("chevron-left", tr("All places"), func() -> void:
 		canvas.selected = ""
 		_fill_side()), UI.label(tr("PLACE"), "Small"), UI.spacer(), UI.icon_button("trash-2", tr("Delete place …"), _delete_place.bind(id), 15)], 6))
-	var name := UI.line_edit(tr("Name"), str(p["name"]), func(t: String) -> void: _typed = {"id": id, "name": t})
-	name.text_submitted.connect(func(_t: String) -> void: commit_name())
-	name.focus_exited.connect(commit_name)
-	_side.add_child(name)
+	_side.add_child(name_field(p))
+	var home := page_row(p)
+	if home != null:
+		_side.add_child(home)
+	var town := AtlasTownPages.place(self, p)
+	if town != null:
+		_side.add_child(town)
+	_side.add_child(AtlasNestBar.section(self, p))
+	var locked := WorldPrefs.locked_for(cid)
+	if locked:
+		_side.add_child(AtlasPages.locked_note())
 	var icons := UI.flow([], 2)
-	for ic: String in Atlas.ICONS:
+	var of_kind := AtlasTown.kind(AtlasTown.kind_of(p))
+	for ic: String in Atlas.ICONS + ([of_kind[2]] if not of_kind.is_empty() and not of_kind[2] in Atlas.ICONS else []):
 		var b := UI.tool_button(ic, "", null)
 		b.set_pressed_no_signal(ic == str(p["icon"]) and str(p["icon_asset"]).is_empty())
 		b.pressed.connect(func() -> void:
@@ -670,11 +968,13 @@ func _fill_place(p: Dictionary) -> void:
 			p["icon_asset"] = ""
 			Atlas.save(cid))
 		icons.add_child(b)
+	icons.visible = not locked
 	_side.add_child(icons)
-	_side.add_child(AtlasPages._picture(self, str(p["icon_asset"]), tr("Choose a picture for this place"), func(asset: String) -> void:
-		p["icon_asset"] = asset
-		Atlas.save(cid)))
-	_side.add_child(color_row(p, "color"))
+	if not locked:
+		_side.add_child(AtlasPages._picture(self, str(p["icon_asset"]), tr("Choose a picture for this place"), func(asset: String) -> void:
+			p["icon_asset"] = asset
+			Atlas.save(cid)))
+		_side.add_child(color_row(p, "color"))
 	var states := UI.hbox([], 4)
 	var group := ButtonGroup.new()
 	for st: Array in Atlas.STATES:
@@ -686,19 +986,35 @@ func _fill_place(p: Dictionary) -> void:
 		b.size_flags_stretch_ratio = b.get_theme_default_font().get_string_size(b.text).x
 		b.add_theme_font_size_override("font_size", UI.s(12))
 		states.add_child(b)
-	_side.add_child(UI.section(tr("For the players"), states))
-	_side.add_child(UI.text_edit(str(p["description"]), tr("What is this place? (only for you)"), 84, func(t: String) -> void:
+	if of_world():
+		states.free()
+	else:
+		_side.add_child(UI.section(tr("For the players"), states))
+	var size := UI.option(WorldPrefs.RANKS.map(func(k: Array) -> Array: return [I18n.t(str(k[0])), k[1]]), Store.i(p.get("rank", 0)), func(v: Variant) -> void:
+		p["rank"] = int(v)
+		Atlas.save(cid))
+	size.name = "PlaceSize"
+	size.disabled = locked
+	size.tooltip_text = tr("Large places keep their pin when the map is zoomed out. Automatic goes by the population in the wiki and the symbol.")
+	size.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_side.add_child(UI.form_row(I18n.t("Size##place"), size, 84))
+	var about := UI.text_edit(str(p["description"]), tr("What is this place? (only for you)"), 84, func(t: String) -> void:
 		p["description"] = t
-		save_quiet("description")))
+		save_quiet("description"))
+	about.editable = not locked
+	_side.add_child(about)
+	if not locked and not str(p["page_id"]).is_empty():
+		_side.add_child(WorldLocal.card_row(self, Atlas.world_of(cid), str(p["page_id"])))
 	if can_travel_to(Store.v2(p["pos"])):
 		_side.add_child(UI.primary(tr("Travel here"), "footprints", travel_to.bind(Store.v2(p["pos"]))))
-	_side.add_child(UI.button(tr("The party is here"), "users", func() -> void: Atlas.party_to_place(cid, id)))
-	# ---- scenes
-	_links(tr("Scenes"), "clapperboard", Atlas.scenes_at(cid, id).map(func(sc: Dictionary) -> Array:
-		return [str(sc["title"]), CampaignOps.kind_icon(str(sc["kind"])), func() -> void: App.navigate("campaigns", {"scene_id": sc["id"]}), func() -> void: Atlas.set_scene_place(sc, "")]),
-		tr("Add scene …"), _pick_scene.bind(id))
+	if not of_world():
+		_side.add_child(UI.button(tr("The party is here"), "users", func() -> void: Atlas.party_to_place(cid, id)))
+		# ---- scenes
+		_links(tr("Scenes"), "clapperboard", Atlas.scenes_at(cid, id).map(func(sc: Dictionary) -> Array:
+			return [str(sc["title"]), CampaignOps.kind_icon(str(sc["kind"])), func() -> void: App.navigate("campaigns", {"scene_id": sc["id"]}), func() -> void: Atlas.set_scene_place(sc, "")]),
+			tr("Add scene …"), _pick_scene.bind(id))
 	# ---- notes
-	if CampaignSettings.module_on(cid, "notes"):
+	if not of_world() and CampaignSettings.module_on(cid, "notes"):
 		var notes: Array = []
 		for nid: Variant in (p["note_ids"] as Array):
 			if Notes.has_note(str(nid)):
@@ -714,26 +1030,6 @@ func _fill_place(p: Dictionary) -> void:
 		if not npc.is_empty():
 			npcs.append([str(npc.get("name", "")), "user", func() -> void: App.navigate("wiki", {"npc_id": str(nid)}), _unlink.bind(p, "npc_ids", nid)])
 	_links(tr("NPCs"), "user", npcs, tr("Link NPC …"), _pick_npc.bind(p))
-	# ---- detailed map
-	var subs: Array = [[tr("No detailed map"), ""]]
-	for m: Dictionary in Atlas.maps(cid):
-		if str(m["id"]) != str(p["map_id"]):
-			subs.append([str(m["name"]), str(m["id"])])
-	var opt := UI.option(subs, str(p["submap_id"]), func(v: Variant) -> void:
-		p["submap_id"] = str(v)
-		Atlas.save(cid))
-	opt.fit_to_longest_item = false
-	opt.clip_text = true
-	opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	opt.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	var add := UI.icon_button("plus", tr("Add a map for this place …"), func() -> void: AssetPicker.pick_map(self, func(it: Dictionary) -> void:
-		if not it.is_empty():
-			var m := Atlas.add_map(cid, str(it["id"]), str(p["name"]))
-			p["submap_id"] = str(m["id"])
-			Atlas.save(cid), tr("Choose map")))
-	var open := UI.icon_button("arrow-right", tr("Open the detailed map"), _open_submap.bind(id))
-	open.disabled = str(p["submap_id"]).is_empty()
-	_side.add_child(UI.section(tr("Detailed map"), UI.hbox([opt, add, open], 4)))
 
 
 ## A titled list of linked things: rows [text, icon, open, unlink].
@@ -807,6 +1103,9 @@ func _fill_travel() -> void:
 		_side.add_child(UI.button(tr("Show the journey"), "footprints", func() -> void:
 			show_map(str(AtlasTrip.of(cid)["map_id"]))
 			set_mode("measure")))
+	if AtlasTown.is_town_map(cid, canvas.map_id):
+		AtlasStrollPages.travel(self, _side)
+		return
 	_side.add_child(UI.h3(tr("Measure & travel")))
 	if not Atlas.has_scale(m):
 		_side.add_child(UI.muted(tr("This map has no scale yet. Draw a distance you know, then the app can measure ways and travel times."), true))
@@ -826,12 +1125,12 @@ func _fill_travel() -> void:
 	var unit := str(m["unit"])
 	var travel: Dictionary = Atlas.state(cid)["travel"]
 	_travel_box = UI.vbox([], 8)
-	var col := 3 if Atlas.is_metric(unit) else 2
 	var paces: Array = [[tr("Own value"), "own"]]
 	var cur := "own"
 	for pc: Array in Atlas.PACES:
-		paces.append(["%s (%d %s)" % [I18n.t(str(pc[1])), int(pc[col]), unit], str(pc[0])])
-		if absf(float(pc[col]) - Atlas.pace(cid, unit)) < 0.01:
+		var day := WorldPrefs.pace(cid, str(pc[0]), unit)
+		paces.append(["%s (%s)" % [I18n.t(str(pc[1])), WorldPrefs.distance_text(cid, day, unit)], str(pc[0])])
+		if absf(day - Atlas.pace(cid, unit)) < 0.01:
 			cur = str(pc[0])
 	var value := UI.spin(0.1, 100000.0, 0.1, Atlas.pace(cid, unit), func(v: float) -> void:
 		travel["pace"] = v
@@ -843,8 +1142,8 @@ func _fill_travel() -> void:
 		value.visible = str(v) == "own"
 		for pc: Array in Atlas.PACES:
 			if str(pc[0]) == str(v):
-				value.value = float(pc[col])
-				travel["pace"] = float(pc[col])
+				value.value = WorldPrefs.pace(cid, str(v), unit)
+				travel["pace"] = 0.0 if str(v) == "normal" else value.value      # normal follows the world
 		save_quiet()
 		_fill_result())
 	pick.fit_to_longest_item = false
@@ -852,6 +1151,7 @@ func _fill_travel() -> void:
 	pick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var hours := UI.spin(1, 24, 1, Atlas.hours_per_day(cid), func(v: float) -> void:
 		travel["hours"] = v
+		travel["own_hours"] = true
 		save_quiet()
 		_fill_result())
 	hours.suffix = tr("h")
@@ -886,7 +1186,7 @@ func _fill_result() -> void:
 		return
 	var m := Atlas.get_map(cid, canvas.map_id)
 	var t := journey()
-	var big := UI.h2(Atlas.length_text(m, canvas.route))
+	var big := UI.h2(Atlas.length_text(m, canvas.route, cid))
 	big.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	_travel_box.add_child(big)
 	var days := float(t["days"])
@@ -927,14 +1227,19 @@ func travel() -> void:
 	_show_way(way)
 	canvas.selected = ""
 	set_mode("select")
+	_coming = ""
 	Atlas.journey(cid, canvas.map_id, way, int(t["total"]), days)
 	if int(t["total"]) > 0 and CampaignSettings.module_on(cid, "calendar"):
 		_arrival = tr("The party has arrived: %s") % CampaignCalendar.now_text(cid)
 
 
-## The party stands on this map, somewhere else, and is not on the road already.
+## The party (in a town: the part of it chosen there) stands on this map, somewhere else, and is not on the road already.
 func can_travel_to(pos: Vector2) -> bool:
-	var party: Dictionary = Atlas.state(cid)["party"]
+	if of_world():
+		return false
+	if not AtlasTown.is_town_map(cid, canvas.map_id) or AtlasStroll.spot(cid, who).is_empty():
+		who = ""
+	var party := AtlasStroll.spot(cid, who)
 	return str(party.get("map_id", "")) == canvas.map_id and not AtlasTrip.is_on(cid) and Store.v2(party["pos"]).distance_to(pos) > 0.002
 
 
@@ -942,7 +1247,7 @@ func can_travel_to(pos: Vector2) -> bool:
 func travel_to(pos: Vector2) -> void:
 	if not can_travel_to(pos):
 		return
-	var from := Store.v2((Atlas.state(cid)["party"] as Dictionary)["pos"])
+	var from := Store.v2(AtlasStroll.spot(cid, who)["pos"])
 	set_mode("measure")
 	canvas.selected = ""
 	canvas.stops = PackedVector2Array([from, pos])
@@ -968,6 +1273,7 @@ func travel_on(effort: float, until_event: bool) -> void:
 	_show_way(AtlasTrip.way(t))
 	AtlasTrip.go(cid, effort, until_event)
 	if not AtlasTrip.is_on(cid):             # arrived: the journey with all its days
+		_coming = ""
 		_journey = str((Atlas.state(cid)["journeys"] as Array).back()["id"])
 		if CampaignSettings.module_on(cid, "calendar"):
 			_arrival = tr("The party has arrived: %s") % CampaignCalendar.now_text(cid)

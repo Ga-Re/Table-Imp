@@ -102,6 +102,10 @@ static func picker(session_or_draft: Variant, p_kind: String, p_opts: Dictionary
 	return p
 
 
+func _campaign() -> String:
+	return session.campaign_id() if session != null else str(draft.get("campaign", ""))
+
+
 func setup(p_session: SheetSession, p_draft: Dictionary, p_kind: String, p_opts: Dictionary) -> void:
 	session = p_session
 	draft = p_draft
@@ -394,10 +398,13 @@ func _collect() -> Array[Dictionary]:
 	var rs := rules()
 	var q := query.strip_edges().to_lower()
 	var seen := {}
+	var gone := WorldPrefs.banned(WorldPrefs.world_for(_campaign()), kind)      # does not exist in the world of the campaign
 	if rs != null:
 		match kind:
 			"spell":
 				for s: Variant in rs.table("spells"):
+					if gone.has(str(s)):
+						continue
 					var r := _spell_row(str(s))
 					if _match(r, q) and _spell_filters(r):
 						_check_spell(r)
@@ -418,6 +425,8 @@ func _collect() -> Array[Dictionary]:
 						seen[str(s)] = true
 			"magic_item":
 				for s: Variant in rs.table("magic_items"):
+					if gone.has(str(s)):
+						continue
 					var md := rs.magic_item(str(s))
 					seen[str(s)] = true
 					if md.has("variant_of"):
@@ -618,7 +627,7 @@ func _item_row(slug: String, d: Dictionary, table: String) -> Dictionary:
 	var c := SheetGearUI.cost_text(Store.i(d.get("cost_cp", 0)))
 	if not c.is_empty():
 		bits.append(c)
-	var w := SheetGearUI.weight_text(Store.f(d.get("weight", 0.0)))
+	var w := SheetGearUI.weight_text(Store.f(d.get("weight", 0.0)), CompUnits.current_campaign())
 	if not w.is_empty():
 		bits.append(w)
 	r["sub"] = " · ".join(bits)

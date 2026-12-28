@@ -162,7 +162,7 @@ func _build() -> void:
 	_tree.item_mouse_selected.connect(_on_item_mouse)
 	_tree.button_clicked.connect(_on_tree_button)
 	_tree.gui_input.connect(_on_tree_key)
-	_body.add_child(_tree)
+	_body.add_child(SoftEdge.wrap(_tree))
 	_empty = UI.muted(tr("No entries yet. Pick a tag, type what happened and press Enter."), true)
 	_body.add_child(_empty)
 

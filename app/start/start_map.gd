@@ -355,7 +355,7 @@ func _draw_pin(at: Vector2, p: Dictionary, a: float) -> void:
 	var col: Color = p["color"]
 	var k := fmod(_time, 2.4) / 2.4 if motion else 0.35
 	draw_arc(at, lerpf(UI.s(6), UI.s(30), k), 0.0, TAU, 48, Color(col, a * (1.0 - k)), UI.s(2), true)
-	draw_circle(at, UI.s(9), Color(AppTheme.BG.darkened(0.5), a))
+	draw_circle(at, UI.s(9), Color(AppTheme.ground(0.5), a))
 	draw_circle(at, UI.s(6), Color(col, a))
 	var label := str(p["label"])
 	var text := "%s · %s" % [p["name"], label] if not label.is_empty() else str(p["name"])
@@ -368,7 +368,7 @@ func _draw_pin(at: Vector2, p: Dictionary, a: float) -> void:
 		if _blocked(box) or box.position.x < 0.0:
 			return                            # no room beside the pin: the pin alone
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(AppTheme.BG.darkened(0.45), 0.86 * a)
+	sb.bg_color = Color(AppTheme.ground(0.45), 0.86 * a)
 	sb.border_color = Color(col, a)
 	sb.set_border_width_all(maxi(1, UI.s(1)))
 	sb.set_corner_radius_all(UI.s(6))

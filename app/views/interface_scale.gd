@@ -1,16 +1,14 @@
 extends MarginContainer
-## Keep the track under the pointer while the rest of the window changes size.
+## The size of the interface. While the slider is dragged only the number changes; the window follows on release, so the
+## slider stays in its place under the pointer.
 
-signal scale_requested(factor: float, commit: bool)
+signal scale_requested(factor: float)
 
-const STOPS := [85, 100, 115, 130, 150]
+const STOPS := [50, 70, 85, 100, 115, 130, 150]
 
-var _panel: PanelContainer
 var _slider: HSlider
 var _percent: Label
 var _dragging := false
-var _origin: Vector2
-var _start_factor: float
 
 
 func _ready() -> void:
@@ -21,7 +19,7 @@ func _ready() -> void:
 	_slider.scrollable = false
 	_slider.custom_minimum_size.y = UI.s(28)
 	_slider.draw.connect(_draw_stops)
-	_slider.drag_started.connect(_begin_drag)
+	_slider.drag_started.connect(func() -> void: _dragging = true)
 	_slider.drag_ended.connect(_end_drag)
 	_slider.value_changed.connect(_change)
 	_percent = UI.label("%d %%" % _slider.value)
@@ -29,8 +27,7 @@ func _ready() -> void:
 	_percent.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_percent.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var reset := UI.icon_button("rotate-ccw", tr("Automatic (100 %)"), func() -> void: _slider.value = 100)
-	_panel = UI.panel(UI.hbox([_slider, _percent, reset], 10), "Inset")
-	add_child(_panel)
+	add_child(UI.panel(UI.hbox([_slider, _percent, reset], 10), "Inset"))
 	visibility_changed.connect(_finish_if_hidden)
 	get_window().focus_exited.connect(_end_drag.bind(false))
 
@@ -45,22 +42,6 @@ func _draw_stops() -> void:
 		_slider.draw_line(Vector2(x, y + UI.s(6)), Vector2(x, y + UI.s(11)), color, UI.s(2))
 
 
-func _begin_drag() -> void:
-	_dragging = true
-	custom_minimum_size = _panel.get_combined_minimum_size()
-	_origin = _panel.global_position
-	_start_factor = get_window().content_scale_factor
-	_panel.top_level = true
-	_panel.position = _origin
-	# Some designs use translucent cards. Keep the floating row legible over moving text.
-	var background := AppTheme.sb(Color(AppTheme.SURFACE2, 1.0), 8, AppTheme.ACCENT, 1)
-	var inset := _panel.get_theme_stylebox("panel")
-	for side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
-		background.set_content_margin(side, inset.get_margin(side))
-	background.shadow_size = UI.s(8)
-	_panel.add_theme_stylebox_override("panel", background)
-
-
 func _change(value: float) -> void:
 	if _dragging and not Input.is_key_pressed(KEY_SHIFT):
 		for stop: int in STOPS:
@@ -69,24 +50,22 @@ func _change(value: float) -> void:
 				_slider.set_value_no_signal(value)
 				break
 	_percent.text = "%d %%" % value
-	scale_requested.emit(value / 100.0, not _dragging)
-	if _dragging:
-		var zoom := _start_factor / get_window().content_scale_factor
-		_panel.scale = Vector2.ONE * zoom
-		_panel.position = _origin * zoom
+	if not _dragging:
+		_request(value)
 
 
 func _end_drag(_changed: bool) -> void:
 	if not _dragging:
 		return
 	_dragging = false
-	_panel.remove_theme_stylebox_override("panel")
-	_panel.top_level = false
-	_panel.scale = Vector2.ONE
-	_panel.position = Vector2.ZERO
-	custom_minimum_size = Vector2.ZERO
-	queue_sort()
-	scale_requested.emit(_slider.value / 100.0, true)
+	_request(_slider.value)
+
+
+## The slider keeps the focus: the settings window scrolls to it once everything has its new size.
+func _request(value: float) -> void:
+	if _slider.is_visible_in_tree():
+		_slider.grab_focus()
+	scale_requested.emit(value / 100.0)
 
 
 func _finish_if_hidden() -> void:

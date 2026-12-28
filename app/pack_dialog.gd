@@ -94,6 +94,7 @@ func _build() -> void:
 	_list = UI.vbox([], 8)
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(_list)
+	SoftEdge.on(scroll)
 	add_child(scroll)
 	_status = _wrap("")
 	add_child(_status)

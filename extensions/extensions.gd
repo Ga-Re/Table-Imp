@@ -3,6 +3,8 @@ extends RefCounted
 ## The extensions of this computer ("Erweiterungen"; the word modules already means the parts of a campaign):
 ## installing, checking, switching on and off, safe start. They lie in the settings folder, never in the workspace – a synced
 ## workspace would carry code to other computers. App setting "ext_on": {id: true}.
+## A world can switch off what is on: "extensions_off": [ids] in the world document (not part of world packages). An extension runs
+## when it is on and the world in use does not switch it off; world in use = that of the running scene, else the current one.
 ##
 ## The signature is checked when installing AND before every load, so a file changed later never runs.
 ## Code cannot be replaced while the app runs: an update (or an extension installed again) works after a restart.
@@ -11,6 +13,7 @@ extends RefCounted
 ## app crashed; then nothing is loaded and a notice asks.
 
 const SETTING_ON := "ext_on"
+const WORLD_OFF := "extensions_off"
 const NOTICE := "extensions:safe"
 
 static var _bus: Bus
@@ -20,6 +23,7 @@ static var _loaded := {}                 # id -> sha256 of the pack loaded in th
 static var _errors := {}                 # id -> error (English) of the last try to start it
 static var _host: Host
 static var _started := false
+static var _world := ""                  # the world in use the last time it was looked at
 ## true after a crash: nothing is started until the user says so.
 static var safe_mode := false
 
@@ -51,7 +55,8 @@ static func _marker() -> String:
 
 # ================================================================ list
 
-## [{id, manifest, ok, error (English), on, running, restart (installed version differs from the loaded one)}]
+## [{id, manifest, ok, error (English), on, running, restart (installed version differs from the loaded one),
+## world_off (switched off by the world in use)}]
 static func installed() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for id in Store.list_dirs(dir()):
@@ -62,7 +67,7 @@ static func installed() -> Array[Dictionary]:
 		if bool(r["ok"]) and str(m["id"]) != id:
 			r = {"ok": false, "error": "The file is not an extension or damaged."}
 		out.append({"id": id, "manifest": m, "ok": bool(r["ok"]), "error": str(r["error"]) if not bool(r["ok"]) else str(_errors.get(id, "")),
-			"on": is_on(id), "running": _nodes.has(id),
+			"on": is_on(id), "running": _nodes.has(id), "world_off": not on_in(world_in_use(), id),
 			"restart": bool(r["ok"]) and _loaded.has(id) and str(_loaded[id]) != str(m.get("sha256", ""))})
 	return out
 
@@ -74,6 +79,58 @@ static func is_on(id: String) -> bool:
 
 static func is_running(id: String) -> bool:
 	return _nodes.has(id)
+
+
+## The world whose switches count: a running game keeps its world while the GM looks into another one.
+static func world_in_use() -> String:
+	var wid := str(Play.active_campaign().get("world_id", ""))
+	return wid if not wid.is_empty() else WorldContext.world_id()
+
+
+## false = this world switches the extension off (it can still be off for the whole computer: is_on).
+static func on_in(wid: String, id: String) -> bool:
+	var off: Variant = Wiki.get_world(wid).get(WORLD_OFF, [])
+	return not (off is Array and (off as Array).has(id))
+
+
+static func set_on_in(wid: String, id: String, on: bool) -> void:
+	var w := Wiki.get_world(wid)
+	if w.is_empty() or on_in(wid, id) == on:
+		return
+	var off: Array = (w[WORLD_OFF] as Array).duplicate() if w.get(WORLD_OFF) is Array else []
+	if on:
+		off.erase(id)
+	else:
+		off.append(id)
+	if off.is_empty():
+		w.erase(WORLD_OFF)
+	else:
+		w[WORLD_OFF] = off
+	Wiki.save_world(w)
+	_follow_world()
+	bus().changed.emit()
+
+
+## Another world is in use, or its switches changed: stops and starts what differs. One that failed is not tried again here.
+static func _follow_world() -> void:
+	if safe_mode or not _started:
+		return
+	var on := _switched_on()
+	if on.is_empty():
+		return
+	var wid := world_in_use()
+	var differs := false
+	for id in on:                             # first out, then in: they may want the same dock
+		if _nodes.has(id) and not on_in(wid, id):
+			_stop(id)
+			differs = true
+	for id in on:
+		if not _nodes.has(id) and not _errors.has(id) and on_in(wid, id):
+			_start(id)
+			differs = true
+	if differs or wid != _world:
+		_world = wid
+		bus().changed.emit()
 
 
 ## The manifest of the running extension in a dock ({} = the dock is empty).
@@ -93,6 +150,12 @@ static func start_all() -> void:
 	if _started:
 		return
 	_started = true
+	_world = world_in_use()
+	if not Play.scene_changed.is_connected(_follow_world):
+		Play.scene_changed.connect(_follow_world)
+		App.workspace_changed.connect(_follow_world)
+		WorldContext.bus().changed.connect(_follow_world)
+		Wiki.bus().changed.connect(func(_id: String) -> void: _follow_world())
 	var on := _switched_on()
 	if FileAccess.file_exists(_marker()):
 		var d: Variant = JSON.parse_string(FileAccess.get_file_as_string(_marker()))
@@ -107,8 +170,7 @@ static func start_all() -> void:
 					func() -> String: return I18n.t("Switch on again"), leave_safe_mode)
 				bus().changed.emit()
 				return
-	for id in on:
-		_start(id)
+	_start_wanted()
 	bus().changed.emit()
 
 
@@ -120,11 +182,17 @@ static func _switched_on() -> PackedStringArray:
 	return out
 
 
+static func _start_wanted() -> void:
+	var wid := world_in_use()
+	for id in _switched_on():
+		if on_in(wid, id):
+			_start(id)
+
+
 static func leave_safe_mode() -> void:
 	App.clear_notice(NOTICE)
 	safe_mode = false
-	for id in _switched_on():
-		_start(id)
+	_start_wanted()
 	bus().changed.emit()
 
 
@@ -141,7 +209,7 @@ static func set_on(id: String, on: bool) -> String:
 	if not on:
 		_stop(id)
 		_errors.erase(id)
-	elif not safe_mode:
+	elif not safe_mode and on_in(world_in_use(), id):
 		err = _start(id)
 	bus().changed.emit()
 	return err

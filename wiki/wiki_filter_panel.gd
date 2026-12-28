@@ -79,7 +79,7 @@ func fill(wid: String, all: Array, test: WikiFilter.Test, has_campaign: bool, ca
 				states[s] = int(states.get(s, 0)) + 1
 		var f := _group("eye", I18n.t("Players' knowledge"))
 		for s: String in WikiFilter.KNOW:
-			f.add_child(_chip("know", s, I18n.t(str(WikiPagePanel.STATE_LABELS[s])), int(states.get(s, 0)), str(WikiPagePanel.STATE_ICONS[s]), WikiPagePanel.STATE_COLORS[s]))
+			f.add_child(_chip("know", s, I18n.t(str(WikiPagePanel.STATE_LABELS[s])), int(states.get(s, 0)), str(WikiPagePanel.STATE_ICONS[s]), AppTheme.ink(WikiPagePanel.STATE_COLORS[s])))
 	if has_campaign:
 		var f := _group("globe", I18n.t("Applies to"))
 		for s: Array in WikiFilter.SCOPES:
@@ -146,7 +146,7 @@ func _kinds(all: Array, test: WikiFilter.Test) -> void:
 		for k: String in keys:
 			sum += int(n.get(k, 0))
 		var first := WikiTpl.get_tpl(_wid, str(keys[0])) if not keys.is_empty() else {}
-		var chip := _button(I18n.t(str(c["label"])), sum, on, str(first.get("icon", "folder")), Color(str(first.get("color", WikiTpl.DEFAULT_COLOR))))
+		var chip := _button(I18n.t(str(c["label"])), sum, on, str(first.get("icon", "folder")), AppTheme.ink(Color(str(first.get("color", WikiTpl.DEFAULT_COLOR)))))
 		chip.pressed.connect(func() -> void:
 			# off: its templates go with it
 			WikiFilter.put(prefs, "tpl", WikiFilter.picked(prefs, "tpl").filter(func(k: String) -> bool: return WikiTpl.category_of(_wid, k) != id))
@@ -161,7 +161,7 @@ func _kinds(all: Array, test: WikiFilter.Test) -> void:
 			var sub := UI.flow([], 5)
 			for k: String in keys:
 				var t := WikiTpl.get_tpl(_wid, k)
-				sub.add_child(_chip("tpl", k, I18n.t(str(t.get("label", k))), int(n.get(k, 0)), str(t.get("icon", "file-text")), Color(str(t.get("color", WikiTpl.DEFAULT_COLOR)))))
+				sub.add_child(_chip("tpl", k, I18n.t(str(t.get("label", k))), int(n.get(k, 0)), str(t.get("icon", "file-text")), AppTheme.ink(Color(str(t.get("color", WikiTpl.DEFAULT_COLOR))))))
 			var line := ColorRect.new()
 			line.color = Color(AppTheme.ACCENT, 0.5)
 			line.custom_minimum_size.x = UI.s(2)

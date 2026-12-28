@@ -70,14 +70,14 @@ func _init() -> void:
 		var mb := e as InputEventMouseButton
 		if mb != null and mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
 			_press = [mb.position.x, Engine.get_process_frames()])
-	var left := UI.vbox([_tree, UI.hbox([UI.button(I18n.t("+ Template"), "", func() -> void: _new_template(""), "Flat"),
+	var left := UI.vbox([SoftEdge.wrap(_tree), UI.hbox([UI.button(I18n.t("+ Template"), "", func() -> void: _new_template(""), "Flat"),
 		UI.button(I18n.t("+ Category"), "", _new_category, "Flat")], 4)], 6)
-	left.custom_minimum_size.x = UI.s(260)
+	left.custom_minimum_size.x = UI.s(236)
 	add_child(left)
 	_right = UI.vbox([], 8)
 	_right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	add_child(_right)
-	split_offset = UI.s(270)
+	split_offset = UI.s(246)
 
 
 func _guard(fn: Callable) -> void:
@@ -192,7 +192,7 @@ func _label(it: TreeItem, k: String) -> void:
 		return
 	var n := WikiTpl.usage(wid, k)
 	it.set_text(0, I18n.t(str(tt["label"])) + ("  %d" % n if n > 0 else "") + ("  ✎" if bool(tt.get("modified", false)) else ""))
-	it.set_icon(0, UI.icon(str(tt.get("icon", "")) if not str(tt.get("icon", "")).is_empty() else "file-text", 14, Color(str(tt.get("color", WikiTpl.DEFAULT_COLOR)))))
+	it.set_icon(0, UI.icon(str(tt.get("icon", "")) if not str(tt.get("icon", "")).is_empty() else "file-text", 14, AppTheme.ink(Color(str(tt.get("color", WikiTpl.DEFAULT_COLOR))))))
 	it.set_tooltip_text(0, I18n.t(str(tt.get("description", ""))) if not str(tt.get("description", "")).is_empty() else I18n.t(str(tt["label"])))
 
 
@@ -423,11 +423,10 @@ func _general() -> Control:
 	var color := UI.color_button(str(t.get("color", WikiTpl.DEFAULT_COLOR)), func(c: Color) -> void:
 		t["color"] = "#" + c.to_html(false)
 		_mark())
-	var swatches := UI.hbox([color], 4)
+	var swatches := UI.flow([color], 4)
 	for hex: String in WikiTpl.COLORS:
 		var sw := Button.new()
 		sw.custom_minimum_size = UI.sv(20, 20)
-		sw.flat = true
 		var sb := AppTheme.sb(Color(hex), 4)
 		for st: String in ["normal", "hover", "pressed"]:
 			sw.add_theme_stylebox_override(st, sb)
@@ -439,6 +438,8 @@ func _general() -> Control:
 	var scope := UI.option([[I18n.t("The world"), "world"], [I18n.t("The current campaign"), "campaign"]], str(t.get("scope", "world")), func(v: Variant) -> void:
 		t["scope"] = str(v)
 		_mark())
+	scope.fit_to_longest_item = false
+	scope.clip_text = true
 	var desc := UI.line_edit(I18n.t("What it is for (shows in “+ New”)"), I18n.t(str(t.get("description", ""))) if not own else str(t.get("description", "")), func(v: String) -> void:
 		t["description"] = v
 		_mark())
@@ -469,7 +470,7 @@ func _general() -> Control:
 		_mark())
 	start.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	for row: Array in [["Name", name], ["Badge", badge], ["Symbol", icon_btn], ["Colour", swatches], ["New entries apply to", scope],
-			["Description", desc], ["Link words (%s)" % lang, UI.vbox([wl, _clash], 2)], ["Switches", UI.hbox([combat, family], 16)], ["Start text", start]]:
+			["Description", desc], ["Link words (%s)", UI.vbox([wl, _clash], 2)], ["Switches", UI.flow([combat, family], 16)], ["Start text", start]]:
 		var l := UI.label(I18n.t(str(row[0])) if not str(row[0]).contains("%s") else I18n.t("Link words (%s)") % lang)
 		l.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		grid.add_child(l)
@@ -568,7 +569,8 @@ func _fields() -> Control:
 		var rm := UI.icon_button("x", I18n.t("Remove the field (the values stay in the entries)"), func() -> void:
 			WikiTpl.remove_field(t, fkey)
 			_restructure(), 13)
-		var row := UI.hbox([UI.muted(fkey), label, type, up, down, rm], 6)
+		label.custom_minimum_size.x = UI.s(120)
+		var row := UI.flow([UI.muted(fkey), label, type, up, down, rm], 6)
 		row.name = "Field_" + fkey
 		if str(f["type"]) in ["select", "wares"]:
 			var more := UI.button(I18n.t("Sources & filters"), "chevron-down" if _open_field != fkey else "chevron-up", func() -> void:

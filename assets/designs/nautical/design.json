@@ -55,6 +55,28 @@
   "cap": "round",
   "join": "round"
  },
+ "light": {
+  "colors": {
+   "bg": "#d6e2ea",
+   "surface": "#e8eff3",
+   "surface2": "#dfe9ef",
+   "surface3": "#f8fafa",
+   "border": "#93a9b8",
+   "text": "#10222e",
+   "muted": "#3f5665",
+   "faint": "#637a89",
+   "accent": "#80520a",
+   "accent_dim": "#b48538"
+  },
+  "inks": {
+   "line": "#a07329",
+   "line_hi": "#56390b",
+   "dark": "#f8f9f6",
+   "fill": "#e5edf2",
+   "fill_hi": "#f8fafb",
+   "title": "#1d4059"
+  }
+ },
  "palette": {
   "#d8a94e": "accent",
   "#8a6a2c": "accent_dim",

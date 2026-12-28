@@ -130,4 +130,5 @@ const DATA := {
 	"With this level you may swap one of these options for another one whose prerequisites you meet.":
 		"Mit dieser Stufe darfst du eine dieser Optionen gegen eine andere tauschen, deren Voraussetzungen du erfüllst.",
 	"Choose what replaces %s.": "Wähle, was %s ersetzt.",
+	"Darkvision %s": "Dunkelsicht %s",
 }

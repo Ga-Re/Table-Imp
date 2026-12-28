@@ -731,10 +731,10 @@ static func _gen_ref(spec: String, r: RandomNumberGenerator) -> String:
 		"name":
 			var c := arg
 			if c.is_empty():
-				c = str(GenEngine.pick((GenNames.data().get("cultures", {}) as Dictionary).keys(), r))
+				c = str(GenEngine.pick(GenNames.keys(), r))
 			return GenNames.full(c, "", r)
 		"firstname", "given":
-			var c2 := arg if not arg.is_empty() else str(GenEngine.pick((GenNames.data().get("cultures", {}) as Dictionary).keys(), r))
+			var c2 := arg if not arg.is_empty() else str(GenEngine.pick(GenNames.keys(), r))
 			return GenNames.full(c2, "", r, "", false)
 		"place":
 			return GenNames.place(r)

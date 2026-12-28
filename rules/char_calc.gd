@@ -242,7 +242,7 @@ static func derive(doc: Dictionary, rs: RuleSet, ctx: Dictionary = {}) -> Dictio
 	# ---------------------------------------------------------------- items, attunement, carry, swaps
 	var items_out: Array = []
 	var attuned := 0
-	var weight := 0.0
+	var weight := Store.f(ctx.get("extra_weight"))
 	for it: Variant in _arr(sheet.get("items")):
 		if not (it is Dictionary):
 			continue
@@ -365,7 +365,7 @@ static func _free(doc: Dictionary, _ctx: Dictionary) -> Dictionary:
 	d["notes"] = []
 	var items_out: Array = []
 	var attuned := 0
-	var weight := 0.0
+	var weight := Store.f(_ctx.get("extra_weight"))
 	for it: Variant in _arr(sheet.get("items")):
 		if it is Dictionary:
 			var item: Dictionary = it

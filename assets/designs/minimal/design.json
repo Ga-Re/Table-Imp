@@ -41,6 +41,7 @@
  },
  "radius": 6,
  "tint": true,
+ "tight": true,
  "heading": {
   "uppercase": false,
   "fonts": [
@@ -55,6 +56,28 @@
   "stroke": 1.5,
   "cap": "round",
   "join": "round"
+ },
+ "light": {
+  "colors": {
+   "bg": "#eceef1",
+   "surface": "#f6f7f9",
+   "surface2": "#f1f3f5",
+   "surface3": "#ffffff",
+   "border": "#c3c7cf",
+   "text": "#191b20",
+   "muted": "#555a65",
+   "faint": "#777d89",
+   "accent": "#2456c4",
+   "accent_dim": "#7f9fe6"
+  },
+  "inks": {
+   "line": "#b4b9c3",
+   "line_hi": "#5b6170",
+   "dark": "#ffffff",
+   "fill": "#f6f7f9",
+   "fill_hi": "#ffffff",
+   "title": "#14161a"
+  }
  },
  "palette": {
   "#7aa2f7": "accent",
@@ -73,8 +96,8 @@
   "#ececee": "text"
  },
  "parts": {
-  "card": {"image": "card.svg", "size": [64, 64], "slice": [12, 12, 12, 12], "pad": [18, 16, 18, 16], "line": 1, "edge": 2},
-  "card.light": {"image": "card.light.svg", "size": [64, 64], "slice": [12, 12, 12, 12], "pad": [14, 12, 14, 12], "line": 1, "edge": 2},
+  "card": {"image": "card.svg", "size": [64, 64], "slice": [12, 12, 12, 12], "pad": [11, 10, 11, 10], "line": 1, "edge": 2},
+  "card.light": {"image": "card.light.svg", "size": [64, 64], "slice": [12, 12, 12, 12], "pad": [9, 8, 9, 8], "line": 1, "edge": 2},
   "plate": {"image": "plate.svg", "size": [60, 30], "slice": [14, 0, 14, 0], "pad": [16, 4, 16, 4]},
   "tile": {"image": "tile.svg", "size": [44, 44], "slice": [15, 15, 15, 15]},
   "cell": {"image": "cell.svg", "size": [44, 44], "slice": [12, 12, 12, 12]},

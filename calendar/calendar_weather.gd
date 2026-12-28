@@ -232,7 +232,7 @@ static func chain(ctx: Dictionary, n: int) -> Dictionary:
 			start = int(k)  # inside the hold nothing new starts: jump straight to the override
 			continue
 		if not held and (rnd(seed, start, 0) < REGEN or posmod(start, FORCE_EVERY) == 0):
-			state = _pick(STATES, _weights(str(ctx["climate"]), _season(ctx, start), _hour(start)), rnd(seed, start, 1))
+			state = _pick(STATES, _weights(_climate(ctx, start), _season(ctx, start), _hour(start)), rnd(seed, start, 1))
 			break
 		start -= 1
 	var forced := from_override
@@ -269,7 +269,7 @@ static func chain_at(ctx: Dictionary, t: int) -> Dictionary:
 static func _step(ctx: Dictionary, seed: int, i: int, prev: String) -> String:
 	if rnd(seed, i, 2) < float(STAY.get(prev, 0.6)):
 		return prev
-	var w := _weights(str(ctx["climate"]), _season(ctx, i), _hour(i))
+	var w := _weights(_climate(ctx, i), _season(ctx, i), _hour(i))
 	var nb: Array = NEIGHBOURS.get(prev, STATES)
 	var nw: Array = []
 	for s: String in nb:
@@ -285,6 +285,20 @@ static func _step(ctx: Dictionary, seed: int, i: int, prev: String) -> String:
 static func _season(ctx: Dictionary, step: int) -> String:
 	var f: Callable = ctx.get("season_of_step", Callable())
 	return str(f.call(step)) if f.is_valid() else "spring"
+
+
+## The climate of the zone (CampaignCalendar.moved) that holds at a minute.
+static func climate_in(zones: Variant, t: int, fallback: String) -> String:
+	if zones is Array:
+		for i in range((zones as Array).size() - 1, -1, -1):
+			if int(Store.f(zones[i].get("t"))) <= t:
+				var c := str(zones[i].get("climate", ""))
+				return c if CLIMATES.has(c) else fallback
+	return fallback
+
+
+static func _climate(ctx: Dictionary, step: int) -> String:
+	return climate_in(ctx.get("zones"), step * STEP_MIN + STEP_MIN - 1, str(ctx["climate"]))
 
 
 static func _hour(step: int) -> int:
@@ -309,7 +323,7 @@ static func _day_noise(seed: int, day_f: float) -> float:
 ## Complete weather at absolute minute t.
 static func at(ctx: Dictionary, t: int) -> Dictionary:
 	var seed := int(ctx.get("seed", 0))
-	var climate := str(ctx.get("climate", "temperate"))
+	var climate := climate_in(ctx.get("zones"), t, str(ctx.get("climate", "temperate")))
 	var n := step_of(t)
 	var season := _season(ctx, n)
 	var sd := season_data(climate, season)

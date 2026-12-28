@@ -425,7 +425,7 @@ static func _text(text: String, small: bool = false) -> Label:
 func _tpl_of(p: Dictionary) -> Array:        # [icon, colour]
 	var t: Dictionary = _list._tpl(Wiki.kind_of(p))
 	var icon := str(t.get("icon", ""))
-	return [icon if not icon.is_empty() else "file-text", Color(str(t.get("color", WikiTpl.DEFAULT_COLOR)))]
+	return [icon if not icon.is_empty() else "file-text", AppTheme.ink(Color(str(t.get("color", WikiTpl.DEFAULT_COLOR))))]
 
 
 func _title(n: Dictionary) -> String:
@@ -452,7 +452,7 @@ func _pic(p: Dictionary, w: float, h: float, radius: float, icon_px: float) -> P
 	tr_.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(UI.full_rect(tr_))
 	_todo.append([weakref(tr_), str(p["id"]), 256 if h > 50.0 else 128, func() -> void:
-		box.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW   # rounded corners
+		SoftEdge.round_off(tr_, UI.s(radius))
 		sym.visible = false])
 	return box
 
@@ -498,7 +498,7 @@ func _tile(n: Dictionary) -> Button:
 		pic.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var state := _state(n["page"])
 		if not state.is_empty():
-			var badge := UI.panel(UI.icon_rect(str(WikiPagePanel.STATE_ICONS[state]), 11, WikiPagePanel.STATE_COLORS[state]))
+			var badge := UI.panel(UI.icon_rect(str(WikiPagePanel.STATE_ICONS[state]), 11, AppTheme.ink(WikiPagePanel.STATE_COLORS[state])))
 			badge.add_theme_stylebox_override("panel", _pill())
 			badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			_corner(pic, badge, Control.PRESET_TOP_RIGHT)
@@ -524,7 +524,7 @@ func _tile(n: Dictionary) -> Button:
 		f.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		f.symbol_name = str(n["icon"])
 		if n["kind"] != "folder" or str(n["icon"]) != "folder":
-			f.symbol = UI.icon(str(n["icon"]), 13, (n["color"] as Color).lightened(0.15))
+			f.symbol = UI.icon(str(n["icon"]), 13, AppTheme.ink(n["color"], 0.15))
 		for p: Dictionary in _inside(n["item"], []):
 			f.add_child(_pic(p, 10, 10, 4, 14))
 		pic = f
@@ -555,7 +555,7 @@ func _row(n: Dictionary) -> Button:
 			texts.append(_text(sub, true))
 		var state := _state(p)
 		if not state.is_empty():
-			tail.append(UI.icon_rect(str(WikiPagePanel.STATE_ICONS[state]), 12, WikiPagePanel.STATE_COLORS[state]))
+			tail.append(UI.icon_rect(str(WikiPagePanel.STATE_ICONS[state]), 12, AppTheme.ink(WikiPagePanel.STATE_COLORS[state])))
 		if int(n["count"]) > 0:
 			tail.append(_into(n))
 	else:
@@ -785,6 +785,7 @@ class Level extends ScrollContainer:
 	var _back := 0
 
 	func start(at: Array) -> void:
+		SoftEdge.on(self)
 		horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 		size_flags_vertical = Control.SIZE_EXPAND_FILL
 		size_flags_horizontal = Control.SIZE_EXPAND_FILL

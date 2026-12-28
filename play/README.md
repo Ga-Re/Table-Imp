@@ -3,6 +3,9 @@
 | File | What |
 |---|---|
 | `play.gd` | Autoload `Play`: live session state, persistent live `MapView`, per-scene `state.json` + `fog.png`, autosave, player window, TV view modes, handouts, pings, sound |
+| `play_desk.gd` | Campaign/session selection, map shortcuts, open tabs, private preparation via the scene editor |
+| `play_quick_map.gd` | Outdoor presets, biomes, dungeon plans and import into the workspace library |
+| `play_presentation.gd` | Last approved player picture, public initiative and banner, retained across tabs and display restarts |
 | `play_view.gd` | View `play`: GM control surface (top bar, tool strip, option bar, dock tabs, keyboard) |
 | `play_window.gd` | `PlayWindow`: native player window (rotation stage, freeze, blackout, "Bereit", banner, initiative strip, handouts, calibration screen) |
 | `play_render_scale.gd` | `PlayRenderScale`: inner resolution of the players' map picture — choices, the panel's own pixels, sizes (see "Resolution of the players' map") |
@@ -27,6 +30,26 @@
 | `play_fight_attacks.gd`, `figure_face.gd` | `PlayFightAttacks`: attack / damage rolls of the current enemy from its stat block; `FigureFace`: round portrait or initials, HP bar |
 | `play_panel*.gd` | dock tabs: Kampf, Szene, Handouts, Sound, Tokens (its rows show and change the map's selection), TV, Weather (`play_panel_weather.gd`) |
 
+## Play overview and preparation
+
+Opening Play from the sidebar shows the overview. The campaign and session come from the campaign view, with a running or planned session as fallback. Quick access lists scene maps in session order. The campaign scope puts the chosen session first. Open tabs are keyed by scene ID and last for the lifetime of the view. Closing one leaves its scene, map and saved state intact.
+
+The plus menu adds maps to the selected session. The three free-play shortcuts use a separate campaign created on first use. A quick map is a regular library map with an imported background, transparent terrain base, brush slots and a small asset palette. The tree button in private preparation changes the template and biome of a single-scene map. The dungeon generator converts the plan to textured floors, blocking walls, regions and an optional initial fog mask. The source sheets are in `assets/play/`.
+
+### Texture biomes and rock walls
+
+In **Library → Terrain & textures → Biomes**, create a named palette with a base illustration and seven texture roles. The first two supply ground and roads in the artwork. All four outdoor slots become terrain brushes. Right-click a selection of library textures to add variants to a biome. The picker in either generator can show just that biome. Definitions live in the workspace at `library/biomes.json`. Maps retain their current materials when a biome changes or is removed. Reapply the library version from the tree button to update a quick map.
+
+In the dungeon generator, **Rock walls** uses the current plan to create a solid editable cave layer. **Draw rock wall** switches the whole plan to this mode and fills a line of cells, preserving the entrance. Rooms and corridors dig through rock again. The preview and saved PNG share a seed. MapCave derives blocking walls from the mask. The wall style can be toggled without rerolling the rooms.
+
+### Private presentation
+
+Opening a private map uses the existing scene editor with the play tab strip. Picture and text scenes have a preview. **Present** starts the scene and copies only the player viewport after fog and vision settle. **Update display** replaces those pixels and the public HUD. An opaque player layer covers the changing live map even while the next picture loads. Public dice, handouts, blackout and calibration retain their own controls. Map animations are still images in this mode. Stopping play or changing workspace clears the presentation.
+
+Local checks run with `tools/godot.sh -s res://tools/test.gd -- res://tests/play_desk_test.gd res://tests/biomes_test.gd`. The two-window driver `tests/play_desk_shot.gd` compares the displayed pixels before and after a private edit, an explicit update and a tab switch.
+
+## Live state
+
 Flow: `Play.start_scene(scene)` → loads `Library.load_doc(scene.map_id)` as a live copy (image / video
 items are wrapped into a map on the fly; no map = "Theater of the Mind"), restores
 `Campaigns.scene_dir(scene)/state.json` + `fog.png`, auto-places PC tokens on first start, marks scene
@@ -36,7 +59,7 @@ Steady changes postpone the autosave by 5 s at most; a failed write stays dirty 
 copy of the state (at the load, then every 20 s at most): an existing `state.json` that cannot be read is no first start — the
 copy is used, or without one the scene starts fresh and the fog files are renamed to `….corrupt-<time>`, not deleted.
 
-The player window is never opened automatically and never in headless mode
+Opening a tab or starting a scene does not open the player window. **Present** opens it if needed. It never opens in headless mode
 (`open_player_window()` / `open_player_preview(size)` return early under `App.is_headless()`).
 
 First start: PCs are placed only around a party marker token (kind `marker`) — never next to the

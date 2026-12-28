@@ -9,6 +9,8 @@ var min_w := 720.0:
 		min_w = v
 		_intro.custom_minimum_size.x = UI.s(v)
 		_tabs.custom_minimum_size.x = UI.s(v)
+## Only the colours of the design, no drawn frames (settings window). Set it before the panel is shown.
+var plain := false
 var _intro: Label
 var _tabs: AppTabPages
 var _target_box: VBoxContainer
@@ -81,6 +83,8 @@ func _init() -> void:
 
 
 func _ready() -> void:
+	if plain:
+		_intro.visible = false                  # the settings page says it behind its "?"
 	NotesSync.targets_changed.connect(_refresh)
 	NotesSync.conflicts_changed.connect(_refresh_conflicts)
 	NotesSync.sync_started.connect(_refresh)
@@ -103,7 +107,7 @@ func _refresh() -> void:
 		empty.custom_minimum_size.y = UI.s(280)
 		_target_box.add_child(empty)
 	for t in list:
-		_target_box.add_child(_target_card(t, busy))
+		_target_box.add_child((AppDesign.plainly(_target_card.bind(t, busy)) if plain else _target_card(t, busy)) as Control)
 	var text := "\n".join(NotesSync.log_lines())
 	if _log_view.text != text:
 		_log_view.text = text

@@ -70,10 +70,14 @@ MORE IN design.json
 
     "name"     name in the selection
     "tv"       colours for handouts and the waiting screen on the TV
+    "light", "dark"
+               the other version: a dark design has its light colours below "light", a light one its dark colours below
+               "dark", each with "colors" and "inks" as above. What is missing is worked out by the app
     "radius"   rounding of the plain boxes
     "heading"  font of the headings: "fonts" names installed fonts, the first one found counts; "file": "font.ttf" uses a font
                from this folder; "uppercase" writes in capitals
     "tint"     true: the design can be recoloured with the accent colour in the settings
+    "tight"    true: narrow margins and gaps, more room for the content
 
 Colours that are hard to read are refused. What is wrong is shown in the settings below the design.
 

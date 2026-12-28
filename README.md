@@ -24,7 +24,7 @@ language packages (Settings → General → More languages). Table Imp is an uno
 | Generators | NPCs, names, taverns, rumours, treasure, shops, your own roll tables and random encounters. |
 | Sync | Wiki pages and notes as Markdown in a cloud folder or Obsidian vault, WebDAV, a GitHub repository, Notion, LegendKeeper or Joplin. |
 | Phones | Player phones and a GM tablet over the local network (QR code, no account): character sheet, handouts, initiative, dice, world maps and "What we know". |
-| Packages | Share monsters, NPCs, characters, tables, worlds, adventures, designs and calendars as `.timp` files – with licences, credits and updates – and publish them in a GitHub repository of your own (Settings → Accounts). |
+| Packages | Share monsters, NPCs, characters, tables, worlds, adventures, designs and calendars as `.timp` files – with licences, credits and updates – and publish them in a GitHub repository of your own (Settings → Developer; switch on *Show developer settings* in Settings → About & updates first). |
 | Designs & icons | The standard design is built in; thirteen more designs (among them Parchment, Starship, Druid's grove, Infernal, Nautical, Celestial, Crypt, Minimal and Cyberpunk) and icon sets come as packages from this repository, each with a preview. Make your own design from a template. |
 | Updates | The app looks for new versions on GitHub, shows what changed, and installs them itself. |
 
@@ -36,7 +36,7 @@ language packages (Settings → General → More languages). Table Imp is an uno
 ## Getting started
 
 1. Download the latest `Table-Imp.dmg` from [Releases](https://github.com/Ga-Re/Table-Imp/releases) and drag the app into
-   *Applications*. Later versions install themselves (Settings → About → Updates).
+   *Applications*. Later versions install themselves (Settings → About & updates).
 2. The app is not notarized by Apple. On the first start macOS may refuse to open it: right-click the app → *Open*, or
    allow it in *System Settings → Privacy & Security*.
 3. On the first start the app asks for your language, a design and where your **workspace folder** should be (default
@@ -59,13 +59,13 @@ To run it from source instead, install [Godot 4.7.2](https://godotengine.org) an
   they apply to every workspace.
 * **Passwords and tokens** of sync targets, the GitHub token and the codes of phones: the macOS keychain (service
   "Table Imp"), never in the workspace.
-* **Backup:** copy the workspace folder or use *Settings → Back up now*. Files that cannot be read are never overwritten
+* **Backup:** copy the workspace folder or use *Settings → Storage & backup*. Files that cannot be read are never overwritten
   silently; a copy named `<file>.corrupt-<date>` is kept next to them.
 
 ## Video maps and ffmpeg (optional)
 
 Animated battle maps (MP4, WebM, MOV …) are converted once on import with **ffmpeg**, which is not part of Table Imp.
-Install it with Homebrew (`brew install ffmpeg`) or choose the program in *Settings → Video maps*. Everything else works
+Install it with Homebrew (`brew install ffmpeg`) or choose the program in *Settings → Storage & backup*. Everything else works
 without it.
 
 ## Building the Mac app

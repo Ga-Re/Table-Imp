@@ -617,7 +617,7 @@ redone. What pictures already have of them is kept, saved again unchanged and st
   the footsteps, and per ground colour, symbol, volume, steps per cell and sounds (built-in ones on / off, Library sounds, files from
   the Finder); own grounds with a name. Everything counts at once, there is no Cancel; "Back to the original" asks when sounds were
   added or switched off. Opened from the Library header, the step "Ground", the
-  detail row, the map settings, the walk tool and Settings → Content.
+  detail row, the map settings, the walk tool and Settings → Weather & sound.
 * `LibGroundsPanel.choices(none_text, current)` = the entries for a ground menu; a deleted ground that is still set stays in the list.
 * Detail pane (`LibDetail.ground_row(owner, id)`): textures show their guess as "Wood (guess)" until one is set; object pictures have
   none unless set by hand (a bridge). Several textures at once: "Ground for all textures".

@@ -13,6 +13,7 @@ const TABS := [["places", "Places##atlas"], ["scenes", "Scenes"], ["npcs", "NPCs
 
 var cid := ""
 var map_id := ""
+var canvas: AtlasCanvas                       # the map beside it: which kinds of places it shows
 var tab := "places"
 
 var _search: LineEdit
@@ -29,7 +30,7 @@ func setup(p_cid: String) -> void:
 	var group := ButtonGroup.new()
 	for t: Array in TABS:
 		var key := str(t[0])
-		if key == "notes" and not CampaignSettings.module_on(cid, "notes"):
+		if key == "notes" and not CampaignSettings.module_on(cid, "notes") or key in ["scenes", "notes"] and Atlas.is_world(cid):
 			continue
 		var b := UI.chip(I18n.t(str(t[1])), key == tab)
 		b.button_group = group
@@ -58,7 +59,7 @@ func show_tab(key: String) -> void:
 		(_tabs[k] as Button).set_pressed_no_signal(k == key)
 	_search.text = str(_text.get(key, ""))
 	_filter.tooltip_text = tr("Filter")
-	UI.option_set_items(_filter, [[I18n.t("All##filter"), ""], [I18n.t("Known##place"), "known"], [I18n.t("Rumours##place"), "rumour"], [I18n.t("Unknown##place"), "unknown"], [tr("With scenes"), "scenes"], [tr("With a detailed map"), "submap"]] \
+	UI.option_set_items(_filter, [[I18n.t("All##filter"), ""], [I18n.t("Known##place"), "known"], [I18n.t("Rumours##place"), "rumour"], [I18n.t("Unknown##place"), "unknown"], [tr("With scenes"), "scenes"], [tr("With its own map"), "submap"]].filter(func(e: Array) -> bool: return not Atlas.is_world(cid) or e[1] in ["", "submap"]) \
 		if key == "places" else [[I18n.t("All##filter"), ""], [tr("Not on a map"), "free"]], "")
 	fill()
 
@@ -110,9 +111,17 @@ func _fill_places(text: String, kind: String) -> void:
 	filtered.emit(ids if searching else null)
 	if here.is_empty():
 		_rows.add_child(UI.muted(tr("Nothing found on this map.") if searching else tr("Double-click the map to mark a place."), true))
+	if canvas != null:
+		var kinds := AtlasTownPages.kinds_row(canvas)
+		if kinds != null:
+			_rows.add_child(kinds)
 	for i in mini(here.size(), MAX_ROWS):
 		_rows.add_child(_place_row(here[i], false))
+		_add_wares(here[i], text)
 	_more(here.size())
+	if kind.is_empty():
+		_fill_missing(text)
+		_fill_unplaced(text)
 	if not searching:
 		return
 	var there := Atlas.find_places(cid, "", text, kind).filter(func(p: Dictionary) -> bool: return str(p["map_id"]) != map_id)
@@ -120,6 +129,52 @@ func _fill_places(text: String, kind: String) -> void:
 		_rows.add_child(UI.label(tr("ON OTHER MAPS"), "Small"))
 	for i in mini(there.size(), MAX_ROWS):
 		_rows.add_child(_place_row(there[i], true))
+		_add_wares(there[i], text)
+
+
+## What was searched for and is sold there, with its price.
+func _add_wares(p: Dictionary, text: String) -> void:
+	for t in AtlasFind.wares(cid, p, text):
+		var l := UI.muted(t)
+		l.name = "Ware"
+		l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		l.clip_text = true
+		l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		_rows.add_child(UI.margin(l, 0, 28, 0))
+
+
+## On the map of a region: what the larger map shows there and this one lacks.
+func _fill_missing(text: String) -> void:
+	var words := Array(text.strip_edges().to_lower().split(" ", false))
+	var rows := AtlasNest.missing(cid, map_id).filter(func(p: Dictionary) -> bool: return words.all(func(w: String) -> bool: return str(p["name"]).to_lower().contains(w)))
+	if rows.is_empty() or WorldPrefs.locked_for(cid):
+		return
+	_rows.add_child(UI.label(tr("ON THE LARGER MAP"), "Small"))
+	for i in mini(rows.size(), MAX_ROWS):
+		var title := str(rows[i]["name"])
+		var region := AtlasLand.is_region(rows[i])
+		_rows.add_child(_thing_row({"title": title, "icon": "pentagon" if region else "map-pin", "place": "", "where": "",
+			"data": {"type": "dmc_region", "page_id": str(rows[i]["page_id"])} if region else {"type": "dmc_atlas", "id": str(rows[i]["id"])}}))
+
+
+## Places and regions of the wiki that are on no map: a click, then a click on the map (a region: draw its borders).
+func _fill_unplaced(text: String) -> void:
+	var words := Array(text.strip_edges().to_lower().split(" ", false))
+	var rows := AtlasHome.unplaced(cid).filter(func(n: Dictionary) -> bool: return words.all(func(w: String) -> bool: return str(n["title"]).to_lower().contains(w)))
+	if rows.is_empty():
+		return
+	_rows.add_child(UI.label(tr("IN THE WIKI, NOT ON A MAP"), "Small"))
+	for i in mini(rows.size(), MAX_ROWS):
+		var id := str(rows[i]["id"])
+		var title := str(rows[i]["title"])
+		if Wiki.kind_of(rows[i]) == "region":
+			var b := UI.button(title, "pentagon", func() -> void: put_requested.emit({"type": "dmc_region", "page_id": id}, title), "Flat",
+				"%s\n%s" % [title, I18n.t("In the wiki, but not on a map. Click to draw its borders.")])
+			_flat(b)
+			_rows.add_child(b)
+		else:
+			_rows.add_child(_thing_row({"title": title, "icon": "map-pin", "place": "", "where": "", "data": {"type": "dmc_wiki", "wiki_ids": [id]}}))
+	_more(rows.size())
 
 
 func _place_row(p: Dictionary, other: bool) -> Control:
@@ -129,7 +184,7 @@ func _place_row(p: Dictionary, other: bool) -> Control:
 	_flat(b)
 	b.mouse_entered.connect(func() -> void: place_hovered.emit(id))
 	b.mouse_exited.connect(func() -> void: place_hovered.emit(""))
-	return UI.hbox([b, state_button(cid, p)], 2)
+	return b if Atlas.is_world(cid) else UI.hbox([b, state_button(cid, p)], 2)
 
 
 ## One click: unknown → rumour → known → unknown.
@@ -168,9 +223,10 @@ func _scenes() -> Array:
 func _npcs() -> Array:
 	var mine: Array = []
 	var free: Array = []
+	var here: Array = Wiki.campaigns_of(Atlas.world_of(cid)).map(func(c: Dictionary) -> String: return str(c["id"])) if Atlas.is_world(cid) else [cid]
 	for n in NpcStore.list():
 		var camps := NpcStore.live_campaign_ids(n)
-		if not camps.is_empty() and not camps.has(cid):
+		if not camps.is_empty() and not here.any(func(c: String) -> bool: return camps.has(c)):
 			continue
 		var pid := _place_with("npc_ids", str(n["id"]))
 		(free if camps.is_empty() else mine).append({"title": str(n["name"]), "icon": "user", "place": pid, "where": Atlas.place_path(cid, pid), "picture": PeopleUtil.picture_of(n),

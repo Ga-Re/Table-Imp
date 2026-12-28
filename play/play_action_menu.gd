@@ -445,6 +445,12 @@ func _build_token() -> void:
 		Play.items.set_token_locked(id, not tlk)
 		_refresh())
 	if not (str(t.get("kind", "")) in ["pc", "marker"]):
+		var variants := []
+		PlayOutlinerSource.add_variant(variants, "token", id, t)
+		for entry: Array in variants:
+			_action(entry[0], entry[1], func() -> void:
+				close()
+				entry[2].call())
 		var rep_cb: Callable = PlayOutlinerSource.replace_entry("token", id)[2]
 		_action(tr("Replace image …"), "image", func() -> void:
 			close()

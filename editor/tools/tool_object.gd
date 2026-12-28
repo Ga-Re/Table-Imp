@@ -4,6 +4,9 @@ extends EdTool
 ## random rotation / scale. ⌥+wheel rotates, ⇧+wheel scales, H flips. Without an armed asset the
 ## tool selects and moves existing objects.
 
+var mixed := false
+var encounter := {}
+var _choices: VBoxContainer
 var asset_id := ""
 var template: Dictionary = {}
 var rand_rot := 0.0               # ± degrees
@@ -13,6 +16,7 @@ var spacing := 1.0                # cells between scattered stamps
 var _ghost: MapObject
 var _ghost_data: Dictionary = {}
 var _down := false
+var _press := Vector2.ZERO
 var _moving := false
 var _last := Vector2.ZERO
 var _pos := Vector2.ZERO
@@ -35,7 +39,7 @@ func hint() -> String:
 		return I18n.t("Choose an asset in the Assets tab or drag one onto the map · without an asset: click selects / moves objects")
 	if scatter:
 		return I18n.t("Click to stamp · hold to scatter · ⌥wheel rotates · ⇧wheel scales · H flips · ⇧ without snapping · ESC puts the stamp away")
-	return I18n.t("Click to stamp · ⌥wheel rotates · ⇧wheel scales · H flips · ⇧ without snapping · ESC puts the stamp away")
+	return I18n.t("Click to stamp · drag to rotate · ⌥wheel rotates · ⇧wheel scales · H flips · ⇧ without snapping · ESC puts the stamp away")
 
 
 func activate() -> void:
@@ -52,6 +56,9 @@ func deactivate() -> void:
 func accept_asset(item: Dictionary) -> bool:
 	if not str(item.get("kind", "")) in ["image", "composite"]:
 		return false
+	_free_ghost()
+	encounter = {}
+	mixed = false
 	asset_id = str(item.get("id", ""))
 	ed.clear_selection()
 	_roll()
@@ -60,7 +67,29 @@ func accept_asset(item: Dictionary) -> bool:
 	return true
 
 
+func choose_variant(id: String, randomize_form: bool) -> void:
+	_free_ghost()
+	encounter = {}
+	mixed = randomize_form
+	asset_id = Library.organizer.next_variant(id) if mixed else id
+	_roll()
+	_update_ghost()
+	_update_asset_ui()
+
+
+func arm_set(data: Dictionary) -> void:
+	scatter = false
+	choose_variant(data.items.front().id, false)
+	encounter = data.duplicate(true)
+	_update_asset_ui()
+	_update_ghost()
+
+
 func _roll() -> void:
+	if mixed:
+		_next_rot = _rng.randf_range(-180, 180)
+		_next_scale = _rng.randf_range(0.85, 1.15)
+		return
 	_next_rot = _rng.randf_range(-rand_rot, rand_rot) if rand_rot > 0.0 else 0.0
 	_next_scale = 1.0 + _rng.randf_range(-rand_scale, rand_scale) if rand_scale > 0.0 else 1.0
 
@@ -88,11 +117,20 @@ func _make(p: Vector2) -> Dictionary:
 
 
 ## Stamp one object at p (inside the open transaction, if any). Returns its id.
-func stamp(p: Vector2) -> String:
+func stamp(p: Vector2, angle: float = INF) -> String:
 	if asset_id.is_empty():
 		return ""
+	if not encounter.is_empty():
+		var placed := LibEncounter.stamp(ed, encounter, p, angle)
+		_update_ghost()
+		return placed
 	var o := _make(p)
+	if is_finite(angle):
+		o.rotation = angle
 	ed.add_items(I18n.t("Place object"), [{"kind": "object", "item": o}], false)
+	if mixed:
+		asset_id = Library.organizer.next_variant(asset_id)
+		_update_asset_ui()
 	_roll()
 	_update_ghost()
 	return str(o["id"])
@@ -115,6 +153,10 @@ func _free_ghost() -> void:
 func _update_ghost() -> void:
 	if asset_id.is_empty() or ed.tool != self:
 		_free_ghost()
+		return
+	if not encounter.is_empty():
+		_free_ghost()
+		_ghost = LibEncounter.ghost(ed, encounter, _pos)
 		return
 	_ghost_data = _make(_pos)
 	_ghost_data["opacity"] = Store.f(_ghost_data.get("opacity", 1.0), 1.0) * 0.6
@@ -148,7 +190,11 @@ func on_press(p: Vector2, m: Dictionary) -> void:
 	_down = true
 	_pos = ed.snap(p, m)
 	ed.hist.begin(I18n.t("Scatter objects") if scatter else I18n.t("Place object"))
-	stamp(_pos)
+	_press = p
+	if scatter:
+		stamp(_pos)
+	else:
+		_update_ghost()
 	_last = _pos
 
 
@@ -157,6 +203,11 @@ func on_move(p: Vector2, m: Dictionary) -> void:
 		ed.update_move(p, m)
 		return
 	if asset_id.is_empty():
+		return
+	if _down and not scatter:
+		if p.distance_to(_press) > 5.0 * px() and is_instance_valid(_ghost):
+			_ghost.rotation_degrees = rad_to_deg((p - _press).angle())
+			redraw()
 		return
 	_pos = ed.snap(p, m) if not (scatter and _down) else p
 	if _down and scatter and p.distance_to(_last) >= maxf(0.1, spacing) * cell():
@@ -170,12 +221,15 @@ func on_move(p: Vector2, m: Dictionary) -> void:
 	redraw()
 
 
-func on_release(_p: Vector2, _m: Dictionary) -> void:
+func on_release(p: Vector2, _m: Dictionary) -> void:
 	if _moving:
 		_moving = false
 		ed.end_move(true)
 	elif _down:
 		_down = false
+		if not scatter:
+			var angle := rad_to_deg((p - _press).angle()) if p.distance_to(_press) > 5.0 * px() else INF
+			stamp(_last, angle)
 		ed.hist.commit()
 
 
@@ -236,6 +290,8 @@ func draw(ci: MapDrawNode) -> void:
 	# footprint of the stamp: keeps the ghost findable in dark parts of the map
 	if asset_id.is_empty() or _ghost == null or not is_instance_valid(_ghost) or _moving:
 		return
+	if not encounter.is_empty():
+		return
 	var c := _ghost.get_corners()
 	if c.size() == 4:
 		for i in 4:
@@ -261,12 +317,15 @@ func _refresh() -> void:
 func _update_asset_ui() -> void:
 	if _name == null or not is_instance_valid(_name):
 		return
+	UI.clear(_choices)
 	if asset_id.is_empty():
 		_name.text = I18n.t("No asset chosen")
 		_thumb.texture = UI.icon("box", 40, AppTheme.FAINT)
 		return
 	var it := Library.get_item(asset_id)
-	_name.text = str(it.get("name", asset_id))
+	_name.text = str(encounter.get("name", it.get("name", asset_id)))
+	if encounter.is_empty():
+		_choices.add_child(LibVariants.picker(asset_id, mixed, choose_variant))
 	_thumb.tooltip_text = _name.text
 	_thumb.set_meta("thumb_tag", asset_id)
 	Library.request_thumbnail(asset_id, EdTexturePalette.icon_to.bind(_thumb, asset_id), 128)
@@ -283,6 +342,9 @@ func build_options(box: VBoxContainer) -> void:
 	_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var pick := UI.button(I18n.t("Choose asset …"), "library", func() -> void: ed.show_dock_tab("assets"))
 	box.add_child(UI.panel(UI.hbox([_thumb, UI.vbox([_name, pick], 4)], 10), "Inset"))
+	_choices = UI.vbox()
+	box.add_child(_choices)
+	box.add_child(UI.button(I18n.t("Encounter sets"), "layers", func() -> void: LibEncounter.browse(ed, arm_set), "Flat"))
 	_update_asset_ui()
 	_form = bound_form("object", template, I18n.t("Change object"), func(_p: String) -> void: _update_ghost())
 	_head = _form.title(I18n.t("Stamp"))

@@ -27,12 +27,17 @@ static func land(panel: AtlasPanel, box: VBoxContainer) -> void:
 static func _draft(panel: AtlasPanel, box: VBoxContainer) -> void:
 	var cv := panel.canvas
 	var region := cv.draft_kind == "region"
-	box.add_child(UI.h3(I18n.t("New region") if region else I18n.t("New route")))
+	var page := Notes.get_note(panel._draw_page) if region and not panel._draw_page.is_empty() else {}
+	var title := UI.h3(((I18n.t("New district") if AtlasTown.is_town_map(panel.cid, cv.map_id) else I18n.t("New region")) if region else I18n.t("New route")) if page.is_empty() else I18n.t("Borders of “%s”") % page["title"])
+	title.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(title)
 	box.add_child(UI.muted(I18n.t("Click around the land point after point. A click on the first point or a double click closes it.") if region \
 		else I18n.t("Click along the road or the course of the ship. Start and end at places or at other routes to join them. A double click ends it."), true))
 	box.add_child(UI.muted(I18n.t("⌫ removes the last point, Esc cancels."), true))
 	box.add_child(UI.flow([UI.primary(I18n.t("Done##drawing"), "check", cv.finish_draft), UI.button(I18n.t("Cancel"), "x", func() -> void:
 		cv.draft_kind = ""
+		panel._draw_page = ""
 		panel.fill_card())], 6))
 
 
@@ -42,24 +47,39 @@ static func _list(panel: AtlasPanel, box: VBoxContainer) -> void:
 	var m := Atlas.get_map(cid, cv.map_id)
 	if m.is_empty():
 		return
-	box.add_child(_back(panel, I18n.t("Regions and routes"), "pentagon", func() -> void: panel.set_mode("select")))
+	var town := AtlasTown.is_town_map(cid, cv.map_id)
+	box.add_child(_back(panel, I18n.t("Districts and streets") if town else I18n.t("Regions and routes"), "pentagon", func() -> void: panel.set_mode("select")))
 	var draw := func(kind: String) -> void:
+		if panel._refused():
+			return
 		cv.draft_kind = kind
 		cv.grab_focus()
 		panel.fill_card()
-	box.add_child(UI.flow([UI.button(I18n.t("Draw region"), "pentagon", draw.bind("region")), UI.button(I18n.t("Draw route"), "route", draw.bind("route"))], 6))
+	box.add_child(UI.flow([UI.button(I18n.t("Draw district") if town else I18n.t("Draw region"), "pentagon", draw.bind("region")), UI.button(I18n.t("Draw street") if town else I18n.t("Draw route"), "route", draw.bind("route"))], 6))
 	var regions := AtlasLand.regions_of(cid, cv.map_id)
 	var routes := AtlasLand.routes_of(cid, cv.map_id)
+	if not regions.is_empty():
+		box.add_child(AtlasTownPages.paint_row(panel))
 	if regions.is_empty() and routes.is_empty():
-		box.add_child(UI.muted(I18n.t("Regions say how fast the party gets on and what can happen there. Routes lead a journey along a road or over the water."), true))
-	for g: Array in [[I18n.t("Regions##atlas"), regions], [I18n.t("Routes"), routes]]:
+		box.add_child(UI.muted(I18n.t("Districts have their own wealth and safety and somebody who rules them. Streets tell how long the party walks.") if town else I18n.t("Regions say how fast the party gets on and what can happen there. Routes lead a journey along a road or over the water."), true))
+	var open := AtlasHome.unplaced(cid).filter(func(n: Dictionary) -> bool: return Wiki.kind_of(n) == "region")
+	if not open.is_empty():
+		var rows := UI.vbox([], 2)
+		rows.name = "UnplacedRegions"
+		for n: Dictionary in open:
+			var b := UI.button(str(n["title"]), "pentagon", panel.draw_region.bind(str(n["id"])), "Flat", I18n.t("In the wiki, but not on a map. Click to draw its borders."))
+			AtlasTray._flat(b)
+			rows.add_child(b)
+		box.add_child(UI.section(I18n.t("Without borders yet"), rows))
+	for g: Array in [[I18n.t("Districts") if town else I18n.t("Regions##atlas"), regions], [I18n.t("Streets") if town else I18n.t("Routes"), routes]]:
 		if (g[1] as Array).is_empty():
 			continue
 		var rows := UI.vbox([], 2)
 		for r: Dictionary in g[1]:
 			rows.add_child(_row(panel, r))
 		box.add_child(UI.section(g[0], rows))
-	box.add_child(UI.section(I18n.t("Open country"), UI.vbox([UI.muted(I18n.t("Encounters outside of all regions"), true), _encounters(panel, m["wild"], "wild")], 6)))
+	if not town:
+		box.add_child(UI.section(I18n.t("Open country"), UI.vbox([UI.muted(I18n.t("Encounters outside of all regions"), true), _encounters(panel, m["wild"], "wild")], 6)))
 
 
 static func _row(panel: AtlasPanel, r: Dictionary) -> Control:
@@ -75,6 +95,7 @@ static func _row(panel: AtlasPanel, r: Dictionary) -> Control:
 		r["shown"] = not on
 		Atlas.save(panel.cid), 15)
 	eye.modulate.a = 1.0 if on else 0.55
+	eye.visible = not panel.of_world()
 	return UI.hbox([b, eye], 2)
 
 
@@ -84,45 +105,123 @@ static func _head(panel: AtlasPanel, box: VBoxContainer, r: Dictionary, icon_nam
 	var back := func() -> void:
 		panel.canvas.shape = ""
 		panel.fill_card()
-	box.add_child(_back(panel, I18n.t("Region##atlas") if AtlasLand.is_region(r) else I18n.t("Route"), icon_name, back, [UI.icon_button("trash-2", I18n.t("Delete"), func() -> void:
+	var town := AtlasTown.is_town_map(cid, str(r["map_id"]))
+	box.add_child(_back(panel, (I18n.t("District") if town else I18n.t("Region##atlas")) if AtlasLand.is_region(r) else (I18n.t("Street") if town else I18n.t("Route")), icon_name, back, [UI.icon_button("trash-2", I18n.t("Delete"), func() -> void:
+		if AtlasLand.is_region(r):
+			panel.delete_region(id)
+			return
+		if panel._refused():
+			return
 		panel.canvas.shape = ""
 		AtlasLand.remove(cid, id), 15)]))
-	box.add_child(UI.line_edit(I18n.t("Name"), str(r["name"]), func(t: String) -> void:
+	if AtlasLand.is_region(r):
+		var name := panel.name_field(r)
+		name.name = "RegionName"
+		box.add_child(name)
+		return
+	var route_name := UI.line_edit(I18n.t("Name"), str(r["name"]), func(t: String) -> void:
 		r["name"] = t
-		panel.save_quiet("land_name")))
+		panel.save_quiet("land_name"))
+	route_name.editable = not WorldPrefs.locked_for(cid)
+	box.add_child(route_name)
 
 
 static func _foot(panel: AtlasPanel, box: VBoxContainer, r: Dictionary) -> void:
-	box.add_child(UI.toggle(I18n.t("The players see it"), bool(r["shown"]), func(on: bool) -> void:
-		r["shown"] = on
-		Atlas.save(panel.cid)))
+	if not panel.of_world():
+		box.add_child(UI.toggle(I18n.t("The players see it"), bool(r["shown"]), func(on: bool) -> void:
+			r["shown"] = on
+			Atlas.save(panel.cid)))
+	if WorldPrefs.locked_for(panel.cid):
+		return
 	box.add_child(UI.muted(I18n.t("Drag the points. The small ones between them add a point, a right click removes one."), true))
 
 
 static func _region(panel: AtlasPanel, box: VBoxContainer, r: Dictionary) -> void:
 	var cid := panel.cid
 	_head(panel, box, r, "pentagon")
+	var home := panel.page_row(r)
+	if home != null:
+		box.add_child(home)
+	var about := UI.text_edit(str(r["description"]), I18n.t("What is this district? (only for you)") if AtlasTown.is_town_map(cid, str(r["map_id"])) else I18n.t("What is this region? (only for you)"), 72, func(t: String) -> void:
+		r["description"] = t
+		panel.save_quiet("land_text"))
+	about.editable = not WorldPrefs.locked_for(cid)
+	box.add_child(about)
+	box.add_child(UI.section(I18n.t("Places here"), _places(panel, r)))
+	if WorldPrefs.locked_for(cid):
+		box.add_child(AtlasNestBar.section(panel, r))
+		box.add_child(AtlasPages.locked_note())
+		_foot(panel, box, r)
+		return
 	box.add_child(panel.color_row(r, "land_color"))
+	var town := AtlasTown.is_town_map(cid, str(r["map_id"]))
+	if town:
+		box.add_child(AtlasTownPages.district(panel, r))
 	var terrains: Array = [[I18n.t("No terrain"), ""]]
 	for e: Array in EnemyDB.ENVIRONMENTS:
 		terrains.append([I18n.t(str(e[1])), str(e[0])])
 	var terrain := UI.option(terrains, str(r["terrain"]), func(v: Variant) -> void: AtlasLand.set_terrain(cid, str(r["id"]), str(v)))
 	terrain.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	box.add_child(UI.form_row(I18n.t("Terrain"), terrain, 84))
+	if not town:
+		box.add_child(UI.form_row(I18n.t("Terrain"), terrain, 84))
+	else:
+		terrain.free()
 	var pace := UI.spin(5, 300, 5, roundf(Store.f(r["pace"], 1.0) * 100.0), func(v: float) -> void:
 		r["pace"] = v / 100.0
 		panel.save_quiet("land_pace"))
 	pace.suffix = "%"
 	pace.tooltip_text = I18n.t("How fast the party gets on here. 50 % = difficult terrain: half the way per day. Roads are not slowed.")
-	box.add_child(UI.form_row(I18n.t("Travel pace"), UI.expand(pace, true, false), 84))
-	box.add_child(UI.section(I18n.t("Encounters"), _encounters(panel, r, "land")))
+	if not town:
+		box.add_child(UI.form_row(I18n.t("Travel pace"), UI.expand(pace, true, false), 84))
+	else:
+		pace.free()
+	box.add_child(AtlasNestBar.section(panel, r))
+	if not str(r["page_id"]).is_empty():
+		box.add_child(WorldLocal.card_row(panel, Atlas.world_of(cid), str(r["page_id"])))
+	box.add_child(UI.section(I18n.t("Encounters"), _encounters(panel, r, "land", town)))
 	_foot(panel, box, r)
+
+
+## What lies in the region: smaller regions, places, and wiki pages that lie in it but are on no map yet.
+static func _places(panel: AtlasPanel, r: Dictionary) -> Control:
+	var cid := panel.cid
+	var rows := UI.vbox([], 2)
+	rows.name = "PlacesHere"
+	var there := AtlasHome.inside(cid, r)
+	for s: Dictionary in there["regions"]:
+		rows.add_child(_row(panel, s))
+	for p: Dictionary in there["places"]:
+		var b := UI.button(str(p["name"]), "", panel.show_place.bind(str(p["id"])), "Flat", I18n.t("Show the place"))
+		b.icon = UI.icon(str(p["icon"]) if UI.has_icon(str(p["icon"])) else "map-pin", 18, Color.from_string(str(p["color"]), AppTheme.ACCENT))
+		AtlasTray._flat(b)
+		rows.add_child(b)
+	if not str(r["page_id"]).is_empty():
+		for n: Dictionary in AtlasHome.unplaced(cid, str(r["page_id"])):
+			var title := str(n["title"])
+			var id := str(n["id"])
+			var region := Wiki.kind_of(n) == "region"
+			var b := UI.button(title, "pentagon" if region else "map-pin", func() -> void:
+				panel.tray.put_requested.emit({"type": "dmc_region", "page_id": id} if region else {"type": "dmc_wiki", "wiki_ids": [id]}, title), "Flat",
+				I18n.t("In the wiki, but not on a map. Click it and then the map."))
+			b.modulate.a = 0.6
+			AtlasTray._flat(b)
+			rows.add_child(b)
+	if rows.get_child_count() == 0:
+		rows.add_child(UI.muted(I18n.t("No place yet. A place you set here is in the wiki at once and lies in this region."), true))
+	var add := UI.button(I18n.t("New place"), "plus", panel.set_mode.bind("place"), "Flat")
+	add.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	rows.add_child(add)
+	return rows
 
 
 static func _route(panel: AtlasPanel, box: VBoxContainer, r: Dictionary) -> void:
 	var cid := panel.cid
 	var m := Atlas.get_map(cid, str(r["map_id"]))
 	_head(panel, box, r, "route")
+	if WorldPrefs.locked_for(cid):
+		box.add_child(AtlasPages.locked_note())
+		_foot(panel, box, r)
+		return
 	var kind := UI.option(AtlasLand.KINDS.map(func(k: Array) -> Array: return [I18n.t(str(k[1])), str(k[0])]), str(r["kind"]), func(v: Variant) -> void:
 		r["kind"] = str(v)
 		Atlas.save(cid))
@@ -140,7 +239,7 @@ static func _route(panel: AtlasPanel, box: VBoxContainer, r: Dictionary) -> void
 	box.add_child(UI.form_row(I18n.t("Per day"), UI.expand(value, true, false), 84))
 	box.add_child(UI.muted(I18n.t("Ships sail day and night.") if AtlasLand.is_water(r) else I18n.t("The party travels at its own pace; difficult terrain does not slow it here."), true))
 	if Atlas.has_scale(m):
-		var l := UI.muted("%s: %s" % [I18n.t("Length##route"), Atlas.length_text(m, AtlasLand.unpack(r["points"]))])
+		var l := UI.muted("%s: %s" % [I18n.t("Length##route"), Atlas.length_text(m, AtlasLand.unpack(r["points"]), cid)])
 		l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		box.add_child(l)
 	_foot(panel, box, r)
@@ -173,14 +272,20 @@ static func means_row(panel: AtlasPanel, label_width: float, on_change: Callable
 
 
 ## Chance per day and table of a region or of the open country.
-static func _encounters(panel: AtlasPanel, rule: Dictionary, tag: String) -> Control:
+static func _encounters(panel: AtlasPanel, rule: Dictionary, tag: String, town: bool = false) -> Control:
 	var chance := UI.spin(0, 100, 5, Store.f(rule["chance"]), func(v: float) -> void:
 		rule["chance"] = v
 		panel.save_quiet(tag + "_chance"))
 	chance.suffix = "%"
 	chance.tooltip_text = I18n.t("Rolled once for every travel day: a d100 up to this number is an encounter.")
-	var tables: Array = [[I18n.t("Prepared and generator"), ""]] + CampaignTableRoll.menu_rows()
+	var usual := EncounterTables.get_table(WorldPrefs.table(WorldPrefs.world_for(panel.cid), "meet"))
+	var tables: Array = [[I18n.t("Prepared and generator"), ""]]
+	if not usual.is_empty():
+		tables = [[I18n.t("As in the world: %s") % usual["name"], ""], [I18n.t("Prepared and generator"), AtlasMeet.GENERATOR]]
+	tables.append_array(CampaignTableRoll.menu_rows())
 	var id := str(rule["table_id"])
+	if id == AtlasMeet.GENERATOR and usual.is_empty():
+		id = ""
 	if not id.is_empty() and not tables.any(func(t: Array) -> bool: return str(t[1]) == id):
 		tables.append([I18n.t("Deleted table"), id])
 	var table := UI.option(tables, id, func(v: Variant) -> void:
@@ -190,9 +295,11 @@ static func _encounters(panel: AtlasPanel, rule: Dictionary, tag: String) -> Con
 	table.fit_to_longest_item = false
 	table.clip_text = true
 	table.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var edit := UI.icon_button("square-pen", I18n.t("Edit the encounter tables"), func() -> void: App.navigate("generators", {"section": "tables", "table_id": id} if not id.is_empty() else {"section": "tables"}), 16)
-	var box := UI.vbox([UI.form_row(I18n.t("Per day"), UI.expand(chance, true, false), 84), UI.form_row(I18n.t("From##encounter"), UI.hbox([table, edit], 4), 84)], 6)
-	if id.is_empty():
+	var edit := UI.icon_button("square-pen", I18n.t("Edit the encounter tables"), func() -> void: App.navigate("generators", {"section": "tables", "table_id": id} if not id in ["", AtlasMeet.GENERATOR] else {"section": "tables"}), 16)
+	var per_day := UI.form_row(I18n.t("Per day"), UI.expand(chance, true, false), 84)
+	per_day.visible = not town               # in a town the safety of the district says it
+	var box := UI.vbox([per_day, UI.form_row(I18n.t("From##encounter"), UI.hbox([table, edit], 4), 84)], 6)
+	if id == AtlasMeet.GENERATOR or id.is_empty() and usual.is_empty():
 		var peaceful := UI.spin(0, 100, 10, Store.f(rule.get("friendly", 60.0), 60.0), func(v: float) -> void:
 			rule["friendly"] = v
 			panel.save_quiet(tag + "_friendly"))
@@ -236,12 +343,12 @@ static func trip(panel: AtlasPanel, box: VBoxContainer) -> void:
 		box.add_child(UI.section(I18n.t("The days before"), _days(panel, map_id, log.slice(0, -1))))
 
 
-## Weather, land and encounter of one day, with what can be done about it.
+## Weather, land and encounter of one day, with what can be done about it. n = 0: a way in a town (AtlasStroll), its label instead of the day.
 static func day_card(panel: AtlasPanel, map_id: String, day: Dictionary, n: int) -> Control:
 	var cid := panel.cid
 	var rows := UI.vbox([], 6)
 	var date := AtlasTrip.date_text(cid, Store.i(day["date"], -1))
-	rows.add_child(_line("calendar", I18n.t("Day %d") % n + (" · " + date if not date.is_empty() else "") + (" · " + I18n.t("Day of rest") if Store.f(day["effort"]) <= 0.0 else "")))
+	rows.add_child(_line("clock", str(day.get("label", ""))) if n <= 0 else _line("calendar", I18n.t("Day %d") % n + (" · " + date if not date.is_empty() else "") + (" · " + I18n.t("Day of rest") if Store.f(day["effort"]) <= 0.0 else "")))
 	var w: Dictionary = day["weather"]
 	if not w.is_empty():
 		rows.add_child(_line(str(w["icon"]), "%s, %s" % [w["label"], w["temp"]]))

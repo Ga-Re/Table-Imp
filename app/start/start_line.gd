@@ -49,10 +49,10 @@ func setup(p_key: String, title: String, _line1: String, _line2: String, color: 
 	_pic_box.size = UI.sv(PIC.x, PIC.y)
 	add_child(_pic_box)
 	var tint := ColorRect.new()
-	tint.color = color.darkened(0.72)
+	tint.color = AppTheme.wash(color, 0.72)
 	tint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_pic_box.add_child(UI.full_rect(tint))
-	_ph = UI.icon_rect("image", 16, Color(color, 0.6))
+	_ph = UI.icon_rect("image", 16, Color(AppTheme.ink(color), 0.6))
 	_pic_box.add_child(UI.full_rect(_ph))
 	_pic = TextureRect.new()
 	_pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE

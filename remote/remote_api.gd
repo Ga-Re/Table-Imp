@@ -139,7 +139,7 @@ static func _class_line(ch: Dictionary) -> String:
 ## Speed with the unit the players see (CampaignUnits); "" = the plain number is enough.
 static func _speed_text(ch: Dictionary) -> String:
 	var cid := CampaignUnits.campaign_of(str(ch.get("id", "")))
-	return CampaignUnits.feet(cid, Store.f(ch.get("speed", 30)), true) if bool(CampaignUnits.of(cid)["on"]) else ""
+	return CampaignUnits.feet(cid, Store.f(ch.get("speed", 30)), true) if bool(CampaignUnits.of(cid)["on"]) or CampaignUnits.changes(cid, "sheet", true) else ""
 
 
 ## The world whose conditions a character's labels use: the world of its campaign (the running one first), "-" (global
@@ -193,6 +193,14 @@ static func sheet_view() -> String:
 
 # ================================================================ player state
 
+## The day in the calendar of the campaign, when its world shows it on the phones.
+static func game_date(character_id: String, role: String) -> String:
+	var cid := running_campaign_id() if role == "party" or in_running_campaign(character_id) else CampaignUnits.campaign_of(character_id)
+	if cid.is_empty() or not bool(WorldPrefs.of(cid, "players")["date"]) or not CampaignSettings.module_on(cid, "calendar"):
+		return ""
+	return CampaignCalendar.date_text(cid, CampaignCalendar.now(cid))
+
+
 ## Everything a player device may see. character_id "" = party link without a chosen character yet.
 static func player_state(character_id: String, role: String, allow: Dictionary) -> Dictionary:
 	var own := role == "party" or in_running_campaign(character_id)
@@ -221,6 +229,7 @@ static func player_state(character_id: String, role: String, allow: Dictionary) 
 	st["initiative"] = ini
 	# title only when the TV shows it as banner
 	st["title"] = str(Play.active_scene().get("title", "")) if tv and bool(Play.tv.get("show_banner", false)) else ""
+	st["date"] = game_date(character_id, role)
 	st["handout"] = handout_view(public_handout(character_id, role))
 	st["atlas"] = RemoteAtlas.state(character_id, role)      # world maps the GM released for the phones
 	st["wiki"] = RemoteWiki.state(character_id, role)        # wiki stage 5: "What we know" (switch per campaign)
@@ -725,6 +734,8 @@ static func player_command(character_id: String, cmd: String, args: Dictionary, 
 			# wiki stage 5: one page of "What we know" (only pages the campaign knows or heard of, no GM parts)
 			var pg := RemoteWiki.page(character_id, role, _str(args, "id", 64))
 			return _ok({"page": pg}) if not pg.is_empty() else _fail("page")
+		"atlas.place", "atlas.buy", "atlas.mark", "atlas.unmark":
+			return RemoteTown.command(character_id, role, cmd, args)
 		"roll":
 			var public := bool(args.get("public", false)) and bool(allow.get("dice", false))
 			if ch.is_empty() and public:

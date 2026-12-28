@@ -296,7 +296,7 @@ func _path_card(icon_name: String, tint: Color, title: String, text: String, cta
 	b.custom_minimum_size = UI.sv(340, 250)
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	b.tooltip_text = title
-	_style(b, Color(AppTheme.BG.darkened(0.3), 0.88), Color(tint, 0.55) if recommended else Color(AppTheme.TEXT, 0.2), tint, 14)
+	_style(b, Color(AppTheme.ground(0.3), 0.88), Color(tint, 0.55) if recommended else Color(AppTheme.TEXT, 0.2), tint, 14)
 	StartLook.card_button(b, tint, recommended)        # the design's card frame, where it has one
 	var disc := PanelContainer.new()
 	disc.add_theme_stylebox_override("panel", _box(tint, Color.TRANSPARENT, 12, 0))
@@ -644,7 +644,7 @@ func _fill_players(box: Control) -> void:
 			_fill_players(box)
 			_refresh_side(), 14)
 		var p := PanelContainer.new()
-		p.add_theme_stylebox_override("panel", StartLook.panel(_box(Color(AppTheme.BG.darkened(0.3), 0.9), AppTheme.BORDER, 22, 1), "chip", "", true))
+		p.add_theme_stylebox_override("panel", StartLook.panel(_box(Color(AppTheme.ground(0.3), 0.9), AppTheme.BORDER, 22, 1), "chip", "", true))
 		p.add_child(UI.margin(UI.hbox([disc, l, x], 10), 0, 6, 6))
 		box.add_child(p)
 		_fade_in(p, 0.0)
@@ -672,7 +672,7 @@ func _fill_preview() -> void:
 	var hero := PanelContainer.new()
 	hero.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
 	hero.custom_minimum_size = UI.sv(_preview_w(), 220)
-	hero.add_theme_stylebox_override("panel", _box(AppTheme.BG.darkened(0.35), Color(AppTheme.TEXT, 0.18), 14, 1))
+	hero.add_theme_stylebox_override("panel", _box(AppTheme.ground(0.35), Color(AppTheme.TEXT, 0.18), 14, 1))
 	var holder := Control.new()
 	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hero.add_child(holder)
@@ -683,12 +683,12 @@ func _fill_preview() -> void:
 	holder.add_child(UI.full_rect(pic))
 	_picture(pic, str(_st["map"]) if not str(_st["map"]).is_empty() else str(_st["cover"]))
 	var shade := ColorRect.new()
-	shade.color = Color(AppTheme.BG.darkened(0.45), 0.55)
+	shade.color = Color(AppTheme.ground(0.45), 0.55)
 	holder.add_child(UI.full_rect(shade))
 	var eyebrow := UI.label("%s · %s" % [_world_name(true), _system_label()], "Bold")
 	eyebrow.uppercase = true
 	eyebrow.add_theme_font_size_override("font_size", UI.s(11))
-	eyebrow.add_theme_color_override("font_color", ac)
+	eyebrow.add_theme_color_override("font_color", AppTheme.ink(ac))
 	var t := _heading(title, 26)
 	t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var pitch := str(_st["pitch"]).strip_edges()
@@ -742,7 +742,7 @@ func _screen_done() -> Control:
 	var cid := str(App.get_setting("start_campaign", ""))
 	var c := Campaigns.get_campaign(cid)
 	var w := Wiki.get_world(str(c.get("world_id", "")))
-	var eyebrow := UI.hbox([UI.icon_rect("circle-check", 18, ac), _caps(tr("All set up"), ac)], 8)
+	var eyebrow := UI.hbox([UI.icon_rect("circle-check", 18, AppTheme.ink(ac)), _caps(tr("All set up"), AppTheme.ink(ac))], 8)
 	var title := _title(tr("%s is ready") % str(w.get("name", _world_name())), 54)
 	var text := _para(tr("Your world and the campaign “%s” are created. On the start screen it waits as the first tile – with everything you chose here.") % str(c.get("name", "")))
 	var to_start := _big(UI.primary(tr("To the start screen"), "arrow-right", func() -> void: closed.emit(cid)))
@@ -779,7 +779,7 @@ static func checklist_panel(cid: String, on_step: Callable, on_close: Callable, 
 	var p := PanelContainer.new()
 	p.name = "NextSteps"
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(AppTheme.BG.darkened(0.3), 0.9)
+	sb.bg_color = Color(AppTheme.ground(0.3), 0.9)
 	sb.border_color = AppTheme.BORDER
 	sb.set_border_width_all(maxi(1, UI.s(1)))
 	sb.set_corner_radius_all(UI.s(14))
@@ -1164,7 +1164,7 @@ func _disc(initial: String, color: Color, px: float) -> Label:
 	l.custom_minimum_size = UI.sv(px, px)
 	l.add_theme_font_size_override("font_size", UI.s(px * 0.45))
 	l.add_theme_color_override("font_color", StartLook.on(color))
-	l.add_theme_stylebox_override("normal", _box(color, AppTheme.BG.darkened(0.4), px / 2.0, 2))
+	l.add_theme_stylebox_override("normal", _box(color, AppTheme.ground(0.4), px / 2.0, 2))
 	return l
 
 
@@ -1197,7 +1197,7 @@ func _tile(title: String, sub: String, on: bool, cb: Callable, swatch: Color = C
 	b.custom_minimum_size.y = UI.s(64 if sub.is_empty() else 72)
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	var ac := accent()
-	_style(b, Color(AppTheme.TEXT, 0.1) if on else Color(AppTheme.BG.darkened(0.3), 0.7), ac if on else Color(AppTheme.TEXT, 0.2), ac, 10)
+	_style(b, Color(AppTheme.TEXT, 0.1) if on else Color(AppTheme.ground(0.3), 0.7), ac if on else Color(AppTheme.TEXT, 0.2), ac, 10)
 	StartLook.button(b, on, ac)                         # the design's button frame, the chosen one in the mood colour
 	var h := UI.hbox([], 12)
 	if swatch.a > 0.0:
@@ -1213,8 +1213,8 @@ func _tile(title: String, sub: String, on: bool, cb: Callable, swatch: Color = C
 		sw.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		sw.custom_minimum_size = UI.sv(54, 40)
 		var frame := PanelContainer.new()
-		frame.clip_children = CanvasItem.CLIP_CHILDREN_ONLY
-		frame.add_theme_stylebox_override("panel", _box(Color.WHITE, Color.TRANSPARENT, 6, 0))
+		frame.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+		SoftEdge.round_off(sw, UI.s(6))
 		frame.add_child(sw)
 		frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		h.add_child(frame)

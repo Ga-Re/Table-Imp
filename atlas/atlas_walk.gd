@@ -9,7 +9,7 @@ const REST := 1.6                        # seconds the party stands at the end b
 
 static var _run: Dictionary = {}         # {cid, map_id, points, at (length up to each point), t0, seconds, days, hours, veil, done,
 ##                                         before (way of the days before), label, end (texts instead of the day counter),
-##                                         minutes (time the journey takes on the calendar, 0 = none)}
+##                                         minutes (time the journey takes on the calendar, 0 = none), who (AtlasStroll: "" = the party)}
 
 
 static func start(cid: String, m: Dictionary, points: PackedVector2Array, days: float, hours: float, opts: Dictionary = {}) -> void:
@@ -25,12 +25,17 @@ static func start(cid: String, m: Dictionary, points: PackedVector2Array, days: 
 	_run = {"cid": cid, "map_id": str(m["id"]), "points": points.duplicate(), "at": lengths, "t0": Time.get_ticks_msec(),
 		"seconds": clampf(2.5 + 1.3 * days, 3.5, 14.0) if days > 0.0 else 4.0, "days": days, "hours": hours, "veil": veil, "done": 0.0,
 		"before": opts.get("before", PackedVector2Array()), "label": str(opts.get("label", "")), "end": str(opts.get("end", "")),
-		"minutes": maxi(0, int(opts.get("minutes", 0)))}
+		"minutes": maxi(0, int(opts.get("minutes", 0))), "who": str(opts.get("who", ""))}
 	Atlas.bus().walking.emit(cid)
 
 
 static func is_walking(cid: String, map_id: String = "") -> bool:
 	return not _run.is_empty() and str(_run["cid"]) == cid and (map_id.is_empty() or str(_run["map_id"]) == map_id) and _elapsed() < float(_run["seconds"]) + REST
+
+
+## Is it this one (AtlasStroll: "" = the party, else a group) that walks right now?
+static func walks(cid: String, map_id: String, who: String) -> bool:
+	return is_walking(cid, map_id) and str(_run["who"]) == who and progress() < 1.0
 
 
 static func _elapsed() -> float:

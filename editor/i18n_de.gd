@@ -1,6 +1,8 @@
 extends RefCounted
 ## German translations of the map editor (keys = exact English source strings). 
 const DATA := {
+	"Click to stamp · drag to rotate · ⌥wheel rotates · ⇧wheel scales · H flips · ⇧ without snapping · ESC puts the stamp away": "Klick platziert · Ziehen dreht · ⌥Mausrad dreht · ⇧Mausrad skaliert · H spiegelt · ⇧ ohne Einrasten · Esc legt den Stempel ab",
+
 	"Workspace layout": "Arbeitsbereich anpassen",
 	"Quick bar": "Schnellleiste",
 	"Vertical · Left": "Vertikal · Links",

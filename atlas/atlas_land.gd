@@ -3,7 +3,8 @@ extends RefCounted
 ## Regions and fixed routes of a world map, and what they mean for a journey (plan()). Data in atlas.json:
 ##   regions: [{id, map_id, name, color, terrain (EnemyDB.ENVIRONMENTS key, "" = none), points: [[x, y], …] (closed),
 ##              pace (factor for the way across the land, 1 = as usual), table_id (EncounterTables, "" = suggestions of AtlasMeet),
-##              chance (% per day), friendly (% of the suggestions that are peaceful), shown}]
+##              chance (% per day), friendly (% of the suggestions that are peaceful), shown (drawn for the players, its page is
+##              known to them), rumour, page_id, description (from the GM section of its wiki page, see Atlas)}]
 ##   routes:  [{id, map_id, name, kind (KINDS), points, pace (distance per day, 0 = the usual one), shown}]
 ##   map.wild: {table_id, chance} for the land outside of all regions
 ## Points are 0..1 of the picture. `shown` = on the player display too (below the veil).
@@ -27,7 +28,8 @@ static var _nets: Dictionary = {}        # map id -> {hash, nodes, edges}
 
 
 static func blank_region() -> Dictionary:
-	return {"map_id": "", "name": "", "color": "#7fb069", "terrain": "", "points": [], "pace": 1.0, "table_id": "", "chance": 20.0, "friendly": 60.0, "shown": false}
+	return {"map_id": "", "name": "", "color": "#7fb069", "terrain": "", "points": [], "pace": 1.0, "table_id": "", "chance": 20.0, "friendly": 60.0, "shown": false,
+		"rumour": false, "page_id": "", "description": "", "submap_id": "", "level_name": "", "levels": []}
 
 
 static func blank_route() -> Dictionary:
@@ -43,6 +45,8 @@ static func clean(d: Dictionary, map_ids: Dictionary) -> void:
 			Model.fill(r, blank_region() if key == "regions" else blank_route())
 			if r["points"] is Array and (r["points"] as Array).size() >= (3 if key == "regions" else 2):
 				r["pace"] = maxf(0.0, Store.f(r["pace"], 1.0))
+				if key == "regions":
+					AtlasNest.clean(r, map_ids)
 				out.append(r)
 		d[key] = out
 
@@ -69,11 +73,19 @@ static func is_region(r: Dictionary) -> bool:
 	return r.has("terrain")
 
 
-static func add_region(cid: String, map_id: String, points: PackedVector2Array) -> Dictionary:
+## page_id: the wiki page of a region that was on no map so far.
+static func add_region(cid: String, map_id: String, points: PackedVector2Array, page_id: String = "") -> Dictionary:
 	var r := blank_region()
 	var n := regions_of(cid, map_id).size()
 	r["color"] = Atlas.COLORS[(n + 2) % Atlas.COLORS.size()]
-	r["name"] = I18n.t("Region %d") % (n + 1)
+	r["name"] = (I18n.t("District %d") if AtlasTown.is_town_map(cid, map_id) else I18n.t("Region %d")) % (n + 1)
+	Atlas._put_status(r, str(WorldPrefs.of(cid, "players")["new_state"]))
+	var page := Notes.get_note(page_id) if not page_id.is_empty() else {}
+	if not page.is_empty():
+		r["page_id"] = page_id
+		r["name"] = str(page["title"])
+		r["description"] = Wiki.gm_text(str(page["body"]))
+		Atlas._put_status(r, str(Atlas._known_map(cid).get(page_id, "unknown")))
 	return _add(cid, "regions", r, map_id, points)
 
 
@@ -101,10 +113,14 @@ static func set_points(cid: String, id: String, points: PackedVector2Array) -> v
 		Atlas.save(cid)
 
 
-static func remove(cid: String, id: String) -> void:
+static func remove(cid: String, id: String, with_page: bool = false) -> void:
+	var pid := str(get_shape(cid, id).get("page_id", ""))
+	with_page = with_page and AtlasNest.siblings(cid, get_shape(cid, id)).is_empty()
 	for key: String in ["regions", "routes"]:
 		Atlas.state(cid)[key] = (Atlas.state(cid)[key] as Array).filter(func(r: Dictionary) -> bool: return str(r["id"]) != id)
 	Atlas.save(cid)
+	if with_page:
+		Atlas.drop_page(pid)
 
 
 static func set_terrain(cid: String, id: String, terrain: String) -> void:
@@ -146,6 +162,11 @@ static func area(r: Dictionary) -> float:
 ## The region at a point; the smallest one where several overlap ({} = none).
 static func region_at(cid: String, map_id: String, pos: Vector2) -> Dictionary:
 	return _pick_region(_prepared(cid, map_id), pos)
+
+
+## Every region around a point, the smallest first.
+static func regions_around(cid: String, map_id: String, pos: Vector2) -> Array:
+	return _prepared(cid, map_id).filter(func(e: Array) -> bool: return Geometry2D.is_point_in_polygon(pos, e[1])).map(func(e: Array) -> Dictionary: return e[0])
 
 
 static func _prepared(cid: String, map_id: String) -> Array:

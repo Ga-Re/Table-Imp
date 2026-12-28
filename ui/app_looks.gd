@@ -6,14 +6,14 @@ extends RefCounted
 ##   {"dmc_theme": 1, "name": "…", "author": "…", "colors": {"accent": "#e0a84a", "bg": "#121317", …},
 ##    "tv": {"paper": "#efe3c8", "paper_border": "#b79b63", "ink": "#2a2117", "ink_accent": "#5a3a1c", "backdrop": "#0b0c10"}}
 ## A file without parts uses those of a built-in design: "design": "standard" | "dwarf" | "elf" | "arcane" | "gnome" | "none".
-## Missing colours keep the classic value. The interface is built for dark schemes: one that would make texts hard to read is
-## refused (check()). A design with "tint": true follows an accent colour the user picks (setting "accents": {look: colour}).
+## Missing colours keep the classic value. A scheme that would make texts hard to read is refused (check()). A design with "tint": true follows an accent colour the user picks (setting "accents": {look: colour}).
 
 const KEYS := ["bg", "surface", "surface2", "surface3", "border", "text", "muted", "faint", "accent", "accent_dim", "on_accent", "danger", "success", "warning", "info"]
 const STANDARD := {"bg": "#121317", "surface": "#1a1c22", "surface2": "#22252d", "surface3": "#2c303a", "border": "#363b48", "text": "#e7e9ee", "muted": "#9aa1b0", "faint": "#6b7282",
 	"accent": "#e0a84a", "accent_dim": "#8a6a33", "on_accent": "#1c1407", "danger": "#e5484d", "success": "#46a758", "warning": "#f5a524", "info": "#5b9dff"}
 const TV_STANDARD := {"paper": "#efe3c8", "paper_border": "#b79b63", "ink": "#2a2117", "ink_accent": "#5a3a1c", "backdrop": "#0b0c10"}
-## [id, folder of the design] or [id, name, colours, TV colours, design whose parts are used ("none" = plain)]
+## [id, folder of the design] or [id, name, colours, TV colours, design whose parts are used ("none" = plain), {"light" or
+## "dark": the other version}]
 const BUILTIN: Array = [
 	["standard", "res://assets/designs/standard"],
 	["dwarf", "res://assets/designs/dwarf"],
@@ -29,7 +29,9 @@ const BUILTIN: Array = [
 	["crypt", "res://assets/designs/crypt"],
 	["minimal", "res://assets/designs/minimal"],
 	["cyberpunk", "res://assets/designs/cyberpunk"],
-	["contrast", "High contrast", {"bg": "#000000", "surface": "#0b0b0d", "surface2": "#141418", "surface3": "#24242b", "border": "#5c5c68", "text": "#ffffff", "muted": "#cfcfd8", "faint": "#a0a0ac", "accent": "#ffcf40", "accent_dim": "#a8862a", "on_accent": "#000000"}, {"paper": "#ffffff", "paper_border": "#000000", "ink": "#000000", "ink_accent": "#402000", "backdrop": "#000000"}],
+	["contrast", "High contrast", {"bg": "#000000", "surface": "#0b0b0d", "surface2": "#141418", "surface3": "#24242b", "border": "#5c5c68", "text": "#ffffff", "muted": "#cfcfd8", "faint": "#a0a0ac", "accent": "#ffcf40", "accent_dim": "#a8862a", "on_accent": "#000000"}, {"paper": "#ffffff", "paper_border": "#000000", "ink": "#000000", "ink_accent": "#402000", "backdrop": "#000000"}, "standard",
+		{"light": {"colors": {"bg": "#ffffff", "surface": "#ffffff", "surface2": "#f4f4f6", "surface3": "#e6e6ea", "border": "#55555f", "text": "#000000", "muted": "#33333a", "faint": "#5a5a64", "accent": "#0047b3", "accent_dim": "#5b82c4", "on_accent": "#ffffff",
+			"danger": "#b00012", "success": "#0b6b28", "warning": "#8a4b00", "info": "#004f9e"}, "inks": {"line": "#30303a", "line_hi": "#000000", "dark": "#ffffff", "fill": "#ffffff", "fill_hi": "#ffffff", "title": "#000000"}}}],
 ]
 ## Offered accent colours ("" = the design's own).
 const ACCENTS: Array = [["As designed##accent", ""], ["Gold", "#e0a84a"], ["Copper", "#d98a5b"], ["Ember red", "#e8705a"], ["Rose", "#e58fb0"], ["Violet", "#b493f0"], ["Frost blue", "#6cc3e6"], ["Sea green", "#5fc9ae"], ["Forest green", "#7fc081"]]
@@ -253,6 +255,7 @@ static func contrast(a: Color, b: Color) -> float:
 
 
 ## Set the colours for a look (an unknown one = standard). Widgets built before keep their colours: see choose().
+## (The version for light or dark: see "light and dark" below.)
 static func apply(id: String) -> void:
 	if FORMER.has(id):
 		App.set_setting("look", "standard")
@@ -286,13 +289,23 @@ static func apply(id: String) -> void:
 		tv_colors = own[3]
 		design = str(own[4]) if own.size() > 4 else "standard"
 	tintable = bool(doc.get("tint", false))
+	var made_for := kind_of(colors)
+	mode = made_for
+	var want := wanted(made_for)
+	if want != made_for:
+		var other := version(colors, doc if own.size() < 4 else own[5] if own.size() > 5 else {}, want)
+		if not other.is_empty():
+			mode = want
+			colors = other["colors"]
+			doc = doc.duplicate()
+			doc["inks"] = other["inks"]
 	var accent := accent_of(current)
 	if not accent.is_empty():
 		var a := Color.html(accent)
-		colors = tinted(colors, a)
+		colors = tinted(colors, a, mode == LIGHT)
 		tv_colors = tinted(tv_colors, a)
 		doc = doc.duplicate()
-		doc["inks"] = tinted(doc.get("inks", {}) if doc.get("inks") is Dictionary else {}, a)
+		doc["inks"] = tinted(doc.get("inks", {}) if doc.get("inks") is Dictionary else {}, a, mode == LIGHT)
 	AppTheme.BG = _col(colors, "bg")
 	AppTheme.SURFACE = _col(colors, "surface")
 	AppTheme.SURFACE2 = _col(colors, "surface2")
@@ -308,17 +321,23 @@ static func apply(id: String) -> void:
 	AppTheme.SUCCESS = _col(colors, "success")
 	AppTheme.WARNING = _col(colors, "warning")
 	AppTheme.INFO = _col(colors, "info")
+	var made_for_frames := made_for                  # the frames' colours per state were chosen for this kind of ground
 	var own_icons: Variant = doc.get("icons")         # a scheme's own icon style (kept when it borrows frames)
 	if not (doc.get("parts") is Dictionary) and design != "none":
 		# a colour scheme in the frames of a built-in design; its inks follow the scheme, the icons are its own or the frames'
 		var frames := _builtin(design) if _builtin(design).size() == 2 else _builtin("standard")
 		var base := _builtin_doc(frames)
+		var inks: Variant = doc.get("inks")          # (of the version for light or dark, or tinted)
 		doc = {"parts": base.get("parts", {}), "heading": base.get("heading", {}), "radius": base.get("radius", -1.0),
 			"icons": own_icons if own_icons is Dictionary else base.get("icons", {})}
+		made_for_frames = kind_of(base.get("colors", {}))
 		folder = str(frames[1])
 		doc["palette"] = base.get("palette", {})
+		if inks is Dictionary and mode != made_for:
+			doc["inks"] = inks
 	var lv := str(App.settings.get("ornament", "full"))
 	AppDesign.level = lv if lv in ["full", "light", "off"] else "full"
+	AppDesign.turned = mode == LIGHT and made_for_frames == DARK
 	AppDesign.use(doc if doc.get("parts") is Dictionary else {}, folder)
 	if doc.get("icons") is Dictionary:
 		AppDesign.icon_style = doc["icons"]
@@ -354,7 +373,7 @@ const TINT := {
 	"paper": [0.5, 0.45], "paper_border": [0.55, 0.5], "ink": [0.3, 0.3], "ink_accent": [0.7, 0.6], "backdrop": [0.3, 0.3],
 }
 
-static func tinted(colors: Dictionary, a: Color) -> Dictionary:
+static func tinted(colors: Dictionary, a: Color, light: bool = false) -> Dictionary:
 	var out := colors.duplicate()
 	var sat := a.ok_hsl_s if a.ok_hsl_l > 0.02 and a.ok_hsl_l < 0.98 else 0.0
 	var hue := a.ok_hsl_h
@@ -363,10 +382,135 @@ static func tinted(colors: Dictionary, a: Color) -> Dictionary:
 			var c := Color.html(str(out[k]))
 			out[k] = "#" + Color.from_ok_hsl(hue, minf(sat * float(TINT[k][0]), float(TINT[k][1])), c.ok_hsl_l).to_html(false)
 	if out.has("accent"):
+		if light:                             # dark enough to be read on the light surfaces; the text on it nearly white
+			out["accent"] = "#" + Color.from_ok_hsl(hue, sat, clampf(a.ok_hsl_l, 0.3, 0.44)).to_html(false)
+			out["on_accent"] = "#" + Color.from_ok_hsl(hue, minf(sat, 0.5), 0.98).to_html(false)
+			return out
 		# light enough to be seen on the dark surfaces; the text on it nearly black
 		out["accent"] = "#" + Color.from_ok_hsl(hue, sat, clampf(a.ok_hsl_l, 0.66, 0.9)).to_html(false)
 		out["on_accent"] = "#" + Color.from_ok_hsl(hue, minf(sat, 0.5), 0.1).to_html(false)
 	return out
+
+
+# ---------------------------------------------------------------- light and dark
+
+## Every design has a light and a dark version (setting "look_mode": "light", "dark", "system"; "" = as the design was
+## made). A design.json holds the colours it was made with; "light": {"colors": {…}, "inks": {…}} (or "dark") are those of
+## the other version, tuned by hand. A design without them gets them worked out: the hues of the design with the
+## lightness each role needs (turned()). The player display keeps its paper colours ("tv") in both.
+const LIGHT := "light"
+const DARK := "dark"
+const SYSTEM := "system"
+const MODE_SETTING := "look_mode"
+## Lightness (OKHSL) of each role in a version that is worked out, and the most saturation it may have.
+const ROLES := {
+	"light": {"bg": [0.89, 0.4], "surface": [0.93, 0.45], "surface2": [0.91, 0.42], "surface3": [0.965, 0.5], "border": [0.68, 0.3], "text": [0.15, 0.4], "muted": [0.36, 0.3], "faint": [0.52, 0.22],
+		"accent": [0.4, 1.0], "accent_dim": [0.58, 0.7], "on_accent": [0.98, 0.3], "danger": [0.42, 0.9], "success": [0.42, 0.8], "warning": [0.4, 1.0], "info": [0.42, 0.8],
+		"line": [0.45, 0.6], "line_hi": [0.27, 0.7], "dark": [0.97, 0.4], "fill": [0.92, 0.42], "fill_hi": [0.965, 0.45], "title": [0.27, 0.8]},
+	"dark": {"bg": [0.13, 0.4], "surface": [0.17, 0.35], "surface2": [0.155, 0.35], "surface3": [0.25, 0.32], "border": [0.4, 0.3], "text": [0.93, 0.4], "muted": [0.72, 0.25], "faint": [0.54, 0.2],
+		"accent": [0.68, 0.85], "accent_dim": [0.42, 0.6], "on_accent": [0.08, 0.5], "danger": [0.6, 0.8], "success": [0.65, 0.55], "warning": [0.76, 0.85], "info": [0.67, 0.65],
+		"line": [0.56, 0.5], "line_hi": [0.8, 0.6], "dark": [0.04, 0.3], "fill": [0.16, 0.35], "fill_hi": [0.21, 0.35], "title": [0.84, 0.6]},
+}
+
+static var mode := DARK                  # the version in use: LIGHT or DARK
+static var _watching := false
+
+
+## Was a scheme made for light or for dark?
+static func kind_of(colors: Dictionary) -> String:
+	return LIGHT if _col(colors, "bg").ok_hsl_l > 0.55 else DARK
+
+
+static func mode_setting() -> String:
+	var v := str(App.settings.get(MODE_SETTING, ""))
+	return v if v in [LIGHT, DARK, SYSTEM] else ""
+
+
+## The version the setting asks for, for a design made for `made_for`.
+static func wanted(made_for: String, setting: String = mode_setting()) -> String:
+	match setting:
+		LIGHT, DARK:
+			return setting
+		SYSTEM:
+			var now := system_mode()
+			return now if not now.is_empty() else made_for
+	return made_for
+
+
+static var system_test := ""                 # tests: the system is "light" | "dark"
+
+
+## "light" | "dark", "" = this system does not tell.
+static func system_mode() -> String:
+	if not system_test.is_empty():
+		return system_test
+	if not DisplayServer.is_dark_mode_supported():
+		return ""
+	return DARK if DisplayServer.is_dark_mode() else LIGHT
+
+
+## The other version of a scheme: {colors, inks}, from the design file or worked out; {} = none that can be read well.
+static func version(colors: Dictionary, doc: Dictionary, want: String) -> Dictionary:
+	var full := STANDARD.duplicate()             # a scheme may leave out what is as in the standard one
+	full.merge(colors, true)
+	var made := {"colors": turned(full, want), "inks": turned(doc.get("inks", {}) if doc.get("inks") is Dictionary else {}, want, _col(colors, "accent"))}
+	var own: Variant = doc.get(want)
+	if own is Dictionary:
+		var mine := {}
+		for part: String in ["colors", "inks"]:
+			mine[part] = (made[part] as Dictionary).duplicate()
+			if (own as Dictionary).get(part) is Dictionary:
+				(mine[part] as Dictionary).merge(own[part], true)
+		if check(mine["colors"]).is_empty() and kind_of(mine["colors"]) == want:
+			return mine
+	return made if check(made["colors"]).is_empty() else {}
+
+
+## The colours with the lightness each role has in a light or dark version, hues as designed.
+static func turned(colors: Dictionary, want: String, accent: Color = _col(colors, "accent")) -> Dictionary:
+	var out := {}
+	for k: String in colors:
+		var c := Color.html(str(colors[k])) if Color.html_is_valid(str(colors[k])) else accent
+		if not (ROLES[want] as Dictionary).has(k):
+			continue
+		var role: Array = ROLES[want][k]
+		var grey := c.ok_hsl_s < 0.03
+		out[k] = "#" + Color.from_ok_hsl(accent.ok_hsl_h if grey else c.ok_hsl_h, minf(c.ok_hsl_s, float(role[1])), float(role[0])).to_html(false)
+	return out
+
+
+## Follow the system from now on (called once the window stands).
+static func watch_system() -> void:
+	if _watching or App.is_headless() or not DisplayServer.is_dark_mode_supported():
+		return
+	_watching = true
+	DisplayServer.set_system_theme_change_callback(system_changed)
+
+
+## The system went light or dark: the app follows at once, also during a game – only a drag that is going on ends first.
+static func system_changed() -> void:
+	while Input.get_mouse_button_mask() != 0:
+		await App.get_tree().process_frame
+	var now := system_mode()
+	if mode_setting() == SYSTEM and not now.is_empty() and now != mode:
+		choose(current)
+
+
+## The colours of a design in the version `setting` asks for ("" = as made), e.g. for a small sample of it.
+static func colours_of(id: String, setting: String) -> Dictionary:
+	var b := _builtin(id)
+	var doc := _builtin_doc(b) if b.size() == 2 else {}
+	if id.contains(":"):
+		var own := dir().path_join(id.get_slice(":", 1))
+		var r := read(own.path_join("design.json") if id.begins_with("folder:") else own + ".json")
+		doc = r.get("doc", {})
+	elif b.size() > 5:
+		doc = b[5]
+	var colors: Dictionary = STANDARD.duplicate()
+	colors.merge(b[2] if b.size() > 2 else doc.get("colors", {}), true)
+	var want := wanted(kind_of(colors), setting)
+	var other := version(colors, doc, want) if want != kind_of(colors) else {}
+	return colors if other.is_empty() else other["colors"]
 
 
 static func tv_color(key: String) -> Color:
@@ -381,6 +525,8 @@ static func choose(id: String) -> void:
 		var play := App.get_tree().root.get_node_or_null("Play")
 		if play != null:
 			play.call("before_rebuild")      # else the live map would be freed with the old window
+		if App.get_tree().current_scene.has_method("before_rebuild"):
+			App.get_tree().current_scene.call("before_rebuild")
 		App.get_tree().reload_current_scene.call_deferred()
 
 

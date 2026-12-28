@@ -148,7 +148,7 @@ func _card(p: Dictionary, t: Dictionary, cover: Dictionary) -> Control:
 	var pic_box := PanelContainer.new()
 	pic_box.custom_minimum_size = UI.sv(CARD_W, PIC_H)
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = color.darkened(0.55)
+	sb.bg_color = AppTheme.wash(color, 0.55)
 	sb.set_corner_radius_all(UI.s(6))
 	pic_box.add_theme_stylebox_override("panel", sb)
 	pic_box.clip_contents = true
@@ -159,7 +159,7 @@ func _card(p: Dictionary, t: Dictionary, cover: Dictionary) -> Control:
 		WikiImages.load_into(tr_, cover, 256)
 		pic_box.add_child(tr_)
 	else:
-		var ic := UI.icon_rect(str(t.get("icon", "file-text")) if not str(t.get("icon", "")).is_empty() else "file-text", 40, color.lightened(0.2))
+		var ic := UI.icon_rect(str(t.get("icon", "file-text")) if not str(t.get("icon", "")).is_empty() else "file-text", 40, AppTheme.ink(color, 0.2))
 		ic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		pic_box.add_child(ic)

@@ -48,11 +48,89 @@ static func cover_asset(w: Dictionary) -> String:
 	return str((maps[0] as Dictionary).get("asset_id", "")) if not maps.is_empty() else ""
 
 
+## The title picture over a whole width: sharp (AtlasImage), the thumbnail until it is read.
+static func cover_picture(asset: String) -> TextureRect:
+	var t := TextureRect.new()
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var ref: WeakRef = weakref(t)
+	var sharp := [false]
+	Library.request_thumbnail(asset, func(tex: Variant) -> void:
+		var r := ref.get_ref() as TextureRect
+		if r != null and tex is Texture2D and not sharp[0]:
+			r.texture = tex, 512)
+	AtlasImage.request(asset, func(tex: Variant) -> void:
+		var r := ref.get_ref() as TextureRect
+		if r != null and tex is Texture2D:
+			sharp[0] = true
+			r.texture = tex)
+	return t
+
+
 static func set_cover(w: Dictionary, patch: Dictionary) -> void:
 	var c := cover(w)
 	c.merge(patch, true)
 	w["cover"] = c
 	Wiki.save_world(w)
+
+## Asks and deletes a world without campaigns; its wiki pages stay as notes.
+static func delete_world(owner: Node, wid: String) -> void:
+	var w := Wiki.get_world(wid)
+	if w.is_empty() or WorldPrefs.refuse(wid):
+		return
+	if not Wiki.campaigns_of(wid).is_empty():
+		UI.alert(owner, I18n.t("Delete world"), I18n.t("Campaigns still play in “%s”. Move them to another world or delete them first.") % str(w["name"]))
+		return
+	UI.confirm(owner, I18n.t("Delete world"), I18n.t("Delete the world “%s”? Its wiki pages stay as notes.") % str(w["name"]), func() -> void:
+		Wiki.delete_world(wid)
+		if str(App.get_setting(WorldContext.SETTING_WORLD, "")) == wid:
+			App.set_setting(WorldContext.SETTING_WORLD, "")
+		WorldContext.bus().changed.emit(), I18n.t("Delete"))
+
+
+## The measures of a world at one go: "metric" | "rules" | "own" (own units, where there are none yet examples).
+static func set_measures(wid: String, key: String) -> void:
+	if WorldPrefs.refuse(wid):
+		return
+	var metric := key == "metric"
+	var own := key == "own"
+	var u: Dictionary = Model.fill(Wiki.section(wid, "units", CampaignUnits.defaults()), CampaignUnits.defaults())
+	u["base"] = "" if own else ("m" if metric else "ft")
+	u["on"] = own
+	if own and not CampaignUnits.has_own(u):
+		var ex: Array = CampaignUnits.EXAMPLES[2]
+		u.merge({"count": float(ex[1]), "one": I18n.t(str(ex[2])), "many": I18n.t(str(ex[3])), "short": ""}, true)
+	for place: String in u["show"]:
+		u["show"][place] = {"gm": "both" if own else "original", "players": "both" if own else "original"}
+	for kind: String in Measures.KINDS:
+		var m: Dictionary = Model.fill(WorldPrefs.sec(wid, "measures")[kind], Measures.defaults()[kind])
+		m["base"] = "" if own else str(Measures.KINDS[kind]["metric" if metric else "rules"])
+		m["on"] = own
+		if own and not Measures.has_own(m):
+			Measures.take_example(m, kind)
+		m["gm"] = "both" if own else "original"
+		m["players"] = m["gm"]
+	var t := WorldPrefs.sec(wid, "travel")
+	t["unit"] = "km" if metric else "mi"
+	if own:
+		if WorldPrefs.steps(t).is_empty():
+			t["own"] = [{"one": I18n.t("league"), "many": I18n.t("leagues"), "km": 5.0}, {"one": I18n.t("day’s journey"), "many": I18n.t("days’ journey"), "km": 40.0}]
+		t["unit"] = "own_km"
+	else:
+		CampaignCalendar.set_option(CampaignCalendar.for_world(wid), "temp_unit", "C" if metric else "F")
+	Wiki.save_world(Wiki.get_world(wid))
+
+
+## The coins of a world; the purses of its campaigns are exchanged.
+static func set_currency(wid: String, cur: Dictionary) -> void:
+	var camps := Wiki.campaigns_of(wid)
+	if camps.is_empty():
+		Wiki.section(wid, "currency", CampaignMoney.defaults()).merge(cur, true)
+		Wiki.save_world(Wiki.get_world(wid))
+	else:
+		CampaignMoney.set_currency(camps[0], cur)
+	WorldEntries.write_currencies(wid)
 
 # ================================================================ sync
 

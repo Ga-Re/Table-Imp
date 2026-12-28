@@ -28,8 +28,17 @@ static func _region(cv: AtlasCanvas, ci: CanvasItem, r: Dictionary, player: bool
 		return
 	var screen := _screen(cv, points)
 	var col := Color.from_string(str(r["color"]), AppTheme.ACCENT)
-	var strong := edit and cv.shape == str(r["id"])
-	var fill := 0.3 if strong else (0.2 if edit or player else 0.1)
+	var by := not player and not cv.paint.is_empty()
+	if by:
+		col = (cv.painted_by()["colors"] as Dictionary).get(str(r["id"]), Color(0.5, 0.5, 0.5))
+	var look := cv.look()
+	var lit := not player and cv.land_hover == str(r["id"])
+	var strong := not player and cv.shape == str(r["id"])
+	var fill := clampf((0.2 if edit or player else 0.1) * float(look["fill"]), 0.0, 0.85)
+	if by:
+		fill = maxf(fill, 0.38)
+	if strong or lit:
+		fill = maxf(fill, 0.3 if strong else 0.2)
 	var tri: Array = _triangles.get(str(r["id"]), [])
 	if tri.is_empty() or tri[0] != points:
 		tri = [points.duplicate(), Geometry2D.triangulate_polygon(points)]        # empty for a shape that crosses itself: only its border
@@ -41,11 +50,27 @@ static func _region(cv: AtlasCanvas, ci: CanvasItem, r: Dictionary, player: bool
 		RenderingServer.canvas_item_add_triangle_array(ci.get_canvas_item(), tri[1], screen, colors)
 	var ring := screen.duplicate()
 	ring.append(screen[0])
-	var w := maxf(1.0, cv._pin_r() * 0.12)
-	ci.draw_polyline(ring, Color(0, 0, 0, 0.35), w * 2.2, true)
-	ci.draw_polyline(ring, Color(col, 0.95 if edit or player else 0.5), w * (1.6 if strong else 1.0), true)
-	if not player or bool(Atlas.get_map(cv.cid, cv.map_id).get("tv_names", true)):
-		cv.write(ci, _free_spot(cv, points), AtlasLand.title(r), 15.0, Color(col.lerp(Color.WHITE, 0.65), 1.0 if edit or player else 0.7))
+	var w := maxf(1.0, cv._pin_r() * 0.12) * float(look["borders"])
+	if strong or lit:
+		w = maxf(w, maxf(1.0, cv._pin_r() * 0.12)) * (1.6 if strong else 2.0)
+	if w > 0.01:
+		if lit:                                  # a glow around the border under the pointer
+			ci.draw_polyline(ring, Color(col.lerp(Color.WHITE, 0.3), 0.35), w * 3.4, true)
+		ci.draw_polyline(ring, Color(0, 0, 0, 0.35), w * 2.2, true)
+		ci.draw_polyline(ring, Color(col.lerp(Color.WHITE, 0.35) if lit else col, 0.95 if edit or player or strong or lit else 0.5), w, true)
+	if strong or lit or bool(look["regions"]) and _name_fits(cv, screen, r, look):
+		cv.write(ci, _free_spot(cv, points), AtlasLand.title(r) + (" ▸" if not player and cv.nested().has(str(r["id"])) else ""), 15.0, Color(col.lerp(Color.WHITE, 0.65), 1.0 if edit or player else 0.7))
+
+
+## A name wider than its region, or of one much bigger than what is on the screen, only gets in the way.
+static func _name_fits(cv: AtlasCanvas, screen: PackedVector2Array, r: Dictionary, look: Dictionary) -> bool:
+	if str(look["zoom"]) == "all":
+		return true
+	var box := Rect2(screen[0], Vector2.ZERO)
+	for p in screen:
+		box = box.expand(p)
+	var name := cv.get_theme_default_font().get_string_size(AtlasLand.title(r), HORIZONTAL_ALIGNMENT_LEFT, -1, maxi(8, int(cv._name_px(15.0))))
+	return name.x <= box.size.x * 1.25 and name.y <= box.size.y and (cv.bare or box.size.x < cv._area().x * 3.0 or box.size.y < cv._area().y * 3.0)
 
 
 ## The middle of a region, or a spot above / below it where no place has its pin and name.
@@ -54,7 +79,8 @@ static func _free_spot(cv: AtlasCanvas, points: PackedVector2Array) -> Vector2:
 	var r := cv._pin_r()
 	var pins := PackedVector2Array()
 	for pl: Dictionary in Atlas.places_of(cv.cid, cv.map_id):
-		pins.append(cv.to_screen(Store.v2(pl["pos"])))
+		if cv.fit_of(pl) < AtlasPins.DOT:
+			pins.append(cv.to_screen(Store.v2(pl["pos"])))
 	for dy: float in [0.0, -2.6, 2.6, -5.2, 5.2, -7.8, 7.8]:
 		var p := at + Vector2(0, dy * r)
 		if not Geometry2D.is_point_in_polygon(cv.to_map(p), points):
@@ -77,7 +103,7 @@ static func _route(cv: AtlasCanvas, ci: CanvasItem, r: Dictionary, player: bool,
 	var line := _screen(cv, points)
 	var kind := str(r["kind"])
 	var col: Color = ROUTE_COLORS.get(kind, PAPER)
-	var strong := edit and cv.shape == str(r["id"])
+	var strong := not player and str(r["id"]) in [cv.shape, cv.land_hover]
 	var w := maxf(1.5, cv._pin_r() * 0.2) * (1.5 if strong else 1.0)
 	if strong:
 		ci.draw_polyline(line, Color(AppTheme.ACCENT, 0.6), w * 3.4, true)
@@ -89,7 +115,7 @@ static func _route(cv: AtlasCanvas, ci: CanvasItem, r: Dictionary, player: bool,
 			dashed(ci, line, col, w * 0.9, w * 3.0, w * 2.6)
 		_:
 			dashed(ci, line, col, w, w * 0.6, w * 3.0)
-	if edit:
+	if edit or strong:
 		cv.write(ci, cv.to_screen(AtlasLand.cut(Atlas.get_map(cv.cid, cv.map_id), points, 0.0, 0.5)[-1]) - Vector2(0, cv._pin_r() * 0.9), AtlasLand.title(r), 12.0, col.lerp(Color.WHITE, 0.5))
 
 
@@ -207,6 +233,8 @@ static func tools(cv: AtlasCanvas, ci: CanvasItem) -> void:
 		return
 	var r := AtlasLand.get_shape(cv.cid, cv.shape)
 	if r.is_empty():
+		return
+	if cv.is_locked():
 		return
 	var points := _points(cv, r)
 	for i in points.size():

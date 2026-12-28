@@ -2,6 +2,9 @@ extends RefCounted
 ## German catalog of the scene editor module (scene_editor/). English source → German.
 
 const DATA := {
+	"Click to place “%s” · drag to rotate · ⌥ without snapping · Esc to finish": "Klicke zum Platzieren von „%s“ · Ziehen dreht · ⌥ ohne Einrasten · Esc beendet",
+	"Click to place “%s” · drag to rotate": "„%s“ per Klick platzieren · Ziehen dreht",
+
 	# ---- migration (SceneMigration)
 	"Tokens and areas of %d maps now belong to the scenes that use them (scene editor). A backup is in “%s”.": "Tokens und Bereiche von %d Karten gehören jetzt zu den Szenen, die sie nutzen (Szenen-Editor). Eine Sicherung liegt in „%s“.",
 	"Scene changes of the map itself were removed – scenes only change states now. A backup is in “%s”.": "Szenen-Änderungen an der Karte selbst wurden entfernt – Szenen ändern jetzt nur noch Zustände. Eine Sicherung liegt in „%s“.",

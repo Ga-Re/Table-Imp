@@ -82,6 +82,8 @@ static func outline(host: Control, line: String = "") -> Control:
 
 ## Text colour on a coloured disc, pill or mark: the darkest colour of the design, or its text colour on dark ones.
 static func on(c: Color) -> Color:
+	if AppTheme.is_light():
+		return AppTheme.readable_on(c)
 	var dark := AppTheme.BG.darkened(0.5)
 	return dark if c.get_luminance() > 0.42 else AppTheme.TEXT
 

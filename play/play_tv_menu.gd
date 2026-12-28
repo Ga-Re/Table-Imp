@@ -15,7 +15,7 @@ const PAUSE_PIC_PX := 54
 
 ## [key, English label, colour name]. The first that applies is the state.
 const STATES := [["off", "Off##display"], ["black", "Black##display"], ["paused", "Paused##display"], ["codes", "Codes##display"],
-	["frozen", "Frozen##display"], ["live", "Live##display"]]
+	["frozen", "Frozen##display"], ["shared", "Presented"], ["live", "Live##display"]]
 ## What the players see in each state.
 const HINTS := {
 	"off": "The player display is closed – the players see nothing yet.",
@@ -24,6 +24,7 @@ const HINTS := {
 	"codes": "The players see the codes for their phones over the picture.",
 	"frozen": "The players keep the last picture while you set things up.",
 	"live": "The players see the map live.",
+	"shared": "The players keep the last presentation until you update it.",
 }
 
 
@@ -90,8 +91,10 @@ static func state() -> Dictionary:
 		key = "codes"
 	elif bool(Play.tv["freeze"]):
 		key = "frozen"
+	elif Play.presentation.enabled:
+		key = "black" if Play.presentation.picture.is_empty() else "shared"
 	var col: Color = {"off": AppTheme.FAINT, "black": AppTheme.DANGER, "paused": AppTheme.WARNING, "codes": AppTheme.INFO,
-		"frozen": AppTheme.INFO, "live": AppTheme.SUCCESS}[key]
+		"frozen": AppTheme.INFO, "shared": AppTheme.SUCCESS, "live": AppTheme.SUCCESS}[key]
 	for st: Array in STATES:
 		if st[0] == key:
 			return {"key": key, "text": I18n.t(str(st[1])), "color": col}

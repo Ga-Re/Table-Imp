@@ -493,6 +493,7 @@ static func item_menu(id: String) -> Array:
 		# wave 10 (assets, D1): any picture can become a token (and back: the token's "To picture")
 		out.append([I18n.t("To token"), "user-plus" if UI.has_icon("user-plus") else "user", func() -> void: Play.items.to_token(id)])
 	out.append(null)
+	add_variant(out, "runtime", id, d)
 	out.append(replace_entry("runtime", id))
 	out.append(align_entry("runtime", id))
 	out.append_array(asset_entries("runtime", id))
@@ -656,6 +657,7 @@ static func token_menu(id: String, selected: Array) -> Array:
 	var tlk := bool(t.get("locked", false))
 	out.append([I18n.t("Unlock") if tlk else I18n.t("Lock"), "lock-open" if tlk else "lock", func() -> void: Play.items.set_token_locked(id, not tlk)])
 	if not (str(t.get("kind", "")) in ["pc", "marker"]):
+		add_variant(out, "token", id, t)
 		out.append(replace_entry("token", id))   # interact (D16)
 	if bool(t.get("scene_item", false)) and MapAssets.kind(str(t.get("asset_id", ""))) == "image":
 		# wave 10 (assets, D1): a token placed as a picture can become a picture again (Characters or another layer)
@@ -695,6 +697,7 @@ static func map_item_menu(kind: String, id: String) -> Array:
 		if f != cur:
 			out.append([I18n.t("To layer “%s”") % MapLayers.label(f), MapLayers.icon(f), func() -> void: Play.items.map_to_layer(kind, id, f)])
 	out.append(null)
+	add_variant(out, kind, id, it)
 	out.append(replace_entry(kind, id))
 	out.append(align_entry(kind, id))
 	if not Play.items.map_override(id).is_empty():
@@ -707,6 +710,16 @@ static func map_item_menu(kind: String, id: String) -> Array:
 
 
 ## interact (D16): "Replace image …" of a scene item / token / map item — asks footprint or scale factor every time.
+static func add_variant(out: Array, kind: String, id: String, data: Dictionary) -> void:
+	var aid := str(data.get("asset_id", ""))
+	if not Library.organizer.group(aid).is_empty():
+		var scene_id: String = Play.active_scene().get("id", "")
+		out.append([I18n.t("Change variant …"), "image", func() -> void:
+			LibVariants.swap(Play.get_view(), aid, func(chosen: String) -> void:
+				if scene_id == Play.active_scene().get("id"):
+					Play.items.replace_asset(kind, id, chosen, LibReplace.FOOTPRINT))])
+
+
 static func replace_entry(kind: String, id: String) -> Array:
 	return [I18n.t("Replace image …"), "replace" if UI.has_icon("replace") else "image", func() -> void: open_replace(kind, id)]
 

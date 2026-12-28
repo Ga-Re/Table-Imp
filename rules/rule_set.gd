@@ -77,6 +77,8 @@ static func localized(v: Variant, fallback: String = "") -> String:
 func name_of(kind: String, slug: String) -> String:
 	if slug.is_empty():
 		return ""
+	if kind == "language" and WorldPrefs.all_languages().has(slug):
+		return slug
 	var row: Dictionary = {}
 	match kind:
 		"class":
@@ -362,6 +364,11 @@ func list_values(id_or_list: Variant) -> Array:
 	if not (id_or_list is String):
 		return []
 	var lid: String = id_or_list
+	var out := _list_of(lid)
+	return out + Array(WorldPrefs.all_languages()) if lid in ["languages", "standard_languages", "rare_languages"] else out
+
+
+func _list_of(lid: String) -> Array:
 	var lists := table("lists")
 	if lists.get(lid) is Array:
 		return lists[lid]

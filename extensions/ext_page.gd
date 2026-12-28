@@ -16,11 +16,6 @@ func _init() -> void:
 
 
 func _ready() -> void:
-	var ic := UI.icon_rect("puzzle", 28, AppTheme.ACCENT)
-	ic.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	var l := UI.paragraph(tr("Extensions are packages with functions that not everybody needs, such as 3D dice. Choose a package to install it, switch it on and set it up. Extensions belong to this computer, not to the workspace. Table Imp accepts only packages signed by its author and checks them before every start."))
-	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	add_child(UI.hbox([ic, l], 14))
 	_notes = UI.vbox([], 10)
 	add_child(_notes)
 	_tiles = UI.flow([], 12)
@@ -31,14 +26,19 @@ func _ready() -> void:
 	_detail = UI.vbox([], 18)
 	_detail.name = "Detail"
 	add_child(_detail)
-	Extensions.bus().changed.connect(_fill)
-	ExtCatalog.bus().changed.connect(_fill)
-	_fill()
+	# only the colours of the design, like the whole settings window
+	Extensions.bus().changed.connect(_refill)
+	ExtCatalog.bus().changed.connect(_refill)
+	_refill()
 	ExtCatalog.refresh()
 
 
 func _pick() -> void:
 	UI.pick_file(self, func(p: String) -> void: install_path(self, p), "open", ["*.timp ; Table Imp"], tr("Add package"))
+
+
+func _refill() -> void:
+	AppDesign.plainly(_fill)
 
 
 func _fill() -> void:
@@ -79,6 +79,8 @@ func _state(e: Dictionary) -> Array:
 		return [tr("Restart needed"), AppTheme.WARNING]
 	if not str(e["update"]).is_empty():
 		return [tr("Update available"), AppTheme.WARNING]
+	if bool(e["on"]) and bool(e["world_off"]):
+		return [tr("Off in the current world"), AppTheme.MUTED]
 	return [tr("On##ext"), AppTheme.SUCCESS] if bool(e["on"]) else [tr("Off##ext"), AppTheme.MUTED]
 
 
@@ -122,7 +124,7 @@ func _tile(e: Dictionary, group: ButtonGroup) -> Button:
 		if chosen != id:
 			chosen = id
 			UI.clear(_detail)
-			_detail.add_child(_card(e)))
+			_detail.add_child(AppDesign.plainly(_card.bind(e)) as Control))
 	return b
 
 
@@ -141,6 +143,12 @@ func _card(e: Dictionary) -> Control:
 		sw.name = "On"
 		sw.disabled = not bool(e["ok"]) and not bool(e["on"])
 		rows.add_child(sw)
+		if bool(e["on"]) and bool(e["world_off"]):
+			var wid := Extensions.world_in_use()
+			var where := UI.muted(tr("The world “%s” switches it off.") % str(Wiki.get_world(wid).get("name", "")), true)
+			where.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			rows.add_child(UI.hbox([where, UI.button(tr("World settings"), "globe", func() -> void:
+				App.navigate("world", {"world_id": wid, "tab": "settings", "group": "extensions"}), "Flat")], 8))
 	if not str(e["error"]).is_empty():
 		rows.add_child(_colored(I18n.t(str(e["error"])), AppTheme.DANGER))
 	elif bool(e["restart"]):

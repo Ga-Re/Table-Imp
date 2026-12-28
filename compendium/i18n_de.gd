@@ -695,4 +695,6 @@ const DATA := {
 	"No table of its own": "Keine eigene Tabelle",
 	"Edit loot tables …": "Beutetabellen bearbeiten …",
 	"This table comes from a rule (creature type and challenge).": "Diese Tabelle kommt aus einer Regel (Kreaturenart und Herausforderungsgrad).",
+	"What exists in “%s”": "Was es in „%s“ gibt",
+	"Everything installed": "Alles Installierte",
 }

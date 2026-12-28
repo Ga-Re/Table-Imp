@@ -21,6 +21,7 @@ var _cards_dirty := false
 
 
 func _init() -> void:
+	SoftEdge.on(self)
 	horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL

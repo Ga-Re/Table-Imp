@@ -93,6 +93,7 @@ var _save_failed := false              # told the user already
 var _changed_pending := false
 ## The user's own folders (LibFolders): tree, places of the items, operations with undo.
 var folders := LibFolders.new(self)
+var organizer := LibOrganizer.new()
 
 var _mutex := Mutex.new()              # guards _hashes, _reserved
 var _hashes: Dictionary = {}           # content hash -> item id
@@ -306,6 +307,11 @@ func is_busy() -> bool:
 	return not _loaded or _job_active or not _jobs.is_empty()
 
 
+## Player snapshots wait for the full images, independently of thumbnail jobs.
+func loading_textures() -> bool:
+	return not _tex_wait.is_empty()
+
+
 ## Coroutine: `await Library.wait_idle()` returns once loading and all queued imports are done.
 func wait_idle() -> void:
 	while is_busy():
@@ -314,6 +320,7 @@ func wait_idle() -> void:
 # ---------------------------------------------------------------- loading
 
 func _reload() -> void:
+	organizer.reset()
 	if _loaded:
 		if _job_ctx != null:           # a running import stops at the next file; what it copied so far belongs to the old workspace
 			_take_rest(_job_ctx)

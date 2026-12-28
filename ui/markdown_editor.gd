@@ -65,7 +65,7 @@ var base_dir := "":
 			_rich.base_dir = value
 
 ## Term links of the rules (TermLinker: rules, conditions, spells … with a hover card) in the rendered preview, for
-## this place ("notes", "wiki", "scenes", "sheet"; Settings → Content). "" = none.
+## this place ("notes", "wiki", "scenes", "sheet"; Settings → Rules & sources). "" = none.
 var term_place := "":
 	set(value):
 		term_place = value

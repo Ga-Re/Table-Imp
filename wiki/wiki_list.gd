@@ -175,7 +175,7 @@ func _init() -> void:
 	_none.name = "NoMatch"
 	_none.visible = false
 	add_child(_none)
-	add_child(_tree)
+	add_child(SoftEdge.wrap(_tree))
 	_browser = WikiBrowser.new()
 	_browser.name = "WikiBrowser"
 	_browser.visible = false
@@ -648,10 +648,10 @@ func refresh(sig: String = "") -> void:
 		g.set_text(0, "%s  %d" % [_label(str(cat["label"])), rows.size()])
 		g.set_metadata(0, cid_key)
 		var look := _tpl(str(keys[0])) if not keys.is_empty() else {}
-		_note(g, _label(str(cat["label"])), rows.size(), str(look.get("icon", "folder")), Color(str(look.get("color", WikiTpl.DEFAULT_COLOR))))
+		_note(g, _label(str(cat["label"])), rows.size(), str(look.get("icon", "folder")), AppTheme.ink(Color(str(look.get("color", WikiTpl.DEFAULT_COLOR)))))
 		g.set_selectable(0, false)
 		g.set_custom_color(0, AppTheme.MUTED)
-		g.set_icon(0, UI.icon(str(_tpl(str(keys[0])).get("icon", "folder")) if not keys.is_empty() else "folder", 15, Color(str(look.get("color", WikiTpl.DEFAULT_COLOR)))))
+		g.set_icon(0, UI.icon(str(_tpl(str(keys[0])).get("icon", "folder")) if not keys.is_empty() else "folder", 15, AppTheme.ink(Color(str(look.get("color", WikiTpl.DEFAULT_COLOR))))))
 		if not keys.is_empty() and view_cid.is_empty():
 			g.add_button(0, UI.icon("plus", 14, AppTheme.MUTED), 1, false, I18n.t("New entry in this category"))
 		for s: Array in smart:
@@ -798,7 +798,7 @@ func _row(it: TreeItem, p: Dictionary) -> void:
 	var id := str(p["id"])
 	var key := Wiki.kind_of(p)
 	var t := _tpl(key)
-	var color := Color(str(t.get("color", WikiTpl.DEFAULT_COLOR)))
+	var color := AppTheme.ink(Color(str(t.get("color", WikiTpl.DEFAULT_COLOR))))
 	var text := str(p["title"])
 	var summary := str(Wiki.field(p, "summary")).strip_edges()
 	if bool(prefs.get("second_line", false)) and not summary.is_empty():
@@ -814,7 +814,7 @@ func _row(it: TreeItem, p: Dictionary) -> void:
 	if not know.is_empty():
 		var state := Wiki.known(know, id)
 		if state != "unknown":
-			it.add_button(0, UI.icon(WikiPagePanel.STATE_ICONS[state], 12, WikiPagePanel.STATE_COLORS[state]), 9, true, I18n.t(WikiPagePanel.STATE_LABELS[state]))
+			it.add_button(0, UI.icon(WikiPagePanel.STATE_ICONS[state], 12, AppTheme.ink(WikiPagePanel.STATE_COLORS[state])), 9, true, I18n.t(WikiPagePanel.STATE_LABELS[state]))
 		elif view_cid.is_empty():
 			it.set_custom_color(0, AppTheme.TEXT)
 

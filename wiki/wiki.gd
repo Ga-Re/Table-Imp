@@ -226,7 +226,7 @@ static func set_world(cid: String, wid: String) -> void:
 	var c := Campaigns.get_campaign(cid)
 	if c.is_empty() or get_world(wid).is_empty() or str(c.get("world_id", "")) == wid:
 		return
-	var old_coins := CampaignMoney.coins(cid)
+	var old_coins := CampaignMoney.all_coins(cid)
 	c["world_id"] = wid
 	Campaigns.save_campaign(c)
 	CampaignMoney.exchange_campaign(c, old_coins, CampaignMoney.coins(cid))
@@ -295,8 +295,11 @@ static func _kind_row(wid: String, key: String) -> Array:
 				fields.append([str(f["key"]), str(f["label"]), "number", []])
 			"scale":
 				var opts: Array = []
-				for i in WikiTplStd.SCALE.size():
-					opts.append([WikiTplStd.SCALE[i], WikiTplStd.SCALE_LABELS[i]])
+				if (WorldPrefs.sec(wid, "factions")["steps"] as Array).is_empty():
+					for i in WikiTplStd.SCALE.size():
+						opts.append([WikiTplStd.SCALE[i], WikiTplStd.SCALE_LABELS[i]])
+				else:
+					opts = WorldFactions.steps(wid)
 				fields.append([str(f["key"]), str(f["label"]), "choice", opts])
 			"select":
 				var srcs: Array = f["sources"]
@@ -426,7 +429,26 @@ static func new_page(wid: String, kind_key: String, title: String) -> Dictionary
 			page["extra"]["dmc_kind"] = "enemy"
 			Notes.save_note(page)
 		return page
-	return create_page(wid, kind_key, title, template(wid, kind_key))
+	var made := create_page(wid, kind_key, title, template(wid, kind_key))
+	start_values(wid, made)
+	if not made.is_empty() and (is_place(made) or kind_of(made) == "region"):
+		WorldPrefs.announce(wid, str(made["id"]))
+	return made
+
+
+## The fields that begin with a fixed value ("default": {"value": …} of the template), where the page has none yet.
+static func start_values(wid: String, n: Dictionary) -> void:
+	if n.is_empty():
+		return
+	var ctx: WikiSource.Ctx = null
+	for f: Dictionary in WikiTpl.get_tpl(wid, kind_of(n)).get("fields", []):
+		if (f.get("default", {}) as Dictionary).has("value") and str(field(n, str(f["key"]))).is_empty():
+			if ctx == null:
+				ctx = WikiSource.Ctx.new(wid, str(n.get("campaign", "")), n)
+			WikiSource.write(ctx, n, f, WikiSource.default_refs(ctx, f))
+	if ctx != null:
+		Notes.save_note(n)
+
 
 ## A new entry of a template, in the world (cid "") or in a campaign of the world ("applies to" moves the file).
 ## A player character comes with its character (the sheet lives in the page), in the campaign's party.
@@ -729,6 +751,7 @@ static func _on_note_changed(id: String) -> void:
 	var old := str(_titles.get(id, ""))
 	_titles[id] = str(n["title"])
 	if old.is_empty() or old == str(n["title"]):
+		WorldEntries.page_changed(world_id_of(n), n)
 		bus().changed.emit(world_id_of(n))
 		return
 	_renaming = true
@@ -764,6 +787,7 @@ static func _on_note_changed(id: String) -> void:
 		if touched:
 			Notes.save_note(full)
 	_renaming = false
+	WorldEntries.page_changed(world_id_of(n), n)
 	bus().changed.emit(world_id_of(n))
 
 
@@ -925,11 +949,18 @@ static func _known_file(cid: String) -> Dictionary:
 
 ## Wiki stage 5: the players' phones show "What we know" of this campaign (switch per campaign, off by default).
 static func phones_on(cid: String) -> bool:
-	return not cid.is_empty() and bool(_known_data(cid).get("phones", false))
+	if cid.is_empty():
+		return false
+	var world := str(WorldPrefs.of(cid, "players")["wiki"])       # the world can decide for all its campaigns
+	return bool(_known_data(cid).get("phones", false)) if world.is_empty() else world == "on"
 
 
 static func set_phones(cid: String, on: bool) -> void:
 	if cid.is_empty() or phones_on(cid) == on:
+		return
+	if not str(WorldPrefs.of(cid, "players")["wiki"]).is_empty():
+		App.toast(I18n.t("The settings of the world decide what the phones show."), "info")
+		bus().changed.emit(str(world_of(cid).get("id", "")))
 		return
 	var file := _known_file(cid)
 	file["version"] = 1

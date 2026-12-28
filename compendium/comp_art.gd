@@ -180,7 +180,7 @@ static func twins(id: String) -> int:
 		return 0
 	var nk := name_key(row)
 	var n := 0
-	for r in Compendium.search(str(row.get("name_en", row["name"])), [str(row["type"])], 0):
+	for r in Compendium.search(str(row.get("name_en", row["name"])), [str(row["type"])], 0, {"all": true}):
 		if str(r["id"]) != id and name_key(r) == nk:
 			n += 1
 	return n

@@ -163,6 +163,7 @@ func _show_form(provider: String) -> void:
 	_scroll = ScrollContainer.new()
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_scroll.add_child(_form)
+	SoftEdge.on(_scroll)
 	add_child(_scroll)
 	_form.minimum_size_changed.connect(_fit_scroll)
 	if not minimum_size_changed.is_connected(_fit_scroll):
@@ -418,7 +419,7 @@ func _build_github(cfg: Dictionary) -> void:
 	_form.add_child(UI.muted(tr("How to set it up:\n1. Create a PRIVATE repository for your notes on github.com.\n2. Settings → Developer settings → Fine-grained tokens → Generate: “Only select repositories” = that repository, permission “Contents: Read and write”.\n3. Paste the token and the repository here and test the connection.\n\nEach sync run becomes one commit. On the go, edit the Markdown files on github.com / github.dev or with Working Copy (iOS) or GitJournal."), true))
 
 
-## The app is connected to GitHub (Settings → Accounts): ask whether that token should be used here too.
+## The app is connected to GitHub (Settings → Developer): ask whether that token should be used here too.
 func _offer_account() -> void:
 	if not is_inside_tree() or not _fields.has("token"):
 		return

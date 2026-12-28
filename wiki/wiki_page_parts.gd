@@ -21,7 +21,7 @@ const TAB_ICONS := {"general": "book-open", "overview": "layout-dashboard", "rel
 const SECTION_ICONS := {"body": "book-open", "secret": "lock", "combat": "swords", "family": "users", "relations": "users", "refs": "link", "sheet": "clipboard",
 	"pc_combat": "swords", "party": "users", "reputation": "heart", "residents": "house", "members": "users", "involved": "users",
 	"region_places": "map-pin", "children": "store", "representatives": "user", "settlements": "map-pin", "temples": "sun", "followers": "users",
-	"quests": "flag", "clues": "search", "timeline": "history", "foes": "skull",
+	"quests": "flag", "clues": "search", "timeline": "history", "foes": "skull", "festivals": "tent", "feast": "calendar",
 	"f:appearance": "eye", "f:personality": "drama", "f:motivation": "target", "f:motives": "target", "f:goals": "target", "f:quirk": "sparkles",
 	"f:bonds": "heart", "f:tactics": "swords", "f:weaknesses": "shield-half", "f:features": "star", "f:rumours": "message-square",
 	"f:dangers": "triangle-alert", "f:landscape": "mountain", "f:means": "package", "f:consequences": "flame", "f:failure": "flame",
@@ -33,16 +33,16 @@ const STATE_KEYS := ["life", "attitude", "status", "threat", "difficulty", "rari
 const TONES := {"alive": "good", "missing": "warn", "dead": "bad", "friendly": "good", "neutral": "calm", "hostile": "bad", "unfriendly": "bad",
 	"wary": "warn", "allied": "good", "devoted": "good", "open": "calm", "active": "info", "done": "good", "failed": "bad", "paused": "calm", "retired": "calm",
 	"low": "good", "medium": "warn", "high": "bad", "deadly": "bad", "easy": "good", "hard": "bad", "common": "calm", "uncommon": "good",
-	"rare": "info", "very rare": "magic", "legendary": "warn", "artifact": "bad", "seaworthy": "good", "damaged": "warn", "wreck": "bad"}
+	"normal": "calm", "masterwork": "good", "quest": "warn", "rare": "info", "very rare": "magic", "legendary": "warn", "artifact": "bad", "seaworthy": "good", "damaged": "warn", "wreck": "bad"}
 
 
 static func tone(value: String) -> Color:
 	match str(TONES.get(value, "calm")):
-		"good": return AppTheme.SUCCESS.lightened(0.25)
+		"good": return AppTheme.ink(AppTheme.SUCCESS, 0.25)
 		"warn": return AppTheme.WARNING
-		"bad": return AppTheme.DANGER.lightened(0.2)
-		"info": return AppTheme.INFO.lightened(0.15)
-		"magic": return Color("#bba7ea")
+		"bad": return AppTheme.ink(AppTheme.DANGER, 0.2)
+		"info": return AppTheme.ink(AppTheme.INFO, 0.15)
+		"magic": return AppTheme.ink(Color("#bba7ea"))
 	return AppTheme.MUTED
 
 

@@ -109,6 +109,8 @@ var _rot_token := ""
 var _rot_deg := 0.0
 # placement mode (random encounter: "click on the map")
 var _place_cb := Callable()
+var _turn_place := false
+var _turn_held := false
 var _place_hint := ""
 var _place_cells := 1.2                  # radius of the circle at the mouse, in cells
 var _place_color := Color("#ff6b5d")
@@ -374,6 +376,8 @@ func cancel() -> bool:
 		had = true
 		marks.drop()
 	if _place_cb.is_valid():
+		_turn_held = false
+		_turn_place = false
 		_place_cb = Callable()
 		_place_hint = ""
 		hint_changed.emit(tool_hint(tool))
@@ -430,6 +434,11 @@ func begin_place(on_place: Callable, hint: String, radius_cells: float = 1.2, co
 	_place_hint = hint
 	hint_changed.emit(hint)
 	redraw()
+
+
+func begin_stamp(cb: Callable, title: String) -> void:
+	begin_place(cb, title, 0.65, AppTheme.ACCENT)
+	_turn_place = true
 
 
 func is_placing() -> bool:
@@ -520,6 +529,11 @@ func _press(mb: InputEventMouseButton, pos: Vector2) -> void:
 	_press_item = {}
 	map_pressed.emit()
 	if _place_cb.is_valid():
+		if _turn_place:
+			_turn_held = true
+			_hover = pos
+			redraw()
+			return
 		var cb := _place_cb
 		_place_cb = Callable()
 		_place_hint = ""
@@ -729,6 +743,9 @@ func box_rect() -> Rect2:
 
 func _motion(mm: InputEventMouseMotion, pos: Vector2) -> void:
 	_hover = pos
+	if _turn_held:
+		redraw()
+		return
 	var left := (mm.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0
 	if not left:
 		if not marks.hover_at(mm.position):
@@ -834,6 +851,13 @@ func _motion(mm: InputEventMouseMotion, pos: Vector2) -> void:
 
 
 func _release(pos: Vector2) -> void:
+	if _turn_held:
+		var cb := _place_cb
+		var deg := rad_to_deg((pos - _press_map).angle()) if pos.distance_to(_press_map) > 5.0 * view.get_px_size() else INF
+		cancel()
+		if cb.is_valid():
+			cb.call(_press_map, deg)
+		return
 	_end_pointer()
 	var long_fired: bool = _long_press.is_stopped() and not _press_item.is_empty() and _press_item.get("long", false)
 	_long_press.stop()
@@ -1259,8 +1283,11 @@ func _draw(ci: MapDrawNode) -> void:
 	if _place_cb.is_valid():
 		var red := _place_color
 		var wide := cell * _place_cells
-		ci.draw_circle(_hover, wide, Color(red, 0.16))
-		ci.draw_arc(_hover, wide, 0.0, TAU, 48, red, UI.s(2) * px, true)
+		var anchor := _press_map if _turn_held else _hover
+		if _turn_held:
+			ci.draw_line(anchor, _hover, red, 2 * px)
+		ci.draw_circle(anchor, wide, Color(red, 0.16))
+		ci.draw_arc(anchor, wide, 0.0, TAU, 48, red, UI.s(2) * px, true)
 		_text(ci, _hover + Vector2(0, -wide - UI.s(14) * px), tr("Place here"), red)
 
 

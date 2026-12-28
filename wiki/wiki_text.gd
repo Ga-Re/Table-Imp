@@ -235,8 +235,8 @@ static func mentions(page: Dictionary, only_cid: String = "") -> Array:
 	return out
 
 
-## The map marker of a place page: {cid (first campaign of the world, "" = none), place_id, map_id, pos: Vector2 (0..1),
-## note_ids}, {} = not on a world map.
+## The map marker of a place page or the region drawn for a region page: {cid (first campaign of the world, "" = none), place_id, map_id, pos: Vector2 (0..1),
+## note_ids, region_id ("" = a place)}, {} = not on a world map.
 static func marker(page: Dictionary) -> Dictionary:
 	if not Wiki.is_place(page):
 		return {}
@@ -245,5 +245,14 @@ static func marker(page: Dictionary) -> Dictionary:
 		if str(p.get("page_id", "")) == str(page.get("id", "")):
 			var camps := Wiki.campaigns_of(wid)
 			return {"cid": str(camps[0]["id"]) if not camps.is_empty() else "", "place_id": str(p.get("id", "")), "map_id": str(p.get("map_id", "")),
-				"pos": Store.v2(p.get("pos", [0.5, 0.5])), "note_ids": p.get("note_ids", []) if p.get("note_ids") is Array else []}
+				"pos": Store.v2(p.get("pos", [0.5, 0.5])), "note_ids": p.get("note_ids", []) if p.get("note_ids") is Array else [], "region_id": ""}
+	for r: Dictionary in Atlas.world_regions(wid):
+		if str(r.get("page_id", "")) == str(page.get("id", "")):
+			var camps := Wiki.campaigns_of(wid)
+			var points := AtlasLand.unpack(r.get("points"))
+			var sum := Vector2.ZERO
+			for v in points:
+				sum += v
+			return {"cid": str(camps[0]["id"]) if not camps.is_empty() else "", "place_id": "", "map_id": str(r.get("map_id", "")),
+				"pos": sum / maxf(1.0, points.size()), "note_ids": [], "region_id": str(r.get("id", ""))}
 	return {}

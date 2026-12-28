@@ -54,6 +54,7 @@ var _sun_timer: Timer
 var _sun_built := ""
 ## The "Sun & daylight" fold is open: only then the year scan of the preview runs (calgap-fix C2).
 var _sun_open := false
+var only_setup := false
 ## Note about a damaged calendar file (calgap-fix C4).
 var _problem_box: VBoxContainer
 
@@ -63,6 +64,15 @@ static func card(cid: String) -> Control:
 	var p := CalendarPanel.new()
 	p.setup(cid)
 	return CampaignUi.card(I18n.t("Calendar & weather"), p, [], "sun")
+
+
+## Only what belongs to the world – calendar setup, sun and daylight – unfolded, for the world settings.
+## cid: a campaign of the world, or Atlas.world_key() of a world without one.
+static func world_setup(cid: String) -> CalendarPanel:
+	var p := CalendarPanel.new()
+	p.only_setup = true
+	p.setup(cid)
+	return p
 
 
 func setup(cid: String) -> void:
@@ -100,6 +110,15 @@ func _enter_tree() -> void:
 func _build() -> void:
 	_problem_box = UI.vbox([], 6)
 	add_child(_problem_box)
+	if only_setup:
+		add_theme_constant_override("separation", UI.s(26))
+		_setup_box = UI.vbox([], 10)
+		add_child(SettingsKit.panel(tr("Calendar setup"), _setup_box))
+		_sun_open = true
+		add_child(SettingsKit.panel(tr("Sun & daylight"), _sun_section()))
+		_fill_setup()
+		_refresh()
+		return
 	_now_box = UI.hbox([], 12)
 	add_child(_now_box)
 	add_child(_advance_row())
@@ -171,6 +190,7 @@ func _month_section() -> Control:
 	var inner := UI.vbox([_weekday_row, _grid], 6)
 	inner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_grid_scroll.add_child(inner)
+	SoftEdge.on(_grid_scroll)
 	# explains a week that wraps over several rows (R2-3); empty and hidden for weeks that fit one row
 	_wrap_hint = UI.muted("", true)
 	_wrap_hint.visible = false
@@ -262,6 +282,12 @@ func _refresh() -> void:
 	var def := CampaignCalendar.defn(campaign_id)
 	_view_month = clampi(_view_month, 1, (def["months"] as Array).size())
 	_fill_problem()
+	if only_setup:
+		_problem_box.visible = _problem_box.get_child_count() > 0
+		_update_summary()
+		_update_sun_preview()
+		_sync_sun_section()
+		return
 	_fill_now()
 	_fill_grid()
 	_fill_day()
@@ -483,6 +509,11 @@ static func cell_width(cols: int) -> float:
 	return maxf(MIN_CELL_W, (GRID_W - 4.0 * float(cols - 1)) / float(cols))
 
 
+static func _moon_color(m: Dictionary, usual: Color) -> Color:
+	var hex := str(m.get("color", ""))
+	return Color(hex) if Color.html_is_valid(hex) else usual
+
+
 func _cell(abs_day: int, day_no: int, cell_w: float, now_day: int, events_n: int) -> Button:
 	var cid := campaign_id
 	var narrow := cell_w < 44.0  # no room for the temperature / moon marker
@@ -520,7 +551,7 @@ func _cell(abs_day: int, day_no: int, cell_w: float, now_day: int, events_n: int
 		moon_lines.append("%s: %s" % [me["name"], I18n.t(CalendarDef.MOON_PHASES[int(me["event"])])])
 	if not narrow:
 		for k in mini(moon_evs.size(), 2):
-			var mr := CalendarUi.moon_rect(int(moon_evs[k]["event"]), 12, AppTheme.TEXT if k == 0 else AppTheme.INFO)
+			var mr := CalendarUi.moon_rect(int(moon_evs[k]["event"]), 12, _moon_color(moon_evs[k], AppTheme.TEXT if k == 0 else AppTheme.INFO))
 			mr.tooltip_text = str(moon_lines[k])
 			top.add_child(mr)
 	var content := UI.vbox([top], 2)
@@ -589,7 +620,7 @@ func _fill_day() -> void:
 	for m: Dictionary in CampaignCalendar.moons_at(cid, day * CalendarDef.MIN_PER_DAY + 1320):
 		var ml := UI.muted("%s: %s" % [m["name"], m["label"]])
 		ml.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-		info_row.add_child(UI.hbox([CalendarUi.moon_rect(int(m["index"]), 14), ml], 4))
+		info_row.add_child(UI.hbox([CalendarUi.moon_rect(int(m["index"]), 14, _moon_color(m, AppTheme.MUTED)), ml], 4))
 	_day_box.add_child(info_row)
 	# weather forecast in 4-hour blocks
 	var st := CampaignCalendar.read_state(cid)
@@ -622,7 +653,7 @@ func _fill_day() -> void:
 	for s: Dictionary in CampaignCalendar.sessions_on_day(cid, day):
 		var sess := Campaigns.get_session(cid, str(s["session_id"]))
 		var name := str(sess.get("title", tr("Deleted session")))
-		var text := (tr("%s started at %s") if s["which"] == "start" else tr("%s ended at %s")) % [name, CalendarDef.time_text(int(s["minute"]))]
+		var text := (tr("%s started at %s") if s["which"] == "start" else tr("%s ended at %s")) % [name, CalendarDef.time_text(int(s["minute"]), def)]
 		var l := UI.label(text)
 		l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		_day_box.add_child(UI.hbox([UI.icon_rect("play" if s["which"] == "start" else "circle-stop", 14, AppTheme.INFO), l], 6))
@@ -636,12 +667,14 @@ func _fill_day() -> void:
 
 func _event_row(ev: Dictionary, day: int) -> Control:
 	var cid := campaign_id
-	var when := tr("All day") if bool(ev.get("all_day", true)) else CalendarDef.time_text(int(ev["at"]))
+	var when := tr("All day") if bool(ev.get("all_day", true)) else CalendarDef.time_text(int(ev["at"]), CampaignCalendar.defn(cid))
 	var title := UI.label(str(ev.get("title", "")))
 	title.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	title.clip_text = true
+	if ev.get("feast") is Dictionary:
+		return _feast_row(ev, title)
 	var icon := "bell" if bool(ev.get("remind", true)) else "flag"
 	if str(ev.get("repeat", "none")) == "yearly":
 		icon = "repeat"
@@ -653,6 +686,27 @@ func _event_row(ev: Dictionary, day: int) -> Control:
 			UI.confirm(self, tr("Delete event"), tr("Delete “%s”?") % str(ev.get("title", "")), func() -> void: CampaignCalendar.delete_event(cid, str(ev["id"])), tr("Delete")), 15),
 	], 6)
 	var note := str(ev.get("note", "")).strip_edges()
+	if note.is_empty():
+		return row
+	var nl := UI.muted(note, true)
+	nl.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	nl.max_lines_visible = 3
+	return UI.vbox([row, UI.margin(nl, 0, 92, 0)], 2)
+
+
+## A festival of the world: changed in the settings of the world.
+func _feast_row(ev: Dictionary, title: Label) -> Control:
+	var wid := WorldPrefs.world_for(campaign_id)
+	var f: Dictionary = ev["feast"]
+	if not str(ev["place"]).is_empty():
+		title.text += " – " + str(ev["place"])
+	title.tooltip_text = title.text
+	title.mouse_filter = Control.MOUSE_FILTER_PASS
+	var row := UI.hbox([UI.icon_rect("sparkles", 14, AppTheme.ACCENT), UI.min_size(UI.label(tr("Festival"), "Muted"), 64), title,
+		UI.icon_button("book-open", tr("Page in the wiki"), func() -> void: WorldEntries.open_feast(wid, f), 15),
+		UI.icon_button("pencil", tr("Edit festival of the world"), func() -> void: WorldFeasts.edit(self, wid, f), 15)], 6)
+	row.name = "FeastRow"
+	var note := str(f.get("note", "")).strip_edges()
 	if note.is_empty():
 		return row
 	var nl := UI.muted(note, true)
@@ -1082,6 +1136,9 @@ func _fill_setup() -> void:
 		UI.confirm(self, tr("Apply template"), tr("Replace months, weekdays, leap rule and moons with the template? The current date (year, month, day) is kept."), func() -> void:
 			_pending_def = {}
 			_anchor = {}
+			for k: String in ["eras", "before", "clock", "watches"]:    # the template says nothing about them
+				if CampaignCalendar.defn(cid).has(k) and not (found["def"] as Dictionary).has(k):
+					found["def"][k] = CampaignCalendar.defn(cid)[k]
 			CampaignCalendar.switch_calendar(cid, found["def"], found.get("start"))
 			_go_today()
 			_fill_setup.call_deferred(), tr("Apply")))
@@ -1097,7 +1154,8 @@ func _fill_setup() -> void:
 	_setup_box.add_child(_summary)
 	_update_summary()
 	if CalendarDef.is_counter(def):
-		return                           # nothing to set up: no months, weekdays or years
+		_setup_clock(def)
+		return                           # nothing else to set up: no months, weekdays or years
 	var era := UI.line_edit(tr("e.g. “AE”"), str(def.get("era", "")), func(t: String) -> void: _edit_def(func(d: Dictionary) -> void: d["era"] = t))
 	_setup_box.add_child(UI.form_row(tr("Year suffix"), era, 110))
 	var fmt := UI.line_edit(CalendarDef.date_text(def, CampaignCalendar.now(cid)), str(def.get("date_format", "")), func(t: String) -> void: _edit_def(func(d: Dictionary) -> void: d["date_format"] = t.strip_edges()))
@@ -1172,13 +1230,79 @@ func _fill_setup() -> void:
 		var offset := UI.spin(-100000.0, 100000.0, 0.1, Store.f(mo["offset"]), func(v: float) -> void: _edit_def(func(d: Dictionary) -> void: d["moons"][idx]["offset"] = v))
 		offset.tooltip_text = tr("Shifts the cycle: days added before computing the phase")
 		offset.custom_minimum_size.x = UI.s(120)
-		moons_box.add_child(UI.hbox([mname, period, offset,
+		var paint := UI.color_button(str(mo.get("color", "")) if not str(mo.get("color", "")).is_empty() else "#e8ecf5", func(hex: String) -> void: _edit_def(func(d: Dictionary) -> void: d["moons"][idx]["color"] = hex))
+		paint.tooltip_text = tr("Colour of the moon: in the calendar and a little in the light of the night")
+		moons_box.add_child(UI.hbox([mname, period, offset, paint,
 			UI.icon_button("trash-2", tr("Remove moon"), func() -> void: _structural(func(d: Dictionary) -> void: (d["moons"] as Array).remove_at(idx)), 15)], 6))
 	if (def["moons"] as Array).is_empty():
 		moons_box.add_child(UI.muted(tr("No moons.")))
 	moons_box.add_child(UI.hbox([UI.button(tr("Add moon"), "moon", func() -> void:
 		_structural(func(d: Dictionary) -> void: (d["moons"] as Array).append(CalendarDef.moon(I18n.t("Moon"), 28.0, 0.0))), "Flat")]))
 	_setup_box.add_child(UI.section(tr("Moons"), moons_box))
+	_setup_eras(def)
+	_setup_clock(def)
+
+
+## Named eras: the years count anew from each of them.
+func _setup_eras(def: Dictionary) -> void:
+	var box := UI.vbox([], 4)
+	box.name = "Eras"
+	var list: Array = def["eras"] if def.get("eras") is Array else []
+	for i in list.size():
+		var e: Dictionary = list[i]
+		var name_ := UI.line_edit(tr("e.g. after the Fall"), str(e.get("name", "")), func(t: String) -> void: _edit_def(func(d: Dictionary) -> void: d["eras"][i]["name"] = t))
+		name_.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		name_.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		var from := UI.spin(-99999, 99999, 1, Store.i(e.get("from", 1), 1), func(v: float) -> void: _edit_def(func(d: Dictionary) -> void: d["eras"][i]["from"] = int(v)))
+		box.add_child(UI.hbox([name_, UI.label(tr("begins in year")), from,
+			UI.icon_button("trash-2", tr("Remove era"), func() -> void:
+				_flush_def()
+				var page := str(CampaignCalendar.defn(campaign_id)["eras"][i].get("page", ""))
+				_structural(func(d: Dictionary) -> void: (d["eras"] as Array).remove_at(i))
+				WorldEntries.drop_era(WorldPrefs.world_for(campaign_id), page), 15)], 6))
+	if not list.is_empty():
+		var before := UI.line_edit(tr("e.g. before the Fall"), str(def.get("before", "")), func(t: String) -> void: _edit_def(func(d: Dictionary) -> void: d["before"] = t))
+		before.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		box.add_child(UI.form_row(tr("Years before the first era"), before, 180))
+	var more := UI.button(tr("Add era"), "plus", func() -> void:
+		var y := int(CalendarDef.split(def, CampaignCalendar.now(campaign_id))["year"])
+		_structural(func(d: Dictionary) -> void:
+			var l: Array = d["eras"] if d.get("eras") is Array else []
+			l.append({"name": tr("Era %d") % (l.size() + 1), "from": 1 if l.is_empty() else y})
+			d["eras"] = l), "Flat")
+	more.name = "AddEra"
+	box.add_child(UI.hbox([more]))
+	box.add_child(UI.muted(tr("The years count anew from every era: year 1412 becomes “412 after the Fall”. Where you type a date, the running year stays. Every era has its entry in the wiki."), true))
+	_setup_box.add_child(UI.section(tr("Eras"), box))
+
+
+## How the time of day is written, and names for it.
+func _setup_clock(def: Dictionary) -> void:
+	var box := UI.vbox([], 4)
+	box.name = "Clock"
+	var mode := UI.option([[tr("24 hours (14:30)"), ""], [tr("12 hours (2:30 pm)"), "12"], [tr("Names of the times of day"), "names"], [tr("Time and name"), "both"]],
+		str(def.get("clock", "")), func(v: Variant) -> void: _structural(func(d: Dictionary) -> void:
+			d["clock"] = str(v)
+			if str(v) in ["names", "both"] and not d.get("watches") is Array:
+				d["watches"] = [[tr("Dawn##watch"), 5], [tr("Morning##watch"), 8], [tr("Noon##watch"), 12], [tr("Afternoon##watch"), 14], [tr("Evening##watch"), 18],
+					[tr("Night##watch"), 22]].map(func(w: Array) -> Dictionary: return {"name": w[0], "from": w[1]})))
+	mode.name = "ClockMode"
+	box.add_child(UI.form_row(tr("Time of day"), mode, 110))
+	if str(def.get("clock", "")) in ["names", "both"]:
+		var list: Array = def["watches"] if def.get("watches") is Array else []
+		for i in list.size():
+			var name_ := UI.line_edit(tr("e.g. third bell"), str(list[i].get("name", "")), func(t: String) -> void: _edit_def(func(d: Dictionary) -> void: d["watches"][i]["name"] = t))
+			name_.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			name_.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+			var from := UI.spin(0, 23.5, 0.5, Store.f(list[i].get("from")), func(v: float) -> void: _edit_def(func(d: Dictionary) -> void: d["watches"][i]["from"] = v))
+			from.suffix = tr("o’clock")
+			box.add_child(UI.hbox([name_, UI.label(tr("from##watch")), from,
+				UI.icon_button("trash-2", tr("Remove"), func() -> void: _structural(func(d: Dictionary) -> void: (d["watches"] as Array).remove_at(i)), 15)], 6))
+		box.add_child(UI.hbox([UI.button(tr("Add time of day"), "plus", func() -> void: _structural(func(d: Dictionary) -> void:
+			var l: Array = d["watches"] if d.get("watches") is Array else []
+			l.append({"name": "", "from": 0})
+			d["watches"] = l), "Flat")]))
+	_setup_box.add_child(UI.section(tr("Clock"), box))
 
 
 ## "12 months · 7 days per week · this year has 365 days." — refreshed on every change (also after debounced edits,
@@ -1227,6 +1351,7 @@ func _flush_def() -> void:
 	if _def_timer != null:
 		_def_timer.stop()
 	_begin_anchor()
+	WorldEntries.write_eras(WorldPrefs.world_for(campaign_id), d)
 	CampaignCalendar.set_definition(campaign_id, d, [], _anchor)
 
 
@@ -1238,6 +1363,7 @@ func _structural(fn: Callable, month_map: Array = []) -> void:
 	var d := CampaignCalendar.defn(campaign_id).duplicate(true)
 	d["template"] = "custom"
 	fn.call(d)
+	WorldEntries.write_eras(WorldPrefs.world_for(campaign_id), d)
 	CampaignCalendar.set_definition(campaign_id, d, month_map, _anchor)
 	_fill_setup.call_deferred()
 
@@ -1293,6 +1419,8 @@ func _confirm_remove_month(idx: int) -> void:
 
 ## Number of dated entries (clock, campaign start, events, session stamps, GM weather settings) in month `month_no`.
 static func dated_in_month(cid: String, month_no: int) -> int:
+	if Atlas.is_world(cid):
+		return 0
 	var st := CampaignCalendar.read_state(cid)
 	if st.is_empty():
 		return 0

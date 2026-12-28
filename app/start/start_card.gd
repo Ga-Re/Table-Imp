@@ -147,10 +147,10 @@ func setup(p_key: String, title: String, line1: String, line2: String, color: Co
 	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(holder)
 	var tint := ColorRect.new()
-	tint.color = color.darkened(0.72)
+	tint.color = AppTheme.wash(color, 0.72)
 	tint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	holder.add_child(UI.full_rect(tint))
-	_ph = UI.icon_rect("image", 26 if small else 40, Color(color, 0.55))
+	_ph = UI.icon_rect("image", 26 if small else 40, Color(AppTheme.ink(color), 0.55))
 	holder.add_child(UI.full_rect(_ph))
 	_pic = TextureRect.new()
 	_pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -332,7 +332,7 @@ func _make_quick(px: float) -> HBoxContainer:
 		b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		b.custom_minimum_size = UI.sv(px, px)
-		for st: Array in [["normal", Color(AppTheme.BG.darkened(0.45), 0.86)], ["hover", _color], ["pressed", _color.darkened(0.2)], ["hover_pressed", _color]]:
+		for st: Array in [["normal", Color(AppTheme.ground(0.45), 0.86)], ["hover", _color], ["pressed", _color.darkened(0.2)], ["hover_pressed", _color]]:
 			var sb := StyleBoxFlat.new()
 			sb.bg_color = st[1]
 			sb.set_corner_radius_all(UI.s(6))
@@ -346,7 +346,7 @@ func _make_quick(px: float) -> HBoxContainer:
 ## Dark towards the bottom, under the texts of a poster.
 func _shade() -> TextureRect:
 	var g := Gradient.new()
-	var dark := AppTheme.BG.darkened(0.55)
+	var dark := AppTheme.ground(0.55)
 	g.offsets = PackedFloat32Array([0.0, 0.35, 0.72, 1.0])
 	g.colors = PackedColorArray([Color(dark, 0.0), Color(dark, 0.08), Color(dark, 0.82), Color(dark, 0.95)])
 	var gt := GradientTexture2D.new()
@@ -360,6 +360,17 @@ func _shade() -> TextureRect:
 	r.stretch_mode = TextureRect.STRETCH_SCALE
 	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return r
+
+
+## The tile lies at the edge of a scroll area: it fades out there. near / far: x = the edge in px of this tile, y = how strongly.
+func soft_edge(near: Vector2, far: Vector2, depth: float, down: bool) -> void:
+	if _mat == null or _group == null:
+		return
+	var off := _group.position.y if down else _group.position.x
+	_mat.set_shader_parameter("edge_near", near - Vector2(off, 0))
+	_mat.set_shader_parameter("edge_far", far - Vector2(off, 0))
+	_mat.set_shader_parameter("edge_depth", depth)
+	_mat.set_shader_parameter("edge_down", down)
 
 
 ## Height of the tile when it is `w` px wide (StartRow, "flow"): a poster keeps its shape.
@@ -385,7 +396,7 @@ func set_initial(text: String) -> void:
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	l.add_theme_font_size_override("font_size", UI.s(34 if style == "small" else 64))
-	l.add_theme_color_override("font_color", Color(_color, 0.75))
+	l.add_theme_color_override("font_color", Color(AppTheme.ink(_color), 0.75))
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var holder := _ph.get_parent()
 	holder.add_child(UI.full_rect(l))
@@ -399,7 +410,7 @@ func _chip(text: String, color: Variant, right: bool) -> Control:
 	var dark := color is Color and right
 	l.add_theme_color_override("font_color", StartLook.on(color) if dark else (color if color is Color else AppTheme.TEXT))
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(color, 0.92) if dark else Color(AppTheme.BG.darkened(0.45), 0.8)
+	sb.bg_color = Color(color, 0.92) if dark else Color(AppTheme.ground(0.45), 0.8)
 	sb.set_corner_radius_all(UI.s(4))
 	sb.content_margin_left = UI.s(8)
 	sb.content_margin_right = UI.s(8)

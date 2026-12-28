@@ -1075,7 +1075,7 @@ Plan and decisions: `docs/PLAN-campaigns-market.md`; reports: `docs/reports/camp
   old_trails, phones, tv_names; per place revealed, rumour; per region/route shown – `Atlas.OWN_*`). `Atlas.state(cid)` puts
   both together, `save()` splits them (`_split` / `_compose`) and refreshes the other open campaigns of the world (`replaced`).
   An old campaign file (maps inside) moves its maps into the world when read (WikiMigrate step 2). Maps are edited on the map
-  tab of a campaign; the world page lists them (`Atlas.world_maps`). A world with maps stays when its last campaign goes.
+  tab of a campaign or in the world window (6s); the world page lists them (`Atlas.world_maps`). A world with maps stays when its last campaign goes.
   **Places and NPCs are pages:** a map place has `page_id`; title = name, the page's "> [!gm]" section = description,
   `Wiki.known(cid)` = revealed / rumour (`Atlas._compose / _push_pages`, notes and wiki edits flow back via `_on_note /
   _on_wiki`). An NPC has `page_id`; `NpcStore` reads name, fields, place (lives_in), faction (member_of), sections, secret
@@ -1158,6 +1158,15 @@ Plan and decisions: `docs/PLAN-campaigns-market.md`; reports: `docs/reports/camp
   `MarketRepo`, archive rules in `library/lib_unpack.gd` (`Library.import_paths` opts.unpack).
 * **Colour schemes:** `AppTheme` colours are static vars set by `AppLooks.apply()` before the window is built. Never copy one into
   a `const` or a static var; read it when you draw.
+* **Light and dark:** every design has both versions. Setting `look_mode` = `light | dark | system | ""` (as the design was made);
+  `AppLooks.mode` is the version in use. The other half comes from the design file (`"light"` / `"dark"`: `colors`, `inks`; for the
+  shipped ones `tools/designs/versions.py`), what is missing there is worked out from the design's hues (`AppLooks.turned`, `ROLES`).
+  With `system` the app follows at once, also during a game (`system_changed` → `choose`): the shell is built anew,
+  `Main.before_rebuild()` saves the open editors first and the same view opens again; Play and the player display go on. The
+  display's own paper colours (`tv`) are the same in both.
+* **No colour made for a dark ground:** a veil under text = `AppTheme.ground(amount)`, a thing's own colour as text, icon or line =
+  `AppTheme.ink(color, lift)`, the area behind it = `AppTheme.wash(color, amount)`; never `BG.darkened()` / `ACCENT.lightened()`
+  for these, never `UI.icon(name, size)` without a colour on a surface.
 * **Designs:** `AppDesign` (ui/app_design.gd) puts the pictures of a design folder (`assets/designs/<id>/`, made by `tools/build_designs.py`
   from `tools/designs/*.py`; the user's own in `<ws>/themes/<name>/`, made by `DesignFolder`; format in `assets/designs/README.md`) into
   the theme. Accent colours (`AppLooks.ACCENTS`, setting "accents") recolour designs with `"tint": true`. Use the kit (`UI.panel / button / sep / card`) – such
@@ -1245,7 +1254,7 @@ computed one (the same list `SaveBonus` derived from the class). Blank character
 **Templates** (`table-imp-sheet` v1): built-ins `dnd5e-2024`, `dnd5e-2014`, `free` in `assets/data/sheets/`; installed ones in
 `<ws>/sheets/<id>.json` (`SheetPacks`, package area `sheets`, marketplace category "sheet"). Closed widget whitelist; five
 view kinds (tabs, paper, table, sidebar, compact); the view per place is a setting (`sheet_view_edit/play/print/remote`,
-Settings → Content). A character's own template travels with its package export; official rules ids never do.
+Settings → Character sheets). A character's own template travels with its package export; official rules ids never do.
 
 **i18n:** modules `rules`, `sheets/core`, `sheets/model`, `sheets/migrate`, `sheets/session`, `sheets/packs`, `sheets/print`,
 `sheets/ui`, `sheets/play`, `sheets/stats`, `sheets/gear`, `sheets/rest`, `sheets/wizard` (catalogs found recursively by
@@ -1272,7 +1281,7 @@ A library PICTURE can carry zones, walls, doors and windows (`MapPrep`, map/READ
 
 ## 6q. Graphics & performance settings
 
-Settings → "Graphics & performance" (`_graphics()` in app/views/settings_view.gd) shows what `GfxSettings`
+Settings → "Graphics & performance" (app/settings/settings_graphics_page.gd) shows what `GfxSettings`
 (gfx/gfx_settings.gd, gfx/README.md) holds: profiles and single values, separately for the main view (the GM's map in
 the map editor, the scene editor and Play) and for the player display. Rules between the modules:
 
@@ -1285,3 +1294,134 @@ the map editor, the scene editor and Play) and for the player display. Rules bet
   of a quick bar's Animation button calls `follow_animations` (with plain methods of the owner: the list is static, see "Never keep a lambda in a `static var`" under "Startup log"). Other map views keep the code's own values.
 * A new effect hooks into `GfxSettings._apply_view` / `_apply_window` / `_apply_app`; the page is built from
   `GfxSettings.DEFS` and needs no change.
+
+## 6r. Settings window
+
+`App.navigate("settings", {"tab": page})` opens `SettingsWindow` (app/settings/settings_window.gd), a real, non-exclusive window
+under the tree root; the open view of the app stays as it is. Content: `app/views/settings_view.gd` (groups, pages, search,
+picture at the head), one file per page in `app/settings/` (`SettingsPage`), building blocks in `SettingsKit`, pictures in
+`SettingsArt` (made from `assets/textures`, no files of their own).
+
+* Page keys: `general appearance start · tv play weather devices · rules sheets notes extensions · storage graphics about
+  developer`. The earlier names `table`, `content` and `accounts` still open their pages.
+* Only the colours of a design, never its drawn parts: everything is built inside `AppDesign.plainly(build)`; the view has a theme of
+  its own. A panel that fills itself later wraps that, too (`ExtPage`, `SyncPanel.plain`).
+* The window may stay open beside Play: rows made with `live_*` read their value again when the page is seen, a setting
+  changes or the window gets the focus.
+* A row = title, one short sentence, control; longer explanations stand behind its "?". Rows are found by the search through their
+  meta "find".
+* What the GM changes during a game stays in Play; the page "Running the game" holds habits for every session. World
+  settings have a window of their own (6s).
+* The shell is built anew after a change of design or language: `SettingsWindow.after_rebuild()` builds the window on the same page.
+
+## 6s. World window, regions and the wiki, soft edges
+
+**World window.** `App.navigate("world", {"tab": "settings", "world_id": …, "group": page})` or `WorldWindow.open()` (world/world_window.gd).
+It shares its frame with the settings window: `PlainWindow` (a real window that remembers its size and is built anew with the
+shell) and `SettingsFrame` (list of pages, search, messages), both in `app/settings/`. `WorldSettings` adds the title picture and
+the world switcher; the pages are in `world/world_pages.gd` (`WorldPages.Page`, a page is filled when it is seen). Pages in `WIDE`
+(maps, templates) use the whole room and fold the title picture. Everything that belongs to a world is set here; the World view
+only shows it.
+
+**A world as a key.** `Atlas.world_key(wid)` ("world:<wid>") works wherever `Atlas` and `CampaignCalendar` take a campaign id, and
+holds the world's part only (no party, veil or trips). `Atlas.is_world(cid)` tells them apart. `AtlasPanel` hides what needs a campaign.
+
+**Regions are pages.** A region has `page_id` like a place: drawing one makes its wiki page, renaming works both ways, a new wiki page
+of the template Region waits in the list "In the wiki, on no map". `AtlasHome` finds the smallest region around each place and
+region and writes it to the page's "Lies in" (`settle`, with every save of the map). What the map wrote last is kept in the world
+file under `lies`: a value the user set differs from it and stays. Deleting asks what happens to the page; undo brings back both.
+
+**Maps inside maps.** `AtlasNest` (atlas/atlas_nest.gd): a place or region can have maps of its own (`submap_id` + `level_name`, further
+levels in `levels`); ask `maps_of/detail/owner/path`, never `submap_id` alone. One wiki page can stand on several maps (a town on the
+world map and on the map of its region): `siblings` share name, text, knowledge (`Atlas._share`) and their maps, and "Lies in" follows
+the map furthest down. While drawing use `AtlasCanvas.nested()`. `AtlasNestBar` shows the way, the levels and the question when the GM zooms
+into something with a map (`map_look.dive`: ask, auto, off).
+
+**Towns.** The map of a place (not of a region) is a town map (`AtlasTown.is_town_map`), its regions are districts. The kind of a place is
+the field "category" of its page (`AtlasTown.KINDS`: symbol, usual hours, what it sells), wealth and safety of a district stand in
+`WorldLocal`, its ruler is the relation "rules". Goods are the wares list "stock" of the page at usual prices; `AtlasShop.cost()` gives the
+price here, `sell()` moves money and ware. Opening hours are plain text, always ask `AtlasTown.hours_at/hours_text`.
+
+**Walking in a town.** `AtlasStroll`: the party ("") or a group (`split/join`, each with its own time) walks in minutes; `go/wait` return a
+suggested encounter from the safety of the districts passed. `door/enter/leave` lead through gates and harbours.
+
+**Players in a town.** `RemoteTown` holds what phones may see and do on released maps and checks every command again. Markers:
+`AtlasMarks`. A wish to buy (`AtlasOrders`) waits for the GM (`App.ask`); only then `AtlasShop.sell` runs.
+
+**State and notices.** `AtlasNews`: a town can be under siege, celebrate … (per campaign). The state works through `CampaignMoney.prices`,
+`AtlasTown.hours_at`, `AtlasStroll.plan` and `WorldMood.here`, so nothing else has to know about it. Notices are private until `public`;
+`secret` never leaves the GM's side.
+
+**Building a town.** `AtlasPlan.make(opts)` draws a plan from a seed (SVG, districts, streets, gates, free spots); the map keeps the options in
+`plan`, so its houses can be found again. The same seed must keep giving the same town: change the order of its random numbers only with care.
+`AtlasBuild` puts it on the map, suggests places and people (data: `assets/data/generators/town.json`) and keeps templates in
+`town_templates/`. `AtlasFind` is the search (question words, word stems, kinds, goods).
+
+**When a map opens.** `AtlasNest.under()` reads the world's `map_look`: `dive_at` (zoom from which a place opens, 1 = the whole map) and
+`dive_fill` (part of the view a region has to cover).
+
+**Languages of the peoples.** `WorldTongues` (data: `assets/data/generators/tongues.json`): the page "People & culture" of a people, else
+`languages.species` of the world, else the usual. `follow()` fills the field of a page when its people changes and leaves what was changed
+by hand; `StepChoices.defaults()` does the same for a new character. Species whose rules fix the languages (2014) keep those.
+
+**Valuables in the wiki.** `goods[].page` (world) and `things[].page` (purse) name an item page; `WorldEntries` keeps name and worth of the
+goods in step both ways. Loot finds the page by its link or by name (`item_page`).
+
+**Soft edges.** `UI.scroll()` fades at an edge while there is more behind it; `SoftEdge.on(scroll)` for scroll areas made by hand,
+`SoftEdge.wrap(tree)` for controls that scroll by themselves. It is a mask by `clip_children`, which cannot be nested: only the outer
+area fades, and nothing inside may use `clip_children` (round pictures: `SoftEdge.round_off()`).
+
+**Tight designs.** `"tight": true` in a design.json narrows margins and gaps (`AppDesign.room(px)`); the Minimal design uses it.
+
+**Settings of a world.** `WorldPrefs` (world/world_prefs.gd) holds them in the world file, one section per topic with its DEFAULTS;
+ask `WorldPrefs.sec/of/world_for`, never the file. The pages are in `world/world_more_pages.gd`. What uses them:
+- `map_look`: `AtlasCanvas.look()`; `AtlasPins.arrange` decides per zoom which places are a pin with a name, a pin, a dot or hidden
+  (`WorldPrefs.rank`: own choice, population, symbol). The selected or pointed-at place always has its name.
+- `travel`: distances in km / mi (the map keeps its scale) and the pace; a campaign's own pace wins.
+- `players`: state of new places, names of unknown NPCs (`npc_name`, `fighter_name`), what the phones offer.
+- `compendium` (`sources`, `banned`): `Compendium` marks the rows the world in use leaves out (`_off`). `search/count/type_counts`
+  skip them; `{"all": true}` for anything that must resolve what already exists (sheets, pictures, "Everything installed").
+- `languages`, `names`, `tables`: rules and sheets, name generator, loot and encounters without a table of their own.
+- `start`: copied once into a new campaign.
+- `guard`: `WorldPrefs.refuse(wid)` before every change to maps, regions, places, world pages. Play state, sync and package updates
+  are not blocked. Archived worlds are only left out of the start page.
+
+**Units of length.** `CampaignUnits`: `base` ("" = as in the source, "ft", "m"), an own unit, and one of MODES for map / sheet × GM /
+players. All output goes through `text()` or `CompUnits.convert_*`, so a new place that shows a length must use them too.
+
+**Other measures.** `campaign/measures.gd` does the same for weight and volume (world section "measures"); lengths and distances convert
+through it into texts too. `WorldPrefs.travel` holds own steps of distance (`steps()`, the longest that fits is used). The page
+"Measures" sets all of them at one go (`WorldOps.set_measures`). Rules always count with the exact values.
+
+**What applies in one part of a world.** `WorldLocal` (section "local") keeps climate, currency, price level, goods and mood per wiki
+page of a region or town. A page that says nothing inherits from what it lies in, then from the world; `here(cid)` is where the party
+stands. New local settings: a key in `EMPTY`, a row in `edit()`, then `WorldLocal.value(cid, key, fallback)`.
+- *Climate:* `CampaignCalendar.moved()` writes `zones` [{t, climate}] into the campaign's calendar when the party moves, so past
+  weather never changes. Everything that needs the climate asks `climate_at(cid, t)`.
+- *Money:* `CampaignMoney.currencies()` = the coins of the world plus "foreign" ones; all coins of a purse have ids of their own, so
+  one purse holds several currencies. `local()`, `prices()` and `factor()` serve shops and loot. Valuables stand in the purse under
+  `THINGS`; code that walks over a purse must go by the coins, not by the keys.
+- *Mood:* `WorldMood.Bar` in `AtlasPanel` suggests; only the GM applies.
+
+**Festivals, eras, clock.** `WorldFeasts` (section "feasts") puts festivals into `CampaignCalendar.events_on_day` as copies with
+`feast`; they are no events of the campaign and are edited through the world. Reminders come only when the party is where the festival
+is held. `sky` and the colour of moons change `light_state`. Eras, the text for the years before them, the clock and the names for
+times of day are part of the calendar definition (`eras`, `before`, `clock`, `watches`): pass the definition to `time_text(t, def)`;
+stored dates and date fields keep the running year. The chronicle has no data of its own: wiki pages "event" by `year`.
+
+**Their wiki entries.** `WorldEntries` (world/world_entries.gd) makes the page of a festival (template "festival", `feast.page`) and of an
+era (`def.eras[].page`) when it is stored and keeps both sides alike: `write_*` towards the wiki, `page_changed()` (from `Wiki`) and
+`read_all()` (files changed outside) back. An entry the GM deleted is not made again by itself. A definition that goes to
+`set_definition` from an editor passes `write_eras` first. Currencies get a page only on request (section "entries"). The wiki sections
+"feast" (on a festival) and "festivals" (on places, regions, deities) read the calendar.
+
+**Gods and factions** are wiki pages. The deity of a character is `doc.deity` (a name); its wiki page follows (`WorldGods.follow`).
+`WorldFactions` holds own steps and the standing per campaign (`campaign.standing`); the field "reputation" of the page is only the
+start. Always read it with `standing(cid, page)` and name it with `label(wid, key)`.
+
+**Taking settings along.** `WorldReuse.PARTS` lists which sections belong to which page of the window; it drives world templates
+(`world_templates/*.json`), taking over from another world and "Reset this page". A new section needs an entry there, and in `remap()`
+if it names wiki pages (package import).
+
+**Quitting.** `App._release_statics()` empties static variables that hold objects, Callables or script RefCounteds before the engine
+tears down GDScript. A lambda still kept in a static then aborts the process ("recursive_mutex lock failed").

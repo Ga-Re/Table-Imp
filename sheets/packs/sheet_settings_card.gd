@@ -1,6 +1,6 @@
 class_name SheetSettingsCard
 extends VBoxContainer
-## Settings → Content → "Character sheets" (design 5.4): which view each place uses, printing, defaults for new
+## Settings → "Character sheets" (design 5.4): which view each place uses, printing, defaults for new
 ## characters, the rules packages (official offers: Install / Update / Remove, or from a file) and the sheet templates
 ## (origin, version, "Rules package missing", install from a file, more in the marketplace, export, remove).
 ## All values are app-wide device settings (App.get_setting); the sheet views follow App.setting_changed.
@@ -26,14 +26,6 @@ var _status: Label
 var _dirty := false
 
 
-## The card for the Content tab.
-static func build() -> Control:
-	var body := SheetSettingsCard.new()
-	var card := UI.card(I18n.t("Character sheets"), body, [], "file-text")
-	card.name = "SheetSettingsCard"
-	return card
-
-
 ## A sheet setting with its default (paper: A4, Letter where the app speaks English and the system is set to the US).
 static func setting(key: String) -> Variant:
 	if key == "sheet_paper":
@@ -50,21 +42,23 @@ static func default_paper() -> String:
 
 func _init() -> void:
 	name = "SheetSettings"
-	add_theme_constant_override("separation", UI.s(10))
+	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	add_theme_constant_override("separation", UI.s(26))
+	AppDesign.plainly(_build)
+
+
+func _build() -> void:
 	_build_settings()
-	_rules_box = UI.vbox([], 8)
+	_rules_box = UI.vbox([], 12)
 	_rules_box.name = "RulesPackages"
-	_tmpl_box = UI.vbox([], 8)
+	_tmpl_box = UI.vbox([], 12)
 	_tmpl_box.name = "SheetTemplates"
 	_status = UI.muted("", true)
 	_status.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	_status.visible = false
-	add_child(_heading(I18n.t("Rules packages"), "book-open"))
-	add_child(UI.muted(I18n.t("The rules helper works with an installed rules package (SRD content under CC BY 4.0). Without one, sheets are filled in by hand."), true))
-	add_child(_rules_box)
-	add_child(_heading(I18n.t("Templates"), "file-text"))
-	add_child(_tmpl_box)
 	add_child(_status)
+	add_child(SettingsKit.panel(I18n.t("Rules packages"), _rules_box, I18n.t("The rules helper works with an installed rules package (SRD content under CC BY 4.0). Without one, sheets are filled in by hand.")))
+	add_child(SettingsKit.panel(I18n.t("Templates"), _tmpl_box))
 	_fill_rules()
 	_fill_templates()
 
@@ -87,35 +81,34 @@ func _exit_tree() -> void:
 # ================================================================ settings
 
 func _build_settings() -> void:
-	add_child(_heading(I18n.t("View per place"), "layout-dashboard"))
-	add_child(UI.muted(I18n.t("Every place can show the sheet its own way; all of them show the same character."), true))
-	for p: Array in PLACES:
-		var items: Array = (p[2] as Array).map(func(x: Array) -> Array: return [I18n.t(str(x[1])), str(x[0])])
-		add_child(_row(I18n.t(str(p[1])), _option(str(p[0]), items)))
-	add_child(_heading(I18n.t("Printing"), "file"))
-	add_child(_row(I18n.t("Paper"), _option("sheet_paper", PAPERS.map(func(x: Array) -> Array: return [I18n.t(str(x[1])), str(x[0])]))))
-	add_child(_toggle("sheet_print_auto", I18n.t("Open the print dialog of the browser automatically")))
-	add_child(_heading(I18n.t("New characters"), "user-plus"))
-	var rules_items: Array = RuleSets.OFFICIAL.map(func(id: String) -> Array: return [RuleSets.known_title(id), id])
-	add_child(_row(I18n.t("Rules##sheet"), _option("sheet_default_rules", rules_items)))
-	add_child(_toggle("sheet_helper_default", I18n.t("Rules helper on for new characters")))
-	add_child(_row(I18n.t("Hit points on level-up"), _option("sheet_hp_mode", HP_MODES.map(func(x: Array) -> Array: return [I18n.t(str(x[1])), str(x[0])]))))
-	add_child(UI.muted(I18n.t("“Maximum” is only offered while the campaign's house rule “Maximum hit points on level-up” is on; otherwise the assistant asks."), true))
+	add_child(SettingsKit.section(I18n.t("View per place"), PLACES.map(func(p: Array) -> Control:
+		return _choice(str(p[0]), I18n.t(str(p[1])), p[2])), I18n.t("Every place can show the sheet its own way; all of them show the same character.")))
+	add_child(SettingsKit.section(I18n.t("New characters"), [
+		_option(I18n.t("Rules##sheet"), "sheet_default_rules", RuleSets.OFFICIAL.map(func(id: String) -> Array: return [RuleSets.known_title(id), id])),
+		_toggle("sheet_helper_default", I18n.t("Rules helper on for new characters")),
+		_choice("sheet_hp_mode", I18n.t("Hit points on level-up"), HP_MODES,
+			I18n.t("“Maximum” is only offered while the campaign's house rule “Maximum hit points on level-up” is on; otherwise the assistant asks.")),
+	]))
+	add_child(SettingsKit.section(I18n.t("Printing"), [
+		_choice("sheet_paper", I18n.t("Paper"), PAPERS),
+		_toggle("sheet_print_auto", I18n.t("Open the print dialog of the browser automatically")),
+	]))
 
 
-func _option(key: String, items: Array) -> OptionButton:
-	var o := UI.option(items, setting(key), func(v: Variant) -> void: App.set_setting(key, v))
-	o.name = key
-	o.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	o.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	return o
+func _choice(key: String, title: String, values: Array, help: String = "") -> Control:
+	return _option(title, key, values.map(func(x: Array) -> Array: return [I18n.t(str(x[1])), str(x[0])]), help)
 
 
-func _toggle(key: String, text: String) -> CheckButton:
-	var t := UI.toggle(text, bool(setting(key)), func(on: bool) -> void: App.set_setting(key, on))
-	t.name = key
-	t.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	return t
+func _option(title: String, key: String, items: Array, help: String = "") -> Control:
+	var r := SettingsKit.option(title, "", items, setting(key), func(v: Variant) -> void: App.set_setting(key, v), help)
+	SettingsKit.control(r).name = key
+	return r
+
+
+func _toggle(key: String, text: String) -> Control:
+	var r := SettingsKit.toggle(text, "", bool(setting(key)), func(on: bool) -> void: App.set_setting(key, on))
+	SettingsKit.control(r).name = key
+	return r
 
 
 func _row(text: String, c: Control) -> Control:
@@ -123,12 +116,6 @@ func _row(text: String, c: Control) -> Control:
 	for l: Node in r.find_children("*", "Label", true, false):
 		(l as Label).auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	return r
-
-
-func _heading(text: String, icon_name: String) -> Control:
-	var l := UI.label(text, "Bold")
-	l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	return UI.hbox([UI.icon_rect(icon_name, 16, AppTheme.ACCENT), l], 8)
 
 
 func _badge(text: String, color: Color) -> Label:

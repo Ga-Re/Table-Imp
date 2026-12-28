@@ -88,7 +88,7 @@ func refresh() -> void:
 	for i in _tables.size():
 		var t := _tables[i]
 		var n := LootTables.monsters_of(str(t["id"])).size()
-		_list.add_item(str(t["name"]) + ("  ·  %d" % n if n > 0 else ""), UI.icon("package", 16))
+		_list.add_item(str(t["name"]) + ("  ·  %d" % n if n > 0 else ""), UI.icon("package", 16, AppTheme.TEXT))
 		_list.set_item_tooltip(i, I18n.t("%d rows · %d monsters") % [(t["rows"] as Array).size(), n])
 		if str(t["id"]) == keep:
 			sel = i

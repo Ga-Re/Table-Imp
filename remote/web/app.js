@@ -39,6 +39,29 @@ function btn(label, onclick, cls, ic) { return h("button", { class: "btn " + (cl
 function sw(on, onchange) {
   return h("label", { class: "switch" }, h("input", { type: "checkbox", checked: on, onchange: (e) => onchange(e.target.checked) }), h("span"));
 }
+// Light or dark: every device chooses for itself ("system" follows the phone); the design of the desktop app does not count.
+const darkPhone = window.matchMedia("(prefers-color-scheme: dark)");
+const MODE = { pick: "system", open: false };
+try { MODE.pick = localStorage.getItem("dmc_mode") || "system"; } catch (e) { /* private window: not remembered */ }
+function applyMode() {
+  const m = MODE.pick === "light" || MODE.pick === "dark" ? MODE.pick : darkPhone.matches ? "dark" : "light";
+  document.documentElement.dataset.mode = m;
+  const bar = document.querySelector('meta[name="theme-color"]');
+  if (bar) bar.content = m === "light" ? "#ffffff" : "#1a1c22";
+}
+applyMode();
+darkPhone.addEventListener("change", () => { applyMode(); renderTop(); });
+function chooseMode(m) {
+  MODE.pick = m;
+  try { localStorage.setItem("dmc_mode", m); } catch (e) { /* private window */ }
+  applyMode();
+  render();
+}
+function modeBar() {
+  return h("div", { class: "modebar" }, h("span", null, t("Appearance##remote")),
+    h("div", { class: "seg" }, [["light", "Light##mode"], ["dark", "Dark##mode"], ["system", "System##mode"]].map(([id, label]) =>
+      h("button", { type: "button", class: MODE.pick === id ? "sel" : "", "aria-pressed": MODE.pick === id ? "true" : "false", onclick: () => chooseMode(id) }, t(label)))));
+}
 let toastTimer = 0;
 function toast(text, err) {
   document.querySelectorAll(".toast").forEach((e) => e.remove());
@@ -319,6 +342,7 @@ function render() {
   const main = h("main", { class: "main" }, h("div", { class: "page" }, needPick ? viewPick() : viewFor(S.tab)));
   const shell = h("div", { class: "shell" },
     topBar(),
+    MODE.open ? modeBar() : null,
     needPick ? null : h("nav", { class: "tabs" }, tabs.map(([id, label, ic]) =>
       h("button", { class: S.tab === id ? "sel" : "", type: "button", onclick: () => { S.tab = id; render(); document.querySelector(".main").scrollTop = 0; } }, icon(ic), t(label)))),
     main);
@@ -333,12 +357,14 @@ function topBar() {
   let title = "Table Imp";
   let sub = "";
   if (S.role === "gm") { title = st.running && st.scene ? st.scene.title : t("No scene running"); sub = st.campaign || ""; }
-  else { title = st.character && st.character.name ? st.character.name : "Table Imp"; sub = st.title || st.campaign || ""; }
+  else { title = st.character && st.character.name ? st.character.name : "Table Imp"; sub = [st.title || st.campaign || "", st.date || ""].filter(Boolean).join(" · "); }
   const waiting = S.everOk ? t("Reconnecting …") : t("Connecting …");
   return h("header", { class: "top" },
     h("span", { class: "dot " + (S.wsOk ? "on" : "wait"), title: S.wsOk ? t("Connected") : waiting }),
     h("div", { class: "title" }, title, sub ? h("div", { class: "sub ell" }, sub) : null),
-    S.wsOk ? null : h("span", { class: "small muted" }, waiting));
+    S.wsOk ? null : h("span", { class: "small muted" }, waiting),
+    h("button", { type: "button", class: "mode" + (MODE.open ? " sel" : ""), title: t("Appearance##remote"), "aria-label": t("Appearance##remote"), "aria-expanded": MODE.open ? "true" : "false",
+      onclick: () => { MODE.open = !MODE.open; render(); } }, icon(document.documentElement.dataset.mode === "light" ? "sun" : "moon")));
 }
 function renderTop() { const top = document.querySelector(".top"); if (top) top.replaceWith(topBar()); }
 
@@ -493,7 +519,7 @@ function gmMap() {
         h("option", { value: k, selected: st.tv.mode === k }, t(l))))));
   out.push(h("div", { class: "h" }, t("Fog of war")));
   out.push(h("div", { class: "row wrap" },
-    h("label", { class: "row grow" }, sw(m.fog, (on) => send("fog.enabled", { on })), t("Fog of war on")),
+    h("label", { class: "row", style: "flex:1 1 200px" }, sw(m.fog, (on) => send("fog.enabled", { on })), t("Fog of war on")),
     btn(t("Reveal everything"), () => { if (confirm(t("Reveal the whole map to the players?"))) send("fog.all"); }, "sm", "eye"),
     btn(t("Reset fog"), () => { if (confirm(t("Hide everything the players have explored on this map?"))) send("fog.reset"); }, "sm danger", "eye-off")));
   if (m.regions.length) {
@@ -962,13 +988,13 @@ function playerHandout() {
 // ================================================================== player: world map
 // The picture has the veil drawn in (remote/remote_atlas.gd); places, party and trail are drawn here so that they keep
 // their size while zooming. WM.box is one element that survives every render (position and zoom stay).
-const WM = { id: localStorage.getItem("dmc_wm") || "", box: null, inner: null, img: null, svg: null, pins: null, plate: null, path: "", x: 0, y: 0, k: 1, fitted: true, ptr: new Map(), pinch: 0, data: null, names: 0 };
+const WM = { id: localStorage.getItem("dmc_wm") || "", box: null, inner: null, img: null, svg: null, pins: null, plate: null, path: "", x: 0, y: 0, k: 1, fitted: true, ptr: new Map(), pinch: 0, data: null, names: 0, tap: null, card: null, info: null, qty: {} };
 function playerAtlas() {
   const maps = S.state.atlas ? S.state.atlas.maps : [];
   if (!maps.length) return [];
   let m = maps.find((x) => x.id === WM.id) || maps.find((x) => x.party && x.party.x !== undefined) || maps[0];
   if (!WM.box) buildAtlas();
-  if (!WM.data || WM.data.id !== m.id) { WM.start = true; WM.path = ""; WM.img.removeAttribute("src"); }
+  if (!WM.data || WM.data.id !== m.id) { WM.start = true; WM.sel = null; WM.info = null; WM.path = ""; WM.img.removeAttribute("src"); }
   WM.data = m; WM.id = m.id;
   const path = "/api/media/atlas/" + m.id + "?r=" + m.rev;
   if (WM.path !== path) {
@@ -987,8 +1013,12 @@ function playerAtlas() {
         maps.map((x) => h("option", { value: x.id, selected: x.id === m.id }, x.name))) : h("b", { class: "grow ell wm-title" }, m.name),
       btn("", () => zoomAtlas(1 / 1.5), "icon", "zoom-out"), btn("", () => zoomAtlas(1.5), "icon", "zoom-in"),
       btn(t("Whole map"), () => { WM.fitted = true; layoutAtlas(); }, "sm"),
-      m.party && m.party.x !== undefined ? btn(t("Find the party"), () => toParty(), "sm", "users") : null),
-    WM.box];
+      m.party && m.party.x !== undefined ? btn(t("Find the party"), () => toParty(), "sm", "users") : null,
+      S.state.atlas.can_mark ? h("button", { class: "btn icon", type: "button", title: t("Add a marker"), "aria-label": t("Add a marker"), onclick: () => { WM.sel = { type: "place-mark" }; fillCard(); } }, icon("message-square")) : null,
+      m.news && m.news.notices && m.news.notices.length ? btn(t("Notice board") + " (" + m.news.notices.length + ")", () => { WM.sel = { type: "board" }; fillCard(); }, "sm", "scroll") : null,
+      m.news && m.news.state ? h("span", { class: "small wm-state" }, m.news.state) : null,
+      m.up && m.up.id ? btn(tf("Up: %s", m.up.name), () => goMap(m.up.id), "sm", "chevron-left") : null),
+    orderLines(), WM.box];
 }
 function buildAtlas() {
   WM.img = h("img", { alt: "", draggable: "false" });
@@ -997,9 +1027,10 @@ function buildAtlas() {
   WM.inner = h("div", { class: "wm-in" }, WM.img, WM.svg);
   WM.pins = h("div", { class: "wm-pins" });
   WM.plate = h("div", { class: "wm-plate" });
-  WM.box = h("div", { class: "wm" }, WM.inner, WM.pins, WM.plate, h("div", { class: "wm-wait" }, t("The map is being drawn …")));
+  WM.card = h("div", { class: "wm-card" });
+  WM.box = h("div", { class: "wm" }, WM.inner, WM.pins, WM.plate, WM.card, h("div", { class: "wm-wait" }, t("The map is being drawn …")));
   const at = (e) => { const r = WM.box.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-  WM.box.addEventListener("pointerdown", (e) => { S.dragging = true; WM.ptr.set(e.pointerId, at(e)); try { WM.box.setPointerCapture(e.pointerId); } catch (x) { /* synthetic */ } });
+  WM.box.addEventListener("pointerdown", (e) => { if (WM.card.contains(e.target)) return; S.dragging = true; WM.tap = WM.ptr.size ? null : { id: e.pointerId, x: at(e)[0], y: at(e)[1] }; WM.ptr.set(e.pointerId, at(e)); try { WM.box.setPointerCapture(e.pointerId); } catch (x) { /* synthetic */ } });
   WM.box.addEventListener("pointermove", (e) => {
     if (!WM.ptr.has(e.pointerId)) return;
     const was = WM.ptr.get(e.pointerId); const now = at(e);
@@ -1010,10 +1041,13 @@ function buildAtlas() {
     if (d0 > 8) zoomAtlas(d1 / d0, (now[0] + other[0]) / 2, (now[1] + other[1]) / 2);
     WM.ptr.set(e.pointerId, now);
   });
-  const up = (e) => { WM.ptr.delete(e.pointerId); };
+  const up = (e) => {
+    const p = at(e); const t0 = WM.tap; WM.tap = null; WM.ptr.delete(e.pointerId);
+    if (e.type === "pointerup" && t0 && t0.id === e.pointerId && Math.hypot(p[0] - t0.x, p[1] - t0.y) < 8) tapAtlas(p[0], p[1]);
+  };
   WM.box.addEventListener("pointerup", up); WM.box.addEventListener("pointercancel", up);
-  WM.box.addEventListener("dblclick", (e) => { const p = at(e); zoomAtlas(2, p[0], p[1]); });
-  WM.box.addEventListener("wheel", (e) => { e.preventDefault(); const p = at(e); zoomAtlas(e.deltaY < 0 ? 1.15 : 1 / 1.15, p[0], p[1]); }, { passive: false });
+  WM.box.addEventListener("dblclick", (e) => { if (WM.card.contains(e.target)) return; const p = at(e); zoomAtlas(2, p[0], p[1]); });
+  WM.box.addEventListener("wheel", (e) => { if (WM.card.contains(e.target)) return; e.preventDefault(); const p = at(e); zoomAtlas(e.deltaY < 0 ? 1.15 : 1 / 1.15, p[0], p[1]); }, { passive: false });
 }
 function fillAtlas() {
   const m = WM.data; const H = 1000 / m.aspect;
@@ -1030,13 +1064,97 @@ function fillAtlas() {
     if (p.color) dot.style.background = p.color;
     if (p.pic) { dot.textContent = ""; mediaImg("atlas_pic_" + p.pic, "/api/media/atlas_pic/" + p.pic, dot, true); }
     const el = h("div", { class: "wm-pin" }, dot, name ? h("span", { class: "wm-name" }, name) : null);
-    el.dataset.x = p.x; el.dataset.y = p.y; el.dataset.dx = cls === "party" && p.at_place ? "34" : "0";
+    el.dataset.x = p.x; el.dataset.y = p.y; el.dataset.dx = cls === "party" && p.at_place ? "34" : "0"; el.dataset.rank = cls === "party" ? 0 : (p.rank || 0);
     return el;
   };
-  const pins = m.places.map((p) => p.rumour ? pin(p, "rumour", "?", "") : pin(p, "", icon(S.icons[p.icon] ? p.icon : "map-pin"), p.name));
+  const pins = m.places.map((p) => {
+    if (p.rumour) return pin(p, "rumour", "?", "");
+    const el = pin(p, "", icon(S.icons[p.icon] ? p.icon : "map-pin"), p.name); el.place = p;
+    if (m.party && m.party.at_place && p.x === m.party.x && p.y === m.party.y) el.dataset.rank = 0;      // where the party stands
+    if (p.opens || p.shop) el.append(h("span", { class: "wm-tag" }, icon(p.shop ? "coins" : "map")));
+    return el;
+  });
+  for (const k of m.marks || []) { const el = pin(k, "mark", icon("message-square"), ""); el.mark = k; pins.push(el); }
+  for (const g of m.groups || []) pins.push(pin(g, "party small", icon("user"), g.name));
   if (m.party && m.party.x !== undefined) pins.push(pin(m.party, "party", icon("users"), m.party.at_place ? "" : t("Party")));
   WM.pins.replaceChildren(...pins); WM.names = m.places.length;
+  if (!inputFocus()) fillCard();
   WM.plate.textContent = m.label || ""; WM.plate.style.display = m.label ? "" : "none";
+}
+function inputFocus() { return WM.card.contains(document.activeElement) && document.activeElement.tagName === "INPUT"; }
+function goMap(id) { WM.id = id; WM.sel = null; WM.info = null; localStorage.setItem("dmc_wm", id); render(); }
+// A tap: a marker, a known place, a region with its own map – or the spot for a new marker.
+function tapAtlas(px, py) {
+  const w = fitAtlas() * WM.k; const x = (px - WM.x) / w; const y = (py - WM.y) * WM.data.aspect / w;
+  if (WM.sel && WM.sel.type === "place-mark") {
+    if (x >= 0 && x <= 1 && y >= 0 && y <= 1) { WM.sel = { type: "new-mark", x, y, map: WM.data.id }; fillCard(); const i = WM.card.querySelector("input"); if (i) i.focus(); }
+    return;
+  }
+  let best = null; let d = 26;
+  for (const el of WM.pins.children) {
+    if (!el.place && !el.mark || el.classList.contains("gone")) continue;
+    const dist = Math.hypot(WM.x + el.dataset.x * w + +el.dataset.dx - px, WM.y + el.dataset.y * w / WM.data.aspect - py);
+    if (dist < d) { d = dist; best = el; }
+  }
+  WM.info = null;
+  if (best && best.mark) WM.sel = { type: "mark", id: best.mark.id };
+  else if (best) { WM.sel = { type: "place", id: best.place.id }; loadPlace(best.place.id); }
+  else { const i = (WM.data.areas || []).findIndex((a) => inside(a.points, x, y)); WM.sel = i >= 0 ? { type: "area", i } : null; }
+  fillCard();
+}
+function inside(pts, x, y) {
+  let on = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const a = pts[i]; const b = pts[j];
+    if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) on = !on;
+  }
+  return on;
+}
+function loadPlace(id) { send("atlas.place", { id }, (m) => { if (WM.sel && WM.sel.id === id && m.ok) { WM.info = m.place; fillCard(); } }); }
+function orderLines() {
+  const key = { wait: "Waiting for the GM: %s", yes: "Bought: %s", no: "Not sold: %s" };
+  const words = { wait: tf("Waiting for the GM: %s", ""), yes: tf("Bought: %s", ""), no: tf("Not sold: %s", "") };
+  const list = (S.state.atlas.orders || []);
+  const now = list.map((o) => o.id + o.state).join();
+  if (WM.orders !== now) { const first = WM.orders === undefined; WM.orders = now; if (!first && WM.sel && WM.sel.type === "place") setTimeout(() => loadPlace(WM.sel ? WM.sel.id : ""), 0); }
+  return list.length ? h("div", { class: "wm-orders" }, list.map((o) => h("div", { class: "small " + o.state }, key[o.state] ? words[o.state] + (o.qty > 1 ? o.qty + " × " : "") + o.item + (o.text ? " – " + o.text : "") : ""))) : null;
+}
+function fillCard() {
+  const s = WM.sel; const m = WM.data; const c = WM.card;
+  const close = () => { WM.sel = null; WM.info = null; fillCard(); };
+  const head = (title, sub) => h("div", { class: "row" }, h("div", { class: "grow" }, h("b", null, title), sub ? h("div", { class: "small muted" }, sub) : null), btn("", close, "icon sm", "x"));
+  const maps = (opens) => opens && opens.length ? h("div", { class: "row wrap" }, opens.map((o) => btn(opens.length > 1 ? o.name : t("Open the map"), () => goMap(o.id), "sm primary", "map"))) : null;
+  let kids = [];
+  const keep = c.querySelector(".wm-goods") ? c.querySelector(".wm-goods").scrollTop : 0;
+  if (s && s.type === "place-mark") kids = [head(t("Tap the spot on the map."))];
+  else if (s && s.type === "new-mark") {
+    const input = h("input", { type: "text", maxlength: 140, placeholder: t("Your note …") }); const mine = h("input", { type: "checkbox" });
+    const save = () => { if (!input.value.trim()) return; send("atlas.mark", { map: s.map, x: s.x, y: s.y, text: input.value.trim(), private: mine.checked }, (r) => { if (!r.ok) toast(t("That did not work."), true); }); input.blur(); close(); };
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") save(); });
+    kids = [input, h("div", { class: "row" }, h("label", { class: "row grow small" }, mine, t("Only for me##marker")), btn(t("Cancel"), () => { input.blur(); close(); }, "sm"), btn(t("Save"), save, "sm primary"))];
+  } else if (s && s.type === "mark") {
+    const k = (m.marks || []).find((x) => x.id === s.id);
+    if (k) kids = [head(k.text, tf("From %s", k.by)), k.mine ? btn(t("Remove"), () => { send("atlas.unmark", { id: k.id }); close(); }, "sm", "x") : null];
+  } else if (s && s.type === "area") { const a = (m.areas || [])[s.i]; if (a) kids = [head(a.name), maps(a.opens)]; }
+  else if (s && s.type === "board") {
+    const list = (m.news && m.news.notices) || [];
+    if (list.length) kids = [head(t("Notice board")), h("div", { class: "wm-goods" }, list.map((n) => h("div", { class: "wm-note" }, h("b", null, n.title), h("div", null, n.text), n.reward ? h("div", { class: "small muted" }, tf("Reward: %s", n.reward)) : null)))];
+  }
+  else if (s && s.type === "place") {
+    const p = m.places.find((x) => x.id === s.id); const i = WM.info && WM.info.id === s.id ? WM.info : null;
+    if (p) {
+      kids = [head(i ? i.name : p.name, i ? [i.kind, i.hours].filter(Boolean).join(" · ") : ""), maps(p.opens)];
+      if (i && i.page && S.state.wiki && S.state.wiki.on) kids.push(btn(t("More about it"), () => { S.tab = "wiki"; openWiki(i.page); }, "sm", "book-open"));
+      if (i && p.shop) {
+        if (i.purse) kids.push(h("div", { class: "small muted" }, tf("In your purse: %s", i.purse)));
+        kids.push(i.goods.length ? h("div", { class: "wm-goods" }, i.goods.map((g) => h("div", { class: "row" }, h("span", { class: "grow" }, g.item, g.qty && g.qty !== "0" ? h("span", { class: "small muted" }, " × " + g.qty) : null), h("span", { class: "small" }, g.price),
+          S.state.atlas.can_mark ? h("button", { class: "btn sm", type: "button", disabled: !g.buy, onclick: () => send("atlas.buy", { id: i.id, item: g.item, qty: 1 }, (r) => toast(r.ok ? t("The GM has been asked.") : t("That did not work."), !r.ok)) }, g.qty === "0" ? t("Sold out") : t("Buy")) : null)))
+          : h("div", { class: "small muted" }, t("There is nothing for sale here right now.")));
+      }
+    }
+  }
+  c.replaceChildren(...kids.filter(Boolean)); c.style.display = kids.length ? "" : "none";
+  const goods = c.querySelector(".wm-goods"); if (goods) goods.scrollTop = keep;
 }
 function fitAtlas() { const b = WM.box; return Math.min(b.clientWidth, b.clientHeight * WM.data.aspect); }   // width of the whole map
 function layoutAtlas() {
@@ -1053,8 +1171,30 @@ function layoutAtlas() {
   WM.x = w <= b.clientWidth ? (b.clientWidth - w) / 2 : Math.min(0, Math.max(b.clientWidth - w, WM.x));
   WM.y = hh <= b.clientHeight ? (b.clientHeight - hh) / 2 : Math.min(0, Math.max(b.clientHeight - hh, WM.y));
   WM.inner.style.cssText = "width:" + w + "px;height:" + hh + "px;transform:translate(" + WM.x + "px," + WM.y + "px)";
-  b.classList.toggle("far", WM.names > 8 && WM.k < 1.6);
+  b.classList.toggle("far", WM.data.zoom === "all" && WM.names > 8 && WM.k < 1.6);
+  thinAtlas(w, hh);
   for (const el of WM.pins.children) el.style.transform = "translate(" + (WM.x + el.dataset.x * w + +el.dataset.dx) + "px," + (WM.y + el.dataset.y * hh) + "px)";
+}
+// As on the big map (atlas/atlas_pins.gd): large places first, a small one without room is a dot or stays away until the map is zoomed in.
+function thinAtlas(w, hh) {
+  const key = [WM.data.id, Math.round(w), WM.pins.children.length].join();
+  if (WM.thin === key && WM.thinData === WM.data) return;
+  WM.thin = key; WM.thinData = WM.data;
+  const zoom = WM.data.zoom || "all"; const boxes = []; const R = 15;
+  const hits = (q) => boxes.some((o) => q[0] < o[2] && q[2] > o[0] && q[1] < o[3] && q[3] > o[1]);
+  const list = [...WM.pins.children].sort((a, c) => a.dataset.rank - c.dataset.rank); const kept = [];
+  for (const el of list) {
+    const rank = +el.dataset.rank; const x = el.dataset.x * w + +el.dataset.dx; const y = el.dataset.y * hh; const g = R * (1 + [0, 0.15, 0.6, 1.3][rank]);
+    const no = zoom !== "all" && rank > 0 && hits([x - g, y - g, x + g, y + g]);
+    el.classList.toggle("dot", no && zoom === "dot"); el.classList.toggle("gone", no && zoom === "hide"); el.classList.remove("noname");
+    if (!no) { boxes.push([x - R, y - R, x + R, y + R]); kept.push([el, x, y, rank]); }
+  }
+  if (zoom === "all") return;
+  for (const [el, x, y, rank] of kept) {
+    const n = el.querySelector(".wm-name"); if (!n) continue;
+    const half = n.textContent.length * 3.4 + 4; const q = [x - half, y + R + 1, x + half, y + R + 17];
+    if (rank > 0 && hits(q)) el.classList.add("noname"); else boxes.push(q);
+  }
 }
 function moveAtlas(dx, dy) { WM.fitted = false; WM.x += dx; WM.y += dy; layoutAtlas(); }
 function zoomAtlas(f, cx, cy) {

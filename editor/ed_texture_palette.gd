@@ -36,6 +36,7 @@ var _requested := 0
 var _lib_from := 0                 # list index of the first library entry
 var _lib_ids := PackedStringArray()
 var _text := ""
+var _allowed: Dictionary = {}
 
 static var _previews: Dictionary = {}    # builtin key -> ImageTexture (flat colour until generated)
 static var _none_tex: Texture2D
@@ -250,13 +251,24 @@ func pick_index(i: int) -> void:
 		_on_selected(i)
 
 
+## Temporarily limit the palette to a named collection, independent of the
+## remembered folder. Empty filter restores the full folder browser.
+func set_subset(subset: Dictionary) -> void:
+	_allowed = subset
+	if is_inside_tree():
+		refresh()
+
+
 func refresh() -> void:
 	_gen += 1
 	_requested = 0
 	_list.clear()
 	var words := _text.strip_edges().to_lower()
 	var lib_filter := {"kind": "image", "category": lib_categories}
-	if lib_categories.is_empty():
+	if not _allowed.is_empty():
+		_folder_btn.hide()
+		lib_filter.ids = _allowed.ids
+	elif lib_categories.is_empty():
 		_folder = ""
 	else:
 		_folder = LibFolderButton.usable(lib_filter, _folder)
@@ -265,8 +277,10 @@ func refresh() -> void:
 		var n := _list.add_item(I18n.t("None"), none_texture())
 		_list.set_item_metadata(n, {"asset_id": "", "builtin": ""})
 		_list.set_item_tooltip(n, I18n.t("None (transparent)"))
-	for cat: String in builtin_categories if _folder.is_empty() else []:      # the built-in ones lie in no folder of the user
+	for cat: String in builtin_categories if _folder.is_empty() or not _allowed.is_empty() else []:      # the built-in ones lie in no folder of the user
 		for key in MapTextures.keys(cat):
+			if not _allowed.is_empty() and not _allowed.builtins.has(key):
+				continue
 			var label := I18n.t(MapTextures.label(key))
 			if not words.is_empty() and not label.to_lower().contains(words):
 				continue
@@ -276,7 +290,7 @@ func refresh() -> void:
 	_lib_from = _list.item_count
 	_lib_ids = PackedStringArray()
 	if not lib_categories.is_empty():
-		var f := lib_filter.merged({"limit": 2000, "folder": _folder})
+		var f := lib_filter.merged({"limit": 2000, "folder": _folder if _allowed.is_empty() else ""})
 		if not words.is_empty():
 			f["text"] = words
 		_lib_ids = Library.query_ids(f)

@@ -1,0 +1,356 @@
+{
+ "_about": "Table Imp tongues. Which language a people speaks (besides Common). languages: key of the rules -> [English, German]; species: key -> names it is known by (lower case) and its languages.",
+ "version": 1,
+ "languages": {
+  "common": [
+   "Common",
+   "Gemeinsprache"
+  ],
+  "abyssal": [
+   "Abyssal",
+   "Abyssisch"
+  ],
+  "celestial": [
+   "Celestial",
+   "Celestisch"
+  ],
+  "deep-speech": [
+   "Deep Speech",
+   "Tiefensprache"
+  ],
+  "draconic": [
+   "Draconic",
+   "Drakonisch"
+  ],
+  "dwarvish": [
+   "Dwarvish",
+   "Zwergisch"
+  ],
+  "elvish": [
+   "Elvish",
+   "Elfisch"
+  ],
+  "giant": [
+   "Giant",
+   "Riesisch"
+  ],
+  "gnomish": [
+   "Gnomish",
+   "Gnomisch"
+  ],
+  "goblin": [
+   "Goblin",
+   "Goblinisch"
+  ],
+  "halfling": [
+   "Halfling",
+   "Halblingisch"
+  ],
+  "infernal": [
+   "Infernal",
+   "Infernalisch"
+  ],
+  "orc": [
+   "Orc",
+   "Orkisch"
+  ],
+  "primordial": [
+   "Primordial",
+   "Urtümlich"
+  ],
+  "sylvan": [
+   "Sylvan",
+   "Sylvanisch"
+  ],
+  "undercommon": [
+   "Undercommon",
+   "Gemeinsprache der Unterreiche"
+  ]
+ },
+ "species": {
+  "human": {
+   "names": [
+    "human",
+    "humans",
+    "mensch",
+    "menschen"
+   ],
+   "languages": []
+  },
+  "dwarf": {
+   "names": [
+    "dwarf",
+    "dwarves",
+    "dwarfs",
+    "zwerg",
+    "zwergin",
+    "zwerge"
+   ],
+   "languages": [
+    "dwarvish"
+   ]
+  },
+  "elf": {
+   "names": [
+    "elf",
+    "elves",
+    "elfe",
+    "elfin",
+    "elfen"
+   ],
+   "languages": [
+    "elvish"
+   ]
+  },
+  "half-elf": {
+   "names": [
+    "half-elf",
+    "half-elves",
+    "halbelf",
+    "halbelfe",
+    "halbelfin",
+    "halbelfen"
+   ],
+   "languages": [
+    "elvish"
+   ]
+  },
+  "halfling": {
+   "names": [
+    "halfling",
+    "halflings",
+    "halbling",
+    "halblingin",
+    "halblinge"
+   ],
+   "languages": [
+    "halfling"
+   ]
+  },
+  "gnome": {
+   "names": [
+    "gnome",
+    "gnomes",
+    "gnom",
+    "gnomin"
+   ],
+   "languages": [
+    "gnomish"
+   ]
+  },
+  "orc": {
+   "names": [
+    "orc",
+    "orcs",
+    "ork",
+    "orkin",
+    "orks"
+   ],
+   "languages": [
+    "orc"
+   ]
+  },
+  "half-orc": {
+   "names": [
+    "half-orc",
+    "half-orcs",
+    "halbork",
+    "halborkin",
+    "halborks"
+   ],
+   "languages": [
+    "orc"
+   ]
+  },
+  "dragonborn": {
+   "names": [
+    "dragonborn",
+    "drachenblütiger",
+    "drachenblütige",
+    "drachenblütigen",
+    "drachengeborener",
+    "drachengeborene"
+   ],
+   "languages": [
+    "draconic"
+   ]
+  },
+  "tiefling": {
+   "names": [
+    "tiefling",
+    "tieflings",
+    "tieflinge"
+   ],
+   "languages": [
+    "infernal"
+   ]
+  },
+  "goliath": {
+   "names": [
+    "goliath",
+    "goliaths",
+    "goliathin"
+   ],
+   "languages": [
+    "giant"
+   ]
+  },
+  "giant": {
+   "names": [
+    "giant",
+    "giants",
+    "riese",
+    "riesin",
+    "riesen"
+   ],
+   "languages": [
+    "giant"
+   ]
+  },
+  "goblin": {
+   "names": [
+    "goblin",
+    "goblins",
+    "goblinin"
+   ],
+   "languages": [
+    "goblin"
+   ]
+  },
+  "hobgoblin": {
+   "names": [
+    "hobgoblin",
+    "hobgoblins"
+   ],
+   "languages": [
+    "goblin"
+   ]
+  },
+  "bugbear": {
+   "names": [
+    "bugbear",
+    "bugbears",
+    "grottenschrat",
+    "grottenschrate"
+   ],
+   "languages": [
+    "goblin"
+   ]
+  },
+  "kobold": {
+   "names": [
+    "kobold",
+    "kobolds",
+    "kobolde",
+    "koboldin"
+   ],
+   "languages": [
+    "draconic"
+   ]
+  },
+  "lizardfolk": {
+   "names": [
+    "lizardfolk",
+    "echsenmensch",
+    "echsenmenschen",
+    "echsenvolk"
+   ],
+   "languages": [
+    "draconic"
+   ]
+  },
+  "aasimar": {
+   "names": [
+    "aasimar",
+    "aasimars"
+   ],
+   "languages": [
+    "celestial"
+   ]
+  },
+  "genasi": {
+   "names": [
+    "genasi"
+   ],
+   "languages": [
+    "primordial"
+   ]
+  },
+  "triton": {
+   "names": [
+    "triton",
+    "tritons",
+    "tritonen"
+   ],
+   "languages": [
+    "primordial"
+   ]
+  },
+  "fairy": {
+   "names": [
+    "fairy",
+    "fairies",
+    "fee",
+    "feen"
+   ],
+   "languages": [
+    "sylvan"
+   ]
+  },
+  "satyr": {
+   "names": [
+    "satyr",
+    "satyrs",
+    "satyrn"
+   ],
+   "languages": [
+    "sylvan"
+   ]
+  },
+  "centaur": {
+   "names": [
+    "centaur",
+    "centaurs",
+    "zentaur",
+    "zentaurin",
+    "zentauren"
+   ],
+   "languages": [
+    "sylvan"
+   ]
+  },
+  "firbolg": {
+   "names": [
+    "firbolg",
+    "firbolgs"
+   ],
+   "languages": [
+    "giant"
+   ]
+  },
+  "drow": {
+   "names": [
+    "drow",
+    "dark elf",
+    "dark elves",
+    "dunkelelf",
+    "dunkelelfe",
+    "dunkelelfin",
+    "dunkelelfen"
+   ],
+   "languages": [
+    "elvish",
+    "undercommon"
+   ]
+  },
+  "duergar": {
+   "names": [
+    "duergar"
+   ],
+   "languages": [
+    "dwarvish",
+    "undercommon"
+   ]
+  }
+ }
+}

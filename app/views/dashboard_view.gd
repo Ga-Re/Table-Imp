@@ -76,6 +76,7 @@ var _camps: Array = []                # StartData.campaign() of every campaign s
 var _worlds: Array = []
 var _players: Array = []              # StartData.player() of every player
 var _tours: Dictionary = {}           # world id -> StartData.tour() (built when first needed)
+var _soft_queued := false
 var _cards: Array = []                # StartCard of the tab (may hold freed ones while StartRow swaps)
 var _hover := ""                      # key of the tile the pointer is on ("c:<id>" | "w:<id>" | "p:<id>")
 var _away := 0.0
@@ -209,7 +210,7 @@ func _on_setting(key: String) -> void:
 
 ## Dark gradients over the map: from the left (title area) and towards the bottom (tiles).
 func _scrim(horizontal: bool) -> TextureRect:
-	var dark := AppTheme.BG.darkened(0.45)
+	var dark := AppTheme.ground(0.45)
 	var g := Gradient.new()
 	var stops: Array = [[0.0, 0.94], [0.38, 0.72], [0.75, 0.16], [1.0, 0.34]] if horizontal else [[0.0, 0.55], [0.18, 0.0], [0.5, 0.0], [0.84, 0.96], [1.0, 0.98]]
 	g.offsets = PackedFloat32Array(stops.map(func(s: Array) -> float: return s[0]))
@@ -318,8 +319,33 @@ func _build() -> void:
 	_cards_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_cards_pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	low.add_child(_cards_scroll)
+	# rows fade as any other list; tiles are pictures of their own and cannot be masked twice: each fades itself
+	SoftEdge.on(_cards_scroll)
+	for bar: ScrollBar in [_cards_scroll.get_v_scroll_bar(), _cards_scroll.get_h_scroll_bar()]:
+		bar.value_changed.connect(func(_v: float) -> void: _soft_tiles())
+		bar.changed.connect(_soft_tiles_soon)
 	_head.row = _cards_box
 	_cards_box.resized.connect(func() -> void: _head._place.call_deferred())
+
+
+func _soft_tiles_soon() -> void:
+	if not _soft_queued:
+		_soft_queued = true
+		_soft_tiles.call_deferred()
+
+
+func _soft_tiles() -> void:
+	_soft_queued = false
+	if not is_inside_tree() or _view == "list":
+		return
+	var by := SoftEdge.strength(_cards_scroll)
+	var down := _cards_scroll.vertical_scroll_mode != ScrollContainer.SCROLL_MODE_DISABLED
+	var from := _cards_scroll.global_position
+	for c: Variant in _cards:
+		if is_instance_valid(c) and c is StartCard and not (c is StartLine):
+			var at := from - (c as StartCard).global_position
+			var near := at.y if down else at.x
+			(c as StartCard).soft_edge(Vector2(near, by.x), Vector2(near + (_cards_scroll.size.y if down else _cards_scroll.size.x), by.y), UI.s(SoftEdge.HEIGHT), down)
 
 
 ## A button that opens a view (pointing at it loads the code of the view first, when that is not done yet).
@@ -434,7 +460,7 @@ func _apply_place(rows: bool, width: float) -> void:
 	var sb: StyleBox = StyleBoxEmpty.new()
 	if side:                                   # readable over the map
 		var f := StyleBoxFlat.new()
-		f.bg_color = Color(AppTheme.BG.darkened(0.45), 0.78)
+		f.bg_color = Color(AppTheme.ground(0.45), 0.78)
 		f.set_corner_radius_all(UI.s(12))
 		f.content_margin_left = UI.s(18)
 		f.content_margin_right = UI.s(14)
@@ -539,7 +565,8 @@ func _refresh_if_needed() -> void:
 		return
 	_dirty = false
 	_camps = StartData.campaigns(_finished)
-	_worlds = StartData.worlds()
+	_worlds = StartData.worlds().filter(func(w: Dictionary) -> bool: return not WorldPrefs.archived(str(w["id"])))
+	_camps = _camps.filter(func(c: Dictionary) -> bool: return not WorldPrefs.archived(str(Campaigns.get_campaign(str(c["id"])).get("world_id", ""))))
 	_players = StartData.players()
 	_tours.clear()
 	_greeting.text = _greeting_text()
@@ -740,6 +767,7 @@ func _rebuild_cards() -> void:
 func _build_cards() -> void:
 	_cards.clear()
 	_view = StartViews.view_of(_tab)
+	SoftEdge.set_plain(_cards_scroll, _view != "list")
 	var shown := _matching()
 	var pinned := StartViews.favs()
 	var sort := StartViews.sort_of(_tab)
@@ -795,6 +823,7 @@ func _add_card(key: String, t: Dictionary, shown: Dictionary, pinned: Array) -> 
 	card.activated.connect(t["open"])
 	card.pin_toggled.connect(StartViews.toggle_fav.bind(key))
 	_cards_box.add_tile(card, key, shown.has(key))
+	card.item_rect_changed.connect(_soft_tiles_soon)
 	_cards.append(card)
 	return card
 
@@ -928,7 +957,7 @@ func _new_tile(title: String, text: String, action: Callable) -> Control:
 	b.tooltip_text = title
 	for st: Array in [["normal", 0.3, 0.45], ["focus", 0.3, 0.45], ["hover", 0.85, 0.6], ["pressed", 0.85, 0.7], ["hover_pressed", 0.85, 0.7]]:
 		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(AppTheme.BG.darkened(0.4), float(st[2]))
+		sb.bg_color = Color(AppTheme.ground(0.4), float(st[2]))
 		sb.border_color = Color(AppTheme.ACCENT if float(st[1]) > 0.5 else AppTheme.TEXT, float(st[1]))
 		sb.set_border_width_all(maxi(1, UI.s(1)))
 		sb.set_corner_radius_all(UI.s(StartCard.RADIUS))
@@ -1173,6 +1202,7 @@ func _process(delta: float) -> void:
 # ================================================================ title area contents
 
 func _eyebrow(text: String, color: Color, icon_name: String = "globe") -> Control:
+	color = AppTheme.ink(color)
 	var l := UI.label(text, "Small")
 	l.uppercase = true
 	l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
@@ -1187,7 +1217,7 @@ func _title(text: String) -> Label:
 	l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.add_theme_font_size_override("font_size", UI.s(36 if _compact else 52))
-	l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.45))
+	l.add_theme_color_override("font_shadow_color", Color(AppTheme.ground(0.6), 0.6) if AppTheme.is_light() else Color(0, 0, 0, 0.45))
 	l.add_theme_constant_override("shadow_offset_y", UI.s(2))
 	l.add_theme_constant_override("shadow_outline_size", UI.s(8))
 	return l
@@ -1342,7 +1372,7 @@ func _disc(initial: String, color: Color, tip: String) -> Label:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = color
 	sb.set_corner_radius_all(UI.s(18))
-	sb.border_color = AppTheme.BG.darkened(0.4)
+	sb.border_color = AppTheme.ground(0.4)
 	sb.set_border_width_all(UI.s(2))
 	l.add_theme_stylebox_override("normal", sb)
 	return l
@@ -1455,8 +1485,9 @@ func new_player() -> Window:
 	return PlayerWindow.open(self, "")
 
 
+## The settings of the world in their window, over the start screen.
 func _edit_world(wid: String) -> void:
-	App.navigate("world", {"world_id": wid})
+	App.navigate("world", {"world_id": wid, "tab": "settings", "group": "general"})
 
 
 func _new_campaign(world_id: String = "") -> void:
@@ -1482,7 +1513,7 @@ func _import_package() -> void:
 ## Into the app with its sidebar: the view used last before the start screen.
 func _to_app() -> void:
 	var v := str(App.get_setting("last_app_view", "campaigns"))
-	App.navigate(v if not Views.get_def(v).is_empty() and v != "dashboard" else "campaigns")
+	App.navigate(v if not Views.get_def(v).is_empty() and not v in ["dashboard", "settings"] else "campaigns")
 
 
 ## Scene "Continue" resumes in a session: the scene Play is running in this session, else the scene marked active, else

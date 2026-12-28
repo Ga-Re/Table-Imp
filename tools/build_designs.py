@@ -15,6 +15,7 @@ import re
 import sys
 
 sys.dont_write_bytecode = True
+from designs.versions import VERSIONS
 from made_files import MadeFiles
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -86,6 +87,7 @@ def write(d, made):
         made.write(here + name + ".svg", f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">{body}\n</svg>\n')
         keep(made, here + name + ".svg")
     parts = d.pop("parts")
+    d.update(VERSIONS.get(d["id"], {}))         # "light" / "dark": the colours of the other version
     d["palette"] = {h: name for h, name in sorted(taken.items(), key=lambda x: x[1])}
     d["parts"] = parts
     # one part per line: easy to read and to change by hand

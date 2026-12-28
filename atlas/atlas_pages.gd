@@ -22,35 +22,63 @@ static func _slider(panel: AtlasPanel, value: float, from: float, to: float, ste
 
 # ================================================================ map
 
+static func locked_note() -> Control:
+	return UI.hbox([UI.icon_rect("lock", 15, AppTheme.MUTED), UI.expand(UI.muted(I18n.t("Protected in the settings of the world"), true), true, false)], 6)
+
+
 static func map(panel: AtlasPanel, box: VBoxContainer) -> void:
-	var cid := panel.cid
-	var m := Atlas.get_map(cid, panel.canvas.map_id)
+	var m := Atlas.get_map(panel.cid, panel.canvas.map_id)
 	if m.is_empty():
 		return
-	var id := str(m["id"])
 	box.add_child(_title(panel, I18n.t("Map"), "sliders-horizontal"))
+	if WorldPrefs.locked_for(panel.cid):
+		box.add_child(locked_note())
+		if not panel.of_world():
+			_for_players(panel, box, m)
+		return
 	box.add_child(UI.form_row(I18n.t("Name"), UI.expand(UI.line_edit(I18n.t("Name"), str(m["name"]), func(t: String) -> void:
 		m["name"] = t
 		panel.save_quiet("map_name")), true, false), 70))
+	var one := bool(WorldPrefs.of(panel.cid, "map_look")["one"])      # the sizes apply to every map of the world
+	var world := UI.button(I18n.t("Names, sizes and zoom of all maps …"), "globe", func() -> void:
+		App.navigate("world", {"world_id": WorldPrefs.world_for(panel.cid), "tab": "settings", "group": "mapview"}), "Flat")
+	world.name = "WorldLook"
+	AtlasTray._flat(world)
 	box.add_child(UI.section(I18n.t("Pins and names"), UI.vbox([
-		UI.form_row(I18n.t("Pins"), _slider(panel, Store.f(m["pins"], 1.0), 0.4, 3.0, 0.05, func(v: float) -> void:
+		null if one else UI.form_row(I18n.t("Pins"), _slider(panel, Store.f(m["pins"], 1.0), 0.4, 3.0, 0.05, func(v: float) -> void:
 			m["pins"] = v
 			panel.save_quiet("pins")), 70),
-		UI.form_row(I18n.t("Names##atlas"), _slider(panel, Store.f(m["labels"], 1.0), 0.4, 3.0, 0.05, func(v: float) -> void:
+		null if one else UI.form_row(I18n.t("Names##atlas"), _slider(panel, Store.f(m["labels"], 1.0), 0.4, 3.0, 0.05, func(v: float) -> void:
 			m["labels"] = v
 			panel.save_quiet("labels")), 70),
-		UI.toggle(I18n.t("Names on the player display"), bool(m["tv_names"]), func(on: bool) -> void:
+		null if panel.of_world() else UI.toggle(I18n.t("Names on the player display"), bool(m["tv_names"]), func(on: bool) -> void:
 			m["tv_names"] = on
-			panel.save_quiet())], 6)))
+			panel.save_quiet()), world].filter(func(c: Variant) -> bool: return c != null), 6)))
+	if not panel.of_world():                 # each campaign has these for itself
+		_for_players(panel, box, m)
+	_scale_and_file(panel, box, m)
+
+
+static func _for_players(panel: AtlasPanel, box: VBoxContainer, m: Dictionary) -> void:
+	var cid := panel.cid
+	var forced := str(WorldPrefs.of(cid, "players")["maps"])
+	var open := UI.toggle(I18n.t("Players can open this map"), bool(m["phones"]) if forced.is_empty() else forced == "on", func(on: bool) -> void:
+		m["phones"] = on
+		Atlas.save(cid))
+	open.disabled = not forced.is_empty()
+	open.tooltip_text = "" if forced.is_empty() else I18n.t("The settings of the world decide this.")
 	box.add_child(UI.section(I18n.t("Phones of the players"), UI.vbox([
-		UI.toggle(I18n.t("Players can open this map"), bool(m["phones"]), func(on: bool) -> void:
-			m["phones"] = on
-			Atlas.save(cid)),
+		open,
 		UI.muted(I18n.t("They see known places, rumours and the explored land, also while the TV shows something else.") if Remote.is_running() else I18n.t("Phones are connected under Play → TV → “Remote & player devices”."), true)], 4)))
 	var party := str(Atlas.state(cid)["party_asset"])
 	box.add_child(UI.section(I18n.t("Picture of the party"), _picture(panel, party, I18n.t("Choose a picture for the party"), func(asset: String) -> void:
 		Atlas.state(cid)["party_asset"] = asset
 		Atlas.save(cid))))
+
+
+static func _scale_and_file(panel: AtlasPanel, box: VBoxContainer, m: Dictionary) -> void:
+	var cid := panel.cid
+	var id := str(m["id"])
 	var scale := UI.muted(I18n.t("The whole width is %s %s.") % [MapGeo.format_distance(Store.f(m["per_width"]), ""), m["unit"]] if Atlas.has_scale(m) else I18n.t("No scale yet: ways and travel times cannot be measured."), true)
 	box.add_child(UI.section(I18n.t("Scale##map"), UI.vbox([scale, UI.button(I18n.t("Set scale …"), "ruler", panel.set_mode.bind("scale"))], 6)))
 	box.add_child(UI.sep())
@@ -103,7 +131,7 @@ static func sight_row(panel: AtlasPanel, m: Dictionary, label_width: float) -> C
 	far.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	var tell := func() -> void:
 		var s := AtlasVeil.sight(m)
-		far.text = "%s %s" % [Atlas.num(s * Store.f(m["per_width"])), m["unit"]] if Atlas.has_scale(m) else "%s %%" % Atlas.num(s * 100.0)
+		far.text = WorldPrefs.distance_text(panel.cid, s * Store.f(m["per_width"]), str(m["unit"])) if Atlas.has_scale(m) else "%s %%" % Atlas.num(s * 100.0)
 	var slider := _slider(panel, log(AtlasVeil.sight(m)), log(0.002), log(0.2), 0.01, func(x: float) -> void:
 		v["sight"] = exp(x)
 		tell.call()

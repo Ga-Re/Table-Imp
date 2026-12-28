@@ -8,10 +8,48 @@ extends RefCounted
 ## Also: GenNames.markov(samples, rng) — letter-pattern names learned from the user's own example names.
 
 const MAX_TRIES := 24
+const OWN := "own:"                      # culture key of a name list of the world (WorldPrefs.name_lists)
 
 
 static func data() -> Dictionary:
 	return GenEngine.data("names")
+
+
+static func own_list(key: String) -> Dictionary:
+	if key.begins_with(OWN):
+		for l: Dictionary in WorldPrefs.name_lists():
+			if str(l["id"]) == key.substr(OWN.length()):
+				return l
+	return {}
+
+
+## The culture keys a random name can come from.
+static func keys() -> Array:
+	var own := WorldPrefs.name_lists().map(func(l: Dictionary) -> String: return OWN + str(l["id"]))
+	return own if WorldPrefs.only_own_names() else (data().get("cultures", {}) as Dictionary).keys() + own
+
+
+## The name list of the world for a species ("" = none): its own one, else, when the world uses no others, one for everyone.
+static func for_species(species: String, rng: RandomNumberGenerator) -> String:
+	var fits := WorldPrefs.name_lists().filter(func(l: Dictionary) -> bool: return str(l.get("species", "")) == species and not species.is_empty())
+	if fits.is_empty() and WorldPrefs.only_own_names():
+		fits = WorldPrefs.name_lists().filter(func(l: Dictionary) -> bool: return str(l.get("species", "")).is_empty())
+		if fits.is_empty():
+			fits = WorldPrefs.name_lists()
+	return OWN + str(GenEngine.pick(fits, rng)["id"]) if not fits.is_empty() else ""
+
+
+static func _own_name(l: Dictionary, gender: String, rng: RandomNumberGenerator, surname: bool) -> String:
+	var first := WorldPrefs.names_of(l, gender)
+	if first.is_empty():
+		first = WorldPrefs.names_of(l, "m" if gender == "f" else "f")
+	var given := ""
+	if bool(l.get("similar", false)) and first.size() >= 5 and rng.randf() < 0.6:
+		given = markov(PackedStringArray(first), rng)
+	if given.is_empty():
+		given = str(GenEngine.pick(first, rng))
+	var last := WorldPrefs.names_of(l, "last")
+	return given if not surname or last.is_empty() else given + " " + str(GenEngine.pick(last, rng))
 
 
 static func culture(key: String) -> Dictionary:
@@ -19,9 +57,11 @@ static func culture(key: String) -> Dictionary:
 	return c if c is Dictionary else {}
 
 
-## [{key, label (translated for the active language), group ("human" | "species")}] in file order.
+## [{key, label (translated for the active language), group ("own" | "human" | "species")}], the lists of the world first.
 static func cultures() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
+	for l: Dictionary in WorldPrefs.name_lists():
+		out.append({"key": OWN + str(l["id"]), "label": str(l.get("name", "")), "group": "own"})
 	var all: Dictionary = data().get("cultures", {})
 	for k: String in all:
 		var c: Dictionary = all[k]
@@ -36,6 +76,9 @@ static func full(culture_key: String, gender: String, rng: RandomNumberGenerator
 		c = culture("northern")
 	if gender != "f" and gender != "m":
 		gender = "f" if rng.randf() < 0.5 else "m"
+	var own := own_list(culture_key)
+	if not own.is_empty():
+		return _own_name(own, gender, rng, surname)
 	var given := given_name(c, gender, rng, lang)
 	if not surname:
 		return given

@@ -293,4 +293,10 @@ const DATA := {
 	"Any##loot": "Beliebig",
 	"Alchemy": "Alchemie",
 	"Items##loot": "Gegenstände",
+	"Prices, scarce goods and currency of a region or town (card of the place on the world map)": "Preise, knappe Waren und Währung einer Region oder Stadt (Karte des Ortes auf der Weltkarte)",
+	"With the party": "Bei der Gruppe",
+	"Usual prices": "Übliche Preise",
+	"%s: prices %d %%": "%s: Preise %d %%",
+	"%d valuables": "%d Wertsachen",
+	"The items of this world’s wiki. Double-click one.": "Die Gegenstände aus dem Wiki dieser Welt. Doppelklicke einen.",
 }

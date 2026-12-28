@@ -10,12 +10,18 @@ const ICONS := ["swords", "map", "music", "film", "dices", "notebook-pen", "user
 	# pins of the world maps (Atlas.ICONS)
 	"map-pin", "castle", "house", "store", "tent", "door-open", "mountain", "trees", "skull", "flag", "star", "flame", "footprints",
 	# wiki stage 5: "What we know" (kinds of pages)
-	"book-open", "search", "chevron-left", "file-text", "route", "shield", "package", "history", "sun", "bookmark"]
+	"book-open", "search", "chevron-left", "file-text", "route", "shield", "package", "history", "sun", "moon", "bookmark",
+	# kinds of places in towns, markers (AtlasTown.KINDS)
+	"beer", "bed", "hammer", "flask-conical", "sparkles", "church", "anchor", "landmark", "coins", "library", "crown", "message-square"]
 
 
 ## English key -> text in the current app language.
 static func table() -> Dictionary:
 	return {
+		"Appearance##remote": I18n.t("Appearance##remote"),
+		"Light##mode": I18n.t("Light##mode"),
+		"Dark##mode": I18n.t("Dark##mode"),
+		"System##mode": I18n.t("System##mode"),
 		"That did not work.": I18n.t("That did not work."),
 		"Slow down a little.": I18n.t("Slow down a little."),
 		"Not connected.": I18n.t("Not connected."),
@@ -187,6 +193,25 @@ static func table() -> Dictionary:
 		"World map": I18n.t("World map"),
 		"Party": I18n.t("Party"),
 		"Whole map": I18n.t("Whole map"),
+		"Open the map": I18n.t("Open the map"), "Notice board": I18n.t("Notice board"), "Reward: %s": I18n.t("Reward: %s"),
+		"Up: %s": I18n.t("Up: %s"),
+		"Add a marker": I18n.t("Add a marker"),
+		"Tap the spot on the map.": I18n.t("Tap the spot on the map."),
+		"Your note …": I18n.t("Your note …"),
+		"Only for me##marker": I18n.t("Only for me##marker"),
+		"Save": I18n.t("Save"),
+		"Remove": I18n.t("Remove"),
+		"From %s": I18n.t("From %s"),
+		"Buy": I18n.t("Buy"),
+		"Sold out": I18n.t("Sold out"),
+		"In your purse: %s": I18n.t("In your purse: %s"),
+		"The GM has been asked.": I18n.t("The GM has been asked."),
+		"Waiting for the GM: %s": I18n.t("Waiting for the GM: %s"),
+		"Bought: %s": I18n.t("Bought: %s"),
+		"Not sold: %s": I18n.t("Not sold: %s"),
+		"More about it": I18n.t("More about it"),
+		"There is nothing for sale here right now.": I18n.t("There is nothing for sale here right now."),
+		"Cancel": I18n.t("Cancel"),
 		"Find the party": I18n.t("Find the party"),
 		"The map is being drawn …": I18n.t("The map is being drawn …"),
 		# wiki stage 5: "What we know"

@@ -5,7 +5,7 @@ extends RefCounted
 ## in the new workspace StartChecks installs it once (install_pending()), with a toast per package.
 ##
 ## Choices: "2024" (preselected), "2014", "both", "none" ("Not now"). The rules packages are the official index entries
-## of type rules_data (RuleSets.offers / install_official, the same way as Settings → Content → Character sheets).
+## of type rules_data (RuleSets.offers / install_official, the same way as Settings → Character sheets).
 ## The rules for new characters (setting RuleSets.DEFAULT_SETTING) follow the choice: 2014 → dnd5e-2014,
 ## 2024 and both → dnd5e-2024; "Not now" leaves the setting alone. The compendium is chosen on its own page.
 ##
@@ -61,7 +61,7 @@ static func remember(choice: String) -> void:
 
 
 ## Install the rules packages remembered on the welcome page (await), once: the pending choice is cleared afterwards,
-## also when the download fails (the toast points to Settings → Content). Packages already in the workspace are skipped.
+## also when the download fails (the toast points to Settings → Character sheets). Packages already in the workspace are skipped.
 ## -> [{id, ok, error}] (one per package that was to be installed; [] when nothing was pending)
 static func install_pending() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
@@ -100,7 +100,7 @@ static func install_pending() -> Array[Dictionary]:
 
 ## Where the rules packages can be installed later (translated).
 static func later_hint() -> String:
-	return I18n.t("You can install rules packages later in Settings → Content.")
+	return I18n.t("You can install rules packages later in Settings → Character sheets.")
 
 
 ## Download size of a choice from the index entries ([] while unknown) in bytes; 0 = unknown.

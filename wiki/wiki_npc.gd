@@ -48,9 +48,11 @@ static func write(n: Dictionary, doc: Dictionary) -> void:
 	var name := str(doc.get("name", "")).strip_edges()
 	if not name.is_empty() and name != str(n["title"]):
 		n["title"] = Wiki.unique_title(wid, name, str(n["id"]))
+	var people := WorldTongues.people_of(n)
 	for k: String in FIELDS:
 		var v := str(doc.get(k, ""))
 		Wiki.set_field(n, FIELDS[k], v, false)
+	WorldTongues.follow(n, people)
 	_set_first(n, "lives_in", str(doc.get("location", "")), "location")
 	_set_first(n, "member_of", str(doc.get("faction", "")), "faction")
 	var body := Wiki.with_gm_text(str(n.get("body", "")), "", SECRET)

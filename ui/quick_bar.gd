@@ -230,7 +230,7 @@ func _toggle(key: String, icon_name: String, text: String, tip: String) -> Butto
 	var lbl := UI.label(text, "Small")
 	lbl.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	_labels.append(lbl)
-	var row := UI.hbox([UI.icon_rect(icon_name, 16), lbl], 6)
+	var row := UI.hbox([UI.icon_rect(icon_name, 16, AppTheme.TEXT), lbl], 6)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	var m := UI.margin(row, 0, 8, 4)
 	m.add_theme_constant_override("margin_left", UI.s(22)) # padding + dot + gap

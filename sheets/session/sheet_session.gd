@@ -26,7 +26,7 @@ signal closed
 const DEBOUNCE := 0.6
 const MIGRATE_PATH := "res://sheets/migrate/sheet_migrate.gd"
 ## State keys whose hash goes into the derive cache key (Play and phones write them).
-const LIVE_KEYS: Array[String] = ["hp", "hp_temp", "conditions", "death_saves"]
+const LIVE_KEYS: Array[String] = ["hp", "hp_temp", "conditions", "death_saves", "purses"]
 ## Sheet paths that set_value may write in both modes; FREE_PATHS only while the rules helper is off.
 const ALWAYS_PATHS: Array[String] = ["text", "custom", "xp", "inspiration", "attacks_extra"]
 const FREE_PATHS: Array[String] = ["abilities_base", "abilities_method", "species", "background", "classes_free", "profs_extra"]
@@ -471,7 +471,7 @@ func _derive(check_foreign: bool, opts: Dictionary = {}) -> Array:
 
 
 func _ctx() -> Dictionary:
-	return {"house": house(), "names": name_of}
+	return {"house": house(), "names": name_of, "extra_weight": CampaignMoney.weight(campaign_id(), doc)}
 
 
 ## SheetProject.foreign_edits names check: the flat text names the same refs in another UI language (1.5).

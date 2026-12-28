@@ -1,10 +1,10 @@
 class_name WorldView
 extends Control
 ## View "world" (December 2026): the world above its campaigns. A title picture (a world map or an own picture) carries
-## the world's name – a click on it switches the world –, its numbers and whether it is synced; tabs Overview, World
-## maps and Settings below. The world shown is the current one (WorldContext); switching here makes another current.
+## the world's name – a click on it switches the world –, its numbers and whether it is synced; tabs Overview and World
+## maps below. Its settings are a window of their own (WorldWindow). The world shown is the current one (WorldContext); switching here makes another current.
 ##
-## open(args): {world_id} | {tab = "overview" | "maps" | "settings", group = "general" | "time" | "content" | "share"}
+## open(args): {world_id} | {tab = "overview" | "maps"} | {tab = "settings", group = a page of WorldSettings} (the window)
 
 const REFRESH_DELAY := 0.08
 
@@ -20,7 +20,6 @@ var _sync_btn: Button
 var _cover_btn: Button
 var _tabs: AppTabPages
 var overview: WorldOverview
-var settings: WorldSettings
 var _maps_box: VBoxContainer
 var _refresh_timer: Timer
 var _shown_cover := "-"
@@ -51,10 +50,10 @@ func open(args: Dictionary) -> void:
 		_show_world(wid)
 	elif Wiki.get_world(_wid).is_empty() or _wid != WorldContext.world_id():
 		_show_world(WorldContext.world_id())
-	if args.has("tab"):
+	if str(args.get("tab", "")) == "settings":
+		WorldWindow.open(args.merged({"world_id": _wid}))
+	elif args.has("tab"):
 		show_tab(str(args["tab"]))
-	if args.has("group") and settings != null:
-		settings.show_group(str(args["group"]))
 
 
 func world_id() -> String:
@@ -89,9 +88,6 @@ func _build() -> void:
 	_tabs.add_page("overview", tr("Overview"), "layout-dashboard", UI.scroll(UI.margin(overview, 0, 2, 6)))
 	_maps_box = UI.vbox([], 12)
 	_tabs.add_page("maps", tr("World maps"), "map", UI.scroll(UI.margin(_maps_box, 0, 2, 6)))
-	settings = WorldSettings.new()
-	settings.view = self
-	_tabs.add_page("settings", tr("Settings"), "settings", settings)
 	_tabs.page_changed.connect(func(_k: String) -> void: refresh())
 	_root.add_child(_tabs)
 
@@ -151,11 +147,13 @@ func _build_hero() -> Control:
 	var m := UI.margin(texts, 0, 20, 16)
 	hero.add_child(UI.full_rect(m))
 
-	_cover_btn = UI.button(tr("Change title picture …"), "image", func() -> void: open({"tab": "settings", "group": "general"}))
+	_cover_btn = UI.button(tr("Change title picture …"), "image", func() -> void: open_settings("look"))
 	_cover_btn.name = "CoverButton"
 	var more := UI.icon_button("ellipsis", tr("More actions"), _open_menu)
 	more.name = "WorldMenu"
-	var corner := UI.hbox([_cover_btn, more], 8)
+	var setup := UI.button(tr("World settings"), "settings", func() -> void: open_settings())
+	setup.name = "SettingsButton"
+	var corner := UI.hbox([_cover_btn, setup, more], 8)
 	corner.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	corner.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	corner.position = Vector2(-UI.s(14), UI.s(14))
@@ -198,8 +196,6 @@ func _on_context_changed() -> void:
 func _show_world(wid: String) -> void:
 	_wid = wid
 	_shown_cover = "-"
-	if settings != null:
-		settings.set_world(wid)
 	refresh()
 
 
@@ -220,7 +216,6 @@ func refresh() -> void:
 		var now := WorldContext.world_id()
 		if now != _wid:
 			_wid = now
-			settings.set_world(now)
 	var w := Wiki.get_world(_wid)
 	_root.visible = not w.is_empty()
 	_empty.visible = w.is_empty()
@@ -238,19 +233,13 @@ func refresh() -> void:
 		_shown_cover = asset
 		UI.clear(_cover_slot)
 		if not asset.is_empty():
-			var t := CampaignUi.thumb(asset, 0, 0, "map")
-			t.remove_theme_stylebox_override("panel")
-			t.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
-			t.size_flags_vertical = Control.SIZE_FILL
-			_cover_slot.add_child(UI.full_rect(t))
+			_cover_slot.add_child(UI.full_rect(WorldOps.cover_picture(asset)))
 	_stamp = _state() if not CampaignUi.text_focus_inside(self) else []             # (a tab with a used text field is left as it is)
 	match current_tab():
 		"overview":
 			overview.refresh(_wid)
 		"maps":
 			_fill_maps()
-		"settings":
-			settings.sync()
 
 # ================================================================ world maps tab
 
@@ -260,11 +249,8 @@ func _fill_maps() -> void:
 	UI.clear(_maps_box)
 	var maps := Atlas.world_maps(_wid)
 	var places := Atlas.world_places(_wid)
-	var camps := Wiki.campaigns_of(_wid)
 	var hint := tr("Every campaign of this world uses these maps, each with its own party, veil and what its players know.")
-	if camps.is_empty():
-		hint = tr("Create a campaign in this world first: maps are edited on its map tab and then belong to the whole world.")
-	elif maps.is_empty():
+	if maps.is_empty():
 		hint = tr("No map yet. Maps belong to the world: every campaign of it uses them, each with its own party, veil and what its players know.")
 	_maps_box.add_child(UI.muted(hint, true))
 	var grid := HFlowContainer.new()
@@ -278,25 +264,20 @@ func _fill_maps() -> void:
 		var line := UI.muted(tr("1 place") if n == 1 else tr("%d places") % n)
 		var card := UI.vbox([CampaignUi.thumb(str(m.get("asset_id", "")), 300, 168, "map"), name, line], 6)
 		grid.add_child(CampaignUi.click_card(card, open_map.bind(mid, false), 0, 0, tr("Open map")))
-	if not camps.is_empty():
-		var add := UI.button(tr("Add map …"), "plus", open_map.bind("", true))
-		add.custom_minimum_size = UI.sv(220, 60)
-		grid.add_child(add)
+	var add := UI.button(tr("Add map …"), "plus", open_map.bind("", true))
+	add.custom_minimum_size = UI.sv(220, 60)
+	grid.add_child(add)
 	_maps_box.add_child(grid)
 
 
-## Maps are edited on the map tab of a campaign of the world (the current one).
+## Maps are edited in the world window, with or without a campaign.
 func open_map(map_id: String, add: bool) -> void:
-	var cid := WorldContext.campaign_id(_wid)
-	if cid.is_empty():
-		UI.alert(self, tr("World maps"), tr("Create a campaign in this world first: maps are edited on its map tab and then belong to the whole world."))
-		return
-	var args := {"campaign_id": cid, "tab": "atlas"}
+	var args := {"tab": "settings", "group": "maps", "world_id": _wid}
 	if not map_id.is_empty():
 		args["map_id"] = map_id
 	if add:
 		args["add_map"] = true
-	App.navigate("campaigns", args)
+	App.navigate("world", args)
 
 # ================================================================ menus
 
@@ -305,6 +286,8 @@ func switcher_items() -> Array:
 	for w: Dictionary in WorldContext.worlds():
 		var wid := str(w["id"])
 		var line := WorldOps.stats_line(wid)
+		if WorldPrefs.archived(wid):
+			line = tr("In the archive")
 		items.append({"label": str(w["name"]), "sub": line if not line.is_empty() else tr("Empty so far"), "current": wid == _wid,
 			"on_pick": func() -> void: WorldContext.set_world(wid)})
 	return items
@@ -318,6 +301,10 @@ func _open_switcher() -> void:
 	])
 
 
+func open_settings(page: String = "") -> void:
+	App.navigate("world", {"tab": "settings", "group": page, "world_id": _wid})
+
+
 func new_world() -> void:
 	UI.prompt(self, tr("New world"), tr("Name"), "", func(name: String) -> void:
 		var w := Wiki.create_world(name)
@@ -328,25 +315,11 @@ func new_world() -> void:
 func _open_menu() -> void:
 	UI.context_menu(self, [
 		[tr("Rename …"), "pencil", func() -> void:
-			open({"tab": "settings", "group": "general"})
-			settings.focus_name()],
+			WorldWindow.open({"world_id": _wid, "group": "general"})
+			(WorldWindow.current().view as WorldSettings).focus_name()],
 		null,
-		[tr("Delete world …"), "trash-2", delete_world],
+		[tr("Delete world …"), "trash-2", func() -> void: WorldOps.delete_world(self, _wid)],
 	])
-
-
-func delete_world() -> void:
-	var w := Wiki.get_world(_wid)
-	if w.is_empty():
-		return
-	if not Wiki.campaigns_of(_wid).is_empty():
-		UI.alert(self, tr("Delete world"), tr("Campaigns still play in “%s”. Move them to another world or delete them first.") % str(w["name"]))
-		return
-	var wid := _wid
-	UI.confirm(self, tr("Delete world"), tr("Delete the world “%s”? Its wiki pages stay as notes.") % str(w["name"]), func() -> void:
-		Wiki.delete_world(wid)
-		App.set_setting(WorldContext.SETTING_WORLD, "")
-		WorldContext.bus().changed.emit(), tr("Delete"))
 
 
 func _open_sync() -> void:

@@ -70,8 +70,8 @@ func refresh() -> void:
 	if items.is_empty():
 		_list.add_child(UI.muted(I18n.t("No items yet."), true))
 	var carry: Dictionary = session.derived.get("carry", {}) if session.derived.get("carry") is Dictionary else {}
-	_carry.text = I18n.t("Carried: %s of %s") % [SheetGearUI.weight_text(Store.f(carry.get("weight", 0.0))) if Store.f(carry.get("weight", 0.0)) > 0.0 else "0",
-		SheetGearUI.weight_text(Store.f(carry.get("capacity", 0.0)))] if not carry.is_empty() else ""
+	_carry.text = I18n.t("Carried: %s of %s") % [SheetGearUI.weight_text(Store.f(carry.get("weight", 0.0)), session.campaign_id()) if Store.f(carry.get("weight", 0.0)) > 0.0 else "0",
+		SheetGearUI.weight_text(Store.f(carry.get("capacity", 0.0)), session.campaign_id())] if not carry.is_empty() else ""
 	_carry.visible = not _carry.text.is_empty()
 
 
@@ -129,7 +129,7 @@ func _row(item: Dictionary, cols: Array[String]) -> Control:
 		var w := Store.f(item.get("weight", 0.0))
 		if w <= 0.0:
 			w = Store.f(data.get("weight", 0.0))
-		var wt := SheetGearUI.weight_text(w)
+		var wt := SheetGearUI.weight_text(w, session.campaign_id())
 		if not wt.is_empty():
 			det.append(wt)
 	if "cost" in cols:

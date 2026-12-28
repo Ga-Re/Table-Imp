@@ -118,14 +118,37 @@ static func to_purse(result: Dictionary, campaign_id: String) -> bool:
 	if c.is_empty():
 		App.toast(I18n.t("Choose a campaign first – the money goes into its party purse."), "warning")
 		return false
-	if cp <= 0.0:
+	var v := GenEngine.get_field(result, "valuables")
+	var rows: Variant = (v.get("data", {}) as Dictionary).get("rows", []) if v.get("data") is Dictionary else []
+	if rows is Array and (rows as Array).is_empty():       # a loot table: gems, art objects and valuables of the wiki among its items
+		var found: Variant = GenEngine.get_field(result, "items").get("data", {})
+		rows = ((found as Dictionary).get("rows", []) as Array).filter(func(r: Variant) -> bool:
+			return r is Dictionary and (str((r as Dictionary).get("kind", "")) in ["gem", "art"] or _is_valuable(r))) if found is Dictionary and (found as Dictionary).get("rows") is Array else []
+	var things: Array = (rows as Array).filter(func(r: Variant) -> bool: return r is Dictionary and Store.f((r as Dictionary).get("gp")) > 0.0) if rows is Array else []
+	if cp <= 0.0 and things.is_empty():
 		App.toast(I18n.t("This result contains no coins."), "info")
 		return false
-	var list := CampaignMoney.coins(campaign_id)
-	CampaignMoney.give(list, CampaignMoney.party_purse(campaign_id), cp)
+	var list: Array = CampaignMoney.local(campaign_id)["coins"]
+	var purse := CampaignMoney.party_purse(campaign_id)
+	if cp > 0.0:
+		CampaignMoney.give(list, purse, cp)
+	for r: Dictionary in things:
+		var qty := maxi(1, Store.i(r.get("qty", 1), 1))
+		CampaignMoney.add_thing(purse, str(r["name"]), Store.f(r.get("unit_gp", Store.f(r["gp"]) / qty)) * 100.0, qty, _entry_of(r, campaign_id))
 	Campaigns.save_campaign(c)
-	App.toast(I18n.t("%s added to the party purse of “%s”.") % [CampaignMoney.text(list, cp), c["name"]], "success")
+	App.toast(I18n.t("%s added to the party purse of “%s”.") % [" + ".join(PackedStringArray(([CampaignMoney.text(list, cp)] if cp > 0.0 else []) + ([I18n.t("%d valuables") % things.size() if things.size() > 1 else str(things[0]["name"])] if not things.is_empty() else []))), c["name"]], "success")
 	return true
+
+
+static func _is_valuable(row: Dictionary) -> bool:
+	var id := WorldEntries.page_of_link(str(row.get("href", "")))
+	return not id.is_empty() and Wiki.kind_of(Notes.get_note(id)) == WorldEntries.VALUABLE
+
+
+## The wiki entry of a found thing: its link, else the item of that name.
+static func _entry_of(row: Dictionary, campaign_id: String) -> String:
+	var id := WorldEntries.page_of_link(str(row.get("href", "")))
+	return id if not id.is_empty() else WorldEntries.item_page(WorldPrefs.world_for(campaign_id), str(row["name"]))
 
 
 ## Adds to the scene that is running in Play; otherwise asks for a scene (campaign → session → scene).

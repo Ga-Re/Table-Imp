@@ -53,6 +53,10 @@ func base_doc() -> Dictionary:
 	return base
 
 
+func campaign() -> String:
+	return session.campaign_id() if session != null else ""
+
+
 func rules() -> RuleSet:
 	return session.rs if session != null else null
 

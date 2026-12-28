@@ -206,7 +206,7 @@ func _t(s: String) -> String:
 # ================================================================ header
 
 func _color() -> Color:
-	return Color(str(tpl.get("color", WikiTpl.DEFAULT_COLOR)))
+	return AppTheme.ink(Color(str(tpl.get("color", WikiTpl.DEFAULT_COLOR))))
 
 
 func _icon() -> String:
@@ -267,9 +267,14 @@ func _header() -> Control:
 	if players.is_empty() and not cid.is_empty() and Wiki.world_of(cid).get("id", "") == wid:
 		row.add_child(_knowledge())
 	var spot := WikiText.marker(note)
-	if not spot.is_empty() and not str(spot["cid"]).is_empty():
+	if not spot.is_empty():
+		var to := {"region_id": spot["region_id"]} if not str(spot["region_id"]).is_empty() else {"place_id": spot["place_id"]}
 		right.add_child(UI.icon_button("map", _t("Show on the map"), func() -> void:
-			App.navigate("campaigns", {"campaign_id": spot["cid"] if players.is_empty() else players, "tab": "atlas", "place_id": spot["place_id"]})))
+			var camp_id := WorldContext.campaign_id(wid) if players.is_empty() else players
+			if camp_id.is_empty():
+				App.navigate("world", {"world_id": wid, "tab": "settings", "group": "maps"}.merged(to))
+			else:
+				App.navigate("campaigns", {"campaign_id": camp_id, "tab": "atlas"}.merged(to))))
 	if players.is_empty():
 		var more := UI.icon_button("ellipsis", _t("More about this entry"), func() -> void: menu_requested.emit())
 		more.name = "PageMenu"
@@ -292,10 +297,10 @@ func _knowledge() -> Control:
 		b.toggle_mode = true
 		b.set_pressed_no_signal(s == state)
 		if s == state:
-			b.add_theme_color_override("font_color", WikiPagePanel.STATE_COLORS[s])
-			b.add_theme_color_override("font_pressed_color", WikiPagePanel.STATE_COLORS[s])
-			b.add_theme_color_override("icon_normal_color", WikiPagePanel.STATE_COLORS[s])
-			b.add_theme_color_override("icon_pressed_color", WikiPagePanel.STATE_COLORS[s])
+			b.add_theme_color_override("font_color", AppTheme.ink(WikiPagePanel.STATE_COLORS[s]))
+			b.add_theme_color_override("font_pressed_color", AppTheme.ink(WikiPagePanel.STATE_COLORS[s]))
+			b.add_theme_color_override("icon_normal_color", AppTheme.ink(WikiPagePanel.STATE_COLORS[s]))
+			b.add_theme_color_override("icon_pressed_color", AppTheme.ink(WikiPagePanel.STATE_COLORS[s]))
 		seg.add_child(b)
 	if state != "rumour":
 		return seg
@@ -326,6 +331,8 @@ func _template_menu() -> void:
 
 
 func _change_template(key: String) -> void:
+	if str(note.get("campaign", "")).is_empty() and WorldPrefs.refuse(wid):
+		return
 	flush()
 	var n := Notes.get_note(str(note["id"]))
 	if n.is_empty():
@@ -341,6 +348,8 @@ func _change_template(key: String) -> void:
 
 
 func _scope_menu() -> void:
+	if str(note.get("campaign", "")).is_empty() and WorldPrefs.refuse(wid):
+		return
 	var id := str(note["id"])
 	var here := str(note.get("campaign", ""))
 	var items: Array = []
@@ -373,7 +382,7 @@ func _players_limited(state: String) -> void:
 		return
 	add_child(title)
 	var heard := Wiki.rumour(players, str(note["id"]))
-	var p := UI.panel(UI.margin(UI.vbox([UI.hbox([UI.icon_rect("message-square", 15, WikiPagePanel.STATE_COLORS["rumour"]),
+	var p := UI.panel(UI.margin(UI.vbox([UI.hbox([UI.icon_rect("message-square", 15, AppTheme.ink(WikiPagePanel.STATE_COLORS["rumour"])),
 		UI.label(_t("Only heard of it"), "Bold")], 6), _plain(UI.paragraph(heard if not heard.is_empty() else _t("Nothing more is known.")))], 6), 12), "Card")
 	add_child(p)
 
@@ -720,15 +729,17 @@ func _section(s: String) -> Control:
 		content = _pc_combat()
 	elif s == "party":
 		content = _party()
+	elif s == "feast":
+		content = _feast()
 	elif kind == "computed" or s.begins_with("via:"):
 		content = _computed(s)
 	if content == null:
 		return null
 	var title := _t(WikiTpl.section_label(tpl, s))
-	var tint := GM_TINT if s == "secret" else _color()
+	var tint := AppTheme.ink(GM_TINT) if s == "secret" else _color()
 	var head := WikiPageParts.head(title, WikiPageParts.section_icon(s), tint)
 	if s == "secret":
-		(head.get_child(1) as Label).add_theme_color_override("font_color", GM_TINT)
+		(head.get_child(1) as Label).add_theme_color_override("font_color", AppTheme.ink(GM_TINT))
 	elif players.is_empty() and not cid.is_empty() and Wiki.known(cid, id) != "unknown" and s != "secret":
 		var held := Wiki.is_held(cid, id, s)
 		var eye := UI.icon_button("eye-off" if held else "eye", _t("Held back: the players do not see this part yet") if held else _t("The players see this part (click to hold it back)"),
@@ -1040,6 +1051,34 @@ func _computed(s: String) -> Control:
 	return _row_list(rows)
 
 
+## When a festival is held, from the calendar of the world.
+func _feast() -> Control:
+	var f := WorldFeasts.of_page(wid, str(note["id"]))
+	if f.is_empty():
+		if not players.is_empty():
+			return null
+		var add_ := UI.button(_t("Enter in the calendar …"), "calendar", func() -> void:
+			var ids := func(key: String) -> Array:
+				return WikiSource.raw_refs(_ctx, note, key).filter(func(r: String) -> bool: return r.begins_with("wiki/")).map(func(r: String) -> String: return r.substr(5))
+			var gods: Array = ids.call("honours")
+			WorldFeasts.edit(self, wid, {"title": str(note["title"]), "page": str(note["id"]), "where": ids.call("held_in"), "god": str(gods[0]) if not gods.is_empty() else ""}, _rebuild_tab))
+		add_.name = "FeastAdd"
+		return UI.flow([UI.muted(_t("Not in the calendar of the world yet.")), add_], 10)
+	f = WorldFeasts.fill(f)
+	var ccid := cid if not cid.is_empty() else CampaignCalendar.for_world(wid)
+	var def := CampaignCalendar.defn(ccid)
+	var text := WorldFeasts.rule_text(def, f)
+	var next := WorldFeasts.next_day(def, f, CalendarDef.day_of_minute(CampaignCalendar.now(ccid))) if not Atlas.is_world(ccid) else -1
+	if next >= 0:
+		text += " · " + _t("next: %s") % CalendarDef.short_date_text(def, next * CalendarDef.MIN_PER_DAY)
+	var row: Array = [_plain(UI.label(text))]
+	if players.is_empty():
+		var change := UI.icon_button("pencil", _t("Change in the calendar"), func() -> void: WorldFeasts.edit(self, wid, f, _rebuild_tab), 15)
+		change.name = "FeastEdit"
+		row.append(change)
+	return UI.hbox(row, 8)
+
+
 ## Events by year along a line.
 func _timeline(rows: Array) -> Control:
 	var box := UI.vbox([], 6)
@@ -1069,7 +1108,7 @@ func _tiles(list: Array) -> Control:
 func _entry_tile(r: Dictionary, tip: String = "") -> Button:
 	var id := str(r["id"])
 	var t := WikiTpl.get_tpl(wid, str(r["kind"])) if not str(r["kind"]).is_empty() else {}
-	var color := Color(str(t.get("color", WikiTpl.DEFAULT_COLOR))) if not t.is_empty() else AppTheme.MUTED
+	var color := AppTheme.ink(Color(str(t.get("color", WikiTpl.DEFAULT_COLOR)))) if not t.is_empty() else AppTheme.MUTED
 	var icon := str(t.get("icon", "")) if not t.is_empty() else "circle-help"
 	var b := Button.new()
 	b.name = "Entry_" + (id if not id.is_empty() else "none")
@@ -1093,7 +1132,7 @@ func _entry_tile(r: Dictionary, tip: String = "") -> Button:
 		tr_.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 		pic.add_child(UI.full_rect(tr_))
 		_todo.append([weakref(tr_), id, func() -> void:
-			pic.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
+			SoftEdge.round_off(tr_, UI.s(6))
 			sym.visible = false])
 		set_process(true)
 	var texts := UI.vbox([], 0)
@@ -1148,7 +1187,7 @@ func _row_list(rows: Array) -> Control:
 		b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		if not t.is_empty():
-			b.add_theme_color_override("icon_normal_color", Color(str(t.get("color", WikiTpl.DEFAULT_COLOR))))
+			b.add_theme_color_override("icon_normal_color", AppTheme.ink(Color(str(t.get("color", WikiTpl.DEFAULT_COLOR)))))
 		var row := UI.hbox([b], 8)
 		if not str(r.get("sub", "")).is_empty():
 			row.add_child(_plain(UI.muted(str(r["sub"]))))
@@ -1441,7 +1480,12 @@ func _profile() -> Control:
 		label.size_flags_stretch_ratio = 0.62
 		label.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var line := UI.panel(UI.hbox([label, value], 10), "")
+		var pair := BoxContainer.new()               # not an HBoxContainer: that one cannot be turned
+		pair.add_theme_constant_override("separation", UI.s(10))
+		pair.add_child(label)
+		pair.add_child(value)
+		pair.ready.connect(_keep_words.bind(pair, label, value))
+		var line := UI.panel(pair, "")
 		var sb := AppTheme.sb(Color.TRANSPARENT, 0, Color.TRANSPARENT, 0, 2, 6)
 		if rows.get_child_count() > 0:
 			sb.border_width_top = maxi(1, UI.s(1))
@@ -1492,9 +1536,8 @@ func _field_view(f: Dictionary) -> Control:
 				return null
 			return UI.flow(chips, 4)
 		"scale":
-			var v := str(Wiki.field(note, key))
-			var i := WikiTplStd.SCALE.find(v)
-			return _wrap(_plain(UI.label(_t(WikiTplStd.SCALE_LABELS[i])))) if i >= 0 else null
+			var step := WorldFactions.label(_ctx.wid, WorldFactions.standing(_ctx.cid, note) if key == WorldFactions.FIELD else str(Wiki.field(note, key)))
+			return _wrap(_plain(UI.label(step))) if not step.is_empty() else null
 		"number":
 			var shown := WikiMigrate.format_number(Wiki.field(note, key), key)
 			return _wrap(_plain(UI.label(shown))) if not shown.is_empty() else null
@@ -1503,10 +1546,38 @@ func _field_view(f: Dictionary) -> Control:
 			return _wrap(_plain(UI.label(v))) if not v.is_empty() else null
 
 
+## The name of a field is wide enough for its longest word; beside a long chip it stands above it instead, so that the
+## box does not grow.
+func _keep_words(pair: BoxContainer, l: Label, value: Control) -> void:
+	var w := 0.0
+	for word in l.text.split(" ", false):
+		w = maxf(w, l.get_theme_font("font").get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, l.get_theme_font_size("font_size")).x)
+	if w + value.get_combined_minimum_size().x > UI.s(200):
+		pair.vertical = true
+		pair.add_theme_constant_override("separation", UI.s(4))
+	else:
+		l.custom_minimum_size.x = ceilf(w) + 1.0
+
+
 func _wrap(l: Label) -> Label:
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return l
+
+
+## Another people was chosen: its languages come along (WorldTongues) unless somebody changed them.
+func _languages_follow(before: Array, now: Array) -> void:
+	var sel := find_child("Field_" + WorldTongues.FIELD, true, false) as WikiSelect
+	if sel == null or now.is_empty() or not _values.has(WorldTongues.FIELD):
+		return
+	var who := func(refs: Array) -> String: return WorldTongues.species(WikiSource.label_of(_ctx, str(refs[0]))) if not refs.is_empty() else ""
+	var has := sel.refs.map(func(r: Variant) -> String: return WorldTongues.key(WikiSource.label_of(_ctx, str(r))))
+	var to := WorldTongues.follow_list(_ctx.wid, has, who.call(before), who.call(now))
+	if to != has:
+		sel.refs = to.map(func(k: Variant) -> String: return "opt/" + WorldTongues.stored(k))
+		sel._fill()
+		_values[WorldTongues.FIELD] = sel.refs.duplicate()
+		_ctx.values[WorldTongues.FIELD] = sel.refs.duplicate()
 
 
 func _field_input(f: Dictionary) -> Control:
@@ -1520,14 +1591,25 @@ func _field_input(f: Dictionary) -> Control:
 			var sel := WikiSelect.new().setup(_ctx, f, refs)
 			sel.name = "Field_" + key
 			sel.changed.connect(func(r: Array) -> void:
+				var before: Array = _values[key]
 				_values[key] = r
 				_ctx.values[key] = r
+				if key == "species":
+					_languages_follow(before, r)
 				_mark())
 			return sel
 		"scale":
 			var items: Array = [[_t("Not set"), ""]]
-			for i in WikiTplStd.SCALE.size():
-				items.append([_t(WikiTplStd.SCALE_LABELS[i]), WikiTplStd.SCALE[i]])
+			for s: Array in WorldFactions.steps(_ctx.wid):
+				items.append([s[1], s[0]])
+			if key == WorldFactions.FIELD and not _ctx.cid.is_empty():      # the standing belongs to the campaign, not to the page
+				var cid := _ctx.cid
+				var id := str(note["id"])
+				var own := UI.option(items, WorldFactions.standing(cid, note), func(v: Variant) -> void: WorldFactions.put(cid, id, str(v)))
+				own.name = "Field_" + key
+				own.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+				own.tooltip_text = I18n.t("Applies to the campaign “%s”") % str(Campaigns.get_campaign(cid).get("name", ""))
+				return own
 			var o := UI.option(items, str(Wiki.field(note, key)), func(_v: Variant) -> void: _mark())
 			o.name = "Field_" + key
 			_field_edits[key] = o
@@ -1689,11 +1771,11 @@ func _chip(title: String, id: String) -> Control:
 	b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	if not t.is_empty():
 		b.add_theme_constant_override("icon_max_width", UI.s(13))
-		b.add_theme_color_override("icon_normal_color", Color(str(t.get("color", WikiTpl.DEFAULT_COLOR))))
+		b.add_theme_color_override("icon_normal_color", AppTheme.ink(Color(str(t.get("color", WikiTpl.DEFAULT_COLOR)))))
 	if id.is_empty():
 		b.modulate = Color(1, 1, 1, 0.55)
 	elif not players.is_empty() and Wiki.known(players, id) == "rumour":
-		b.add_theme_color_override("font_color", WikiPagePanel.STATE_COLORS["rumour"])
+		b.add_theme_color_override("font_color", AppTheme.ink(WikiPagePanel.STATE_COLORS["rumour"]))
 	return b
 
 ## A player named in a field (GM view): opens the player's window (people/player_window.gd), not a page.

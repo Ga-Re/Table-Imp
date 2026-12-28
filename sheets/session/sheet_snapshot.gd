@@ -436,7 +436,7 @@ static func _equipment(c: Dictionary) -> Dictionary:
 		var w := Store.f(x.get("weight", 0.0))
 		if w <= 0.0 and s.rs != null:
 			w = Store.f(RuleEffects.item_data(x, s.rs).get("weight", 0.0))
-		rows.append({"cells": [name, str(maxi(0, Store.i(x.get("qty", 1), 1))), PeopleUtil.num_text(w) if w > 0.0 else "", ", ".join(marks)]})
+		rows.append({"cells": [name, str(maxi(0, Store.i(x.get("qty", 1), 1))), (SheetGearUI.weight_text(w, str(c["cid"]), true) if Measures.changes(str(c["cid"]), "weight", true) else PeopleUtil.num_text(w)) if w > 0.0 else "", ", ".join(marks)]})
 	return {"key": "equipment", "title": I18n.t("Equipment"), "kind": "table",
 		"cols": [I18n.t("Name"), I18n.t("Quantity##sheet"), I18n.t("Weight"), I18n.t("Notes")], "rows": rows}
 
@@ -450,6 +450,12 @@ static func _coins(c: Dictionary) -> Dictionary:
 	for coin: Variant in CampaignMoney.coins(cid):
 		if coin is Dictionary:
 			rows.append({"label": CampaignMoney.short_of(coin), "value": str(Store.i(purse.get(str((coin as Dictionary).get("id", "")), 0)))})
+	for cur: Dictionary in CampaignMoney.currencies_of(cid).slice(1):
+		for coin: Dictionary in cur["coins"]:
+			if Store.i(purse.get(str(coin["id"]), 0)) > 0:
+				rows.append({"label": CampaignMoney.short_of(coin), "value": str(Store.i(purse[str(coin["id"])]))})
+	for t: Dictionary in CampaignMoney.things(purse):
+		rows.append({"label": str(t["name"]), "value": "×%d" % Store.i(t["qty"])})
 	return {"key": "coins", "title": I18n.t("Coins"), "kind": "grid", "rows": rows}
 
 

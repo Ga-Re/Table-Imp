@@ -523,7 +523,7 @@ static func is_duplicate_key(event: InputEvent, allow_echo: bool = true) -> bool
 
 static func hbox(children: Array = [], sep: float = 8.0) -> HBoxContainer:
 	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", s(sep))
+	h.add_theme_constant_override("separation", s(sep if sep < 12.0 else maxf(8.0, AppDesign.room(sep))))
 	for c in children:
 		if c != null:
 			h.add_child(c)
@@ -532,7 +532,7 @@ static func hbox(children: Array = [], sep: float = 8.0) -> HBoxContainer:
 
 static func vbox(children: Array = [], sep: float = 8.0) -> VBoxContainer:
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", s(sep))
+	v.add_theme_constant_override("separation", s(sep if sep < 10.0 else maxf(8.0, AppDesign.room(sep))))
 	for c in children:
 		if c != null:
 			v.add_child(c)
@@ -561,8 +561,8 @@ static func grid(columns: int, children: Array = []) -> GridContainer:
 ## Wrap a control in margins (logical px).
 static func margin(child: Control, all: float = 12.0, h: float = -1.0, v: float = -1.0) -> MarginContainer:
 	var m := MarginContainer.new()
-	var mh := all if h < 0.0 else h
-	var mv := all if v < 0.0 else v
+	var mh := AppDesign.room(all if h < 0.0 else h)
+	var mv := AppDesign.room(all if v < 0.0 else v)
 	m.add_theme_constant_override("margin_left", s(mh))
 	m.add_theme_constant_override("margin_right", s(mh))
 	m.add_theme_constant_override("margin_top", s(mv))
@@ -612,7 +612,7 @@ static func scroll(child: Control = null, horizontal: bool = false) -> ScrollCon
 	if child != null:
 		child.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		sc.add_child(child)
-	return sc
+	return SoftEdge.on(sc)
 
 
 ## Expanding empty control for pushing siblings apart in a box.

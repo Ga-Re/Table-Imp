@@ -354,6 +354,10 @@ static func _from_source(ctx: Ctx, field: Dictionary, s: Dictionary, query: Stri
 					out.append({"ref": "marker/" + str(m.get("id", "")), "label": _name(m), "kind": "atlas", "type": "marker", "icon": "map-pin"})
 		"values":
 			var key := str(field["key"])
+			if key == "languages":               # the ones of the rules and of the world
+				for l: Array in WorldTongues.all(ctx.wid):
+					if l[0] != WorldTongues.COMMON and _q(str(l[1]), query):
+						out.append({"ref": "opt/" + str(l[1]), "label": str(l[1]), "kind": "values", "type": "", "icon": ""})
 			var tkey := str(ctx.tpl.get("key", Wiki.kind_of(ctx.page) if not ctx.page.is_empty() else ""))
 			for p: Dictionary in ctx.pages():
 				if not tkey.is_empty() and Wiki.kind_of(p) != tkey:

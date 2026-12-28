@@ -70,10 +70,14 @@ WEITERES IN design.json
 
     "name"     Name in der Auswahl
     "tv"       Farben für Handouts und Wartebildschirm am Fernseher
+    "light", "dark"
+               die andere Fassung: Ein dunkles Design hat unter "light" seine hellen Farben, ein helles unter "dark" seine
+               dunklen, jeweils mit "colors" und "inks" wie oben. Was fehlt, rechnet die App selbst aus
     "radius"   Rundung der schlichten Kästen
     "heading"  Schrift der Überschriften: "fonts" nennt installierte Schriften, die erste vorhandene zählt;
                "file": "schrift.ttf" benutzt eine Schrift aus diesem Ordner; "uppercase" schreibt groß
     "tint"     true: Das Design lässt sich mit der Akzentfarbe in den Einstellungen umfärben
+    "tight"    true: schmale Ränder und Abstände, mehr Platz für den Inhalt
 
 Schwer lesbare Farben werden abgelehnt. Was nicht stimmt, steht in den Einstellungen unter dem Design.
 

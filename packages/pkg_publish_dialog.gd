@@ -17,11 +17,11 @@ var _busy := false
 var _done := false
 
 
-## Publish the package built at `path` (needs the GitHub connection; otherwise Settings → Accounts is offered).
+## Publish the package built at `path` (needs the GitHub connection; otherwise Settings → Developer is offered).
 static func open(owner: Node, file: String) -> void:
 	if not GitHubAccount.connected():
-		UI.confirm(owner, I18n.t("Publish on GitHub"), I18n.t("Connect GitHub first: in Settings → Accounts you paste a token once."), func() -> void:
-			App.navigate("settings", {"tab": "accounts"}), I18n.t("Open Accounts"))
+		UI.confirm(owner, I18n.t("Publish on GitHub"), I18n.t("Connect GitHub first: in Settings → Developer you paste a token once."), func() -> void:
+			App.navigate("settings", {"tab": "developer"}), I18n.t("Open settings"))
 		return
 	if not FileAccess.file_exists(file):
 		UI.alert(owner, I18n.t("Publish on GitHub"), I18n.t("The package file is no longer there. Build the package again."))

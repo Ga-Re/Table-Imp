@@ -57,6 +57,7 @@ static func bus() -> CalendarBus:
 		if tree.root.has_node("Campaigns"):
 			Campaigns.changed.connect(b.on_campaigns_changed)
 			App.workspace_changed.connect(b.on_workspace_changed)
+			Atlas.bus().changed.connect(func(cid: String) -> void: _on_atlas.call_deferred(cid))
 			App.language_changed.connect(b.on_language_changed)  # calgap-fix C7: virtual states are language-bound
 			_snapshot_sessions()
 	return b
@@ -309,8 +310,22 @@ static func _world_of(cid: String) -> Dictionary:
 	var tree := Engine.get_main_loop() as SceneTree
 	if tree == null or not tree.root.has_node("Campaigns"):
 		return {}
+	if Atlas.is_world(cid):                  # a world without a campaign (world settings)
+		return Wiki.get_world(Atlas.world_of(cid))
 	var c := Campaigns.get_campaign(cid)
 	return Wiki.get_world(str(c.get("world_id", ""))) if not c.is_empty() else {}
+
+
+## The `cid` for changing the calendar of a world: its current campaign, or – while it has none – the world itself
+## (Atlas.world_key(): read from the world, saved into it, no file of its own).
+static func for_world(wid: String) -> String:
+	var cid := WorldContext.campaign_id(wid)
+	if not cid.is_empty():
+		return cid
+	var key := Atlas.world_key(wid)
+	bus().cache.erase(key)
+	bus().virtual.erase(key)
+	return key
 
 
 ## Takes the world's calendar parts into `st` (no remapping: they agree unless edited outside). True if it had some.
@@ -488,8 +503,39 @@ static func advance(cid: String, minutes: int, reason: String = "advance") -> Ar
 	bus().time_advanced.emit(cid, from, to, reason)
 	for ev: Dictionary in fired:
 		bus().reminder.emit(cid, ev)
-		App.toast(I18n.t("Reminder: %s") % str(ev.get("title", "")), "info")
+		App.toast(I18n.t("Reminder: %s") % (str(ev.get("title", "")) + (" (%s)" % ev["place"] if not str(ev.get("place", "")).is_empty() else "")), "info")
 	return fired
+
+
+## The party has moved, or a region got another climate: from now on the weather is the one of the place (`zones`
+## [{t, climate}] in the campaign's calendar; what was before keeps its weather).
+static func moved(cid: String) -> void:
+	if cid.is_empty() or Atlas.is_world(cid):
+		return
+	var zones: Array = read_state(cid).get("zones", [])
+	var last := str((zones[-1] as Dictionary).get("climate", "")) if not zones.is_empty() else ""
+	var want := str(WorldLocal.value(cid, "climate", ""))
+	if want == last:
+		return
+	var st := get_state(cid)
+	var t := int(st["now"])
+	zones = (st.get("zones", []) as Array).filter(func(z: Variant) -> bool: return z is Dictionary and int(Store.f((z as Dictionary).get("t"))) < t)
+	zones.append({"t": t, "climate": want})
+	st["zones"] = zones.slice(-200)
+	save(cid)
+
+
+static func _on_atlas(cid: String) -> void:
+	for c: Dictionary in Campaigns.list_campaigns():
+		var id := str(c["id"])
+		if (cid.is_empty() or cid == id or Atlas.is_world(cid)) and has_calendar(id):
+			moved(id)
+
+
+## The climate where the party was at a minute (null = now), else the one of the world.
+static func climate_at(cid: String, t: Variant = null) -> String:
+	var st := read_state(cid)
+	return CalendarWeather.climate_in(st.get("zones", []), int(st.get("now", 0)) if t == null else int(t), str(st.get("climate", "temperate")))
 
 
 static func short_rest(cid: String) -> Array:
@@ -545,7 +591,7 @@ static func stamp(cid: String) -> Dictionary:
 	var def := defn(cid)
 	var w := weather_state(cid)
 	var l := light_state(cid)
-	return {"minute": t, "text": CalendarDef.datetime_text(def, t), "date": CalendarDef.date_text(def, t), "time": CalendarDef.time_text(t),
+	return {"minute": t, "text": CalendarDef.datetime_text(def, t), "date": CalendarDef.date_text(def, t), "time": CalendarDef.time_text(t, def),
 		"day": campaign_day(cid, t), "day_text": campaign_day_text(cid, t), "weather": str(w.get("label", "")), "temp": str(w.get("temp_text", "")), "phase": str(l["phase"])}
 
 # ================================================================ calendar settings
@@ -906,6 +952,7 @@ static func events_on_day(cid: String, abs_day: int) -> Array:
 			var mod := 0 if bool(ev.get("all_day", true)) else CalendarDef.minute_of_day(int(Store.f(ev.get("minute", 0))))
 			occ["at"] = abs_day * CalendarDef.MIN_PER_DAY + mod
 			out.append(occ)
+	out.append_array(WorldFeasts.on_day(cid, def, abs_day))
 	out.sort_custom(func(x: Dictionary, y: Dictionary) -> bool: return int(x["at"]) < int(y["at"]))
 	return out
 
@@ -913,7 +960,7 @@ static func events_on_day(cid: String, abs_day: int) -> Array:
 ## Event occurrences with from < at <= to (scans at most ~2 years of days for yearly events).
 static func events_between(cid: String, from: int, to: int) -> Array:
 	var out: Array = []
-	if to <= from or events(cid).is_empty():
+	if to <= from or (events(cid).is_empty() and WorldFeasts.list(WorldPrefs.world_for(cid)).is_empty()):
 		return out
 	var d0 := CalendarDef.day_of_minute(from)
 	var d1 := CalendarDef.day_of_minute(to)
@@ -938,7 +985,7 @@ static func events_between(cid: String, from: int, to: int) -> Array:
 ## Map abs day -> number of events in [first_day, last_day] (for month views).
 static func event_counts(cid: String, first_day: int, last_day: int) -> Dictionary:
 	var out := {}
-	if events(cid).is_empty():
+	if events(cid).is_empty() and WorldFeasts.list(WorldPrefs.world_for(cid)).is_empty():
 		return out
 	for d in range(first_day, last_day + 1):
 		var n := events_on_day(cid, d).size()
@@ -1017,7 +1064,7 @@ static func weather_ctx(cid: String) -> Dictionary:
 		if not memo.has(day):
 			memo[day] = CalendarDef.season_of(def, day)
 		return memo[day]
-	return {"seed": int(st.get("weather_seed", 0)), "climate": str(st.get("climate", "temperate")),
+	return {"seed": int(st.get("weather_seed", 0)), "climate": str(st.get("climate", "temperate")), "zones": st.get("zones", []),
 		"overrides": st.get("weather_overrides", {}), "season_of_step": season_of_step}
 
 
@@ -1102,7 +1149,7 @@ static func reroll_weather(cid: String) -> void:
 	var ctx := weather_ctx(cid)
 	var season := str((ctx["season_of_step"] as Callable).call(CalendarWeather.step_of(t)))
 	var cur := str(weather_state(cid)["state"])
-	var w: Array = (CalendarWeather.season_data(str(st["climate"]), season)["w"] as Array).duplicate()
+	var w: Array = (CalendarWeather.season_data(climate_at(cid), season)["w"] as Array).duplicate()
 	var idx := CalendarWeather.STATES.find(cur)
 	if idx >= 0:
 		w[idx] = float(w[idx]) * 0.15
@@ -1186,7 +1233,7 @@ static func suggest_ambience(cid: String, limit: int = 12) -> Array[Dictionary]:
 ##  dawn, dusk (first / last light, -1 = none), twilight (minutes), white_night, mode, latitude, declination}.
 static func sun_times(cid: String, abs_day: int) -> Dictionary:
 	var st := read_state(cid)
-	return CalendarSun.day(defn(cid), sun_settings(cid), str(st.get("climate", "temperate")), abs_day)
+	return CalendarSun.day(defn(cid), sun_settings(cid), CalendarWeather.climate_in(st.get("zones", []), abs_day * CalendarDef.MIN_PER_DAY + 720, str(st.get("climate", "temperate"))), abs_day)
 
 
 ## The campaign's sun settings (CalendarSun; a copy is NOT made — use set_sun() to change them).
@@ -1334,7 +1381,7 @@ static func moons_at(cid: String, t: Variant = null) -> Array:
 		var ph := CalendarDef.moon_phase(m, float(tt) / float(CalendarDef.MIN_PER_DAY))
 		var idx := CalendarDef.moon_phase_index(ph)
 		out.append({"name": str(m["name"]), "phase": ph, "index": idx, "label": I18n.t(CalendarDef.MOON_PHASES[idx]),
-			"illumination": CalendarDef.moon_illumination(ph)})
+			"illumination": CalendarDef.moon_illumination(ph), "color": str(m.get("color", ""))})
 	return out
 
 
@@ -1354,7 +1401,7 @@ static func moon_events_on_day(cid: String, abs_day: int) -> Array:
 	for i in moons.size():
 		var ev := _moon_event(moons[i], abs_day)
 		if ev >= 0:
-			out.append({"moon": i, "name": str(moons[i]["name"]), "event": ev})
+			out.append({"moon": i, "name": str(moons[i]["name"]), "event": ev, "color": str(moons[i].get("color", ""))})
 	return out
 
 
@@ -1372,7 +1419,7 @@ static func _moon_event(m: Dictionary, abs_day: int) -> int:
 
 static func _is_night(cid: String, t: int) -> bool:
 	var st := read_state(cid)
-	return not bool(CalendarSun.sample(defn(cid), sun_settings(cid), str(st.get("climate", "temperate")), t)["sun_up"])
+	return not bool(CalendarSun.sample(defn(cid), sun_settings(cid), climate_at(cid, t), t)["sun_up"])
 
 
 static func phase_label(phase: String) -> String:
@@ -1390,7 +1437,7 @@ static func light_state(cid: String, t: Variant = null, weather: bool = true) ->
 			"noon": 720, "polar": "", "altitude": 45.0, "moon_illumination": 0.0}
 	var tt := int(st["now"]) if t == null else int(t)
 	var def := defn(cid)
-	var climate := str(st.get("climate", "temperate"))
+	var climate := climate_at(cid, tt)
 	var sun := sun_settings(cid)
 	var smp := CalendarSun.sample(def, sun, climate, tt)
 	var day := CalendarSun.day(def, sun, climate, CalendarDef.day_of_minute(tt))
@@ -1405,6 +1452,7 @@ static func light_state(cid: String, t: Variant = null, weather: bool = true) ->
 	out["noon"] = int(day["noon"])
 	out["polar"] = str(day["polar"])
 	out["altitude"] = float(smp["altitude"])
+	WorldFeasts.paint(cid, def, tt, out)
 	return out
 
 

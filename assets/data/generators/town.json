@@ -1,0 +1,707 @@
+{
+ "_about": "Table Imp towns. OWN content. Pairs are [English, German]. districts: wealth / day / night = steps of AtlasTown; need = only with water. names: kinds of places (AtlasTown.KINDS), {n} = a family name, {g} = the same in the genitive. owners: [English, German m, German f] and the tags of npc.json for further staff.",
+ "version": 1,
+ "districts": [
+  {
+   "key": "old",
+   "name": [
+    "Old Town",
+    "Altstadt"
+   ],
+   "wealth": "middle",
+   "day": "quiet",
+   "night": "uneasy"
+  },
+  {
+   "key": "market",
+   "name": [
+    "Market Quarter",
+    "Marktviertel"
+   ],
+   "wealth": "middle",
+   "day": "quiet",
+   "night": "uneasy"
+  },
+  {
+   "key": "harbour",
+   "name": [
+    "Harbour Quarter",
+    "Hafenviertel"
+   ],
+   "wealth": "poor",
+   "day": "uneasy",
+   "night": "dangerous",
+   "need": "water"
+  },
+  {
+   "key": "craft",
+   "name": [
+    "Craftsmen's Quarter",
+    "Handwerkerviertel"
+   ],
+   "wealth": "modest",
+   "day": "quiet",
+   "night": "quiet"
+  },
+  {
+   "key": "noble",
+   "name": [
+    "High Quarter",
+    "Oberstadt"
+   ],
+   "wealth": "noble",
+   "day": "guarded",
+   "night": "guarded"
+  },
+  {
+   "key": "temple",
+   "name": [
+    "Temple Quarter",
+    "Tempelviertel"
+   ],
+   "wealth": "rich",
+   "day": "guarded",
+   "night": "quiet"
+  },
+  {
+   "key": "slum",
+   "name": [
+    "The Mire",
+    "Sumpfgasse"
+   ],
+   "wealth": "poor",
+   "day": "uneasy",
+   "night": "dangerous"
+  },
+  {
+   "key": "merchant",
+   "name": [
+    "Merchants' Quarter",
+    "Kaufmannsviertel"
+   ],
+   "wealth": "rich",
+   "day": "guarded",
+   "night": "quiet"
+  },
+  {
+   "key": "garden",
+   "name": [
+    "Garden Quarter",
+    "Gartenviertel"
+   ],
+   "wealth": "rich",
+   "day": "quiet",
+   "night": "quiet"
+  },
+  {
+   "key": "smoke",
+   "name": [
+    "Smoke Quarter",
+    "Rauchviertel"
+   ],
+   "wealth": "modest",
+   "day": "quiet",
+   "night": "uneasy"
+  },
+  {
+   "key": "scholar",
+   "name": [
+    "Scholars' Quarter",
+    "Gelehrtenviertel"
+   ],
+   "wealth": "middle",
+   "day": "guarded",
+   "night": "quiet"
+  },
+  {
+   "key": "foreign",
+   "name": [
+    "Strangers' Quarter",
+    "Fremdenviertel"
+   ],
+   "wealth": "modest",
+   "day": "uneasy",
+   "night": "uneasy"
+  },
+  {
+   "key": "barracks",
+   "name": [
+    "Garrison Quarter",
+    "Garnisonsviertel"
+   ],
+   "wealth": "middle",
+   "day": "guarded",
+   "night": "guarded"
+  },
+  {
+   "key": "lower",
+   "name": [
+    "Lower Town",
+    "Unterstadt"
+   ],
+   "wealth": "poor",
+   "day": "uneasy",
+   "night": "dangerous"
+  }
+ ],
+ "main_streets": [
+  [
+   "King's Road",
+   "Königsstraße"
+  ],
+  [
+   "Market Street",
+   "Marktstraße"
+  ],
+  [
+   "Long Street",
+   "Lange Straße"
+  ],
+  [
+   "Temple Street",
+   "Tempelstraße"
+  ],
+  [
+   "Bridge Street",
+   "Brückenstraße"
+  ],
+  [
+   "High Street",
+   "Hohe Straße"
+  ]
+ ],
+ "streets": [
+  [
+   "Tanner Lane",
+   "Gerbergasse"
+  ],
+  [
+   "Baker Lane",
+   "Bäckergasse"
+  ],
+  [
+   "Lantern Lane",
+   "Laternengasse"
+  ],
+  [
+   "Rope Walk",
+   "Seilergasse"
+  ],
+  [
+   "Cooper Street",
+   "Böttchergasse"
+  ],
+  [
+   "Crooked Lane",
+   "Krumme Gasse"
+  ],
+  [
+   "Well Street",
+   "Brunnengasse"
+  ],
+  [
+   "Raven Lane",
+   "Rabengasse"
+  ],
+  [
+   "Potter Street",
+   "Töpfergasse"
+  ],
+  [
+   "Moon Lane",
+   "Mondgasse"
+  ],
+  [
+   "Goose Lane",
+   "Gänsegasse"
+  ],
+  [
+   "Smith Street",
+   "Schmiedegasse"
+  ],
+  [
+   "Quiet Lane",
+   "Stille Gasse"
+  ],
+  [
+   "Candle Street",
+   "Kerzengasse"
+  ],
+  [
+   "Wall Street",
+   "Mauergasse"
+  ],
+  [
+   "Weaver Lane",
+   "Webergasse"
+  ],
+  [
+   "Linden Street",
+   "Lindengasse"
+  ],
+  [
+   "Cat Steps",
+   "Katzenstiege"
+  ],
+  [
+   "Salt Street",
+   "Salzgasse"
+  ],
+  [
+   "Mill Lane",
+   "Mühlgasse"
+  ],
+  [
+   "Copper Lane",
+   "Kupfergasse"
+  ],
+  [
+   "Owl Lane",
+   "Eulengasse"
+  ],
+  [
+   "Thorn Lane",
+   "Dornengasse"
+  ],
+  [
+   "Fish Lane",
+   "Fischgasse"
+  ]
+ ],
+ "names": {
+  "shop": [
+   [
+    "{g} General Goods",
+    "{g} Allerlei"
+   ],
+   [
+    "The Full Crate",
+    "Zur vollen Kiste"
+   ],
+   [
+    "{n} & Daughters",
+    "{n} & Töchter"
+   ],
+   [
+    "The Copper Scales",
+    "Die Kupferwaage"
+   ],
+   [
+    "{g} Corner Shop",
+    "{g} Eckladen"
+   ]
+  ],
+  "market": [
+   [
+    "Market Square",
+    "Marktplatz"
+   ],
+   [
+    "Fish Market",
+    "Fischmarkt"
+   ],
+   [
+    "Old Market",
+    "Alter Markt"
+   ],
+   [
+    "Horse Market",
+    "Rossmarkt"
+   ]
+  ],
+  "smithy": [
+   [
+    "{g} Forge",
+    "{g} Schmiede"
+   ],
+   [
+    "Hot Iron",
+    "Heißes Eisen"
+   ],
+   [
+    "The Blue Anvil",
+    "Zum blauen Amboss"
+   ],
+   [
+    "Spark and Steel",
+    "Funke und Stahl"
+   ]
+  ],
+  "alchemist": [
+   [
+    "The Green Flask",
+    "Der grüne Kolben"
+   ],
+   [
+    "{g} Remedies",
+    "{g} Arzneien"
+   ],
+   [
+    "Root and Vial",
+    "Wurzel und Phiole"
+   ]
+  ],
+  "magic_shop": [
+   [
+    "The Seventh Star",
+    "Der siebte Stern"
+   ],
+   [
+    "{g} Curiosities",
+    "{g} Kuriositäten"
+   ],
+   [
+    "Under the Glass Eye",
+    "Zum gläsernen Auge"
+   ]
+  ],
+  "temple": [
+   [
+    "Temple of the Dawn",
+    "Tempel der Morgenröte"
+   ],
+   [
+    "Hall of Silence",
+    "Halle der Stille"
+   ],
+   [
+    "House of the Four Winds",
+    "Haus der vier Winde"
+   ],
+   [
+    "Shrine of the Hearth",
+    "Schrein des Herdfeuers"
+   ]
+  ],
+  "guard": [
+   [
+    "Watch House",
+    "Wachhaus"
+   ],
+   [
+    "Guard Tower",
+    "Wachturm"
+   ],
+   [
+    "The Iron Door",
+    "Die eiserne Tür"
+   ]
+  ],
+  "gate": [
+   [
+    "North Gate",
+    "Nordtor"
+   ],
+   [
+    "East Gate",
+    "Osttor"
+   ],
+   [
+    "South Gate",
+    "Südtor"
+   ],
+   [
+    "West Gate",
+    "Westtor"
+   ]
+  ],
+  "harbour": [
+   [
+    "Harbour",
+    "Hafen"
+   ],
+   [
+    "Old Quay",
+    "Alter Kai"
+   ],
+   [
+    "Landing Stage",
+    "Anlegestelle"
+   ]
+  ],
+  "guildhall": [
+   [
+    "Guild House of the Masons",
+    "Gildenhaus der Steinmetze"
+   ],
+   [
+    "Merchants' Guild",
+    "Kaufmannsgilde"
+   ],
+   [
+    "Weavers' Hall",
+    "Weberhalle"
+   ]
+  ],
+  "town_hall": [
+   [
+    "Town Hall",
+    "Rathaus"
+   ]
+  ],
+  "bank": [
+   [
+    "House of Coins",
+    "Münzhaus"
+   ],
+   [
+    "{g} Counting House",
+    "{g} Kontor"
+   ]
+  ],
+  "library": [
+   [
+    "Hall of Scrolls",
+    "Halle der Schriftrollen"
+   ],
+   [
+    "Town Library",
+    "Stadtbibliothek"
+   ]
+  ],
+  "palace": [
+   [
+    "{g} Palace",
+    "{g} Palast"
+   ],
+   [
+    "The White Residence",
+    "Die weiße Residenz"
+   ]
+  ],
+  "home": [
+   [
+    "House {n}",
+    "Haus {n}"
+   ],
+   [
+    "The Leaning House",
+    "Das schiefe Haus"
+   ],
+   [
+    "{g} Cottage",
+    "{g} Häuschen"
+   ]
+  ],
+  "graveyard": [
+   [
+    "Old Graveyard",
+    "Alter Friedhof"
+   ],
+   [
+    "Field of Rest",
+    "Ruheacker"
+   ]
+  ]
+ },
+ "kinds": {
+  "poor": [
+   "tavern",
+   "shop",
+   "home",
+   "smithy",
+   "graveyard",
+   "home",
+   "guard"
+  ],
+  "modest": [
+   "tavern",
+   "smithy",
+   "shop",
+   "guildhall",
+   "home",
+   "temple",
+   "alchemist"
+  ],
+  "middle": [
+   "inn",
+   "market",
+   "tavern",
+   "shop",
+   "temple",
+   "guard",
+   "town_hall",
+   "alchemist"
+  ],
+  "rich": [
+   "inn",
+   "shop",
+   "bank",
+   "library",
+   "temple",
+   "magic_shop",
+   "guard",
+   "guildhall"
+  ],
+  "noble": [
+   "palace",
+   "temple",
+   "guard",
+   "bank",
+   "library",
+   "magic_shop"
+  ]
+ },
+ "unique": [
+  "market",
+  "town_hall",
+  "palace",
+  "bank",
+  "library",
+  "graveyard"
+ ],
+ "owners": {
+  "tavern": [
+   "innkeeper",
+   "Wirt",
+   "Wirtin"
+  ],
+  "inn": [
+   "innkeeper",
+   "Wirt",
+   "Wirtin"
+  ],
+  "shop": [
+   "shopkeeper",
+   "Krämer",
+   "Krämerin"
+  ],
+  "market": [
+   "market warden",
+   "Marktmeister",
+   "Marktmeisterin"
+  ],
+  "smithy": [
+   "smith",
+   "Schmied",
+   "Schmiedin"
+  ],
+  "alchemist": [
+   "alchemist",
+   "Alchemist",
+   "Alchemistin"
+  ],
+  "magic_shop": [
+   "dealer in magic",
+   "Zauberhändler",
+   "Zauberhändlerin"
+  ],
+  "temple": [
+   "priest",
+   "Priester",
+   "Priesterin"
+  ],
+  "guard": [
+   "captain of the watch",
+   "Hauptmann der Wache",
+   "Hauptfrau der Wache"
+  ],
+  "gate": [
+   "gate warden",
+   "Torwächter",
+   "Torwächterin"
+  ],
+  "harbour": [
+   "harbour master",
+   "Hafenmeister",
+   "Hafenmeisterin"
+  ],
+  "guildhall": [
+   "guild master",
+   "Gildenmeister",
+   "Gildenmeisterin"
+  ],
+  "town_hall": [
+   "mayor",
+   "Bürgermeister",
+   "Bürgermeisterin"
+  ],
+  "bank": [
+   "banker",
+   "Bankier",
+   "Bankierin"
+  ],
+  "library": [
+   "librarian",
+   "Bibliothekar",
+   "Bibliothekarin"
+  ],
+  "palace": [
+   "steward",
+   "Haushofmeister",
+   "Haushofmeisterin"
+  ],
+  "graveyard": [
+   "gravedigger",
+   "Totengräber",
+   "Totengräberin"
+  ]
+ },
+ "staff": {
+  "tavern": [
+   "tavern",
+   "tavern",
+   "entertain"
+  ],
+  "inn": [
+   "tavern",
+   "travel"
+  ],
+  "shop": [
+   "trade"
+  ],
+  "market": [
+   "trade",
+   "trade"
+  ],
+  "smithy": [
+   "craft"
+  ],
+  "alchemist": [
+   "learned"
+  ],
+  "magic_shop": [
+   "learned"
+  ],
+  "temple": [
+   "faith",
+   "faith"
+  ],
+  "guard": [
+   "law",
+   "martial"
+  ],
+  "gate": [
+   "law"
+  ],
+  "harbour": [
+   "travel",
+   "poor"
+  ],
+  "guildhall": [
+   "craft",
+   "trade"
+  ],
+  "town_hall": [
+   "learned",
+   "noble"
+  ],
+  "bank": [
+   "trade",
+   "martial"
+  ],
+  "library": [
+   "learned"
+  ],
+  "palace": [
+   "noble",
+   "martial"
+  ],
+  "home": [
+   "poor"
+  ],
+  "graveyard": [
+   "faith"
+  ]
+ }
+}

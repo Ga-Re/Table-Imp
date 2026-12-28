@@ -11,8 +11,8 @@ def design():
     P["input"] = part(fill(rounded(1, 1, 39, 29, 5), "bg-") + stroke(rounded(1, 1, 39, 29, 5), 1, "line"), 40, 30, 8,
                       states={"normal": {"line": ["line", 0.8]}, "focus": {"line": "accent"}, "read_only": {"line": ["line", 0.3], "bg-": "surface"}})
     f = rounded(1, 1, 63, 63, 8)
-    P["card"] = part(fill(f, "fill") + stroke(f, 1, "line", 0.9), 64, 64, 12, (18, 16, 18, 16), line=1, edge=2)
-    P["card.light"] = part(fill(f, "fill") + stroke(f, 1, "line", 0.7), 64, 64, 12, (14, 12, 14, 12), line=1, edge=2)
+    P["card"] = part(fill(f, "fill") + stroke(f, 1, "line", 0.9), 64, 64, 12, (11, 10, 11, 10), line=1, edge=2)
+    P["card.light"] = part(fill(f, "fill") + stroke(f, 1, "line", 0.7), 64, 64, 12, (9, 8, 9, 8), line=1, edge=2)
     f3 = rounded(1, 1, 23, 23, 5)
     P["inset"] = part(fill(f3, "bg-", 0.7) + stroke(f3, 1, "line", 0.5), 24, 24, 7)
     P["popup"] = part(fill(rounded(1, 1, 39, 39, 8), "surface2") + stroke(rounded(1, 1, 39, 39, 8), 1, "line"), 40, 40, 11, (12, 10, 12, 10))
@@ -45,7 +45,7 @@ def design():
                    "accent": "#7aa2f7", "accent_dim": "#3d5a99", "on_accent": "#0b1020", "danger": "#f2706b", "success": "#5cc58b", "warning": "#e8b25c", "info": "#6cb6f0"},
         "inks": {"line": "#3d4047", "line_hi": "#8a8e99", "dark": "#0f1012", "fill": "#1e1f23", "fill_hi": "#222327", "title": "#f2f2f4"},
         "tv": {"paper": "#f1f1f3", "paper_border": "#8a8e99", "ink": "#1b1c20", "ink_accent": "#2f4a86", "backdrop": "#0e0f11"},
-        "radius": 6, "tint": True,
+        "radius": 6, "tint": True, "tight": True,
         "heading": {"uppercase": False, "fonts": ["Helvetica Neue", "Arial"], "weight": 600, "small": True},
         "icons": {"stroke": 1.5, "cap": "round", "join": "round"},
         "font": ("inter", "Inter[opsz,wght].ttf", "Inter.ttf"),

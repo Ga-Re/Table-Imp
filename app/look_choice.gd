@@ -28,12 +28,14 @@ static func tintable(id: String) -> bool:
 	return bool(doc_of(id).get("tint", false))
 
 
-## Use design `id` together with accent colour, ornament level and icon set in one step (the window is built anew once).
+## Use design `id` together with accent colour, ornament level, icon set and light or dark in one step (the window is built anew once).
 ## accent: null = leave as saved. Asks first when the design brings icons and another icon set would draw them.
-static func choose_all(owner: Node, id: String, accent: Variant, ornament: String, icons: String) -> void:
+static func choose_all(owner: Node, id: String, accent: Variant, ornament: String, icons: String, mode: String = AppLooks.mode_setting()) -> void:
 	var finish := func(pack: String) -> void:
 		if accent != null and tintable(id):
 			AppLooks.set_accent(id, str(accent))
+		if mode != AppLooks.mode_setting():
+			App.set_setting(AppLooks.MODE_SETTING, mode)
 		if ornament in ["full", "light", "off"] and ornament != str(App.get_setting("ornament", "full")):
 			App.set_setting("ornament", ornament)
 		if pack != str(App.get_setting(IconPacks.SETTING, "")):

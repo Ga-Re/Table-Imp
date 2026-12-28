@@ -27,6 +27,7 @@ var _nav_buttons: Dictionary = {}        # id -> Button
 var _nav_subs: Dictionary = {}           # id -> Label: the small second line under "World", "Campaign" and "Wiki"
 var _nav_sub_on: Dictionary = {}         # id -> bool: its entry is laid out with / without the second line
 var _current := ""
+var _nav_now := ""                       # the entry of the sidebar that belongs to it
 var _content: Control
 var _toasts: VBoxContainer
 var _notices: VBoxContainer
@@ -48,6 +49,8 @@ static var _badge_texts: Dictionary = {}
 ## True once the shell has been built in this app process. Static: survives the scene reload that a design, language
 ## or first-start switch makes, so only the very first build maximizes the window.
 static var _window_opened := false
+## What the open view showed when the shell was taken down for a design, language or light / dark switch: {id, args}.
+static var _resume: Dictionary = {}
 var _window_save_timer: Timer
 var _display_scale := 1.0
 var _nav_badges: Dictionary = {}         # view id -> Label
@@ -67,7 +70,7 @@ func _apply_scale() -> void:
 
 
 func _effective_scale(factor: float) -> float:
-	return clampf(_display_scale * factor, 0.75, 4.0)
+	return clampf(_display_scale * factor, 0.5, 4.0)
 
 
 func _update_min_size(target: float) -> void:
@@ -80,19 +83,22 @@ func _update_min_size(target: float) -> void:
 	win.min_size = minimum
 
 
-func _on_interface_scale(factor: float, commit: bool) -> void:
+func _on_setting_changed(key: String) -> void:
+	if key == "ui_scale":
+		_on_interface_scale(float(App.get_setting("ui_scale", 1.0)))
+
+
+func _on_interface_scale(factor: float) -> void:
 	# Controls were built in UI.scale units. Apply only the difference to the main window's
 	# canvas so the existing views (including unsaved edits) and the player window stay alive.
 	var target := _effective_scale(factor)
 	get_window().content_scale_factor = target / UI.scale
-	if commit:
-		_update_min_size(target)
-		if not is_equal_approx(factor, float(App.get_setting("ui_scale", 1.0))):
-			App.set_setting("ui_scale", factor)
+	_update_min_size(target)
 
 
 func _ready() -> void:
 	var win := get_window()
+	var again := _window_opened                      # built anew (design, language): the view stays the same
 	win.title = "Table Imp"
 	_update_min_size(UI.scale)
 	var starting := StartWindow.active() and take_window_start(false)
@@ -126,11 +132,17 @@ func _ready() -> void:
 	_build()
 	App.navigate_requested.connect(_on_navigate)
 	App.toast_requested.connect(_on_toast)
+	App.ask_requested.connect(_on_ask)
+	App.setting_changed.connect(_on_setting_changed)
+	SettingsWindow.after_rebuild()
+	WorldWindow.after_rebuild()
 	Downloads.job_added.connect(func(_j: Dictionary) -> void: _update_download_badge())
 	Downloads.job_finished.connect(func(_j: Dictionary) -> void: _update_download_badge())
 	get_viewport().size_changed.connect(_on_window_resized)
 	_on_window_resized(false)
-	_on_navigate(first_view(), {})
+	_on_navigate(last_view() if again else first_view(), _resume.get("args", {}) if again and str(_resume.get("id", "")) == last_view() else {})
+	_resume = {}
+	AppLooks.watch_system()
 	if starting:
 		ViewWarmup.start()                       # while the icon is shown: a click on a tile right after it waits less
 		await StartWindow.ready_to_show(_views.get(_current))
@@ -139,6 +151,40 @@ func _ready() -> void:
 	if not App.is_headless():
 		Extensions.start_all.call_deferred()
 	StartChecks.run.call_deferred()          # once per app start: missing language/design, updates
+
+
+## The shell is about to be built anew (AppLooks.choose): nothing unsaved is lost, and the open view comes back with what
+## it showed. The system may ask for it at any moment (light / dark), so this must not rely on the user having finished.
+func before_rebuild() -> void:
+	var focused := get_viewport().gui_get_focus_owner()
+	if focused != null:
+		focused.release_focus()                      # a text being typed is taken over
+	for id: String in _views:
+		var v: Control = _views[id]
+		for method: String in ["_on_workspace_leaving", "save_sync"]:
+			if v.has_method(method):
+				v.call(method)
+				break
+	var asset: Control = _views.get("asset_editor")
+	if asset != null and asset.has_method("save"):
+		asset.call("save")
+	_resume = {"id": _current, "args": _shown_in(_current)}
+
+
+## Navigation args that open again what a view shows now ({} = the view remembers it itself, or has nothing open).
+func _shown_in(id: String) -> Dictionary:
+	var v: Variant = _views.get(id)
+	if v == null:
+		return {}
+	var args := {}
+	match id:
+		"wiki": args = {"page_id": v.get("_page_id")}
+		"map_editor": args = {"map_id": v.get("map_id")}
+		"asset_editor": args = {"asset_id": v.get("_item_id")}
+		"compendium": args = {"entry_id": v.get("_selected_id")}
+		"scene_editor": args = {"scene_id": v.get("scene").scene_id()} if v.get("scene") != null else {}
+		"world": args = {"tab": v.call("current_tab")}
+	return {} if args.is_empty() or args.values()[0] == null or str(args.values()[0]).is_empty() else args
 
 
 ## A method, not a lambda: the connection ends with this shell (a design or language switch builds a new one).
@@ -150,7 +196,13 @@ func _on_workspace_changed() -> void:
 static func first_view() -> String:
 	if bool(App.get_setting("start_screen", true)):
 		return START_VIEW
-	return str(App.get_setting("last_view", START_VIEW))
+	return last_view()
+
+
+## The view used last. (The settings were a view until December 2026.)
+static func last_view() -> String:
+	var id := str(App.get_setting("last_view", START_VIEW))
+	return START_VIEW if id == "settings" else id
 
 
 ## Whether this build of the shell maximizes the window: only the first one in the app process (cold start, the splash
@@ -634,6 +686,17 @@ func _on_navigate(view_id: String, args: Dictionary) -> void:
 		push_warning("Unknown view: " + view_id)
 		def = Views.get_def("dashboard")
 		view_id = "dashboard"
+	if view_id == "settings":                       # a window of its own: the view stays as it is
+		if _current.is_empty():
+			_on_navigate(START_VIEW, {})             # an old settings file names it as the view used last
+		_mark_nav()
+		SettingsWindow.open(args)
+		return
+	if view_id == "world" and str(args.get("tab", "")) == "settings":
+		if _current.is_empty():
+			_on_navigate(START_VIEW, {})
+		WorldWindow.open(args)
+		return
 	SlowLog.mark("open view " + view_id)
 	if not _views.has(view_id):
 		_views[view_id] = _create_view(def)
@@ -649,8 +712,10 @@ func _on_navigate(view_id: String, args: Dictionary) -> void:
 		Library.drop_unused_textures_soon()     # package 3: pictures no open map shows are let go
 	_current = view_id
 	var nav := str(def.get("nav", view_id))   # a hidden view shows its parent's sidebar button pressed (scene editor)
-	for id in _nav_buttons:
-		(_nav_buttons[id] as Button).set_pressed_no_signal(id == nav)
+	if args.has("play_desk"):
+		nav = "play"
+	_nav_now = nav
+	_mark_nav()
 	App.set_setting("last_view", view_id)
 	if not full and not Views.is_route(view_id):
 		App.set_setting("last_app_view", view_id)          # "To the app" on the start screen goes back there
@@ -658,7 +723,16 @@ func _on_navigate(view_id: String, args: Dictionary) -> void:
 	if view.has_method("open"):
 		SlowLog.mark("fill it")
 		view.call("open", args)
+	if is_node_ready():                             # not when the shell is built anew for a design picked there
+		SettingsWindow.step_back()
+		WorldWindow.step_back()
 	SlowLog.mark("view open")
+
+
+## The entry of the open view is the pressed one.
+func _mark_nav() -> void:
+	for id: String in _nav_buttons:
+		(_nav_buttons[id] as Button).set_pressed_no_signal(id == _nav_now)
 
 
 ## package 3: after the first frame is drawn, the code of the heavy views is loaded in the background.
@@ -686,6 +760,9 @@ func _warm_term_index() -> void:
 ## has to show it.
 func _prebuild(id: String) -> void:
 	if _views.has(id) or not App.configured:
+		return
+	if id == "settings":
+		SettingsWindow.prepare()
 		return
 	_views[id] = _create_view(Views.get_def(id), false)
 
@@ -717,8 +794,6 @@ func _create_view(def: Dictionary, shown: bool = true) -> Control:
 		view = (load("res://app/views/placeholder_view.gd") as GDScript).new()
 		view.set("title", I18n.t(def["title"]))
 	view.name = str(def["id"]).to_pascal_case()
-	if view.has_signal("interface_scale_requested"):
-		view.connect("interface_scale_requested", _on_interface_scale)
 	if AppDesign.CALM_VIEWS.has(str(def["id"])):
 		view.theme = AppDesign.calm_theme()      # null = the app's theme
 	view.visible = shown
@@ -749,6 +824,26 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 # ---------------------------------------------------------------- toasts / drops / badges
 
+func _on_ask(text: String, yes: String, no: String, answer: Callable) -> void:
+	var l := UI.label(text)
+	l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size.x = UI.s(300)
+	var box := UI.vbox([l], 8)
+	var p := UI.panel(box, "Toast")
+	p.set_meta("ask", true)
+	p.size_flags_horizontal = Control.SIZE_SHRINK_END
+	var done := func(said: bool) -> void:
+		p.queue_free()
+		answer.call(said)
+	var b := UI.primary(yes, "check", done.bind(true))
+	b.name = "AskYes"
+	var n := UI.button(no, "x", done.bind(false))
+	n.name = "AskNo"
+	box.add_child(UI.hbox([b, n], 8))
+	_toasts.add_child(p)
+
+
 func _on_toast(text: String, kind: String) -> void:
 	var colors := {"info": AppTheme.INFO, "success": AppTheme.SUCCESS, "warning": AppTheme.WARNING, "error": AppTheme.DANGER}
 	var icons := {"info": "info", "success": "circle-check", "warning": "triangle-alert", "error": "circle-alert"}
@@ -761,7 +856,10 @@ func _on_toast(text: String, kind: String) -> void:
 	p.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_toasts.add_child(p)
 	while _toasts.get_child_count() > 5:
-		var old := _toasts.get_child(0)
+		var plain := _toasts.get_children().filter(func(c: Node) -> bool: return not c.has_meta("ask"))
+		if plain.size() < 2:
+			break
+		var old: Node = plain[0]
 		_toasts.remove_child(old)
 		old.queue_free()
 	# a long message (a report of several lines) stays longer: one more second per 60 characters

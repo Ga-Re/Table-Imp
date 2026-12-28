@@ -27,9 +27,8 @@ const TABS: Array = [
 var tools: PlayTools
 
 var _built := false
-var _empty: Control
+var desk: PlayDesk
 var _main: Control
-var _recent: VBoxContainer
 # top bar
 var _title: Label
 var _kind: Label
@@ -126,6 +125,7 @@ func _ready() -> void:
 	Play.state_changed.connect(_sync)
 	Play.scene_changed.connect(_on_scene_changed)
 	Play.tv_changed.connect(_queue_sync_tv)
+	Play.presentation.changed.connect(_queue_sync_tv)
 	Play.selection_changed.connect(func(_id: String) -> void: _update_hint())
 	Play.selection_set_changed.connect(_update_hint)   # multiselect
 	Play.tokens_changed.connect(_update_hint)
@@ -228,6 +228,25 @@ func _on_combat_requested(_ids: PackedStringArray) -> void:
 
 
 func open(args: Dictionary) -> void:
+	Play.presentation.enable()
+	if args.has("tray_item"):
+		desk._context_from_campaigns()
+		desk.cid = args.tray_campaign
+		desk.sid = args.tray_session
+		desk.show_home()
+		desk.use_tray.call_deferred(args.tray_item, false, "", true)
+		return
+	if args.has("private_scene"):
+		desk.open_scene.call_deferred(Campaigns.find_scene(args.private_scene))
+		return
+	if args.has("preview"):
+		desk.preview(Campaigns.find_scene(str(args.preview)))
+		return
+	if args.is_empty() or args.has("overview"):
+		desk.show_home()
+		return
+	if Play.is_running():
+		desk.show_table()
 	# {tab = "<TABS id>"} (e.g. the settings link to the TV tab) selects that dock tab
 	var tab := str(args.get("tab", ""))
 	for ti in TABS.size():
@@ -240,6 +259,8 @@ func open(args: Dictionary) -> void:
 	if bool(args.get("world", false)):
 		set_world(true)
 	var id := str(args.get("scene_id", ""))
+	if not str(args.get("stamp_id", "")).is_empty():
+		desk.use_tray.call_deferred(args.stamp_id, false, id)
 	if not id.is_empty() and id != str(Play.active_scene().get("id", "")):
 		var sc: Dictionary = Campaigns.find_scene(id)
 		if not sc.is_empty():
@@ -303,16 +324,6 @@ func _build() -> void:
 	if _built:
 		return
 	_built = true
-	# ---- no scene running
-	_recent = UI.vbox([], 6)
-	_recent.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	var es := UI.empty_state("circle-play", tr("No scene running"), tr("Start a scene from a campaign. The map appears here; your players see it with fog of war on the TV table."), tr("Go to campaigns"), func() -> void: App.navigate("campaigns"))
-	es.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var col := UI.vbox([es, _recent], 18)
-	col.alignment = BoxContainer.ALIGNMENT_CENTER
-	_empty = UI.full_rect(col)
-	add_child(_empty)
-
 	# ---- running
 	_dock = AppTabPages.new()
 	_dock.fixed_width = true              # one width for every tab: the map never shifts sideways
@@ -382,10 +393,14 @@ func _build() -> void:
 	_outline_fold.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var body := UI.hbox([_strip, _line(true), _outline_fold, center, _dock_fold], 0)
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_main = UI.full_rect(UI.vbox([_build_top_bar(), _line(false), body], 0))
-	add_child(_main)
+	_main = UI.vbox([_build_top_bar(), _line(false), body], 0)
+	desk = PlayDesk.new()
+	desk.setup(_main)
+	add_child(UI.full_rect(desk))
+	desk.table_visible.connect(_on_table_visible)
 
 	tools = PlayTools.new()
+	desk.tools = tools
 	tools.name = "Tools"
 	add_child(tools)
 	tools.setup(Play.get_view(), Play.get_view())
@@ -745,8 +760,13 @@ func _build_nomap() -> void:
 
 # ================================================================ sync
 
+func _on_table_visible(_on: bool) -> void:
+	_on_visibility()
+	_sync_gm_weather()
+
+
 func _on_visibility() -> void:
-	var on := is_visible_in_tree()
+	var on := is_visible_in_tree() and _main.visible
 	Play.set_view_visible(on and Play.has_map())
 	if on and _built and Play.has_map():
 		_claim()
@@ -802,14 +822,13 @@ func _on_view_settling() -> void:
 func _on_scene_changed() -> void:
 	_view_sized = false
 	var running := Play.is_running()
-	_empty.visible = not running
-	_main.visible = running
 	if not running:
-		_fill_recent()
+		desk.show_home()
 		Play.claim_view(null)
 		Play.set_view_visible(false)
 		_sync_gm_weather()   # playgap: no weather over the start page
 		return
+	desk.show_table()
 	var has_map := Play.has_map()
 	_nomap.visible = not has_map
 	# a journey without a map of its own takes place on the world map; every other scene begins on its own map
@@ -882,8 +901,6 @@ func _sync_world() -> void:
 
 func _sync() -> void:
 	if not _built or not Play.is_running():
-		if _built and not Play.is_running() and is_visible_in_tree():
-			_fill_recent()
 		return
 	var sc := Play.active_scene()
 	_title.text = str(sc.get("title", tr("Scene")))
@@ -1271,13 +1288,13 @@ func _on_scene_selected(i: int) -> void:
 		return
 	var sc: Dictionary = Campaigns.find_scene(str(ids[i]))
 	if not sc.is_empty():
-		Play.switch_scene(sc)
+		desk.open_scene(sc)
 
 
 func _switch(delta: int) -> void:
 	var sc := Play.neighbour_scene(delta)
 	if not sc.is_empty():
-		Play.switch_scene(sc)
+		desk.open_scene(sc)
 
 
 func _scene_menu() -> void:
@@ -1365,36 +1382,6 @@ func end_session(mark_completed: bool = true, open_summary: bool = true) -> bool
 	return ended
 
 
-## Quick start list while nothing runs: the scenes of the most recently touched sessions.
-func _fill_recent() -> void:
-	if _recent == null:
-		return
-	UI.clear(_recent)
-	var rows: Array[Dictionary] = []
-	for camp in Campaigns.list_campaigns():
-		for session in Campaigns.list_sessions(str(camp["id"])):
-			if str(session.get("status", "")) == "done":
-				continue
-			for sc in Campaigns.list_scenes(str(camp["id"]), str(session["id"])):
-				if str(sc.get("status", "")) != "done":
-					rows.append({"scene": sc, "label": "%s · %s" % [str(camp.get("name", "")), str(sc.get("title", tr("Scene")))], "active": str(sc.get("status", "")) == "active"})
-	if rows.is_empty():
-		return
-	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		if a["active"] != b["active"]:
-			return bool(a["active"])
-		return str(a["scene"].get("updated", "")) > str(b["scene"].get("updated", "")))
-	var head := UI.label(tr("START A SCENE"), "Small")
-	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_recent.add_child(head)
-	for i in mini(6, rows.size()):
-		var sc: Dictionary = rows[i]["scene"]
-		var b := UI.button(str(rows[i]["label"]), "play" if not bool(rows[i]["active"]) else "circle-play", func() -> void: Play.start_scene(sc), "", tr("Resume") if bool(rows[i]["active"]) else tr("Start scene"))
-		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.custom_minimum_size.x = UI.s(360)
-		b.clip_text = true
-		_recent.add_child(b)
-
 # ================================================================ keyboard
 
 func _typing() -> bool:
@@ -1413,9 +1400,14 @@ func wiki_cards() -> WikiCardHost:
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if not is_visible_in_tree() or not Play.is_running():
+	if not is_visible_in_tree():
 		return
 	var e := event as InputEventKey
+	if not _main.visible or not Play.is_running():
+		if e != null and e.pressed and not e.echo and e.keycode == KEY_B and not _typing() and not e.get_modifiers_mask():
+			Play.set_blackout(not bool(Play.tv.blackout), str(Play.tv.blackout_text))
+			accept_event()
+		return
 	if e == null or e.echo and not e.keycode in [KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN]:
 		return
 	if e.pressed and UI.is_cmd_key(e, KEY_K, false, false, false):   # wiki merge: ⌘K searches everything; entries open as cards
@@ -1935,7 +1927,7 @@ func _build_gm_weather() -> void:
 func _sync_gm_weather() -> void:
 	if gm_weather == null:
 		return
-	var on := Play.is_running() and Play.has_map() and Play.sky.weather_on_gm() and not Play.weather.owns()
+	var on := _main.visible and Play.is_running() and Play.has_map() and Play.sky.weather_on_gm() and not Play.weather.owns()
 	var cid := Play.sky.campaign_id if on else ""
 	if gm_weather.campaign_id != cid:
 		gm_weather.follow(cid)
@@ -2256,7 +2248,7 @@ func drop_assets(ids: Array, map_pos: Vector2, frame: String = "", char_mode: St
 ## is imported (its "WxH" / "<n>dpi" read for the chosen layer, D6) and placed; a FOLDER or several files → the import
 ## preview (a layer per file, shared defaults), then imported and placed in a grid around the drop point.
 func handle_files_dropped(files: PackedStringArray) -> bool:
-	if not Play.has_map():
+	if not _main.visible or not Play.has_map():
 		return false
 	var has_dir := Array(files).any(func(f: String) -> bool: return DirAccess.dir_exists_absolute(f))
 	if not has_dir and not Array(files).any(func(f: String) -> bool: return LibDrop.is_picture_file(f)):

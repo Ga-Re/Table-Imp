@@ -17,6 +17,7 @@ extends WizardStep
 const OWN_KINDS: Array[String] = ["lineage", "size", "background_asi", "subclass", "asi_or_feat", "boon"]
 
 var _title := ""
+var _given := {}                         # choice id -> the languages that were chosen from the species
 ## func(cp: Dictionary) -> bool on a choice point {id, kind, …}.
 var filter: Callable
 var hint := ""
@@ -35,6 +36,37 @@ func title() -> String:
 
 func applies(before: Dictionary) -> bool:
 	return not relevant(wiz, before, before, values, filter).is_empty()
+
+
+## The languages of the species are chosen already; the player can change them.
+func defaults(before: Dictionary) -> void:
+	if wiz == null or wiz.rules() == null:
+		return
+	for cp: Dictionary in relevant(wiz, before, before, {}, filter):
+		if str(cp.get("kind", "")) != "language":
+			continue
+		var k := "choice:" + str(cp["id"])
+		if not values.get(k, []) is Array or not (values.get(k, []) as Array).is_empty() and values[k] != _given.get(k):
+			continue
+		var fit := of_species(wiz.campaign(), before, wiz.derive(before), options_of(wiz, cp, [])["values"], int(cp.get("n", 1)))
+		_given[k] = fit
+		if fit.is_empty():
+			values.erase(k)
+		else:
+			values[k] = fit.duplicate()
+
+
+## The languages a character of this species would choose: at most n of `from`, none it has already.
+static func of_species(cid: String, doc: Dictionary, derived: Dictionary, from: Array, n: int) -> Array:
+	var sp: Variant = CharCalc.sheet_of(doc).get("species", {})
+	var wid := WorldPrefs.world_for(cid)
+	if not sp is Dictionary or not bool(WorldPrefs.sec(wid, "languages")["follow"]):
+		return []
+	var profs: Variant = derived.get("profs", {})
+	var has: Variant = (profs as Dictionary).get("languages", []) if profs is Dictionary else []
+	var out: Array = (WorldTongues.of(wid, WorldTongues.species(str((sp as Dictionary).get("ref", ""))))["list"] as Array).filter(func(k: Variant) -> bool:
+		return from.has(k) and not (has is Array and (has as Array).has(k)))
+	return out.slice(0, n)
 
 
 func apply(before: Dictionary) -> Dictionary:
@@ -231,6 +263,12 @@ static func options_of(w: WizardSteps, cp: Dictionary, cur: Array) -> Dictionary
 		if not v2 in values:
 			values.append(v2)
 	var kind := str(cp.get("kind", ""))
+	if kind == "language":
+		values = WorldPrefs.language_choices(w.campaign(), values, cur)
+	if kind == "spell":                          # what does not exist in the world of the campaign
+		var gone := WorldPrefs.banned(WorldPrefs.world_for(w.campaign()), "spell")
+		if not gone.is_empty():
+			values = values.filter(func(v3: Variant) -> bool: return v3 in cur or not gone.has(str(v3)))
 	if kind == "feature":
 		values.sort_custom(func(a: Variant, b: Variant) -> bool:
 			return value_name(w, kind, str(a)).naturalnocasecmp_to(value_name(w, kind, str(b))) < 0)

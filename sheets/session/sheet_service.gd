@@ -66,7 +66,7 @@ static func peek(doc: Dictionary) -> Dictionary:
 	var sh: Dictionary = doc["sheet"]
 	var rs := RuleSets.get_set(str(sh.get("rules", "")))
 	var cid := CampaignUnits.campaign_of(id) if not id.is_empty() else ""
-	var d := CharCalc.derive(doc, rs, {"house": {"hp_max": CampaignRules.is_on(cid, "hp_max_level")}})
+	var d := CharCalc.derive(doc, rs, {"house": {"hp_max": CampaignRules.is_on(cid, "hp_max_level")}, "extra_weight": CampaignMoney.weight(cid, doc)})
 	SheetDoc.effective(d, doc)
 	if not id.is_empty():
 		_peek[id] = {"key": key, "derived": d}

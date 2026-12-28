@@ -9,19 +9,24 @@ signal place_activated(id: String)            # double click
 signal empty_activated(pos: Vector2)          # double click on the empty map
 signal menu_requested(id: String, pos: Vector2)
 signal place_moved(id: String, pos: Vector2)
-signal party_moved(pos: Vector2)
+signal party_moved(pos: Vector2, who: String)     # who: AtlasStroll ("" = the party)
+signal group_clicked(who: String)
+signal mark_menu(id: String)                 # right click on a marker of a player (AtlasMarks)
 signal tapped(pos: Vector2)                   # mode "place" / "scale": a point was clicked
 signal route_changed
 signal dropped(data: Variant, place_id: String, pos: Vector2)      # something was dragged onto the map (see `accepts`)
 signal frame_moved(section: Rect2)            # the frame of the player display was dragged / resized (live)
 signal shape_drawn(kind: String, points: PackedVector2Array)      # mode "land": a new "region" / "route"
-signal shape_picked(id: String)               # mode "land": "" = nothing there
+signal shape_picked(id: String)               # mode "select" / "land": a region or route was clicked, "" = nothing there
 signal shape_edited(id: String, points: PackedVector2Array)
+signal zoomed_into(id: String)                # the GM zooms towards a place or region with a map of its own ("" = no longer)
+signal zoomed_out                             # … and out beyond the whole map
 signal painted                                # a stroke on the veil is done
 
 const MAX_ZOOM := 16.0
 const PIN := 15.0                             # radius of a pin, logical px
 const PARTY_ID := "@party"
+const GROUP := "@group:"                 # + id: a part of the party (AtlasStroll)
 const PARTY_SIZE := 1.25                      # the party is bigger than a place
 const MIN_FRAME := 0.05
 
@@ -100,6 +105,8 @@ var _asset := ""
 var _stamp := ""                              # AtlasImage.stamp() of the picture shown
 var _renewing := false                        # the map file was changed: the old picture stays until the new one is there
 var _cursor := Vector2.INF
+var _nested: Variant = null                   # see nested(), null = read it anew
+var _beyond := 0                              # steps of zooming out at the whole map
 var _fitted := true                           # nobody zoomed or panned yet: follows the size of the control
 var _veil: TextureRect
 var _top: Control
@@ -115,6 +122,21 @@ var _point := -1                              # land: index of the dragged point
 var _grab := ""                               # part of the frame being dragged: "move" | "tl" | "tr" | "bl" | "br"
 var _grab_from := Vector2.ZERO
 var _grab_rect := Rect2()
+var land_hover := "":                         # region or route under the pointer: its border lights up
+	set(v):
+		if v != land_hover:
+			land_hover = v
+			queue_redraw()
+var paint := "":                              # what the regions are coloured by (AtlasTown.PAINTS), only for the GM
+	set(v):
+		paint = v
+		forget_town()
+var hidden_kinds: Dictionary = {}             # {kind of place: true}: not shown on this map, only for the GM
+var _painted: Dictionary = {}                 # AtlasTown.paint(), {} = read it anew
+var _town: Dictionary = {}                    # {closed: {place id: true}, kinds: {place id: kind}}, {} = read it anew
+var _look: Dictionary = {}                    # WorldPrefs.look() of the map, {} = read it anew
+var _fits: Dictionary = {}                    # place id -> AtlasPins.FULL … at the present zoom
+var _fits_key: Array = []
 
 
 func _init() -> void:
@@ -137,6 +159,11 @@ func _init() -> void:
 func _ready() -> void:
 	Atlas.bus().changed.connect(_on_changed)
 	Atlas.bus().walking.connect(_on_walking)
+	Wiki.bus().changed.connect(func(_wid: String) -> void: _forget_look())
+	if not player:                           # shops open and close
+		CampaignCalendar.bus().time_advanced.connect(func(c: String, _from: int, _to: int, _why: String) -> void:
+			if c == cid:
+				forget_town())
 	resized.connect(func() -> void:
 		_clamp_view()
 		queue_redraw())
@@ -180,16 +207,88 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 
+func _forget_look() -> void:
+	_nested = null
+	_look = {}
+	forget_town()
+
+
+## {id: true} of the places and regions with a map of their own.
+func nested() -> Dictionary:
+	if not (_nested is Dictionary):
+		_nested = AtlasNest.with_maps(cid)
+	return _nested
+
+
+## Something about the places or districts has changed (kinds, hours, wealth, the clock).
+func forget_town() -> void:
+	_town = {}
+	_painted = {}
+	_fits_key = []
+	queue_redraw()
+
+
+func painted_by() -> Dictionary:
+	if _painted.is_empty():
+		_painted = AtlasTown.paint(cid, map_id, paint)
+	return _painted
+
+
+func hide_kind(key: String, off: bool) -> void:
+	if off:
+		hidden_kinds[key] = true
+	else:
+		hidden_kinds.erase(key)
+	App.set_setting("atlas_hide_" + map_id, hidden_kinds.keys())
+	forget_town()
+
+
+## Which places are closed now, and of what kind they are.
+func town() -> Dictionary:
+	if _town.is_empty():
+		var kinds := {}
+		for p: Dictionary in Atlas.places_of(cid, map_id):
+			kinds[str(p["id"])] = AtlasTown.kind_of(p)
+		_town = {"closed": AtlasTown.closed_places(cid, map_id) if not player else {}, "kinds": kinds}
+	return _town
+
+
+## The kind of this place is switched off (what the GM works with stays).
+func is_hidden(p: Dictionary) -> bool:
+	return not player and not hidden_kinds.is_empty() and str(p["id"]) != selected and hidden_kinds.has(town()["kinds"].get(str(p["id"]), ""))
+
+
+## Sizes, names and zoom behaviour, from the world and the map.
+func look() -> Dictionary:
+	if _look.is_empty():
+		_look = WorldPrefs.look(cid, Atlas.get_map(cid, map_id), player)
+	return _look
+
+
+## The protection of the world: places and borders stay where they are.
+func is_locked() -> bool:
+	return WorldPrefs.locked_for(cid)
+
+
 func _on_changed(c: String) -> void:
+	_nested = null
+	if c.is_empty() or c == cid or WorldPrefs.world_for(c) == WorldPrefs.world_for(cid):
+		_forget_look()
 	if c.is_empty() or c == cid:
 		_load_picture()
 		queue_redraw()
 
 
 func show_map(p_cid: String, p_map: String) -> void:
+	_nested = null
 	if p_cid != cid or p_map != map_id:
 		cid = p_cid
 		map_id = p_map
+		hidden_kinds = {}
+		for k: Variant in (App.get_setting("atlas_hide_" + p_map, []) if not player else []):
+			hidden_kinds[str(k)] = true
+		_forget_look()
+		land_hover = ""
 		route.clear()
 		_clicks.clear()
 		scale_points.clear()
@@ -376,6 +475,14 @@ func zoom_by(f: float, at: Vector2) -> void:
 	_center += before - (at - r.position) / r.size.max(Vector2.ONE)
 	_clamp_view()
 	queue_redraw()
+	if player or mode != "select":
+		return
+	_beyond = _beyond + 1 if f < 1.0 and _zoom <= _min_zoom() * 1.001 else 0
+	if _beyond >= 4:
+		_beyond = 0
+		zoomed_out.emit()
+	elif f > 1.0 or _beyond == 0:
+		zoomed_into.emit(AtlasNest.under(self, at))
 
 
 func _pan(d: Vector2) -> void:
@@ -397,7 +504,28 @@ func _clamp_view() -> void:
 # ================================================================ input
 
 func _pin_r() -> float:
-	return UI.s(PIN) * pin_scale * Store.f(Atlas.get_map(cid, map_id).get("pins", 1.0), 1.0)
+	return UI.s(PIN) * pin_scale * float(look()["pins"])
+
+
+func _name_px(px: float) -> float:
+	return UI.s(px) * pin_scale * float(look()["labels"])
+
+
+## How much of a place there is room for (AtlasPins). What the GM works with is always there.
+func fit_of(p: Dictionary) -> int:
+	var id := str(p["id"])
+	if not player and (id == selected or id == _hover or id == pointed or id == _press_id and _drag_pos != Vector2.INF or only is Dictionary and (only as Dictionary).has(id)):
+		return AtlasPins.FULL
+	var key := [cid, map_id, picture_rect().size, pin_scale]
+	if key != _fits_key:
+		_fits_key = key
+		var there := Atlas.places_of(cid, map_id).filter(func(pl: Dictionary) -> bool: return (not player or Atlas.status(pl) != "unknown") and not is_hidden(pl))
+		var font := get_theme_default_font()
+		var fs := maxi(8, int(_name_px(13.0)))
+		var names := bool(look()["places"])
+		_fits = AtlasPins.arrange(there, str(look()["zoom"]), picture_rect().size, _pin_r(), func(t: String) -> Vector2:
+			return font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs) if names else Vector2.ZERO)
+	return int(_fits.get(id, AtlasPins.FULL))
 
 
 ## The party marker sits next to a place when it stands on one.
@@ -407,10 +535,66 @@ func _party_screen() -> Vector2:
 		return Vector2.INF
 	if _press_id == PARTY_ID and _drag_pos != Vector2.INF:
 		return to_screen(_drag_pos)
-	if AtlasWalk.is_walking(cid, map_id) and AtlasWalk.progress() < 1.0:
+	if AtlasWalk.walks(cid, map_id, ""):
 		return to_screen(AtlasWalk.position())
 	var at := to_screen(Store.v2(party.get("pos", [0.5, 0.5])))
 	return at + (Vector2(_pin_r() * (1.15 + PARTY_SIZE), 0) if not str(party.get("place_id", "")).is_empty() else Vector2.ZERO)
+
+
+## The marker of a player at a point of the view ({} = none).
+func mark_at(p: Vector2) -> Dictionary:
+	if player or map_id.is_empty():
+		return {}
+	for m: Dictionary in AtlasMarks.of(cid, map_id):
+		if (to_screen(Store.v2(m["pos"])) - Vector2(0, UI.s(13))).distance_to(p) <= UI.s(12):
+			return m
+	return {}
+
+
+func _draw_marks() -> void:
+	for m: Dictionary in AtlasMarks.of(cid, map_id):
+		var at := to_screen(Store.v2(m["pos"]))
+		var s := float(UI.s(9))
+		var head := at - Vector2(0, s * 1.5)
+		var col := Color(AtlasMarks.color(m))
+		for e: Array in [[1.35, Color("#14151a")], [1.0, col]]:
+			var r: float = s * float(e[0])
+			_top.draw_colored_polygon(PackedVector2Array([at + Vector2(0, (r - s) * 0.8), head + Vector2(-r * 0.85, r * 0.35), head + Vector2(r * 0.85, r * 0.35)]), e[1])
+			_top.draw_circle(head, r, e[1], true, -1.0, true)
+		_top.draw_texture_rect(UI.icon("message-square", 24, Color("#14151a")), Rect2(head - Vector2(s, s) * 0.6, Vector2(s, s) * 1.2), false)
+
+
+static func is_marker(id: String) -> bool:
+	return id.begins_with("@")
+
+
+## "" = the party, else the id of the group of a marker.
+static func who_of(id: String) -> String:
+	return id.trim_prefix(GROUP) if id.begins_with(GROUP) else ""
+
+
+func _groups() -> Array:
+	return AtlasStroll.groups(cid).filter(func(g: Dictionary) -> bool: return str(g["map_id"]) == map_id) if not map_id.is_empty() else []
+
+
+## Groups at the same spot stand side by side, to the right of the party.
+func _group_screen(g: Dictionary) -> Vector2:
+	if _press_id == GROUP + str(g["id"]) and _drag_pos != Vector2.INF:
+		return to_screen(_drag_pos)
+	if AtlasWalk.walks(cid, map_id, str(g["id"])):
+		return to_screen(AtlasWalk.position())
+	var pos := Store.v2(g["pos"])
+	var n := 0
+	var party: Dictionary = Atlas.state(cid)["party"]
+	if str(party.get("map_id", "")) == map_id and Store.v2(party["pos"]).distance_to(pos) < 0.002:
+		n += 1
+	for o: Dictionary in _groups():
+		if o == g:
+			break
+		if Store.v2(o["pos"]).distance_to(pos) < 0.002:
+			n += 1
+	var step := _pin_r() * PARTY_SIZE * 2.0
+	return to_screen(pos) + Vector2((_pin_r() * (1.15 + PARTY_SIZE) if not str(g["place_id"]).is_empty() else 0.0) + step * n, 0)
 
 
 func place_at(p: Vector2) -> String:
@@ -418,11 +602,19 @@ func place_at(p: Vector2) -> String:
 	var party := _party_screen()
 	if party != Vector2.INF and party.distance_to(p) <= r * PARTY_SIZE:
 		return PARTY_ID
+	for g: Dictionary in _groups():
+		if _group_screen(g).distance_to(p) <= r * PARTY_SIZE:
+			return GROUP + str(g["id"])
 	var best := ""
 	var d := r
 	for pl: Dictionary in Atlas.places_of(cid, map_id):
+		if is_hidden(pl):
+			continue
 		var dist := to_screen(Store.v2(pl["pos"])).distance_to(p)
 		if dist <= d:
+			var fit_now := fit_of(pl)
+			if fit_now == AtlasPins.HIDDEN or fit_now == AtlasPins.DOT and dist > _pin_r() * 0.35 + UI.s(5):
+				continue
 			d = dist
 			best = str(pl["id"])
 	return best
@@ -485,7 +677,7 @@ func finish_draft() -> void:
 ## Points of regions and routes: exactly on a place or on a point of another shape that is close.
 func snap_land(p: Vector2) -> Vector2:
 	var id := place_at(p)
-	if not id.is_empty() and id != PARTY_ID:
+	if not id.is_empty() and not is_marker(id):
 		return Store.v2(Atlas.get_place(cid, id)["pos"])
 	var best := to_map(p).clamp(Vector2.ZERO, Vector2.ONE)
 	var reach := float(UI.s(9))
@@ -511,23 +703,8 @@ func _press_land(ev: InputEventMouseButton) -> void:
 		draft.append(snap_land(ev.position))
 		queue_redraw()
 		return
-	var r := AtlasLand.get_shape(cid, shape)
-	if not r.is_empty():
-		var points := AtlasLand.unpack(r["points"])
-		var near := float(UI.s(9))
-		for i in points.size():
-			if to_screen(points[i]).distance_to(ev.position) <= near:
-				live = points
-				_point = i
-				return
-		for i in points.size():
-			if i + 1 < points.size() or AtlasLand.is_region(r):
-				var mid := (points[i] + points[(i + 1) % points.size()]) * 0.5
-				if to_screen(mid).distance_to(ev.position) <= near:
-					points.insert(i + 1, mid)
-					live = points
-					_point = i + 1
-					return
+	if _press_handle(ev.position):
+		return
 	var hit := land_at(ev.position)
 	if hit != shape:
 		shape = hit
@@ -535,6 +712,28 @@ func _press_land(ev: InputEventMouseButton) -> void:
 	_press_id = ""                           # dragging the land moves the view
 	_press_pos = ev.position
 	_pressing = true
+
+
+## A handle of the selected region or route: it is dragged from now on.
+func _press_handle(at: Vector2) -> bool:
+	var r := AtlasLand.get_shape(cid, shape)
+	if not r.is_empty() and not is_locked():
+		var points := AtlasLand.unpack(r["points"])
+		var near := float(UI.s(9))
+		for i in points.size():
+			if to_screen(points[i]).distance_to(at) <= near:
+				live = points
+				_point = i
+				return true
+		for i in points.size():
+			if i + 1 < points.size() or AtlasLand.is_region(r):
+				var mid := (points[i] + points[(i + 1) % points.size()]) * 0.5
+				if to_screen(mid).distance_to(at) <= near:
+					points.insert(i + 1, mid)
+					live = points
+					_point = i + 1
+					return true
+	return false
 
 
 ## The route or region under the pointer, routes first.
@@ -547,7 +746,7 @@ func land_at(p: Vector2) -> String:
 ## Right click on a point of the selected shape takes it out.
 func _remove_point(p: Vector2) -> bool:
 	var r := AtlasLand.get_shape(cid, shape)
-	if r.is_empty():
+	if r.is_empty() or is_locked():
 		return false
 	var points := AtlasLand.unpack(r["points"])
 	for i in points.size():
@@ -595,7 +794,9 @@ func _button(ev: InputEventMouseButton) -> void:
 			if mode == "land":
 				if ev.pressed:
 					_remove_point(ev.position)
-			elif ev.pressed:
+			elif ev.pressed and mode == "select" and place_at(ev.position).is_empty() and not mark_at(ev.position).is_empty():
+				mark_menu.emit(str(mark_at(ev.position)["id"]))
+			elif ev.pressed and not (mode == "select" and place_at(ev.position).is_empty() and _remove_point(ev.position)):
 				menu_requested.emit(place_at(ev.position), to_map(ev.position))
 		MOUSE_BUTTON_LEFT:
 			if ev.pressed:
@@ -611,8 +812,8 @@ func _inside(p: Vector2) -> bool:
 ## Clicking near a place while measuring starts / ends exactly there.
 func _snap(p: Vector2) -> Vector2:
 	var id := place_at(p)
-	if id == PARTY_ID:
-		return Store.v2((Atlas.state(cid)["party"] as Dictionary)["pos"])
+	if is_marker(id):
+		return Store.v2(AtlasStroll.spot(cid, who_of(id))["pos"])
 	if not id.is_empty():
 		return Store.v2(Atlas.get_place(cid, id)["pos"])
 	if mode == "measure":
@@ -671,15 +872,21 @@ func _press(ev: InputEventMouseButton) -> void:
 		if id.is_empty():
 			if _inside(at):
 				empty_activated.emit(at)
-		elif id != PARTY_ID:
+		elif not is_marker(id):
 			place_activated.emit(id)
+		return
+	if id.is_empty() and _press_handle(ev.position):
 		return
 	_press_id = id
 	_press_pos = ev.position
 	_pressing = true
 	_drag_pos = Vector2.INF
-	if id != PARTY_ID:
+	if id.is_empty() and not shape.is_empty() and shape == land_at(ev.position):
+		return                                # the map is moved, its card stays
+	if not is_marker(id):
 		selected = id
+		if not id.is_empty():
+			shape = ""
 		place_clicked.emit(id)
 
 
@@ -689,7 +896,7 @@ func _paint(at: Vector2, alt: bool) -> void:
 	queue_redraw()
 
 
-func _release(_ev: InputEventMouseButton) -> void:
+func _release(ev: InputEventMouseButton) -> void:
 	if not _grab.is_empty():
 		_grab = ""
 		queue_redraw()
@@ -712,10 +919,17 @@ func _release(_ev: InputEventMouseButton) -> void:
 	_press_id = ""
 	_drag_pos = Vector2.INF
 	if to != Vector2.INF:
-		if id == PARTY_ID:
-			party_moved.emit(to)
+		if is_marker(id):
+			party_moved.emit(to, who_of(id))
 		elif not id.is_empty():
 			place_moved.emit(id, to)
+	elif id.begins_with(GROUP):
+		group_clicked.emit(who_of(id))
+	elif id.is_empty() and mode == "select" and ev.position.distance_to(_press_pos) <= UI.s(5):
+		var hit := land_at(ev.position)
+		if hit != shape:
+			shape = hit
+			shape_picked.emit(hit)
 	queue_redraw()
 
 
@@ -737,7 +951,7 @@ func _motion(ev: InputEventMouseMotion) -> void:
 	if _pressing:
 		if _press_id.is_empty():
 			_pan(ev.relative)
-		elif _drag_pos != Vector2.INF or ev.position.distance_to(_press_pos) > UI.s(5):
+		elif _drag_pos != Vector2.INF or ev.position.distance_to(_press_pos) > UI.s(5) and (is_marker(_press_id) or not is_locked()):
 			_drag_pos = to_map(ev.position).clamp(Vector2.ZERO, Vector2.ONE)
 			queue_redraw()
 		return
@@ -745,14 +959,19 @@ func _motion(ev: InputEventMouseMotion) -> void:
 	mouse_default_cursor_shape = {"": Control.CURSOR_ARROW if mode == "select" else Control.CURSOR_CROSS, "move": Control.CURSOR_MOVE,
 		"tl": Control.CURSOR_FDIAGSIZE, "br": Control.CURSOR_FDIAGSIZE, "tr": Control.CURSOR_BDIAGSIZE, "bl": Control.CURSOR_BDIAGSIZE}[part]
 	if not part.is_empty():
+		land_hover = ""
 		tooltip_text = I18n.t("What the players see. Drag the edge to move it, a corner to zoom.")
 		return
 	var h := place_at(ev.position)
 	if h.is_empty() and _hover.is_empty():
-		tooltip_text = ""
+		var note := mark_at(ev.position)
+		tooltip_text = AtlasMarks.text(note) if not note.is_empty() else ""
+	land_hover = land_at(ev.position) if h.is_empty() and (mode == "select" or mode == "land" and draft_kind.is_empty()) else ""
+	if not land_hover.is_empty() and mode == "select":
+		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	if h != _hover:
 		_hover = h
-		tooltip_text = I18n.t("The party") if h == PARTY_ID else Atlas.place_path(cid, h)
+		tooltip_text = AtlasStroll.title(cid, who_of(h)) if is_marker(h) else Atlas.place_path(cid, h)
 		queue_redraw()
 	elif mode != "select":
 		queue_redraw()                       # the line to the pointer
@@ -764,6 +983,7 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_MOUSE_EXIT:
 		_cursor = Vector2.INF
 		_hover = ""
+		land_hover = ""
 		queue_redraw()
 	if what == NOTIFICATION_DRAG_END and _drop_at != Vector2.INF:
 		_drop_at = Vector2.INF
@@ -782,7 +1002,7 @@ func _can_drop_data(at: Vector2, data: Variant) -> bool:
 func _drop_data(at: Vector2, data: Variant) -> void:
 	_drop_at = Vector2.INF
 	var id := place_at(at)
-	dropped.emit(data, "" if id == PARTY_ID else id, to_map(at))
+	dropped.emit(data, "" if is_marker(id) else id, to_map(at))
 
 # ================================================================ frame of the player display
 
@@ -892,13 +1112,21 @@ func _draw_top() -> void:
 	AtlasLandDraw.ways(self, _top, player)
 	_draw_path(route, AppTheme.ACCENT, mode == "measure")
 	_draw_path(scale_points, AppTheme.INFO, mode == "scale")
+	var last: Array = []                     # in full size: they lie above the others
 	for p: Dictionary in Atlas.places_of(cid, map_id):
-		if not player or Atlas.status(p) != "unknown":
-			_draw_place(p)
+		if (not player or Atlas.status(p) != "unknown") and not is_hidden(p):
+			var how := fit_of(p)
+			if how == AtlasPins.DOT:
+				_draw_dot(p)
+			elif how != AtlasPins.HIDDEN:
+				last.append([p, how])
+	for e: Array in last:
+		_draw_place(e[0], e[1] == AtlasPins.FULL)
 	_draw_party()
 	if player:
 		_draw_counter()
 		return
+	_draw_marks()
 	if (show_sight or mode == "veil") and AtlasVeil.follows_party(Atlas.get_map(cid, map_id)):
 		var here: Dictionary = Atlas.state(cid)["party"]
 		if str(here.get("map_id", "")) == map_id:
@@ -907,7 +1135,7 @@ func _draw_top() -> void:
 			_top.draw_arc(to_screen(Store.v2(here["pos"])), r, 0, TAU, 72, Color("#f4ead2"), UI.s(2), true)
 	if frame_on:
 		_draw_frame()
-	if mode == "land":
+	if mode == "land" or mode == "select" and not shape.is_empty():
 		AtlasLandDraw.tools(self, _top)
 	if mode == "veil" and _cursor != Vector2.INF and frame_part(_cursor).is_empty():
 		var r := brush * picture_rect().size.x
@@ -915,27 +1143,43 @@ func _draw_top() -> void:
 		_top.draw_arc(_cursor, r, 0, TAU, 64, AppTheme.ACCENT if not brush_cover else AppTheme.INFO, UI.s(1.5), true)
 	if _drop_at != Vector2.INF:
 		var id := place_at(_drop_at)
-		var at := _drop_at if id.is_empty() or id == PARTY_ID else to_screen(Store.v2(Atlas.get_place(cid, id)["pos"]))
+		var at := _drop_at if id.is_empty() or is_marker(id) else to_screen(Store.v2(Atlas.get_place(cid, id)["pos"]))
 		_top.draw_arc(at, _pin_r() * 1.5, 0, TAU, 40, AppTheme.ACCENT, UI.s(3), true)
 
 
 func _draw_party() -> void:
+	for g: Dictionary in _groups():
+		var who := AtlasStroll.members(cid, str(g["id"]))
+		var spot := _group_screen(g)
+		_pin(spot, "users" if who.size() > 1 else "user", PeopleUtil.picture_of(who[0]) if who.size() == 1 else "", Color("#4f8f9e"), _hover == GROUP + str(g["id"]), 1.0, _pin_r() * PARTY_SIZE * 0.85)
+		_label(spot + Vector2(0, _pin_r() * PARTY_SIZE), AtlasStroll.names(cid, str(g["id"])), 11.0, 1.0)
 	var at := _party_screen()
 	if at == Vector2.INF:
 		return
 	var st := Atlas.state(cid)
 	_pin(at, "users", str(st.get("party_asset", "")), Color("#3f8f6b"), _hover == PARTY_ID, 1.0, _pin_r() * PARTY_SIZE)
 	# on a place its name is already there
-	if str((st["party"] as Dictionary).get("place_id", "")).is_empty() or _press_id == PARTY_ID or AtlasWalk.is_walking(cid, map_id) and AtlasWalk.progress() < 1.0:
+	if str((st["party"] as Dictionary).get("place_id", "")).is_empty() or _press_id == PARTY_ID or AtlasWalk.walks(cid, map_id, ""):
 		_label(at + Vector2(0, _pin_r() * PARTY_SIZE), I18n.t("Party"), 12.0, 1.0)
 
 
-func _draw_place(p: Dictionary) -> void:
+## A place without room for its pin.
+func _draw_dot(p: Dictionary) -> void:
+	var at := to_screen(Store.v2(p["pos"]))
+	var r := maxf(UI.s(2.5) * pin_scale, _pin_r() * 0.3)
+	if not Rect2(Vector2.ZERO, size).grow(r).has_point(at):
+		return
+	var a := 0.18 if only is Dictionary and not player else 1.0
+	_top.draw_circle(at, r * 1.35, Color(0.08, 0.08, 0.1, 0.8 * a), true, -1.0, true)
+	_top.draw_circle(at, r, Color(Color("#c9c2b2") if player and Atlas.status(p) == "rumour" else Color.from_string(str(p["color"]), AppTheme.ACCENT), a), true, -1.0, true)
+
+
+func _draw_place(p: Dictionary, named: bool = true) -> void:
 	var id := str(p["id"])
 	var at := to_screen(_drag_pos if id == _press_id and _drag_pos != Vector2.INF else Store.v2(p["pos"]))
 	if not Rect2(Vector2.ZERO, size).grow(_pin_r() * 4.0).has_point(at):
 		return
-	var state := Atlas.status(p)
+	var state := Atlas.status(p) if not Atlas.is_world(cid) else "known"
 	if player and state == "rumour":
 		_mark(at)
 		return
@@ -943,13 +1187,19 @@ func _draw_place(p: Dictionary) -> void:
 	if only is Dictionary and not player and not (only as Dictionary).has(id) and id != selected:
 		alpha = 0.18
 	var strong := not player and (id == selected or id == _hover or id == pointed)
+	var shut := not player and (town()["closed"] as Dictionary).has(id)
+	if shut and not strong:
+		alpha *= 0.55
 	_pin(at, str(p["icon"]), str(p["icon_asset"]), Color.from_string(str(p["color"]), AppTheme.ACCENT), strong, alpha, _pin_r() * (1.2 if id == pointed and not player else 1.0))
-	if not player and alpha > 0.5:
+	if not player and alpha > 0.3:
+		if shut:
+			_badge(at + Vector2(_pin_r(), _pin_r()) * 0.8, "moon", AppTheme.INFO)
 		if state != "known":
 			_badge(at + Vector2(_pin_r(), -_pin_r()) * 0.8, "eye-off" if state == "unknown" else "circle-help", AppTheme.MUTED if state == "unknown" else AppTheme.INFO)
-		if not str(p["submap_id"]).is_empty():
+		if nested().has(id):
 			_badge(at + Vector2(-_pin_r(), -_pin_r()) * 0.8, "map", AppTheme.ACCENT)
-	_label(at + Vector2(0, _pin_r()), str(p["name"]), 13.0, alpha)
+	if named and (bool(look()["places"]) or strong):
+		_label(at + Vector2(0, _pin_r()), str(p["name"]), 13.0, alpha)
 
 
 func _badge(c: Vector2, icon_name: String, col: Color) -> void:
@@ -1049,18 +1299,17 @@ func _draw_counter() -> void:
 	_top.draw_string(f, Vector2(box.position.x + fs, box.get_center().y + fs * 0.36), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color("#f4ead2"))
 
 
-## Name below a pin; size and (on the player display) visibility are settings of the map.
+## Name below a pin; its size is a setting of the map or the world.
 func _label(below: Vector2, text: String, px: float, alpha: float) -> void:
-	var m := Atlas.get_map(cid, map_id)
-	if player and not bool(m.get("tv_names", true)):
+	if player and not bool(look()["places"]):
 		return
-	var fs := UI.s(px) * pin_scale * Store.f(m.get("labels", 1.0), 1.0)
+	var fs := _name_px(px)
 	_text(below + Vector2(0, fs * 0.8 + _pin_r() * 0.15), text, fs, Color(1, 1, 1, alpha))
 
 
 ## Name of a region or route; its size follows the names of the map.
 func write(ci: CanvasItem, at: Vector2, text: String, px: float, col: Color) -> void:
-	_text(at, text, UI.s(px) * pin_scale * Store.f(Atlas.get_map(cid, map_id).get("labels", 1.0), 1.0), col, ci)
+	_text(at, text, _name_px(px), col, ci)
 
 
 func _text(at: Vector2, text: String, font_size: float, col: Color, ci: CanvasItem = _top) -> void:

@@ -1,5 +1,5 @@
 {
- "_about": "Table Imp travel encounters. OWN content. Pairs are [English, German]. mood friendly | neutral | hostile; npc = occupation tag of npc.json ('' = nobody to talk to); shop = kind of shop.json; envs = EnemyDB.ENVIRONMENTS keys (missing = anywhere); water = only on ships. Texts may use {npc}, {place}, {n} and {rumour}.",
+ "_about": "Table Imp travel encounters. OWN content. Pairs are [English, German]. mood friendly | neutral | hostile; npc = occupation tag of npc.json ('' = nobody to talk to); shop = kind of shop.json; envs = EnemyDB.ENVIRONMENTS keys (missing = anywhere); water = only on ships; town = only inside a town (all others only outside), time day | night. Texts may use {npc}, {place}, {n} and {rumour}.",
  "version": 1,
  "entries": [
   {
@@ -457,6 +457,262 @@
     "Haken fliegen über die Reling, bevor jemand ein Licht gesehen hat. Die Angreifer kommen aus dem Nebel."
    ],
    "water": true
+  },
+  {
+   "mood": "friendly",
+   "npc": "trade",
+   "title": [
+    "Barrow of bargains",
+    "Karren voller Schnäppchen"
+   ],
+   "text": [
+    "{npc} pushes a barrow through the crowd and swears that everything on it is honestly acquired. Most of it even is.",
+    "{npc} schiebt einen Karren durchs Gedränge und schwört, dass alles darauf ehrlich erworben ist. Das meiste sogar wirklich."
+   ],
+   "town": true,
+   "shop": "general",
+   "time": "day"
+  },
+  {
+   "mood": "friendly",
+   "npc": "poor",
+   "title": [
+    "A helping hand",
+    "Eine helfende Hand"
+   ],
+   "text": [
+    "{npc} offers to show the way for a copper and knows every shortcut, every doorway and quite a few secrets. Among them: {rumour}",
+    "{npc} zeigt für ein Kupferstück den Weg und kennt jede Abkürzung, jeden Hauseingang und so manches Geheimnis. Zum Beispiel: {rumour}"
+   ],
+   "town": true
+  },
+  {
+   "mood": "friendly",
+   "npc": "entertain",
+   "title": [
+    "Music on the corner",
+    "Musik an der Ecke"
+   ],
+   "text": [
+    "{npc} plays for {n} listeners and breaks off: somebody in the party would fit perfectly into the next verse.",
+    "{npc} spielt vor {n} Zuhörern und hält inne: Jemand aus der Gruppe würde perfekt in die nächste Strophe passen."
+   ],
+   "town": true
+  },
+  {
+   "mood": "friendly",
+   "npc": "law",
+   "title": [
+    "Friendly patrol",
+    "Freundliche Streife"
+   ],
+   "text": [
+    "{npc} is on patrol with {n} others and asks politely where the party is going. A good answer earns a tip: {rumour}",
+    "{npc} ist mit {n} Leuten auf Streife und fragt höflich nach dem Ziel. Eine gute Antwort bringt einen Hinweis ein: {rumour}"
+   ],
+   "town": true
+  },
+  {
+   "mood": "friendly",
+   "npc": "tavern",
+   "title": [
+    "First round free",
+    "Die erste Runde geht aufs Haus"
+   ],
+   "text": [
+    "{npc} stands in front of a new taproom and pulls passers-by inside. The first round is free, the second has its price.",
+    "{npc} steht vor einer neuen Schankstube und zieht Leute herein. Die erste Runde ist umsonst, die zweite hat ihren Preis."
+   ],
+   "town": true
+  },
+  {
+   "mood": "friendly",
+   "npc": "craft",
+   "title": [
+    "Open workshop door",
+    "Offene Werkstatttür"
+   ],
+   "text": [
+    "{npc} needs four strong hands for a moment: something heavy is stuck in the doorway. There is thanks for it, and perhaps a discount.",
+    "{npc} braucht kurz vier starke Hände: Etwas Schweres klemmt in der Tür. Dafür gibt es Dank und vielleicht einen Nachlass."
+   ],
+   "town": true,
+   "time": "day"
+  },
+  {
+   "mood": "neutral",
+   "npc": "faith",
+   "title": [
+    "Procession",
+    "Umzug"
+   ],
+   "text": [
+    "{npc} leads a procession with bells and torches through the street. For a while nobody gets through, unless they walk along.",
+    "{npc} führt einen Umzug mit Glocken und Fackeln durch die Straße. Eine Weile kommt niemand durch, außer man geht mit."
+   ],
+   "town": true
+  },
+  {
+   "mood": "neutral",
+   "npc": "rural",
+   "title": [
+    "Runaway cart",
+    "Durchgegangener Karren"
+   ],
+   "text": [
+    "A cart rolls down the street, with a screaming goose on top and {npc} running behind it. There are children playing at the bottom.",
+    "Ein Karren rollt die Straße hinunter, obenauf eine schreiende Gans, dahinter rennt {npc}. Unten spielen Kinder."
+   ],
+   "town": true,
+   "time": "day"
+  },
+  {
+   "mood": "neutral",
+   "npc": "noble",
+   "title": [
+    "Make way!",
+    "Platz da!"
+   ],
+   "text": [
+    "Bearers with a covered litter push everybody aside. For a moment {npc} looks out and stares at one of the party as if at an old acquaintance.",
+    "Träger mit einer verhängten Sänfte drängen alle zur Seite. Einen Moment schaut {npc} heraus und starrt jemanden aus der Gruppe an wie eine alte Bekanntschaft."
+   ],
+   "town": true
+  },
+  {
+   "mood": "neutral",
+   "npc": "learned",
+   "title": [
+    "Lost page",
+    "Verlorenes Blatt"
+   ],
+   "text": [
+    "The wind blows sheets of paper across the street, {npc} rushes after them. One of them shows a sketch of this very street, but with one door more.",
+    "Der Wind treibt Papier über die Straße, {npc} hastet hinterher. Auf einem Blatt ist genau diese Straße skizziert, nur mit einer Tür mehr."
+   ],
+   "town": true
+  },
+  {
+   "mood": "neutral",
+   "npc": "",
+   "title": [
+    "Whistle in the dark",
+    "Pfiff im Dunkeln"
+   ],
+   "text": [
+    "A whistle from the roof, an answer from the alley. Then a shutter closes and it is quiet again.",
+    "Ein Pfiff vom Dach, eine Antwort aus der Gasse. Dann schließt sich ein Fensterladen, und es ist wieder still."
+   ],
+   "town": true,
+   "time": "night"
+  },
+  {
+   "mood": "neutral",
+   "npc": "travel",
+   "title": [
+    "Lost at night",
+    "Verirrt in der Nacht"
+   ],
+   "text": [
+    "{npc} has been looking for the same inn for an hour and by now suspects that it is the inn that moves.",
+    "{npc} sucht seit einer Stunde dasselbe Gasthaus und hat inzwischen den Verdacht, dass es das Gasthaus ist, das umherzieht."
+   ],
+   "town": true,
+   "time": "night"
+  },
+  {
+   "mood": "neutral",
+   "npc": "law",
+   "title": [
+    "Closed street",
+    "Gesperrte Straße"
+   ],
+   "text": [
+    "{npc} and {n} guards have closed the street. Behind them somebody lies under a sheet, and nobody wants to have seen anything.",
+    "{npc} und {n} Wachen haben die Straße gesperrt. Hinter ihnen liegt jemand unter einem Tuch, und niemand will etwas gesehen haben."
+   ],
+   "town": true
+  },
+  {
+   "mood": "neutral",
+   "npc": "criminal",
+   "title": [
+    "Something has gone",
+    "Etwas fehlt"
+   ],
+   "text": [
+    "A shove, an apology, and one of the party has a lighter pocket. {npc} is already turning the corner without hurrying.",
+    "Ein Rempler, eine Entschuldigung, und jemand aus der Gruppe hat eine leichtere Tasche. {npc} biegt schon ohne Eile um die Ecke."
+   ],
+   "town": true,
+   "time": "day"
+  },
+  {
+   "mood": "hostile",
+   "npc": "",
+   "title": [
+    "Dead end",
+    "Sackgasse"
+   ],
+   "text": [
+    "The alley ends at a wall. When the party turns round, somebody is standing where it came in.",
+    "Die Gasse endet an einer Mauer. Als die Gruppe sich umdreht, steht jemand dort, wo sie hereingekommen ist."
+   ],
+   "town": true
+  },
+  {
+   "mood": "hostile",
+   "npc": "",
+   "title": [
+    "Toll for this street",
+    "Wegzoll"
+   ],
+   "text": [
+    "“This street belongs to us.” The price goes up with every word the party answers.",
+    "„Diese Straße gehört uns.“ Der Preis steigt mit jedem Wort, das die Gruppe erwidert."
+   ],
+   "town": true
+  },
+  {
+   "mood": "hostile",
+   "npc": "",
+   "title": [
+    "Mistaken identity",
+    "Verwechslung"
+   ],
+   "text": [
+    "They have a description, and it fits one of the party remarkably well. They are not paid to ask questions.",
+    "Sie haben eine Beschreibung, und die passt erstaunlich gut auf jemanden aus der Gruppe. Fürs Nachfragen werden sie nicht bezahlt."
+   ],
+   "town": true
+  },
+  {
+   "mood": "hostile",
+   "npc": "",
+   "title": [
+    "Out of the drain",
+    "Aus dem Kanal"
+   ],
+   "text": [
+    "The grating in the pavement lifts by a hand's breadth. What comes out has been hungry for a while.",
+    "Das Gitter im Pflaster hebt sich eine Handbreit. Was herauskommt, hat schon länger Hunger."
+   ],
+   "town": true,
+   "time": "night"
+  },
+  {
+   "mood": "hostile",
+   "npc": "",
+   "title": [
+    "No lantern burns here",
+    "Hier brennt keine Laterne"
+   ],
+   "text": [
+    "Somebody has put out all the lanterns in this street, one after another. The last one goes out right now.",
+    "Jemand hat in dieser Straße alle Laternen gelöscht, eine nach der anderen. Die letzte geht gerade aus."
+   ],
+   "town": true,
+   "time": "night"
   }
  ]
 }

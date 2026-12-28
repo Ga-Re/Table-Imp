@@ -209,4 +209,5 @@ const DATA := {
 	"Remove token": "Token entfernen",
 	"Choose portrait": "Porträt wählen",
 	"Choose token": "Token wählen",
+	"Languages of the world": "Sprachen der Welt",
 }

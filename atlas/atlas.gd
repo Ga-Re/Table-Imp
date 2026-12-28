@@ -3,24 +3,30 @@ extends RefCounted
 ## World, region and city maps with places (stage C2). Static data layer, headless-safe.
 ##
 ## Since December 2026 the maps belong to the WORLD of the campaign (Wiki), all its campaigns share them:
-##   worlds/atlas/<wid>.json: {version, maps, places, regions, routes} without the keys of OWN_*;
+##   worlds/atlas/<wid>.json: {version, maps, places, regions, routes, lies (see AtlasHome)} without the keys of OWN_*;
 ##   campaigns/<cid>/atlas.json: {version: 2, world_id, own: {maps: {id: {veil, old_trails, phones, tv_names}},
 ##     places: {id: {revealed, rumour}}, shapes: {id: {shown}}}, party, party_asset, trail, trip, journeys, encounters, travel}.
 ## state(cid) puts both together (as below), save() splits them again and refreshes the other open campaigns of the world.
 ## For questions before a map or place is removed: "" or a line that the other campaigns of the world lose it too.
 static func shared_note(cid: String) -> String:
 	var wid := _world_for(cid)
-	var others := Wiki.campaigns_of(wid).size() - 1 if not wid.is_empty() else 0
+	var others := Wiki.campaigns_of(wid).size() - (0 if is_world(cid) else 1) if not wid.is_empty() else 0
 	if others <= 0:
 		return ""
+	if is_world(cid):
+		return "\n" + I18n.t("The campaigns of this world (%d) lose it too.") % others
 	return "\n" + I18n.t("It belongs to the world “%s”: its other campaigns (%d) lose it too.") % [Wiki.get_world(wid)["name"], others]
 
 
 ## A campaign file of the old kind (maps inside, version 1) moves its maps into the world when it is read.
-## Every place of a world is a wiki page (place.page_id, template "location" or "region"): the page title is its name, the page's section
+## Every place and every region of a world is a wiki page (page_id, template "location" or "region"): the page title is its name, the page's section
 ## only for the GM its description, what the players know of it is the wiki knowledge of the campaign (Wiki.known). The
 ## world file keeps the name as well (so a lost page can be made again). Edits on either side reach the other at once.
+## Where a place or region lies on the map stands in "Lies in" of its page (AtlasHome).
 ## A campaign without a world keeps everything in its own file (the old kind).
+##
+## The maps can be edited without a campaign too (world settings): world_key(wid) is a `cid` for every function here, with the
+## world part only – no party, veil, journeys or knowledge of the players, and no file of its own.
 ##
 ## The state of a campaign:
 ##   {version: 1,
@@ -30,7 +36,7 @@ static func shared_note(cid: String) -> String:
 ##              wild {table_id, chance, friendly}: encounters outside of all regions, old_trails "" | "me" | "all",
 ##              phones (released for the phones of the players, remote/remote_atlas.gd)}],
 ##    places: [{id, map_id, name, icon, icon_asset (own picture), color, pos: [x, y] (0..1 of the picture), description,
-##              revealed, rumour (see status()), submap_id (a more detailed map of this place), note_ids, npc_ids}],
+##              revealed, rumour (see status()), submap_id, level_name, levels (own maps: AtlasNest), note_ids, npc_ids}],
 ##    party:  {map_id, pos, place_id} ({} = not placed), party_asset: own picture of the party marker,
 ##    trail:  {map_id, points, days, journey} the way of the last journey ({} = none),
 ##    regions, routes: see AtlasLand; trip, journeys: see AtlasTrip,
@@ -47,8 +53,9 @@ const VERSION := 2
 ## What every campaign of a world has for itself (what its players saw and know).
 const OWN_MAP := ["veil", "old_trails", "phones", "tv_names"]
 const OWN_PLACE := ["revealed", "rumour"]
-const OWN_SHAPE := ["shown"]
+const OWN_SHAPE := ["shown", "rumour"]
 const SHARED := ["maps", "places", "regions", "routes"]
+const PAGED := ["places", "regions"]
 const UNDO_MAX := 60
 const TYPING_MS := 1500
 const ICONS := ["map-pin", "castle", "house", "store", "tent", "door-open", "mountain", "trees", "skull", "swords", "flag", "star", "flame", "footprints"]
@@ -73,6 +80,8 @@ static var _released: Dictionary = {}    # cid -> {scene id: its place before th
 static var _wids: Dictionary = {}        # cid -> world the cached state was put together with ("" = none)
 static var _written: Dictionary = {}     # wid -> JSON of the world part as last written
 static var _seen: Dictionary = {}        # page id -> [title, GM text] as the maps last had them
+static var _lies: Dictionary = {}        # wid -> {page id: page id of its parent}: what the maps wrote into "Lies in" (AtlasHome)
+static var _dropped: Dictionary = {}     # page id -> page deleted together with its place or region (undo makes it again)
 static var _pushing := false             # writing pages: the notes / wiki signals that this causes are ours
 
 
@@ -97,8 +106,37 @@ static func world_path(wid: String) -> String:
 	return App.ws("worlds", "atlas", Store.safe_filename(wid) + ".json")
 
 
+const WORLD_KEY := "world:"
+
+
+## The maps of a world without a campaign, as a `cid` (see the head of this file).
+static func world_key(wid: String) -> String:
+	return WORLD_KEY + wid
+
+
+static func is_world(cid: String) -> bool:
+	return cid.begins_with(WORLD_KEY)
+
+
+## The world of a campaign or of a world_key() ("" = none).
+static func world_of(cid: String) -> String:
+	return _world_for(cid)
+
+
+static func _known_map(cid: String) -> Dictionary:
+	return Wiki.known_map(cid) if not cid.is_empty() and not is_world(cid) else {}
+
+
+## Everything that has a wiki page: the places and the regions.
+static func paged(st: Dictionary) -> Array:
+	return (st.get("places", []) as Array) + (st.get("regions", []) as Array)
+
+
 ## The world whose maps the campaign uses ("" = none: everything stays in the campaign file).
 static func _world_for(cid: String) -> String:
+	if is_world(cid):
+		var id := cid.trim_prefix(WORLD_KEY)
+		return id if not Wiki.get_world(id).is_empty() else ""
 	var wid := str(Campaigns.get_campaign(cid).get("world_id", ""))
 	return wid if not wid.is_empty() and not Wiki.get_world(wid).is_empty() else ""
 
@@ -120,20 +158,30 @@ static func world_places(wid: String) -> Array:
 	return (w["places"] as Array).filter(func(p: Variant) -> bool: return p is Dictionary) if w is Dictionary and w.get("places") is Array else []
 
 
-## Places -> pages: a place without a page gets one (an unclaimed place page of the same title, else a new one; a place on
-## the map of another place lies in that one), changed names and descriptions go to the page, changed knowledge to the wiki.
+## Regions of a world (read from its file).
+static func world_regions(wid: String) -> Array:
+	var w: Variant = Store.read_json(world_path(wid), {})
+	return (w["regions"] as Array).filter(func(r: Variant) -> bool: return r is Dictionary) if w is Dictionary and w.get("regions") is Array else []
+
+
+## Places and regions -> pages: one without a page gets one (an unclaimed page of the same title, else a new one), changed
+## names and descriptions go to the page, changed knowledge to the wiki, and "Lies in" follows the map (AtlasHome).
 static func _push_pages(cid: String, wid: String, st: Dictionary) -> void:
 	_pushing = true
 	var claimed := {}
-	for p: Dictionary in st["places"]:
+	var things := paged(st)
+	for p: Dictionary in things:
 		if not str(p.get("page_id", "")).is_empty():
 			claimed[str(p["page_id"])] = true
-	var fresh: Array = []
-	for p: Dictionary in st["places"]:
+	for p: Dictionary in things:
 		if str(p.get("page_id", "")).is_empty():
+			var region := AtlasLand.is_region(p)
+			if str(p["name"]).strip_edges().is_empty():
+				p["name"] = I18n.t("Region##atlas") if region else I18n.t("Place##location")
 			var pid := Wiki.find(wid, str(p["name"]))
-			if pid.is_empty() or claimed.has(pid) or not Wiki.is_place(Notes.get_note(pid)):
-				var n := Wiki.create_page(wid, "location", str(p["name"]), Wiki.with_gm_text("", str(p.get("description", ""))))
+			var hit := Notes.get_note(pid) if not pid.is_empty() else {}
+			if hit.is_empty() or claimed.has(pid) or not (Wiki.kind_of(hit) == "region" if region else Wiki.is_place(hit)):
+				var n := Wiki.create_page(wid, "region" if region else "location", str(p["name"]), Wiki.with_gm_text("", str(p.get("description", ""))))
 				pid = str(n.get("id", ""))
 				_seen[pid] = [str(n.get("title", "")), str(p.get("description", ""))]
 				p["name"] = str(n.get("title", p["name"]))
@@ -143,18 +191,18 @@ static func _push_pages(cid: String, wid: String, st: Dictionary) -> void:
 				continue
 			p["page_id"] = pid
 			claimed[pid] = true
-			fresh.append(p)
-	for p: Dictionary in fresh:                # where it lies: the place whose map it is on
-		var up := {}
-		for q: Dictionary in st["places"]:
-			if str(q["submap_id"]) == str(p["map_id"]) and str(q["map_id"]) != str(p["map_id"]):
-				up = q
-		var n := Notes.get_note(str(p["page_id"]))
-		if not up.is_empty() and not str(up.get("page_id", "")).is_empty() and not n.is_empty() and Wiki.parent_title(n).is_empty():
-			Wiki.add_link(n, "located_in", str(up["page_id"]))
-	var known := Wiki.known_map(cid)
+			if status(p) != "unknown" or is_world(cid):
+				WorldPrefs.announce.call_deferred(wid, pid)      # the other campaigns of the world
+	var known := _known_map(cid)
+	var by_page := {}                        # the same page on several maps: the one that was changed gives the others its values
+	for p: Dictionary in things:
+		if not str(p.get("page_id", "")).is_empty():
+			(by_page.get_or_add(str(p["page_id"]), []) as Array).append(p)
+	for pid: String in by_page:
+		if (by_page[pid] as Array).size() > 1:
+			_share(by_page[pid], _seen.get(pid, []), str(known.get(pid, "unknown")))
 	var pages: Array = []
-	for p: Dictionary in st["places"]:
+	for p: Dictionary in things:
 		var pid := str(p.get("page_id", ""))
 		if pid.is_empty():
 			continue
@@ -170,15 +218,31 @@ static func _push_pages(cid: String, wid: String, st: Dictionary) -> void:
 				_seen.erase(pid)
 				pages.append(pid)
 		var k := status(p)
-		if k != str(known.get(pid, "unknown")):
+		if not is_world(cid) and k != str(known.get(pid, "unknown")):
 			Wiki.set_known(cid, pid, k)
+	AtlasHome.settle(wid, st, _lies.get_or_add(wid, {}))
 	_pushing = false
 	for pid: String in pages:                # the other open campaigns of the world
 		_seen[pid] = []
 		_on_note(pid)
 
 
-## A page was edited (notes view, Obsidian …): the places of open campaigns follow.
+static func _share(same: Array, seen: Array, known: String) -> void:
+	for p: Dictionary in same:
+		if seen.size() == 2 and (str(p["name"]) != str(seen[0]) or str(p.get("description", "")) != str(seen[1])):
+			for o: Dictionary in same:
+				o["name"] = p["name"]
+				o["description"] = p.get("description", "")
+			break
+	for p: Dictionary in same:
+		if status(p) != known:
+			var k := status(p)
+			for o: Dictionary in same:
+				_put_status(o, k)
+			break
+
+
+## A page was edited (notes view, Obsidian …): the places and regions of open campaigns follow.
 static func _on_note(id: String) -> void:
 	if _pushing or not _seen.has(id):
 		return
@@ -190,21 +254,21 @@ static func _on_note(id: String) -> void:
 	_seen[id] = [title, text]
 	for cid: String in _cache.keys():
 		_patch(cid, func(p: Dictionary) -> bool:
-			if str(p.get("page_id", "")) != id or (str(p["name"]) == title and str(p["description"]) == text):
+			if str(p.get("page_id", "")) != id or (str(p["name"]) == title and str(p.get("description", "")) == text):
 				return false
 			p["name"] = title
 			p["description"] = text
 			return true)
 
 
-## The wiki knowledge changed (page view, discoveries): the places of the open campaigns of that world follow.
+## The wiki knowledge changed (page view, discoveries): the places and regions of the open campaigns of that world follow.
 static func _on_wiki(wid: String) -> void:
 	if _pushing:
 		return
 	for cid: String in _cache.keys():
-		if str(_wids.get(cid, "")) != wid and not wid.is_empty():
+		if is_world(cid) or str(_wids.get(cid, "")) != wid and not wid.is_empty():
 			continue
-		var known := Wiki.known_map(cid)
+		var known := _known_map(cid)
 		_patch(cid, func(p: Dictionary) -> bool:
 			var pid := str(p.get("page_id", ""))
 			if pid.is_empty():
@@ -212,23 +276,22 @@ static func _on_wiki(wid: String) -> void:
 			var k := str(known.get(pid, "unknown"))
 			if k == status(p):
 				return false
-			p["revealed"] = k == "known"
-			p["rumour"] = k == "rumour"
+			_put_status(p, k)
 			return true)
 
 
-## Changes the places of a cached campaign (and of its undo base, so the change is no undo step) with `change`
+## Changes the places and regions of a cached campaign (and of its undo base, so the change is no undo step) with `change`
 ## (place -> true if it changed something); tells the maps.
 static func _patch(cid: String, change: Callable) -> void:
 	var hit := false
-	for p: Dictionary in (_cache[cid] as Dictionary).get("places", []):
+	for p: Dictionary in paged(_cache[cid]):
 		if change.call(p):
 			hit = true
 	if not hit:
 		return
 	var h: Dictionary = _history.get(cid, {})
 	if h.get("last") is Dictionary:
-		for p: Dictionary in (h["last"] as Dictionary).get("places", []):
+		for p: Dictionary in paged(h["last"]):
 			change.call(p)
 	bus().changed.emit(cid)
 
@@ -238,6 +301,9 @@ static func delete_world(wid: String) -> void:
 	if FileAccess.file_exists(world_path(wid)):
 		Store.trash(world_path(wid))
 	_written.erase(wid)
+	_lies.erase(wid)
+	for d: Dictionary in [_cache, _history, _wids]:
+		d.erase(world_key(wid))
 
 
 ## The campaign was moved to another world: its maps are the ones of the new world from now on.
@@ -261,8 +327,8 @@ static func is_old_file(cid: String) -> bool:
 
 static func blank() -> Dictionary:
 	return {"version": VERSION, "maps": [], "places": [], "party": {}, "party_asset": "", "trail": {},
-		"regions": [], "routes": [], "trip": {}, "journeys": [], "encounters": [],
-		"travel": {"pace": 0.0, "hours": 8.0, "means": "foot", "factors": {}, "suggest": true, "roads": true}}
+		"regions": [], "routes": [], "trip": {}, "journeys": [], "encounters": [], "groups": [], "stroll": {}, "marks": [], "offers": [], "town_states": {}, "notices": [],
+		"travel": {"pace": 0.0, "hours": 8.0, "means": "foot", "factors": {}, "suggest": true, "roads": true, "town_clock": true}}
 
 
 static func state(cid: String) -> Dictionary:
@@ -273,6 +339,8 @@ static func state(cid: String) -> Dictionary:
 		_wids.clear()
 		_written.clear()
 		_seen.clear()
+		_lies.clear()
+		_dropped.clear()
 	if cid.is_empty():
 		return blank()
 	bus()
@@ -280,14 +348,14 @@ static func state(cid: String) -> Dictionary:
 		var moved := [false]
 		_cache[cid] = _clean(_read(cid, moved))
 		_history[cid] = {"undo": [], "redo": [], "last": (_cache[cid] as Dictionary).duplicate(true), "tag": "", "at": 0}
-		if moved[0] and DirAccess.dir_exists_absolute(Campaigns.campaign_dir(cid)):
+		if moved[0] and _is_there(cid):
 			_write(cid)
 	return _cache[cid]
 
 
 ## Campaign file + world file -> the state of the campaign. moved[0] = true: an old campaign file gave its maps to the world.
 static func _read(cid: String, moved: Array) -> Dictionary:
-	var v: Variant = Store.read_json(path(cid), {})
+	var v: Variant = Store.read_json(path(cid), {}) if not is_world(cid) else {}
 	var d: Dictionary = v if v is Dictionary else {}
 	var wid := _world_for(cid)
 	_wids[cid] = wid
@@ -295,6 +363,8 @@ static func _read(cid: String, moved: Array) -> Dictionary:
 		return d
 	var wv: Variant = Store.read_json(world_path(wid), {})
 	var w: Dictionary = wv if wv is Dictionary else {}
+	if not _lies.has(wid):
+		_lies[wid] = (w["lies"] as Dictionary).duplicate() if w.get("lies") is Dictionary else {}
 	if d.get("maps") is Array:
 		var parts := _split(d)
 		for key: String in SHARED:
@@ -307,12 +377,21 @@ static func _read(cid: String, moved: Array) -> Dictionary:
 	return st
 
 
-## A place without a page, or knowledge from before the pages still in the campaign file: the next write settles it.
+## The campaign (its folder) or the world of a world_key() exists.
+static func _is_there(cid: String) -> bool:
+	return not _world_for(cid).is_empty() if is_world(cid) else DirAccess.dir_exists_absolute(Campaigns.campaign_dir(cid))
+
+
+## A place or region without a page, or knowledge from before the pages still in the campaign file: the next write settles it.
 static func _needs_pages(st: Dictionary, camp: Dictionary) -> bool:
-	for p: Dictionary in st.get("places", []):
+	for p: Dictionary in paged(st):
 		if str(p.get("page_id", "")).is_empty():
 			return true
 	var own: Variant = camp.get("own")
+	if own is Dictionary and (own as Dictionary).get("shapes") is Dictionary:
+		for r: Dictionary in st.get("regions", []):
+			if ((own as Dictionary)["shapes"] as Dictionary).has(str(r.get("id", ""))):
+				return true
 	return own is Dictionary and (own as Dictionary).get("places") is Dictionary and not ((own as Dictionary)["places"] as Dictionary).is_empty()
 
 
@@ -344,13 +423,13 @@ static func _own_keys(key: String) -> Array:
 
 
 ## The campaign part with its own values + the world part -> one state (new dictionaries, the inputs stay as they are).
-## Places with a page get name, description and what the players of `cid` know from the wiki.
+## Places and regions with a page get name, description and what the players of `cid` know from the wiki.
 static func _compose(camp: Dictionary, w: Dictionary, cid: String) -> Dictionary:
 	var st := camp.duplicate(true)
 	var own: Dictionary = st["own"] if st.get("own") is Dictionary else {}
 	st.erase("own")
 	st.erase("world_id")
-	var known := Wiki.known_map(cid) if not cid.is_empty() else {}
+	var known := _known_map(cid)
 	for key: String in SHARED:
 		var mine: Variant = own.get(_own_key(key), {})
 		var arr: Array = []
@@ -360,7 +439,7 @@ static func _compose(camp: Dictionary, w: Dictionary, cid: String) -> Dictionary
 			var c: Dictionary = (o as Dictionary).duplicate(true)
 			for k: String in _own_keys(key):
 				c.erase(k)
-			if key == "places" and not str(c.get("page_id", "")).is_empty():
+			if key in PAGED and not str(c.get("page_id", "")).is_empty():
 				_from_page(c, known)
 			var s: Variant = (mine as Dictionary).get(str(c.get("id", ""))) if mine is Dictionary else null
 			if s is Dictionary:                  # the place has no page yet, or the campaign file is from before the pages
@@ -370,7 +449,7 @@ static func _compose(camp: Dictionary, w: Dictionary, cid: String) -> Dictionary
 	return st
 
 
-## Name, description and the players' knowledge of a place from its page (page gone: page_id "", made again on the next save).
+## Name, description and the players' knowledge of a place or region from its page (page gone: page_id "", made again on the next save).
 static func _from_page(p: Dictionary, known: Dictionary) -> void:
 	var pid := str(p["page_id"])
 	var n := Notes.get_note(pid)
@@ -380,9 +459,7 @@ static func _from_page(p: Dictionary, known: Dictionary) -> void:
 	p["name"] = str(n["title"])
 	p["description"] = Wiki.gm_text(str(n["body"]))
 	_seen[pid] = [p["name"], p["description"]]
-	var k := str(known.get(pid, "unknown"))
-	p["revealed"] = k == "known"
-	p["rumour"] = k == "rumour"
+	_put_status(p, str(known.get(pid, "unknown")))
 
 
 ## A state -> [campaign part with "own", world part]. Shallow: the values are the ones of the state (write them at once).
@@ -399,13 +476,13 @@ static func _split(st: Dictionary) -> Array:
 			if not (o is Dictionary):
 				continue
 			var c: Dictionary = (o as Dictionary).duplicate()
-			var paged := key == "places" and not str(c.get("page_id", "")).is_empty()
+			var has_page := key in PAGED and not str(c.get("page_id", "")).is_empty()
 			var s := {}
 			for k: String in _own_keys(key):
 				if c.has(k):
 					s[k] = c[k]
 					c.erase(k)
-			if paged:
+			if has_page:
 				c.erase("description")          # on the page; the knowledge is the wiki's
 			else:
 				own[_own_key(key)][str(c.get("id", ""))] = s
@@ -425,9 +502,11 @@ static func _write(cid: String) -> bool:
 	if wid.is_empty():
 		return Store.write_json(path(cid), st)
 	_push_pages(cid, wid, st)
+	_keep_pages(cid, st)
 	var parts := _split(st)
 	parts[0]["world_id"] = wid
-	var ok := Store.write_json(path(cid), parts[0])
+	parts[1]["lies"] = _lies.get(wid, {})
+	var ok := is_world(cid) or Store.write_json(path(cid), parts[0])
 	var text := JSON.stringify(parts[1])
 	if text == str(_written.get(wid, "")) and FileAccess.file_exists(world_path(wid)):
 		return ok
@@ -448,6 +527,20 @@ static func _write(cid: String) -> bool:
 	return ok
 
 
+## Pages made just now are part of the undo base too: undoing a deletion finds the page again.
+static func _keep_pages(cid: String, st: Dictionary) -> void:
+	var last: Variant = (_history.get(cid, {}) as Dictionary).get("last")
+	if not (last is Dictionary) or not paged(last).any(func(p: Dictionary) -> bool: return str(p.get("page_id", "")).is_empty()):
+		return
+	var by_id := {}
+	for p: Dictionary in paged(st):
+		by_id[str(p["id"])] = p
+	for p: Dictionary in paged(last):
+		if str(p.get("page_id", "")).is_empty() and by_id.has(str(p["id"])):
+			p["page_id"] = by_id[str(p["id"])].get("page_id", "")
+			p["name"] = by_id[str(p["id"])]["name"]
+
+
 ## Forget what was read (after sync / external changes). Not called "reload": from outside that would be GDScript.reload().
 static func reread() -> void:
 	_cache.clear()
@@ -455,6 +548,7 @@ static func reread() -> void:
 	_wids.clear()
 	_written.clear()
 	_seen.clear()
+	_lies.clear()
 	if _bus != null:
 		_bus.replaced.emit("")
 		_bus.changed.emit("")
@@ -479,6 +573,8 @@ static func _clean(d: Dictionary) -> Dictionary:
 			if not (m["wild"] is Dictionary):
 				m["wild"] = {}
 			Model.fill(m["wild"], _blank_map()["wild"])
+			if not (m["plan"] is Dictionary):
+				m["plan"] = {}
 			maps.append(m)
 			ids[str(m["id"])] = true
 	d["maps"] = maps
@@ -489,6 +585,7 @@ static func _clean(d: Dictionary) -> Dictionary:
 			for k: String in ["note_ids", "npc_ids"]:
 				if not (p[k] is Array):
 					p[k] = []
+			AtlasNest.clean(p, ids)
 			places.append(p)
 	d["places"] = places
 	if not (d["party"] is Dictionary) or not ids.has(str((d["party"] as Dictionary).get("map_id", ""))):
@@ -498,6 +595,11 @@ static func _clean(d: Dictionary) -> Dictionary:
 	AtlasLand.clean(d, ids)
 	AtlasTrip.clean(d, ids)
 	AtlasMeet.clean(d)
+	AtlasStroll.clean(d, ids)
+	AtlasMarks.clean(d, ids)
+	AtlasNews.clean(d)
+	if not (d["offers"] is Array):
+		d["offers"] = []
 	if not (d["travel"] is Dictionary):
 		d["travel"] = blank()["travel"]
 	Model.fill(d["travel"], blank()["travel"])
@@ -508,7 +610,7 @@ static func _clean(d: Dictionary) -> Dictionary:
 
 ## tag: see the head of this file; "-" = nothing the user did (no undo step). -> true when it is on disk.
 static func save(cid: String, tag: String = "") -> bool:
-	if cid.is_empty() or not DirAccess.dir_exists_absolute(Campaigns.campaign_dir(cid)):
+	if cid.is_empty() or not _is_there(cid):
 		return false
 	state(cid)
 	_remember(cid, tag)
@@ -579,8 +681,17 @@ static func _step(cid: String, from: String, to: String) -> bool:
 	var st := state(cid)                   # the same dictionary goes on living, its content is the old one
 	st.clear()
 	st.merge((step["state"] as Dictionary).duplicate(true))
+	_pushing = true
+	for p: Dictionary in paged(st):            # a page that went with its place or region comes back with it
+		var pid := str(p.get("page_id", ""))
+		if not pid.is_empty() and not Notes.has_note(pid):
+			if _dropped.has(pid):
+				Notes.save_note((_dropped[pid] as Dictionary).duplicate(true))
+			else:
+				p["page_id"] = ""
+	_pushing = false
 	_write(cid)
-	if int(step["minutes"]) != 0:
+	if int(step["minutes"]) != 0 and not is_world(cid):
 		CampaignCalendar.advance(cid, int(step["minutes"]), "set")
 	bus().replaced.emit(cid)
 	bus().changed.emit(cid)
@@ -603,7 +714,7 @@ static func _note_scene(cid: String, scene: Dictionary) -> void:
 
 static func _blank_map() -> Dictionary:
 	return {"name": "", "asset_id": "", "w": 0, "h": 0, "per_width": 0.0, "unit": "", "pins": 1.0, "labels": 1.0, "tv_names": true,
-		"veil": AtlasVeil.blank(), "wild": {"table_id": "", "chance": 0.0, "friendly": 60.0}, "old_trails": "me", "phones": false}
+		"veil": AtlasVeil.blank(), "wild": {"table_id": "", "chance": 0.0, "friendly": 60.0}, "old_trails": "me", "phones": false, "cross": 0.0, "plan": {}}
 
 
 ## Width / height of the picture.
@@ -642,6 +753,7 @@ static func set_map_asset(cid: String, map_id: String, asset_id: String) -> void
 	var m := get_map(cid, map_id)
 	if not m.is_empty():
 		m["asset_id"] = asset_id
+		m["plan"] = {}                       # another picture: its houses stand elsewhere
 		_take_size(m, Library.get_item(asset_id))
 		save(cid)
 
@@ -659,32 +771,30 @@ static func remove_map(cid: String, map_id: String) -> void:
 		_release_scenes(cid, str(p["id"]))
 	st["places"] = (st["places"] as Array).filter(func(p: Dictionary) -> bool: return str(p["map_id"]) != map_id)
 	st["maps"] = (st["maps"] as Array).filter(func(m: Dictionary) -> bool: return str(m["id"]) != map_id)
-	for p: Dictionary in st["places"]:
-		if str(p["submap_id"]) == map_id:
-			p["submap_id"] = ""
+	for p: Dictionary in paged(st):
+		AtlasNest.unlink_from(p, map_id)
 	if str((st["party"] as Dictionary).get("map_id", "")) == map_id:
 		st["party"] = {}
 	if str((st["trail"] as Dictionary).get("map_id", "")) == map_id:
 		st["trail"] = {}
 	if str((st["trip"] as Dictionary).get("map_id", "")) == map_id:
 		st["trip"] = {}
-	for key: String in ["regions", "routes", "journeys"]:
+	if str((st["stroll"] as Dictionary).get("map_id", "")) == map_id:
+		st["stroll"] = {}
+	for key: String in ["regions", "routes", "journeys", "groups", "marks"]:
 		st[key] = (st[key] as Array).filter(func(r: Dictionary) -> bool: return str(r["map_id"]) != map_id)
 	save(cid)
 
 
-## The place that leads to this map ({} = a top-level map).
+## The place or region whose own map this is ({} = a top-level map).
 static func parent_place(cid: String, map_id: String) -> Dictionary:
-	for p: Dictionary in state(cid)["places"]:
-		if str(p["submap_id"]) == map_id and str(p["map_id"]) != map_id:
-			return p
-	return {}
+	return AtlasNest.owner(cid, map_id)
 
 # ================================================================ places
 
 static func _blank_place() -> Dictionary:
 	return {"map_id": "", "name": "", "icon": ICONS[0], "icon_asset": "", "color": COLORS[0], "pos": [0.5, 0.5], "description": "",
-		"revealed": false, "rumour": false, "submap_id": "", "note_ids": [], "npc_ids": []}
+		"revealed": false, "rumour": false, "rank": 0, "submap_id": "", "level_name": "", "levels": [], "note_ids": [], "npc_ids": []}
 
 
 static func places_of(cid: String, map_id: String) -> Array:
@@ -705,28 +815,34 @@ static func add_place(cid: String, map_id: String, pos: Vector2, name: String, t
 	p["map_id"] = map_id
 	p["name"] = name.strip_edges() if not name.strip_edges().is_empty() else I18n.t("Place##location")
 	p["pos"] = _pos(pos)
+	_put_status(p, str(WorldPrefs.of(cid, "players")["new_state"]))
 	(state(cid)["places"] as Array).append(p)
 	save(cid, tag)
 	return p
 
 
-## "unknown" | "rumour" | "known"
+## "unknown" | "rumour" | "known" (a region: known = drawn for the players too)
 static func status(p: Dictionary) -> String:
-	return "known" if bool(p.get("revealed", false)) else ("rumour" if bool(p.get("rumour", false)) else "unknown")
+	return "known" if bool(p.get("shown" if AtlasLand.is_region(p) else "revealed", false)) else ("rumour" if bool(p.get("rumour", false)) else "unknown")
+
+
+static func _put_status(p: Dictionary, key: String) -> void:
+	p["shown" if AtlasLand.is_region(p) else "revealed"] = key == "known"
+	p["rumour"] = key == "rumour"
 
 
 static func set_status(cid: String, place_id: String, key: String) -> void:
 	var p := get_place(cid, place_id)
 	if not p.is_empty():
-		p["revealed"] = key == "known"
-		p["rumour"] = key == "rumour"
+		_put_status(p, key)
 		save(cid)
 
 
-## Places of this map (map_id "" = of every map) for the search: text in name, description or the names of linked things;
+## Places of this map (map_id "" = of every map) for the search: text in name, description, kind, goods or the names of
+## linked things (word stems, see AtlasFind);
 ## kind: "" | a status | "scenes" | "submap" | "party".
 static func find_places(cid: String, map_id: String, text: String, kind: String = "") -> Array:
-	var words := text.strip_edges().to_lower().split(" ", false)
+	var words := AtlasFind.words(text)
 	var with_scene := {}
 	var titles := {}
 	if kind == "scenes" or not words.is_empty():
@@ -745,7 +861,7 @@ static func find_places(cid: String, map_id: String, text: String, kind: String 
 				if not with_scene.has(str(p["id"])):
 					return false
 			"submap":
-				if str(p["submap_id"]).is_empty():
+				if AtlasNest.detail(cid, p).is_empty():
 					return false
 			_:
 				if status(p) != kind:
@@ -754,8 +870,9 @@ static func find_places(cid: String, map_id: String, text: String, kind: String 
 			return true
 		var hay := "%s %s %s" % [p["name"], p["description"], titles.get(str(p["id"]), "")]
 		for nid: Variant in p["npc_ids"]:
-			hay += " " + str(NpcStore.get_npc(str(nid)).get("name", ""))
-		hay = hay.to_lower()
+			var npc := NpcStore.get_npc(str(nid))
+			hay += " %s %s" % [npc.get("name", ""), npc.get("occupation", "")]
+		hay = AtlasFind.fold(hay) + AtlasFind.of_page(p)
 		for w in words:
 			if not hay.contains(w):
 				return false
@@ -779,13 +896,42 @@ static func move_place(cid: String, place_id: String, pos: Vector2) -> void:
 	save(cid)
 
 
-static func remove_place(cid: String, place_id: String) -> void:
+## with_page: its wiki page is deleted too (undo brings both back).
+static func remove_place(cid: String, place_id: String, with_page: bool = false) -> void:
 	var st := state(cid)
+	var pid := str(get_place(cid, place_id).get("page_id", ""))
+	with_page = with_page and AtlasNest.siblings(cid, get_place(cid, place_id)).is_empty()      # it still stands on another map
 	_release_scenes(cid, place_id)
 	st["places"] = (st["places"] as Array).filter(func(p: Dictionary) -> bool: return str(p["id"]) != place_id)
 	if str((st["party"] as Dictionary).get("place_id", "")) == place_id:
 		st["party"]["place_id"] = ""
+	for g: Dictionary in st["groups"]:
+		if str(g["place_id"]) == place_id:
+			g["place_id"] = ""
 	save(cid)
+	if with_page:
+		drop_page(pid)
+
+
+## Deletes the page of a place or region that has just been taken off the map.
+static func drop_page(pid: String) -> void:
+	var n := Notes.get_note(pid) if not pid.is_empty() else {}
+	if n.is_empty():
+		return
+	_dropped[pid] = n.duplicate(true)
+	_seen.erase(pid)
+	Notes.delete_note(pid)
+
+
+## Takes the place or region of a wiki page off the maps of its world (the page itself stays).
+static func remove_by_page(wid: String, pid: String) -> void:
+	var key := world_key(wid)
+	for p: Dictionary in paged(state(key)):
+		if str(p.get("page_id", "")) == pid:
+			if AtlasLand.is_region(p):
+				AtlasLand.remove(key, str(p["id"]))
+			else:
+				remove_place(key, str(p["id"]))
 
 
 ## "Coast › Harbour town": the place with the names of the maps that lead to it.
@@ -827,6 +973,13 @@ static func set_scene_place(scene: Dictionary, place_id: String, tag: String = "
 
 
 static func _release_scenes(cid: String, place_id: String) -> void:
+	if is_world(cid):
+		for c: Dictionary in Wiki.campaigns_of(_world_for(cid)):
+			for sc in scenes_at(str(c["id"]), place_id):
+				_note_scene(cid, sc)
+				sc["place_id"] = ""
+				Campaigns.save_scene(sc)
+		return
 	for sc in scenes_at(cid, place_id):
 		_note_scene(cid, sc)
 		sc["place_id"] = ""
@@ -946,11 +1099,14 @@ static func is_metric(unit: String) -> bool:
 ## Distance per travel day: the value the GM set, else the normal pace.
 static func pace(cid: String, unit: String) -> float:
 	var v := Store.f((state(cid)["travel"] as Dictionary).get("pace", 0.0))
-	return v if v > 0.0 else float(PACES[1][3] if is_metric(unit) else PACES[1][2])
+	return v if v > 0.0 else WorldPrefs.pace(cid, "normal", unit)
 
 
 static func hours_per_day(cid: String) -> float:
-	return clampf(Store.f((state(cid)["travel"] as Dictionary).get("hours", 8.0), 8.0), 1.0, 24.0)
+	var travel: Dictionary = state(cid)["travel"]
+	var own := Store.f(travel.get("hours", 8.0), 8.0)
+	var world := Store.f(WorldPrefs.of(cid, "travel")["hours"])      # the campaign decides once somebody changed it there
+	return clampf(world if world > 0.0 and own == 8.0 and not bool(travel.get("own_hours", false)) else own, 1.0, 24.0)
 
 
 ## Minutes on the calendar for a journey: whole travel days take 24 hours (walking, then camping), the last part only
@@ -968,9 +1124,9 @@ static func travel_time(length: float, per_day: float, hours: float) -> Dictiona
 	return {"walk": roundi(days * hours * 60.0), "total": whole * 1440 + roundi(rest * hours * 60.0)}
 
 
-static func length_text(m: Dictionary, points: PackedVector2Array) -> String:
-	var d := distance(m, points)
-	return "%s %s" % [num(d) if d < 100.0 else str(roundi(d)), str(m.get("unit", ""))]
+## cid: the campaign or world whose units of travel are shown ("" = the unit of the map).
+static func length_text(m: Dictionary, points: PackedVector2Array, cid: String = "") -> String:
+	return WorldPrefs.distance_text(cid, distance(m, points), str(m.get("unit", "")))
 
 
 ## One decimal with the separator of the language ("2.5" / "2,5").

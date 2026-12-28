@@ -319,8 +319,8 @@ func _value_editor(r: Dictionary) -> Control:
 				_changed())
 		"scale":
 			var items: Array = []
-			for k in WikiTplStd.SCALE.size():
-				items.append([I18n.t(WikiTplStd.SCALE_LABELS[k]), WikiTplStd.SCALE[k]])
+			for st: Array in WorldFactions.steps(wid):
+				items.append([st[1], st[0]])
 			return _opt(items, _fit_value(r, items, str(v)), func(x: Variant) -> void:
 				r["value"] = str(x)
 				_changed())

@@ -38,6 +38,8 @@ const CONTENT_LANGUAGES := [["English", "en"], ["German", "de"], ["French", "fr"
 	["Portuguese", "pt"], ["Dutch", "nl"], ["Polish", "pl"], ["Russian", "ru"], ["Japanese", "ja"], ["Chinese", "zh"]]
 
 # ---- state
+const EVERY := "*"                       # _source: also what the world in use leaves out
+
 var _mode := "browse"                 # "browse" | "sources"
 var _system := ""
 var _source := ""
@@ -302,7 +304,7 @@ static func _groups_state() -> int:
 
 func _update_mode() -> void:
 	var has_sources := not Compendium.sources().is_empty()
-	var has_rows := Compendium.count() > 0
+	var has_rows := Compendium.count([], {"all": true}) > 0
 	var own_enemies := CompEnemies.count() > 0     # bestiary merge: own enemies are browsed here without any source too
 	var show_sources := _mode == "sources"
 	_sources_panel.visible = show_sources
@@ -619,7 +621,7 @@ func _build_browse() -> Control:
 	_own_btn.name = "AddOwn"
 	_own_btn.visible = false
 	_count_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var left := UI.vbox([_tree, _list_empty, UI.hbox([_count_label, _own_btn], 8)], 6)
+	var left := UI.vbox([SoftEdge.wrap(_tree), _list_empty, UI.hbox([_count_label, _own_btn], 8)], 6)
 	left.custom_minimum_size.x = UI.s(320)
 
 	# detail pane
@@ -773,7 +775,9 @@ func _scope() -> Dictionary:
 	var o := {}
 	if not _system.is_empty():
 		o["system"] = _system
-	if not _source.is_empty():
+	if _source == EVERY:
+		o["all"] = true
+	elif not _source.is_empty():
 		o["source"] = _source
 	return o
 
@@ -791,10 +795,14 @@ func _rebuild_selectors() -> void:
 			sys_keys[str(s["key"])] = true
 	if not sys_keys.has(_system):
 		_system = ""
-	var src_items: Array = [[tr("All sources"), ""]]
+	var world := str(Wiki.get_world(WorldPrefs.world_in_use()).get("name", "")) if Compendium.is_filtered() else ""
+	var src_items: Array = [[tr("All sources") if world.is_empty() else tr("What exists in “%s”") % world, ""]]
 	var src_ok := false
+	if not world.is_empty():
+		src_items.append([tr("Everything installed"), EVERY])
+		src_ok = _source == EVERY
 	for s in Compendium.sources():
-		if not bool(s["enabled"]) or not bool(s["installed"]):
+		if not bool(s["enabled"]) or not bool(s["installed"]) or not Compendium.in_world(str(s["id"])):
 			continue
 		if not _system.is_empty() and str(s["system"]) != _system:
 			continue
@@ -1253,7 +1261,7 @@ func _entry_signature(id: String) -> String:
 		return "own|%d" % hash(Compendium.own_entry(id))
 	var row := Compendium.get_row(id)
 	var src := Compendium.get_source(str(row.get("source", "")))
-	var units := CompUnits.current_campaign() if Compendium.uses_units(id) else "-"
+	var units := CompUnits.signature()
 	return "%s|%s|%s|%s" % [src.get("fetched_at", 0), src.get("package_version", ""), units, TermLinker.enabled_for("compendium")]
 
 

@@ -65,13 +65,18 @@ static func rows(ctx: WikiSource.Ctx, n: Dictionary, key: String, players: bool 
 					var p := ctx.page_of(str(r["id"])) if not str(r["id"]).is_empty() else {}
 					out.append({"id": str(r["id"]) if not p.is_empty() else "", "title": str(p["title"]) if not p.is_empty() else str(r["name"]),
 						"kind": Wiki.kind_of(p) if not p.is_empty() else "", "sub": WikiRelations.label(str(r["kind"])) + (" – " + str(r["note"]) if not str(r["note"]).is_empty() else "")})
+			"festivals":
+				var def := CampaignCalendar.defn(CampaignCalendar.for_world(ctx.wid))
+				for p: Dictionary in ctx.pages():
+					if Wiki.kind_of(p) == "festival" and (WikiSource.raw_refs(ctx, p, "held_in").has(me) or WikiSource.raw_refs(ctx, p, "honours").has(me)):
+						var f := WorldFeasts.of_page(ctx.wid, str(p["id"]))
+						out.append(_row(ctx, p, WorldFeasts.rule_text(def, WorldFeasts.fill(f)) if not f.is_empty() else ""))
 			"reputation":
 				for p: Dictionary in ctx.pages():
 					if Wiki.kind_of(p) != "faction" or (not str(p.get("campaign", "")).is_empty() and str(p.get("campaign", "")) != ctx.cid):
 						continue
-					var v := str(Wiki.field(p, "reputation")).strip_edges()
-					var i := WikiTplStd.SCALE.find(v)
-					out.append(_row(ctx, p, I18n.t(WikiTplStd.SCALE_LABELS[i]) if i >= 0 else I18n.t("Not set")))
+					var step := WorldFactions.label(ctx.wid, WorldFactions.standing(ctx.cid, p))
+					out.append(_row(ctx, p, step if not step.is_empty() else I18n.t("Not set")))
 	if players and not ctx.cid.is_empty():
 		out = out.filter(func(r: Dictionary) -> bool: return str(r["id"]).is_empty() or Wiki.known(ctx.cid, str(r["id"])) != "unknown")
 	return out
@@ -122,6 +127,6 @@ static func family(n: Dictionary) -> Array:
 
 ## How many rows a section has (tab counts); -1 = not countable.
 static func count(ctx: WikiSource.Ctx, n: Dictionary, key: String) -> int:
-	if WikiTplStd.VIA.has(key) or key.begins_with("via:") or key in ["region_places", "involved", "timeline", "foes", "family"]:
+	if WikiTplStd.VIA.has(key) or key.begins_with("via:") or key in ["region_places", "involved", "timeline", "foes", "family", "festivals"]:
 		return rows(ctx, n, key).size()
 	return -1

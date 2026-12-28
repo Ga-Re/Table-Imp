@@ -104,11 +104,14 @@ static func as_result(e: Dictionary) -> Dictionary:
 
 # ================================================================ what could happen here
 
-## A suggestion for a spot: the table of the land, else one of the prepared encounters or a new one.
+const GENERATOR := "-"                   # table_id: prepared encounters and the generator even when the world has a table
+
+
+## A suggestion for a spot: the table of the land, else one of the prepared encounters, the table of the world or a new one.
 ## rule: the region or map.wild {table_id, friendly (% of peaceful ones)}. {} = its table was deleted.
 static func suggest(cid: String, map_id: String, pos: Vector2, rule: Dictionary, opts: Dictionary = {}) -> Dictionary:
 	var table_id := str(rule.get("table_id", ""))
-	if not table_id.is_empty():
+	if not table_id.is_empty() and table_id != GENERATOR:
 		return from_table(cid, table_id, opts)
 	var r := RandomNumberGenerator.new()
 	if opts.has("seed"):
@@ -118,9 +121,13 @@ static func suggest(cid: String, map_id: String, pos: Vector2, rule: Dictionary,
 	var mine := fitting(cid, map_id, pos).filter(func(e: Dictionary) -> bool: return str(e["id"]) != str(opts.get("not", "")))
 	if not mine.is_empty() and r.randf() < 0.7:
 		return as_result(mine[r.randi_range(0, mine.size() - 1)])
+	var town := AtlasTown.is_town_map(cid, map_id)       # the table of the world is about the open country
+	var usual := WorldPrefs.table(WorldPrefs.world_for(cid), "meet") if table_id.is_empty() and not town else ""
+	if not EncounterTables.get_table(usual).is_empty():
+		return from_table(cid, usual, opts)
 	var mood := "hostile" if r.randf() * 100.0 >= Store.f(rule.get("friendly", 60.0), 60.0) else ("friendly" if r.randf() < 0.65 else "neutral")
 	var near := AtlasLand.route_near(cid, map_id, pos, AtlasLand.NEAR)
-	return generate({"mood": mood, "terrain": str(rule.get("terrain", "")), "water": not near.is_empty() and AtlasLand.is_water(near["route"]),
+	return generate({"mood": mood, "terrain": str(rule.get("terrain", "")) if not town else "urban", "town": town, "night": bool(opts["night"]) if opts.has("night") else town and AtlasStroll.is_night(cid), "water": not near.is_empty() and AtlasLand.is_water(near["route"]),
 		"levels": EncounterMath.party_levels(cid), "seed": r.randi()})
 
 
@@ -140,7 +147,7 @@ static func from_table(cid: String, table_id: String, opts: Dictionary = {}) -> 
 
 # ================================================================ generator
 
-## opts: mood ("" = any), terrain (EnemyDB key), water, levels (party), seed, pool (enemies, tests).
+## opts: mood ("" = any), terrain (EnemyDB key), water, town and night (inside a town), levels (party), seed, pool (enemies, tests).
 static func generate(opts: Dictionary = {}) -> Dictionary:
 	var r := RandomNumberGenerator.new()
 	r.seed = int(opts["seed"]) if opts.has("seed") else randi()
@@ -148,10 +155,13 @@ static func generate(opts: Dictionary = {}) -> Dictionary:
 	if mood_index(mood) < 0:
 		mood = str(MOODS[r.randi_range(0, 2)][0])
 	var terrain := str(opts.get("terrain", ""))
-	var water := bool(opts.get("water", false))
+	var town := bool(opts.get("town", false))
+	var water := bool(opts.get("water", false)) and not town
 	var fit: Array = []
 	for e: Dictionary in GenEngine.data("travel").get("entries", []):
-		if str(e["mood"]) != mood or bool(e.get("water", false)) != water:
+		if str(e["mood"]) != mood or bool(e.get("water", false)) != water or bool(e.get("town", false)) != town:
+			continue
+		if town and not str(e.get("time", "")).is_empty() and (str(e["time"]) == "night") != bool(opts.get("night", false)):
 			continue
 		var envs: Array = e.get("envs", [])
 		if envs.is_empty() or envs.has(terrain):

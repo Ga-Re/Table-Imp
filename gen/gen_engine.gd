@@ -714,7 +714,7 @@ static func species_list() -> Array[Dictionary]:
 static func names(count: int, opts: Dictionary = {}) -> PackedStringArray:
 	var seed_v := int(opts.get("seed", new_seed()))
 	var out := PackedStringArray()
-	var keys := (data("names").get("cultures", {}) as Dictionary).keys()
+	var keys := GenNames.keys()
 	var tries := 0
 	while out.size() < count and tries < count * 4:
 		var r := rng(seed_v, "name%d" % tries)
@@ -761,6 +761,8 @@ static func _who(r: RandomNumberGenerator, opts: Dictionary) -> Dictionary:
 	var age: Array = ages[weighted_index(aw, r)] if not ages.is_empty() else ["", "", 1]
 	var culture := str(opts.get("culture", ""))
 	if culture.is_empty() or culture == "any":
+		culture = GenNames.for_species(str(sp.get("key", "human")), r) if not WorldPrefs.name_lists().is_empty() else ""
+	if culture.is_empty():
 		culture = str(pick(sp.get("cultures", ["northern"]), r))
 	return {"species": str(sp.get("key", "human")), "gender": gender, "age": age, "culture": culture,
 		"species_label": _species_label(sp, gender)}
@@ -1102,8 +1104,9 @@ static func magic_items(rarity: String, categories: Array = [], source: String =
 			out.append(_named(ce))
 		if not out.is_empty():
 			return out
+	var gone := WorldPrefs.banned(WorldPrefs.world_in_use(), "magic_item")
 	for it: Dictionary in data("srd_magic_items").get("items", []):
-		if str(it.get("rarity", "")) != rarity:
+		if str(it.get("rarity", "")) != rarity or not gone.is_empty() and gone.has(WorldPrefs.slug(it)):
 			continue
 		if not categories.is_empty() and not _cat_match(str(it.get("category", "")), categories):
 			continue
@@ -1451,6 +1454,8 @@ static func shop(opts: Dictionary = {}, seed_v: int = -1, keep: Dictionary = {})
 	if seed_v < 0:
 		seed_v = new_seed()
 	var st := _begin("shop", opts, seed_v, keep)
+	var level: Dictionary = opts["level"] if opts.get("level") is Dictionary else {}      # what things cost in this place (CampaignMoney.prices)
+	CampaignMoney.at_page = str(opts.get("place", ""))
 	var d := data("shop")
 	var settle := _find_key(d.get("settlements", []), str(opts.get("settlement", "town")))
 	if settle.is_empty():
@@ -1466,12 +1471,13 @@ static func shop(opts: Dictionary = {}, seed_v: int = -1, keep: Dictionary = {})
 		return {"text": "%s (%s), %s" % [m["name"], m["species_label"], m["trait"]], "data": m})
 	_step(st, "mood", "Prices", func(r: RandomNumberGenerator, _c: Dictionary) -> Dictionary:
 		var m: Dictionary = pick_weighted(d.get("moods", []), r)
-		return {"text": cap_first(loc(m.get("label", ""))), "data": {"factor": float(m.get("factor", 1.0))}})
+		var here := "" if level.is_empty() or is_equal_approx(CampaignMoney.factor({"percent": level.get("percent", 100.0)}, ""), 1.0) else " · " + I18n.t("%s: prices %d %%") % [level.get("place", ""), roundi(Store.f(level["percent"]))]
+		return {"text": cap_first(loc(m.get("label", ""))) + here, "data": {"factor": float(m.get("factor", 1.0))}})
 	var factor := float(((st["ctx"]["mood"] as Dictionary).get("data", {}) as Dictionary).get("factor", 1.0))
 	var stock_tags: Array = kind.get("tags", [])
 	if not stock_tags.is_empty():       # the magic shop sells magic items only (no empty "Stock" row)
 		_step(st, "stock", "Stock", func(r: RandomNumberGenerator, _c: Dictionary) -> Dictionary:
-			return _shop_stock(r, d, kind, settle, factor))
+			return _shop_stock(r, d, kind, settle, factor, level))
 	if kind.has("magic"):
 		_step(st, "magic", "Magic items", func(r: RandomNumberGenerator, _c: Dictionary) -> Dictionary:
 			var cats: Array = kind.get("magic", [])
@@ -1492,7 +1498,7 @@ static func shop(opts: Dictionary = {}, seed_v: int = -1, keep: Dictionary = {})
 					pool.append_array(extra)
 				for i in mini(n, pool.size()):
 					var it: Dictionary = pool[i].duplicate()
-					it["gp"] = maxi(1, roundi(magic_value(it) * factor))
+					it["gp"] = maxi(1, roundi(magic_value(it) * factor * CampaignMoney.factor(level, [it.get("name", ""), it.get("name_en", "")])))
 					rows.append(it)
 			var items: Array = []
 			for it2: Dictionary in rows:
@@ -1503,10 +1509,11 @@ static func shop(opts: Dictionary = {}, seed_v: int = -1, keep: Dictionary = {})
 	if not owner_name.is_empty():
 		title = "%s – %s" % [title, owner_name]
 	var magic_rows: Array = ((st["ctx"].get("magic", {}) as Dictionary).get("data", {}) as Dictionary).get("rows", [])
+	CampaignMoney.at_page = ""
 	return _flag_untranslated(_finish(st, ["kind", "owner", "mood", "stock", "magic"], title, magic_attribution(magic_rows) if not magic_rows.is_empty() else srd_attribution("", "prices")), magic_rows)
 
 
-static func _shop_stock(r: RandomNumberGenerator, d: Dictionary, kind: Dictionary, settle: Dictionary, factor: float) -> Dictionary:
+static func _shop_stock(r: RandomNumberGenerator, d: Dictionary, kind: Dictionary, settle: Dictionary, factor: float, level: Dictionary = {}) -> Dictionary:
 	var tags: Array = kind.get("tags", [])
 	var pool: Array = []
 	for it: Array in d.get("items", []):
@@ -1519,7 +1526,7 @@ static func _shop_stock(r: RandomNumberGenerator, d: Dictionary, kind: Dictionar
 	for i in n:
 		var it: Array = pool[i]
 		var qty := r.randi_range(1, 3) if str(it[3]) in ["weapon", "armor"] else r.randi_range(1, 8)
-		rows.append({"name": loc([it[0], it[1]]), "cp": round_price(float(it[2]) * factor), "qty": qty})
+		rows.append({"name": loc([it[0], it[1]]), "cp": round_price(float(it[2]) * factor * CampaignMoney.factor(level, [it[0], it[1]])), "qty": qty})
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a["name"]).naturalnocasecmp_to(str(b["name"])) < 0)
 	var items: Array = []
 	for row: Dictionary in rows:

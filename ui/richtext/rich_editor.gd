@@ -934,7 +934,7 @@ func _draw() -> void:
 				if b.level == 1:
 					color = AppTheme.ACCENT
 			RichBlock.QUOTE:
-				color = AppTheme.MUTED.lightened(0.25)
+				color = AppTheme.ink(AppTheme.MUTED, 0.25)
 				if b.text.strip_edges().to_lower().begins_with("[!gm]"):
 					# wiki: a section only the GM sees (players never get it)
 					draw_rect(Rect2(_pad.x, y - UI.s(2), _content_w, h - _line_gap + UI.s(4)), Color(GM_TINT, 0.10))
@@ -951,7 +951,7 @@ func _draw() -> void:
 					_draw_table(bi, b, lay, Vector2(x0, y), from if in_sel else -1, to, sel_color)
 				continue
 			RichBlock.RAW:
-				color = AppTheme.MUTED.lightened(0.2)
+				color = AppTheme.ink(AppTheme.MUTED, 0.2)
 				draw_style_box(_raw_sb, Rect2(x0, y, _content_w - _indent(b), h))
 				draw_string(_fonts[0], Vector2(x0, y + UI.s(16)), "Markdown", HORIZONTAL_ALIGNMENT_RIGHT, _content_w - UI.s(10), int(_font_size * 0.8), AppTheme.FAINT)
 			RichBlock.HR:
@@ -1018,7 +1018,7 @@ func _draw_glyph_line(ci: RID, rid: RID, b: RichBlock, base: Vector2, color: Col
 	var n := b.length()
 	var inline := b.is_inline()
 	var done := b.type == RichBlock.LI and b.list == RichBlock.TASK and b.checked
-	var code_color := AppTheme.ACCENT.lightened(0.25)
+	var code_color := AppTheme.ink(AppTheme.ACCENT, 0.25)
 	var asc := _ts.shaped_text_get_ascent(rid)
 	var desc := _ts.shaped_text_get_descent(rid)
 	# pass 1: code backgrounds and <mark> highlights

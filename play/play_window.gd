@@ -33,6 +33,8 @@ var _vp: SubViewport
 var _stage: Control
 var _backdrop: Painter
 var _map_rect: TextureRect
+var _published: Painter
+var _publication: Dictionary = {}
 var _freeze_rect: TextureRect
 var _freeze_vp: SubViewport              # holds the frozen picture: a copy made on the graphics card (_freeze_copy)
 var _freeze_copying := false             # the copy is drawn with the next frame: the map picture keeps its size until then
@@ -160,6 +162,8 @@ func _init() -> void:
 	_freeze_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_freeze_rect.visible = false
 	_layer(_freeze_rect)
+	_published = _layer(Painter.new(_draw_publication))
+	_published.visible = false
 	_hud = _layer(Painter.new(_draw_hud))
 
 	_handout = Control.new()
@@ -255,7 +259,7 @@ func _exit_tree() -> void:
 ## The UI language changed: all overlay texts are translated at draw time, so re-title + redraw.
 func refresh_texts() -> void:
 	title = tr("Table Imp – Player display")
-	for p in [_backdrop, _hud, _ready_layer, _qr_layer, _blackout, _calib]:
+	for p in [_backdrop, _published, _hud, _ready_layer, _qr_layer, _blackout, _calib]:
 		(p as Control).queue_redraw()
 
 
@@ -312,7 +316,7 @@ func _relayout() -> void:
 		_layout_handout()        # show_handout lays it out for the size of that moment
 	if dice != null and _qr_layer != null and _qr_layer.visible:
 		dice.bottom_inset = qr_band(l).size.y
-	for p in [_backdrop, _hud, _ready_layer, _blackout, _calib]:
+	for p in [_backdrop, _published, _hud, _ready_layer, _blackout, _calib]:
 		(p as Control).queue_redraw()
 	stage_changed()                      # the rotation of the stage tells nobody
 
@@ -627,7 +631,7 @@ func _update_cover() -> void:
 	if dice != null and dice.blocked != covered:
 		dice.set_blocked(covered)
 	if fx != null:
-		fx.set_covered(covered or _frozen)
+		fx.set_covered(covered or _frozen or _published.visible)
 	_update_weather_visible()
 	_update_vp()
 	stage_changed()
@@ -647,7 +651,7 @@ func _update_vp() -> void:
 
 ## Nobody can see the map picture: it is frozen, or behind blackout, pause or calibration screen. It rests completely.
 func _blocked() -> bool:
-	return _frozen or is_covered()
+	return _published.visible or _frozen or is_covered()
 
 
 ## … and only while it can have changed. Something on the map changed (signals of the map and of Play, camera, size): the
@@ -884,7 +888,7 @@ func set_weather(campaign_id: String) -> void:
 ## "Ready" screen (both opaque): a hidden WeatherFx releases its continuous redraw (App.set_continuous).
 func _update_weather_visible() -> void:
 	if weather != null:
-		weather.visible = not _weather_cid.is_empty() and not _frozen and not is_covered()
+		weather.visible = not _weather_cid.is_empty() and not _frozen and not _published.visible and not is_covered()
 
 
 func weather_campaign() -> String:
@@ -1288,37 +1292,76 @@ func _draw_blackout(ci: Control) -> void:
 		_text_center(ci, _blackout_text, ci.size.y * 0.5, 80 * k(), Color(0.86, 0.85, 0.82))
 
 
+## The opaque layer is above the live map, weather and freeze, but below
+## explicitly sent handouts, dice, blackout and calibration.
+func show_publication(snapshot: Dictionary) -> void:
+	_publication = snapshot
+	_published.visible = true
+	_published.queue_redraw()
+	_hud.queue_redraw()
+	_update_cover()
+
+
+func render_publication() -> void:
+	_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+	stage_changed()
+
+
+func public_hud() -> Dictionary:
+	return {"banner": _banner, "rows": _init_rows.duplicate(true), "round": _init_round, "initiative": _init_visible,
+		"backdrop": _backdrop_title}
+
+
+func _draw_publication(ci: Control) -> void:
+	ci.draw_rect(Rect2(Vector2.ZERO, ci.size), Color.BLACK)
+	var tex := _publication.get("texture") as Texture2D
+	if tex != null:
+		var ratio := ci.size / tex.get_size()
+		var extent := tex.get_size() * minf(ratio.x, ratio.y)
+		ci.draw_texture_rect(tex, Rect2((ci.size - extent) * 0.5, extent), false)
+	elif not _publication.is_empty():
+		_text_center(ci, str(_publication.backdrop), ci.size.y * 0.5, 72 * k(), Color.WHITE, -1.0, _title_font())
+
+
 func _draw_hud(ci: Control) -> void:
+	if _published.visible:
+		if not _publication.is_empty():
+			_paint_hud(ci, _publication.banner, _publication.rows, _publication.round, _publication.initiative)
+	else:
+		_paint_hud(ci, _banner, _init_rows, _init_round, _init_visible)
+
+
+func _paint_hud(ci: Control, banner: String, order: Array, round_no: int, show_order: bool) -> void:
 	var kk := k()
 	var f := _font()
 	var gap := _hud_margin(kk)
-	if not _banner.is_empty():
+	if not banner.is_empty():
 		var fs := int(40 * kk)
-		var w := f.get_string_size(_banner, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		var w := f.get_string_size(banner, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		var pad := 28.0 * kk
 		var r := Rect2((ci.size.x - w) * 0.5 - pad, gap, w + pad * 2.0, 68 * kk)
 		_pill(ci, r, Color(0.04, 0.045, 0.06, 0.82), Color(AppTheme.ACCENT, 0.9), kk)
-		ci.draw_string(f, Vector2(r.position.x + pad, r.position.y + r.size.y * 0.5 + f.get_ascent(fs) * 0.36), _banner, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, pill_text(pill_bg()))
-	if _init_visible and not _init_rows.is_empty():
+		ci.draw_string(f, Vector2(r.position.x + pad, r.position.y + r.size.y * 0.5 + f.get_ascent(fs) * 0.36), banner, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, pill_text(pill_bg()))
+	if show_order and not order.is_empty():
 		var fs2 := int(30 * kk)
 		var row_h := 52.0 * kk
 		var names := PackedStringArray()
-		for r0: Variant in _init_rows:
+		for r0: Variant in order:
 			names.append(str((r0 as Dictionary).get("name", "")))
 		var w2 := init_box_width(names, f, fs2, ci.size.x)
 		var head := 54.0 * kk
-		var rows := mini(_init_rows.size(), int((ci.size.y - 32 * kk - gap * 2.0 - head) / row_h))
+		var rows := mini(order.size(), int((ci.size.y - 32 * kk - gap * 2.0 - head) / row_h))
 		# keep the current combatant inside the visible window of rows
 		var first := 0
-		for i in _init_rows.size():
-			if bool((_init_rows[i] as Dictionary).get("current", false)):
-				first = clampi(i - 1, 0, maxi(0, _init_rows.size() - rows))
+		for i in order.size():
+			if bool((order[i] as Dictionary).get("current", false)):
+				first = clampi(i - 1, 0, maxi(0, order.size() - rows))
 		var box := Rect2(ci.size.x - w2 - gap, gap, w2, head + rows * row_h + 12 * kk)
 		_pill(ci, box, Color(0.04, 0.045, 0.06, 0.84), Color(1, 1, 1, 0.12), kk)
-		var title_text := tr("Initiative") if _init_round <= 0 else tr("Round %d") % _init_round
+		var title_text := tr("Initiative") if round_no <= 0 else tr("Round %d") % round_no
 		ci.draw_string(f, box.position + Vector2(20 * kk, head * 0.5 + f.get_ascent(int(24 * kk)) * 0.4), title_text.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, int(24 * kk), AppTheme.ACCENT)
 		for n in rows:
-			var row: Dictionary = _init_rows[first + n]
+			var row: Dictionary = order[first + n]
 			var rr := Rect2(box.position.x + 8 * kk, box.position.y + head + n * row_h, w2 - 16 * kk, row_h - 6 * kk)
 			var cur := bool(row.get("current", false))
 			var dead := bool(row.get("dead", false))

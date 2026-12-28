@@ -374,7 +374,7 @@ func class_options() -> Array[String]:
 	for c: Variant in CharCalc.class_levels(pre()):
 		if not rs.klass(str(c)).is_empty():
 			out.append(str(c))
-	for c2: String in rs.classes():
+	for c2: String in WorldPrefs.allowed(wiz.campaign(), "class", rs.classes()):
 		if not c2 in out:
 			out.append(c2)
 	return out
@@ -772,7 +772,7 @@ func _spells_form(box: VBoxContainer, rs: RuleSet) -> void:
 			wiz.set_step_value(id, "spells_remove", [] if str(v).is_empty() else [{"ref": str(v), "class": cls()}]))
 		o.name = "Swap"
 		box.add_child(WizardSteps.group(I18n.t("Replace one spell"), o, I18n.t("One spell (or cantrip) may be replaced with this level-up; add the new one above.")))
-	var p := SheetAddPanel.picker({"doc": post(), "rs": rs, "derived": wiz.derive(post())}, "spell",
+	var p := SheetAddPanel.picker({"doc": post(), "rs": rs, "derived": wiz.derive(post()), "campaign": wiz.campaign()}, "spell",
 		{"class": cls(), "max_level": int(sc.get("max_level", 0)), "on_pick": pick_spell})
 	p.name = "Picker"
 	p.custom_minimum_size.y = UI.s(260)

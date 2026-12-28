@@ -25,8 +25,41 @@ static func _free_folder(name: String) -> String:
 	return id
 
 
-## A new design folder with everything the current design consists of, in the colours it has right now. {id, name} or {error}.
+## A new design folder with everything the current design consists of, in the colours it has right now, light and dark.
+## {id, name} or {error}.
 static func create(name: String) -> Dictionary:
+	# drawn in the version the design was made for: the states of its parts belong to it
+	var had := App.settings.has(AppLooks.MODE_SETTING)
+	var setting: Variant = App.settings.get(AppLooks.MODE_SETTING)
+	App.settings[AppLooks.MODE_SETTING] = ""
+	AppLooks.apply(AppLooks.current)
+	var made_for := AppLooks.mode
+	var other := AppLooks.LIGHT if made_for == AppLooks.DARK else AppLooks.DARK
+	App.settings[AppLooks.MODE_SETTING] = other
+	AppLooks.apply(AppLooks.current)
+	var second := _colours() if AppLooks.mode == other else {}
+	App.settings[AppLooks.MODE_SETTING] = ""
+	AppLooks.apply(AppLooks.current)
+	var out := _create(name, {} if second.is_empty() else {other: second})
+	if had:
+		App.settings[AppLooks.MODE_SETTING] = setting
+	else:
+		App.settings.erase(AppLooks.MODE_SETTING)
+	AppLooks.apply(AppLooks.current)
+	return out
+
+
+## The colours and inks in use as they stand in a design.json.
+static func _colours() -> Dictionary:
+	var out := {"colors": {}, "inks": {}}
+	for k: String in AppLooks.KEYS:
+		out["colors"][k] = "#" + AppDesign.color(k).to_html(false)
+	for k: String in AppDesign.inks:
+		out["inks"][k] = "#" + (AppDesign.inks[k] as Color).to_html(false)
+	return out
+
+
+static func _create(name: String, versions: Dictionary) -> Dictionary:
 	if AppDesign.parts.is_empty():
 		return {"error": I18n.t("This design has no pictures. Choose another one first.")}
 	var id := _free_folder(name)
@@ -61,14 +94,10 @@ static func create(name: String) -> Dictionary:
 		for f in DirAccess.get_files_at(from):      # pixel pictures and fonts of the design
 			if f.get_extension().to_lower() in ["png", "webp", "jpg", "jpeg", "ttf", "otf"]:
 				Store.write_bytes(to.path_join(f), FileAccess.get_file_as_bytes(from.path_join(f)))
-	var colors := {}
-	for k: String in AppLooks.KEYS:
-		colors[k] = "#" + AppDesign.color(k).to_html(false)
-	var inks := {}
-	for k: String in AppDesign.inks:
-		inks[k] = "#" + (AppDesign.inks[k] as Color).to_html(false)
-	var head := {"dmc_theme": 1, "name": name, "author": "", "colors": colors, "inks": inks, "tv": AppLooks.tv, "radius": AppDesign.radius,
-		"tint": false, "heading": AppDesign.heading, "palette": palette}
+	var now := _colours()
+	var head := {"dmc_theme": 1, "name": name, "author": "", "colors": now["colors"], "inks": now["inks"], "tv": AppLooks.tv, "radius": AppDesign.radius,
+		"tint": false, "tight": AppDesign.tight, "heading": AppDesign.heading, "palette": palette}
+	head.merge(versions)
 	var lines := PackedStringArray()
 	for k: String in parts:
 		lines.append("\t\t%s: %s" % [JSON.stringify(k), JSON.stringify(parts[k], "", false)])

@@ -660,7 +660,7 @@ func public_order() -> Array[Dictionary]:
 		var hp := ""
 		if str(c["kind"]) == "pc" and Store.i(c["hp_max"]) > 0:
 			hp = "%d/%d" % [Store.i(c["hp"]), Store.i(c["hp_max"])]
-		out.append({"id": c["id"], "name": c["name"], "kind": c["kind"], "current": i == turn and in_combat(), "dead": bool(c["dead"]), "hp": hp})
+		out.append({"id": c["id"], "name": WorldPrefs.fighter_name(c), "kind": c["kind"], "current": i == turn and in_combat(), "dead": bool(c["dead"]), "hp": hp})
 	return out
 
 

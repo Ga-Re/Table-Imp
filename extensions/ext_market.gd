@@ -18,7 +18,7 @@ var _pics := {}                          # "id version" -> Texture2D (null = non
 func _ready() -> void:
 	add_theme_constant_override("separation", UI.s(12))
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
-	add_child(UI.muted(tr("Functions that not everybody needs, made and signed by the author of Table Imp. They belong to this computer and apply to all worlds and campaigns."), true))
+	add_child(UI.muted(tr("Functions that not everybody needs, made and signed by the author of Table Imp. They belong to this computer. Each world can switch them off in its settings."), true))
 	_notes = UI.vbox([], 8)
 	add_child(_notes)
 	_flow = UI.flow([], 14)

@@ -24,6 +24,7 @@ func setup(p_ed: MapEditorView) -> void:
 
 
 func _ready() -> void:
+	SoftEdge.on(self)
 	horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_box = UI.vbox([], 10)
 	_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL

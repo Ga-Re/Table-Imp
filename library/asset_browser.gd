@@ -47,6 +47,9 @@ var multi_select := false: set = set_multi_select
 ## viewport: the size actually used is effective_icon_px() (see _fit_px()).
 var icon_size := 96.0: set = set_icon_size
 ## "grid" (thumbnails, size slider) or "list" (one row per item: name, kind, category, size).
+var group_variants := false
+var expanded_groups := {}
+var recent_order := false
 var view_mode := "grid": set = set_view_mode
 ## Small kind badge (asset, light, sound, map, creature, video, handout; wave 12: map picture) on grid tiles and — wave 12,
 ## KEY library — as a smaller corner badge on the icons of the compact list.
@@ -184,14 +187,24 @@ func _init() -> void:
 	add_child(_list_head)
 
 	list = LibGrid.new()
-	list.text_provider = func(i: int) -> String: return _title(Library.get_item(_ids[i]))
+	list.text_provider = func(i: int) -> String:
+		var id := _ids[i]
+		if group_variants and view_mode == "grid":
+			var g := Library.organizer.group(id)
+			if not g.is_empty():
+				if not expanded_groups.has(g.id):
+					return g.name
+				for m: Dictionary in g.items:
+					if m.id == id:
+						return g.name + " · " + m.name
+		return _title(Library.get_item(id))
 	list.icon_provider = func(i: int) -> Texture2D: return Library.kind_icon(Library.get_item(_ids[i]))
 	list.tooltip_provider = func(i: int) -> String:
 		var it := Library.get_item(_ids[i])
 		if it.is_empty():
 			return ""
 		return "%s\n%s" % [str(it["name"]), Library.describe(it)] + ("\n" + prep_text(it) if not prep_state(it).is_empty() else "")
-	list.tooltip_maker = func(i: int, text: String) -> Control: return LibHover.card(text, [_ids[i], list.get_item_icon(i)])
+	list.tooltip_maker = func(i: int, text: String) -> Control: return LibHover.card(text, [_ids[i], list.get_item_icon(i)]) if App.get_setting("library_hover", true) else null
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	list.custom_minimum_size = UI.sv(160, 120)
@@ -205,11 +218,13 @@ func _init() -> void:
 	list.drawn.connect(_queue_visible)
 	list.drawn.connect(_draw_list_columns)
 	list.drawn.connect(_draw_kind_badges)
+	list.drawn.connect(_draw_groups)
+	list.badge_pressed = _toggle_group
 	list.resized.connect(_queue_visible)
 	list.resized.connect(_queue_fit)
 	resized.connect(_fit_toolbar)
 	list.set_drag_forwarding(_drag_from_list, Callable(), Callable())
-	add_child(list)
+	add_child(SoftEdge.wrap(list))
 	_apply_icon_size()
 
 	_overlay = UI.label("", "Muted")
@@ -446,6 +461,8 @@ func set_view_mode(mode: String) -> void:
 	(_list_head as Collapsible).expanded = mode == "list"
 	_fit_toolbar()
 	_apply_icon_size()
+	if group_variants and is_inside_tree():
+		refresh()
 	view_mode_changed.emit(mode)
 
 
@@ -1032,7 +1049,15 @@ func _fill() -> void:
 	var filter_key := var_to_str(eff)
 	var same_filter := filter_key == _filter_key
 	_filter_key = filter_key
-	_ids = Library.query_ids(eff)
+	_ids = Library.organizer.search(eff) if group_variants else Library.query_ids(eff)
+	if recent_order:
+		var ordered := PackedStringArray()
+		for id: String in Library.organizer.recent():
+			if _ids.has(id):
+				ordered.append(id)
+		_ids = ordered
+	elif group_variants and view_mode == "grid":
+		_ids = Library.organizer.collapse(_ids, expanded_groups)
 	list.set_count(_ids.size())
 	_overlay.visible = _ids.is_empty()
 	if _ids.is_empty():
@@ -1240,3 +1265,32 @@ func _on_thumb(tex: Texture2D, id: String, gen: int) -> void:
 	if tex == placeholder and list.get_item_icon(idx) != null and list.get_item_icon(idx) != placeholder:
 		return
 	list.set_item_icon(idx, tex)
+
+func _group_rect(i: int) -> Rect2:
+	var rect := list.get_item_rect(i, false)
+	return Rect2(rect.end.x - UI.s(32), rect.position.y - list.get_v_scroll_bar().value + UI.s(3), UI.s(28), UI.s(21))
+
+
+func _draw_groups() -> void:
+	if not group_variants or view_mode != "grid" or list.item_count != _ids.size() or is_compact():
+		return
+	var r := visible_range()
+	for i in range(r.x, r.y + 1):
+		var g := Library.organizer.group(_ids[i])
+		if g.is_empty():
+			continue
+		var rect := _group_rect(i)
+		list.draw_rect(rect, AppTheme.ACCENT if expanded_groups.has(g.id) else Color(0.06, 0.1, 0.1, 0.9))
+		list.draw_string(ThemeDB.fallback_font, rect.position + UI.sv(0, 15), str(g.items.size()), HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, UI.s(13), Color.BLACK if expanded_groups.has(g.id) else Color.WHITE)
+
+
+func _toggle_group(i: int, pos: Vector2) -> bool:
+	if not group_variants or is_compact() or view_mode != "grid" or not _group_rect(i).has_point(pos):
+		return false
+	var g := Library.organizer.group(_ids[i])
+	if g.is_empty():
+		return false
+	if not expanded_groups.erase(g.id):
+		expanded_groups[g.id] = true
+	refresh()
+	return true

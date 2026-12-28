@@ -1,392 +1,460 @@
 class_name WorldSettings
-extends HBoxContainer
-## Settings tab of the world view: a sub-navigation on the left (General, Time & measures, Content, Sharing & sync)
-## and the rows of the chosen group on the right. Every change is saved at once; everything here applies to all
-## campaigns of the world (rule system and house rules stay with each campaign).
+extends SettingsFrame
+## The content of the world window (WorldWindow): the title picture of the world over the whole width with its name – a
+## click on it shows another world –, below it the pages at the left (with search) and the chosen page at the right.
+## Everything here applies to all campaigns of the world and is saved at once. The pages are in WorldPages; the map editor,
+## the calendar and the templates are the ones of the campaign page and the wiki, embedded.
+##
+## open(args): {world_id (missing = the one shown), tab or group = a page of PAGES or an earlier name (OLD_GROUPS), map_id | place_id | region_id
+## (shown on the maps page), add_map}
 
-const GROUPS := [
-	["general", "General##world settings", "globe"],
-	["time", "Time & measures", "calendar"],
-	["content", "Content", "book-open"],
-	["share", "Sharing & sync", "refresh-cw"],
-]
+const GROUPS := [["World", ["general", "look", "campaigns", "guard"]], ["Land##world settings", ["maps", "regions", "mapview", "travel"]],
+	["Time & measures", ["calendar", "feasts", "chronicle", "currency", "units"]], ["At the table", ["players", "start"]],
+	["Content", ["gods", "factions", "templates", "compendium", "allowed", "languages", "names", "tables", "extensions"]],
+	["Sharing & sync", ["sync", "package", "reuse"]]]
+## key: [title, icon, one line about it]
+const PAGES := {
+	"general": ["General##world settings", "globe", "Name and description"],
+	"look": ["Appearance##world settings", "palette", "Title picture and colour"],
+	"campaigns": ["Campaigns", "scroll", "Who plays in this world"],
+	"maps": ["Maps##world settings", "map", "World, region and city maps"],
+	"regions": ["Regions & places", "pentagon", "Everything on the maps, and what still waits in the wiki"],
+	"mapview": ["Map display", "eye", "Labels, zoom and sizes on all maps of this world"],
+	"travel": ["Travel##world settings", "footprints", "How far a day on foot leads"],
+	"players": ["Players##world settings", "users", "What they learn and what they find on their phones"],
+	"start": ["New campaigns", "sparkles", "House rules and areas a new campaign starts with"],
+	"allowed": ["Allowed content", "list-checks", "Species, classes, spells and magic items that do not exist here"],
+	"languages": ["Languages", "quote", "The languages people speak in this world"],
+	"names": ["Name lists", "user", "Your own names for the generators"],
+	"tables": ["Standard tables", "table", "Loot and encounters where nothing else is set"],
+	"guard": ["Protection & archive", "shield", "Lock the world or put it away"],
+	"calendar": ["Calendar", "calendar", "Months, weekdays, moons, climate and sun"],
+	"feasts": ["Festivals", "sparkles", "Markets, holidays and special nights in all calendars of this world"],
+	"chronicle": ["Chronicle", "history", "Eras and what happened in them"],
+	"gods": ["Gods", "sun", "Who is worshipped here"],
+	"factions": ["Factions##world settings", "shield", "How the parties stand with them, and the names of the steps"],
+	"currency": ["Currency", "circle-dot", "The coins of this world"],
+	"units": ["Measures", "ruler", "Lengths, distances, weights and temperature – and who sees which"],
+	"templates": ["Wiki templates", "layout-grid", "Which kinds of pages there are and what they ask for"],
+	"compendium": ["Compendium", "book", "Which compendium applies here"],
+	"extensions": ["Extensions", "puzzle", "Which extensions run in this world"],
+	"sync": ["Sync", "refresh-cw", "Where the wiki is kept in step"],
+	"package": ["Package", "package", "Share the world or keep it up to date"],
+	"reuse": ["Templates & reset", "copy", "Take all these settings to another world"],
+}
+const HELP := {
+	"regions": "Every region and every place on a map has a page in the wiki, and “Lies in” of that page follows the map: a town moved into another region belongs to it at once. If you choose something else in the wiki, that stays. Places that only exist in the wiki so far are listed at the bottom.",
+	"calendar": "The calendar belongs to the world, the date to each campaign: when months change, every campaign keeps its day, month and year as far as they exist.",
+}
+## Names of the groups of earlier versions (links).
+const OLD_GROUPS := {"time": "calendar", "content": "compendium", "share": "sync", "settings": ""}
+## Pages that fill the window without scrolling as a whole; the title picture makes room for them.
+const WIDE := ["maps", "templates"]
+## Pages that stay usable while the world is protected (the map editor protects itself).
+const FREE := ["guard", "campaigns", "maps", "sync", "package", "extensions"]
+const HEAD_H := 150.0
+const HEAD_SMALL := 84.0
+const PAD := 28.0
+const SETTING_PAGE := "world_window_page"
 
-var view: WorldView
 var _wid := ""
-var _group := "general"
-var _nav: VBoxContainer
-var _body: VBoxContainer
-var _name_edit: LineEdit
-var _desc: MarkdownEditor
-var _desc_timer: Timer
+var _hero: Control
+var _cover: Control
+var _name_label: Label
+var _name_btn: Button
+var _stats: Label
+var _eyebrow: Label
+var _empty: Control
+var _body_box: Control
+var _shown_cover := "-"
+var _stale: Dictionary = {}              # page key -> true: built for another state of the world
+var _was_locked := false
+var _timer: Timer
+var _slide: Tween
 
 
 func _init() -> void:
-	add_theme_constant_override("separation", UI.s(22))
-	size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	size_flags_vertical = Control.SIZE_EXPAND_FILL
+	super()
+	groups = GROUPS
+	pages = PAGES
+	helps = HELP
 
 
 func _ready() -> void:
-	_desc_timer = Timer.new()
-	_desc_timer.one_shot = true
-	_desc_timer.wait_time = 0.6
-	_desc_timer.timeout.connect(_save_description)
-	add_child(_desc_timer)
-	_nav = UI.vbox([], 2)
-	_nav.name = "Groups"
-	_nav.custom_minimum_size.x = UI.s(200)
-	for g: Array in GROUPS:
-		var key := str(g[0])
-		var b := UI.button(tr(str(g[1])), str(g[2]), show_group.bind(key), "Flat")
-		b.name = "Group_" + key
-		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.toggle_mode = true
-		_nav.add_child(b)
-	var note := UI.muted(tr("Changes are saved right away and apply to every campaign of this world."), true)
-	note.custom_minimum_size.x = UI.s(190)
-	var gap := Control.new()
-	gap.custom_minimum_size.y = UI.s(10)
-	_nav.add_child(gap)
-	_nav.add_child(note)
-	add_child(_nav)
-	_body = UI.vbox([], 12)
-	_body.name = "GroupBody"
-	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var sc := UI.scroll(UI.margin(_body, 0, 2, 4))
-	sc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	add_child(sc)
-	_rebuild()
+	AppDesign.plainly(_build)
+	App.toast_requested.connect(_on_toast)
+	Wiki.bus().changed.connect(func(w: String) -> void: _later(w))
+	Atlas.bus().changed.connect(func(_c: String) -> void: _later(_wid))
+	Campaigns.changed.connect(func(_a: Variant = null, _b: Variant = null) -> void: _later(_wid))
+	NotesSync.targets_changed.connect(func() -> void: _later(_wid))
+	NotesSync.sync_started.connect(func() -> void: _later(_wid))
+	NotesSync.sync_finished.connect(func(_r: Dictionary) -> void: _later(_wid))
+	Extensions.bus().changed.connect(func() -> void: _later(_wid))
+	visibility_changed.connect(func() -> void: _later(_wid))
+	_tabs.page_changed.connect(_on_page)
+	set_world(WorldContext.world_id())
+	_show_tab(str(App.get_setting(SETTING_PAGE, "general")))
 
 
-func set_world(wid: String) -> void:
-	_save_description()
-	_wid = wid
-	_rebuild()
+func open(args: Dictionary) -> void:
+	var wid := str(args.get("world_id", ""))
+	if wid != _wid and not Wiki.get_world(wid).is_empty():
+		set_world(wid)
+	elif Wiki.get_world(_wid).is_empty():
+		set_world(WorldContext.world_id())
+	var key := str(args.get("group", args.get("tab", "")))
+	key = str(OLD_GROUPS.get(key, key))
+	if args.has("place_id") or args.has("region_id") or args.has("map_id") or args.has("add_map"):
+		key = "maps"
+	if not key.is_empty():
+		_search.text = ""
+		_find("")
+		_show_tab(key)
+	if key == "maps" and _bodies["maps"] is AtlasPanel:
+		var atlas: AtlasPanel = _bodies["maps"]
+		if args.has("map_id"):
+			atlas.show_map(str(args["map_id"]))
+		if args.has("place_id"):
+			atlas.show_place(str(args["place_id"]))
+		if args.has("region_id"):
+			atlas.show_region(str(args["region_id"]))
+		if args.has("add_map"):
+			atlas.add_map_dialog.call_deferred()
 
 
-func show_group(key: String) -> void:
-	if not GROUPS.any(func(g: Array) -> bool: return g[0] == key):
-		return
-	_save_description()
-	_group = key
-	_rebuild()
+func world_id() -> String:
+	return _wid
+
+
+func current() -> String:
+	return _tabs.current_key()
 
 
 func current_group() -> String:
-	return _group
+	return current()
 
 
-## Rebuild from the stored world unless the user is typing here.
-func sync() -> void:
-	if not CampaignUi.text_focus_inside(self):
-		_rebuild()
+func show_group(key: String) -> void:
+	open({"group": key})
+
+
+## The map editor of the maps page (shown).
+func atlas() -> AtlasPanel:
+	_show_tab("maps")
+	return _bodies["maps"] as AtlasPanel
+
+# ================================================================ the frame
+
+func _build() -> void:
+	var bg := Panel.new()
+	bg.add_theme_stylebox_override("panel", SettingsKit.box(SettingsKit.ground(), 0))
+	add_child(UI.full_rect(bg))
+	_timer = Timer.new()
+	_timer.one_shot = true
+	_timer.wait_time = 0.1
+	_timer.timeout.connect(refresh)
+	add_child(_timer)
+	_make_tabs()
+	_hero = _make_hero()
+	for g: Array in GROUPS:
+		for key: String in g[1]:
+			_add_page(key)
+	_body_box = UI.hbox([_make_side(), _side_line(), _tabs], 0)
+	_body_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var line := ColorRect.new()
+	line.color = AppTheme.BORDER
+	line.custom_minimum_size.y = maxf(1.0, UI.scale * 0.5)
+	add_child(UI.full_rect(UI.vbox([_hero, line, _body_box], 0)))
+	_empty = UI.empty_state("globe", tr("No world yet"), tr("A world holds your campaigns, its wiki, NPCs and world maps."), tr("New world …"), new_world)
+	add_child(UI.full_rect(_empty))
+	_make_toasts()
+
+
+func _make_hero() -> Control:
+	var hero := Control.new()
+	hero.name = "Hero"
+	hero.custom_minimum_size.y = UI.s(HEAD_H)
+	hero.clip_contents = true
+	_cover = Control.new()
+	_cover.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hero.add_child(UI.full_rect(_cover))
+	# the name stays readable on any picture
+	for v: Array in [[Vector2(0, 1), 0.1, 0.9], [Vector2(1, 0), 0.0, 0.0]]:
+		var g := Gradient.new()
+		g.set_color(0, Color(AppTheme.BG, 0.0 if v[1] > 0.0 else 0.6))
+		g.set_color(1, Color(AppTheme.BG, v[2]))
+		g.set_offset(0, v[1])
+		if v[1] == 0.0:
+			g.set_offset(1, 0.6)
+		var gt := GradientTexture2D.new()
+		gt.gradient = g
+		gt.fill_from = Vector2.ZERO
+		gt.fill_to = v[0]
+		var shade := TextureRect.new()
+		shade.texture = gt
+		shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		shade.stretch_mode = TextureRect.STRETCH_SCALE
+		shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hero.add_child(UI.full_rect(shade))
+	_eyebrow = UI.label(tr("WORLD SETTINGS"), "Small")
+	_eyebrow.add_theme_color_override("font_color", AppTheme.TEXT.lerp(AppTheme.MUTED, 0.5))
+	_name_label = UI.h1("")
+	_name_label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	_name_label.add_theme_font_size_override("font_size", UI.s(30))
+	var chevron := UI.icon_rect("chevron-down", 20, AppTheme.TEXT)
+	chevron.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_name_btn = WorldView.content_button(UI.hbox([_name_label, chevron], 8), _open_switcher, tr("Show another world"))
+	_name_btn.name = "WorldSwitcher"
+	_name_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_stats = UI.label("")
+	_stats.add_theme_color_override("font_color", AppTheme.TEXT.lerp(AppTheme.MUTED, 0.5))
+	_stats.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	var texts := UI.vbox([_eyebrow, _name_btn, _stats], 1)
+	texts.alignment = BoxContainer.ALIGNMENT_END
+	texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var view := UI.button(tr("World page"), "arrow-right", func() -> void:
+		WorldContext.set_world(_wid)
+		App.navigate("world", {"world_id": _wid}))
+	view.name = "WorldPage"
+	var picture := UI.icon_button("image", tr("Change title picture …"), func() -> void: _show_tab("look"))
+	picture.name = "CoverButton"
+	var buttons := UI.hbox([picture, view], 8)
+	buttons.size_flags_vertical = Control.SIZE_SHRINK_END
+	hero.add_child(UI.full_rect(UI.margin(UI.hbox([texts, buttons], 12), 0, 22, 14)))
+	return hero
+
+
+## The title picture makes room for the pages that need the height.
+func _fit_hero(small: bool, at_once: bool = false) -> void:
+	var h := UI.s(HEAD_SMALL if small else HEAD_H)
+	_eyebrow.visible = not small
+	if _slide != null:
+		_slide.kill()
+	if at_once or App.is_headless() or not is_visible_in_tree():
+		_hero.custom_minimum_size.y = h
+		return
+	_slide = create_tween()
+	_slide.tween_property(_hero, "custom_minimum_size:y", h, 0.18).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+
+
+func _add_page(key: String) -> void:
+	var title := UI.label(_title(key), "H1")
+	title.add_theme_font_size_override("font_size", UI.s(22))
+	var about := UI.label(I18n.t(str(PAGES[key][2])), "Muted")
+	for l: Label in [title, about]:
+		l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	var pad := MarginContainer.new()
+	pad.name = "Body"
+	var page: Control
+	if key in WIDE:
+		for m: Array in [["left", 14], ["right", 14], ["top", 12], ["bottom", 12]]:
+			pad.add_theme_constant_override("margin_" + str(m[0]), UI.s(m[1]))
+		page = pad
+		_bodies[key] = Control.new()               # made when the page is opened
+		pad.add_child(_bodies[key])
+	else:
+		var body := WorldPages.make(key)
+		body.view = self
+		_bodies[key] = body
+		var head := UI.vbox([title], 2)
+		var column := UI.vbox([head], 18)
+		if HELP.has(key):
+			var more := SettingsKit._help_fold(I18n.t(str(HELP[key])))
+			head.add_child(UI.hbox([about, SettingsKit._help_button(more)], 6))
+			column.add_child(more)
+		else:
+			head.add_child(about)
+		column.add_child(body)
+		if WorldReuse.resettable(key):
+			var reset := UI.button(tr("Reset this page …"), "rotate-ccw", func() -> void: _ask_reset(key), "Flat")
+			reset.name = "Reset_" + key
+			reset.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+			column.add_child(reset)
+		for m: Array in [["left", PAD], ["right", PAD], ["top", 22], ["bottom", PAD + 6]]:
+			pad.add_theme_constant_override("margin_" + str(m[0]), UI.s(m[1]))
+		pad.add_child(column)
+		var scroll := UI.scroll(pad)
+		scroll.name = "Page_" + key
+		scroll.follow_focus = true
+		_scrolls[key] = scroll
+		page = UI.vbox([scroll], 0)
+	_tabs.add_page(key, _title(key), str(PAGES[key][1]), page)
+
+func _ask_reset(key: String) -> void:
+	if WorldPrefs.refuse(_wid):
+		return
+	UI.confirm(self, tr("Reset this page"), tr("Put “%s” back to how it is in a new world? What you set up here is lost.") % _title(key), func() -> void:
+		var page := _bodies[key] as WorldPages.Page
+		page.leave()
+		WorldReuse.reset(_wid, key)
+		page.show_world(_wid), tr("Reset"))
+
+# ================================================================ the world shown
+
+func set_world(wid: String) -> void:
+	for b: Variant in _bodies.values():
+		if b is WorldPages.Page:
+			(b as WorldPages.Page).leave()
+	_wid = wid
+	_was_locked = WorldPrefs.locked(wid)
+	_shown_cover = "-"
+	for key: String in PAGES:
+		_stale[key] = true
+		if key in WIDE:                          # belongs to one world only
+			_replace(key, Control.new())
+	refresh()
+
+
+func _replace(key: String, body: Control) -> void:
+	var old: Control = _bodies[key]
+	var pad := old.get_parent()
+	pad.remove_child(old)
+	old.queue_free()
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_bodies[key] = body
+	pad.add_child(body)
+
+
+func _show_tab(key: String) -> void:
+	key = str(OLD_GROUPS.get(key, key))
+	if not PAGES.has(key):
+		key = "general"
+	_tabs.select(key)
+	_on_page(_tabs.current_key())
+
+
+func _on_page(key: String) -> void:
+	_mark_nav(key)
+	_fit_hero(key in WIDE)
+	App.set_setting(SETTING_PAGE, key)
+	_fill()
+
+
+## Something of a world changed: the shown page follows shortly, the others when they are opened.
+func _later(wid: String) -> void:
+	if not wid.is_empty() and wid != _wid:
+		return
+	if WorldPrefs.locked(_wid) != _was_locked:
+		_was_locked = not _was_locked
+		_stale["templates"] = true
+	for key: String in PAGES:
+		if not key in WIDE:
+			_stale[key] = true
+	if is_visible_in_tree():
+		_timer.start()
+
+
+func refresh() -> void:
+	if Wiki.get_world(_wid).is_empty() and _wid != WorldContext.world_id():
+		set_world(WorldContext.world_id())           # it was deleted
+		return
+	var w := Wiki.get_world(_wid)
+	_empty.visible = w.is_empty()
+	_body_box.visible = not w.is_empty()
+	_hero.visible = not w.is_empty()
+	if w.is_empty():
+		return
+	_name_label.text = str(w["name"])
+	_stats.text = WorldOps.stats_line(_wid)
+	_stats.visible = not _stats.text.is_empty()
+	var asset := WorldOps.cover_asset(w)
+	var look := asset if not asset.is_empty() else "colour:" + str(w.get("accent", ""))
+	if look != _shown_cover:
+		_shown_cover = look
+		UI.clear(_cover)
+		_cover.add_child(UI.full_rect(_picture(asset, w)))
+	_fill()
+
+
+## The title picture; without one a drawn map in the colour of the world.
+func _picture(asset: String, w: Dictionary) -> Control:
+	if not asset.is_empty():
+		return WorldOps.cover_picture(asset)
+	var c := Control.new()
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.clip_contents = true
+	var hex := str(w.get("accent", ""))
+	var tint := Color(hex) if Color.html_is_valid(hex) else StartData.color_of(str(w["id"]))
+	c.draw.connect(func() -> void:
+		SettingsArt.draw_map(c, Rect2(Vector2.ZERO, c.size), 0.6, Vector2(0.6, 0.4))
+		c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(tint, 0.35)))
+	return c
+
+
+## Builds the shown page when it is not the one of the world as it is now.
+func _fill() -> void:
+	if Wiki.get_world(_wid).is_empty() or not is_inside_tree():
+		return
+	var key := _tabs.current_key()
+	if not bool(_stale.get(key, false)):
+		return
+	if key in WIDE:
+		_stale[key] = false
+		AppDesign.plainly(func() -> void:
+			if key == "maps":
+				var atlas := AtlasPanel.new()
+				atlas.plain = true
+				_replace(key, atlas)
+				atlas.setup(Atlas.world_key(_wid))
+			else:
+				var ed := WikiTplEditor.new()
+				ed.wid = _wid
+				_replace(key, ed)
+				ed.select("")
+				if WorldPrefs.locked(_wid):
+					WorldPages.freeze(ed)
+					ed.modulate.a = 0.6)
+		return
+	var page: WorldPages.Page = _bodies[key]
+	var locked := WorldPrefs.locked(_wid) and not key in FREE
+	if page.wid == _wid and page.locked == locked and (page.keeps or CampaignUi.text_focus_inside(page)):
+		return                                     # what is being typed there stays
+	_stale[key] = false
+	page.locked = locked
+	page.show_world(_wid)
+
+
+## Everything can be searched, so the pages that were not opened yet are made first.
+func _all_entries() -> Array[Dictionary]:
+	for key: String in PAGES:
+		var page := _bodies[key] as WorldPages.Page
+		if page != null and page.wid != _wid:
+			page.show_world(_wid)
+			_stale[key] = false
+	return super()
+
+# ================================================================ other worlds
+
+func switcher_items() -> Array:
+	var items: Array = []
+	for w: Dictionary in WorldContext.worlds():
+		var wid := str(w["id"])
+		var line := WorldOps.stats_line(wid)
+		if WorldPrefs.archived(wid):
+			line = tr("In the archive")
+		items.append({"label": str(w["name"]), "sub": line if not line.is_empty() else tr("Empty so far"), "current": wid == _wid,
+			"on_pick": func() -> void: set_world(wid)})
+	return items
+
+
+func _open_switcher() -> void:
+	ListPopup.open(_name_btn, switcher_items(), [
+		[tr("New world …"), "plus", new_world],
+		[tr("Load world from package …"), "package", func() -> void:
+			UI.pick_file(self, func(p: String) -> void: PkgImportDialog.open(self, p), "open", ["*.timp;" + tr("Table Imp package")], tr("Import package"))],
+	])
+
+
+func new_world() -> void:
+	UI.prompt(self, tr("New world"), tr("Name"), "", func(name: String) -> void:
+		set_world(str(Wiki.create_world(name)["id"]))
+		_show_tab("general"))
 
 
 func focus_name() -> void:
-	show_group("general")
-	if is_instance_valid(_name_edit):
-		_name_edit.grab_focus.call_deferred()
-		_name_edit.select_all.call_deferred()
-
-
-func _rebuild() -> void:
-	if _body == null:
-		return
-	for b: Node in _nav.get_children():
-		if b is Button:
-			(b as Button).set_pressed_no_signal(b.name == "Group_" + _group)
-	UI.clear(_body)
-	_desc = null
-	_name_edit = null
-	if Wiki.get_world(_wid).is_empty():
-		return
-	match _group:
-		"general":
-			_build_general()
-		"time":
-			_build_time()
-		"content":
-			_build_content()
-		"share":
-			_build_share()
-
-
-## A setting: title and hint on the left, the control on the right.
-func _row(title: String, hint: String, control: Control, name_: String = "") -> Control:
-	var t := UI.vbox([UI.label(title, "Bold")], 2)
-	if not hint.is_empty():
-		t.add_child(UI.muted(hint, true))
-	t.custom_minimum_size.x = UI.s(220)
-	t.size_flags_horizontal = Control.SIZE_FILL
-	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var row := UI.hbox([t, control], 18)
-	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", AppTheme.frame(AppTheme.SURFACE, 8.0, AppTheme.BORDER, 1.0, 14.0, 12.0))
-	p.add_child(row)
-	if not name_.is_empty():
-		p.name = name_
-	return p
-
-
-func _value(text: String) -> Label:
-	var l := UI.label(text)
-	l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	CampaignUi.ellipsis(l)
-	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	l.tooltip_text = text
-	return l
-
-# ================================================================ general
-
-func _build_general() -> void:
-	var w := Wiki.get_world(_wid)
-	_name_edit = UI.line_edit(tr("Name of the world"), str(w["name"]))
-	_name_edit.name = "NameEdit"
-	_name_edit.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	var apply := func() -> void:
-		var n := _name_edit.text.strip_edges()
-		if not n.is_empty() and n != str(Wiki.get_world(_wid).get("name", "")):
-			Wiki.rename_world(_wid, n)
-	_name_edit.text_submitted.connect(func(_t: String) -> void: apply.call())
-	_name_edit.focus_exited.connect(apply)
-	_body.add_child(_row(tr("Name"), tr("Also the name of its folder in the notes."), _name_edit, "NameRow"))
-	_body.add_child(_row(tr("Title picture"), tr("Shown at the top of the world page."), _cover_control(w), "CoverRow"))
-	_body.add_child(_row(tr("Colour on the start screen"), tr("The colour of this world's tile: its frame and glow under the pointer, its chips and its button."),
-		StartLook.color_row(_wid, str(w.get("accent", "")), func(hex: String) -> void:
-			var doc := Wiki.get_world(_wid)
-			if doc.is_empty():
-				return
-			doc["accent"] = hex
-			Wiki.save_world(doc)), "ColourRow"))
-	_desc = MarkdownEditor.new()
-	_desc.custom_minimum_size.y = UI.s(220)
-	_desc.text = str(w.get("description", ""))
-	_desc.text_changed.connect(func(_t: String) -> void: _desc_timer.start())
-	_body.add_child(_row(tr("Description"), tr("What the world is about – for you, not for the players."), _desc, "DescriptionRow"))
-
-
-func _cover_control(w: Dictionary) -> Control:
-	var c := WorldOps.cover(w)
-	var maps := Atlas.world_maps(_wid)
-	var box := UI.vbox([], 8)
-	var kind := UI.option([[tr("A world map"), "map"], [tr("An own picture"), "own"]], c["kind"], func(v: Variant) -> void:
-		WorldOps.set_cover(Wiki.get_world(_wid), {"kind": str(v)})
-		_rebuild.call_deferred())
-	kind.name = "CoverKind"
-	box.add_child(kind)
-	if c["kind"] == "map":
-		if maps.is_empty():
-			box.add_child(UI.muted(tr("This world has no map yet: add one under World maps."), true))
-		else:
-			var items: Array = []
-			for m: Dictionary in maps:
-				items.append([str(m.get("name", "")), str(m["id"])])
-			var sel := str(c["map_id"]) if maps.any(func(m: Dictionary) -> bool: return str(m["id"]) == str(c["map_id"])) else str(maps[0]["id"])
-			var pick := UI.option(items, sel, func(v: Variant) -> void: WorldOps.set_cover(Wiki.get_world(_wid), {"map_id": str(v)}))
-			pick.name = "CoverMap"
-			pick.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-			box.add_child(pick)
-	else:
-		var wid := _wid
-		var chosen := func(item: Dictionary) -> void:
-			WorldOps.set_cover(Wiki.get_world(wid), {"asset_id": str(item.get("id", ""))})
-			if is_instance_valid(self):
-				_rebuild.call_deferred()
-		var choose := func() -> void: AssetPicker.pick(self, {"kind": "image"}, chosen, tr("Choose title picture"))
-		var well := AnimThumb.well_button(120, tr("Click to choose the picture"), choose)
-		well.name = "CoverWell"
-		AssetPicker.drop_on(well, {"kind": "image"}, chosen)
-		var thumb: AnimThumb = well.get_meta("thumb")
-		thumb.cover = true
-		thumb.asset = str(c["asset_id"])
-		var row := UI.hbox([well], 10)
-		if not str(c["asset_id"]).is_empty():
-			var rm := UI.icon_button("x", tr("Remove picture"), func() -> void:
-				WorldOps.set_cover(Wiki.get_world(_wid), {"asset_id": ""})
-				_rebuild.call_deferred())
-			rm.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			row.add_child(rm)
-		box.add_child(row)
-	return box
-
-
-func _save_description() -> void:
-	if _desc == null or not is_instance_valid(_desc):
-		return
-	if _desc_timer != null:
-		_desc_timer.stop()
-	var w := Wiki.get_world(_wid)
-	if w.is_empty() or str(w.get("description", "")) == _desc.text:
-		return
-	w["description"] = _desc.text
-	Wiki.save_world(w)
-
-# ================================================================ time & measures
-
-func _build_time() -> void:
-	var cal := UI.hbox([_value(calendar_text()), UI.button(tr("Change calendar …"), "calendar", _change_calendar)], 10)
-	_body.add_child(_row(tr("Calendar"), tr("Months, weekdays and holidays; each campaign keeps its own date."), cal, "CalendarRow"))
-	var names := PackedStringArray()
-	for coin: Dictionary in CampaignMoney.coins_of(Wiki.section(_wid, "currency", CampaignMoney.defaults())):
-		names.append("%s (%s)" % [coin["name"], CampaignMoney.short_of(coin)])
-	var cur := UI.hbox([_value(", ".join(names)), UI.button(tr("Change currency …"), "pencil", _edit_currency)], 10)
-	_body.add_child(_row(tr("Currency"), tr("Purses of all campaigns of this world are exchanged automatically."), cur, "CurrencyRow"))
-	var wid := _wid
-	var units := CampaignUnits.form(Wiki.section(wid, "units", CampaignUnits.defaults()), func() -> void: Wiki.save_world(Wiki.get_world(wid)))
-	_body.add_child(_row(tr("Units of length"), tr("Used for distances on maps and in travel."), units, "UnitsRow"))
-
-
-func calendar_text() -> String:
-	var wc: Variant = Wiki.get_world(_wid).get("calendar", {})
-	var def: Dictionary = (wc as Dictionary).get("def", {}) if wc is Dictionary and (wc as Dictionary).get("def") is Dictionary else {}
-	if def.is_empty():
-		def = CalendarDef.template("gregorian")
-	var key := str(def.get("template", ""))
-	var label := I18n.t(CalendarDef.TEMPLATE_LABELS["custom"])
-	for c: Array in CalendarFiles.choices():
-		if c[1] == key:
-			label = str(c[0])
-	return label
-
-
-## The calendar setup lives on the calendar tab of a campaign; what it changes there applies to the whole world.
-func _change_calendar() -> void:
-	var cid := WorldContext.campaign_id(_wid)
-	if cid.is_empty():
-		UI.alert(self, tr("Calendar"), tr("Create a campaign in this world first: the calendar is set up on its calendar tab and then applies to the whole world."))
-		return
-	App.navigate("campaigns", {"campaign_id": cid, "tab": "calendar", "setup": true})
-
-
-func _edit_currency() -> void:
-	var wid := _wid
-	var cur := Wiki.section(wid, "currency", CampaignMoney.defaults()).duplicate(true)
-	var content := UI.vbox([CampaignMoney.form(cur, func() -> void: pass),
-		UI.muted(tr("Purses of all campaigns of this world are exchanged automatically."), true)], 12)
-	UI.dialog(self, tr("Currency"), UI.margin(content, 4), func() -> void:
-		var camps := Wiki.campaigns_of(wid)
-		if camps.is_empty():
-			var w := Wiki.get_world(wid)
-			Wiki.section(wid, "currency", CampaignMoney.defaults()).merge(cur, true)
-			Wiki.save_world(w)
-		else:
-			CampaignMoney.set_currency(camps[0], cur)
-		_rebuild(), tr("Apply"), 560, 300)
-
-# ================================================================ content
-
-func _build_content() -> void:
-	var comp := UI.hbox([_value(conditions_text()), UI.button(tr("Open compendium"), "book", func() -> void:
-		App.navigate("compendium", {"world": _wid, "type": "condition"}))], 10)
-	_body.add_child(_row(tr("Compendium of this world"), tr("Own entries and changed conditions apply only in this world."), comp, "CompendiumRow"))
-
-	var chips: Array = []
-	for k: Array in Wiki.kinds(_wid):
-		var c := UI.chip(Wiki.kind_label(_wid, str(k[0])))
-		c.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-		chips.append(c)
-	var kinds := UI.vbox([UI.flow(chips, 5), UI.button(tr("Own page kind …"), "plus", _add_kind, "Flat")], 8)
-	(kinds.get_child(1) as Button).size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	_body.add_child(_row(tr("Wiki page kinds"), tr("Places, factions, gods … and kinds of your own."), kinds, "KindsRow"))
-
-	var own := (Wiki.get_world(_wid).get("templates", {}) as Dictionary).size() if Wiki.get_world(_wid).get("templates") is Dictionary else 0
-	var tpl := UI.hbox([_value(tr("Built-in templates") if own == 0 else (tr("1 own template") if own == 1 else tr("%d own templates") % own)),
-		UI.button(tr("Edit templates …"), "pencil", edit_templates)], 10)
-	_body.add_child(_row(tr("Templates"), tr("The headings a new wiki page of a kind starts with."), tpl, "TemplatesRow"))
-
-
-func conditions_text() -> String:
-	var data := ConditionStore.world_data(_wid)
-	var own := 0
-	for e: Variant in data.get("custom", []):
-		if e is Dictionary and not bool((e as Dictionary).get("removed", false)):
-			own += 1
-	var n_changed := (data.get("defs", {}) as Dictionary).size() if data.get("defs") is Dictionary else 0
-	if own == 0 and n_changed == 0:
-		return tr("Uses the global compendium")
-	var parts := PackedStringArray()
-	parts.append(tr("1 own condition") if own == 1 else tr("%d own conditions") % own)
-	parts.append(tr("1 change of the global ones") if n_changed == 1 else tr("%d changes of the global ones") % n_changed)
-	return " · ".join(parts)
-
-
-func _add_kind() -> void:
-	var wid := _wid
-	UI.prompt(self, tr("Own page kind"), tr("Name"), "", func(label: String) -> void:
-		if label.strip_edges().is_empty():
-			return
-		Wiki.add_kind(wid, label)
-		_rebuild())
-
-
-## One template per kind: pick the kind, edit its text, save or go back to the built-in headings.
-func edit_templates() -> void:
-	var wid := _wid
-	var items: Array = []
-	for k: Array in Wiki.kinds(wid):
-		if str(k[0]) != "npc":
-			items.append([Wiki.kind_label(wid, str(k[0])), str(k[0])])
-	var edits := {}
-	var text := UI.text_edit("")
-	text.custom_minimum_size = UI.sv(520, 260)
-	text.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var state := {"key": str(items[0][1])}
-	text.text = Wiki.template(wid, state["key"])
-	var pick := UI.option(items, state["key"], func(v: Variant) -> void:
-		edits[state["key"]] = text.text
-		state["key"] = str(v)
-		text.text = str(edits.get(state["key"], Wiki.template(wid, state["key"]))))
-	pick.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	var reset := UI.button(tr("Built-in headings"), "rotate-ccw", func() -> void:
-		text.text = Wiki.default_template(state["key"]), "Flat")
-	var content := UI.vbox([UI.hbox([UI.label(tr("Page kind")), pick, UI.spacer(), reset], 10), text], 10)
-	UI.dialog(self, tr("Templates"), UI.margin(content, 4), func() -> void:
-		edits[state["key"]] = text.text
-		for key: String in edits:
-			var t := str(edits[key])
-			if t == Wiki.template(wid, key):
-				continue
-			Wiki.set_template(wid, key, null if t == Wiki.default_template(key) else t)
-		_rebuild(), tr("Save"), 640, 420)
-
-# ================================================================ sharing & sync
-
-func _build_share() -> void:
-	var box := UI.vbox([], 6)
-	var targets := WorldOps.sync_targets(_wid)
-	if targets.is_empty():
-		box.add_child(UI.muted(tr("This world is not synced. Sync targets are set up in the notes."), true))
-	for t: Dictionary in targets:
-		var last := str(t.get("last_sync", ""))
-		var name := UI.label(str(t.get("name", "")), "Bold")
-		name.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-		var line := UI.muted(tr("Last sync: %s") % SyncPanel.fmt_stamp(last) if not last.is_empty() else tr("Not synced yet"))
-		box.add_child(UI.hbox([name, line], 10))
-	var buttons := UI.hbox([], 8)
-	if not targets.is_empty():
-		var now := UI.button(tr("Sync now"), "refresh-cw", func() -> void: WorldOps.sync_now(_wid))
-		now.disabled = NotesSync.is_syncing()
-		buttons.add_child(now)
-	buttons.add_child(UI.button(tr("Sync settings"), "settings", func() -> void: App.navigate("notes", {"panel": "sync"}), "Flat"))
-	box.add_child(buttons)
-	_body.add_child(_row(tr("Sync"), tr("Where the wiki pages of this world are kept in step."), box, "SyncRow"))
-
-	var w := Wiki.get_world(_wid)
-	var pk: Dictionary = w.get("package", {}) if w.get("package") is Dictionary else {}
-	var pbox := UI.vbox([], 8)
-	if pk.is_empty():
-		pbox.add_child(UI.muted(tr("Made in this app, not loaded from a package."), true))
-	else:
-		var v := str(pk.get("version", ""))
-		var origin := _value(tr("From the package “%s”") % str(pk.get("title", "")) + (" · " + tr("version %s") % v if not v.is_empty() else ""))
-		origin.name = "PackageOrigin"
-		pbox.add_child(origin)
-	var pbuttons := UI.hbox([], 8)
-	if not pk.is_empty():
-		pbuttons.add_child(UI.button(tr("Load newer version …"), "download", func() -> void:
-			UI.pick_file(self, func(p: String) -> void: PkgImportDialog.open(self, p), "open", ["*.timp;" + tr("Table Imp package")], tr("Import package")), "Flat"))
-	pbuttons.add_child(UI.button(tr("Save as package …"), "package", func() -> void: PkgBuildDialog.open(self, [["world", _wid]]), "Flat"))
-	pbox.add_child(pbuttons)
-	_body.add_child(_row(tr("Package"), tr("Share the world with others or keep it up to date."), pbox, "PackageRow"))
+	_show_tab("general")
+	var e := (_bodies["general"] as Control).find_child("NameEdit", true, false) as LineEdit
+	if e != null:
+		e.grab_focus.call_deferred()
+		e.select_all.call_deferred()

@@ -1,6 +1,6 @@
 class_name AppIcon
 extends RefCounted
-## The app icon (res://assets/app/icon.png, 1024 px) drawn small: next to the name in the sidebar, in Settings → About
+## The app icon (res://assets/app/icon.png, 1024 px) drawn small: next to the name in the sidebar, in Settings → About & updates
 ## and on the welcome page. Scaled down once per pixel size with a good filter.
 
 static var _cache := {}       # pixel size -> Texture2D

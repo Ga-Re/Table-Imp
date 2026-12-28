@@ -18,6 +18,9 @@ Play → TV tab → "REMOTE & PLAYER DEVICES" (setting `remote_enabled`, also st
 | `remote_strings.gd` | `RemoteStrings`: texts of the web app (translated per app language) + Lucide icons |
 | `web/` | `index.html`, `app.js`, `app.css`, `icon.svg` — no external resources, no build step. Served as ONE document: `Remote.page()` inlines CSS, JS and the icon (CSP allows exactly that script / style by sha256) |
 
+Light or dark is chosen on each device (button in the head of the page; `dmc_mode` in localStorage, at first as the device is
+set); the app's own design has no say in it. Colours are variables of `app.css`, `:root[data-mode="light"]` replaces them.
+
 Links: `http://<LAN IPv4>:<port>/#k=<token>` (token in the fragment, never sent in a request line; the page moves it
 to localStorage). remotegap-fix: the page never sends the code — it asks for a `challenge` and answers with
 `proof` = hex HMAC-SHA-256(code, "dmc-remote-auth:" + nonce) (own SHA-256 in app.js: `crypto.subtle` exists only in

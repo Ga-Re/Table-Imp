@@ -13,6 +13,10 @@ extends RefCounted
 ## starts with the first weekday, weekday names are left out of dates), date_format ("{d}", "{m}", "{y}", "{wd}").
 ## A month of a single day (a feast day) is written without the day number: "Midsummer 12".
 ## season of a month: "winter" | "spring" | "summer" | "autumn" (drives weather and day length).
+##   eras: [{name, from (year), page}], before: years are counted anew from each era ("412 after the Fall", eras()); the
+##   years before the first one count backwards. The stored date and the date fields keep the running year.
+##   clock: "" = 24 hours | "12" | "names" | "both", watches: [{name, from (hour)}] = names of times of day ("third bell").
+##   A moon can have a color (hex).
 ## Templates are generic / own content (no setting material): Gregorian-like, "Twelve months + festival",
 ## "Thirteen moons", a day counter and four seasons. Calendars of settings are FILES of the user (CalendarFiles).
 
@@ -409,13 +413,57 @@ static func moon_illumination(phase: float) -> float:
 # ================================================================ formatting
 
 static func year_text(def: Dictionary, year: int) -> String:
+	var list := eras(def)
+	if not list.is_empty():
+		for i in range(list.size() - 1, -1, -1):
+			if year >= int(list[i]["from"]):
+				return "%d %s" % [year - int(list[i]["from"]) + 1, list[i]["name"]]
+		var before := str(def.get("before", "")).strip_edges()
+		return "%d %s" % [int(list[0]["from"]) - year, before] if not before.is_empty() else str(year)
 	var era := str(def.get("era", "")).strip_edges()
 	return str(year) if era.is_empty() else "%d %s" % [year, era]
 
 
-static func time_text(t: int) -> String:
+## The named eras in the order of time: [{name, from, page}].
+static func eras(def: Dictionary) -> Array:
+	var out: Array = []
+	for e: Variant in (def["eras"] if def.get("eras") is Array else []):
+		if e is Dictionary and not str((e as Dictionary).get("name", "")).strip_edges().is_empty():
+			out.append({"name": str(e["name"]).strip_edges(), "from": Store.i(e.get("from", 1), 1), "page": str(e.get("page", ""))})
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["from"]) < int(b["from"]))
+	return out
+
+
+## The name of the time of day ("" = none).
+static func watch_text(def: Dictionary, t: int) -> String:
+	var list: Array = (def["watches"] if def.get("watches") is Array else []).filter(func(w: Variant) -> bool:
+		return w is Dictionary and not str((w as Dictionary).get("name", "")).strip_edges().is_empty())
+	if list.is_empty():
+		return ""
+	list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return Store.f(a.get("from")) < Store.f(b.get("from")))
+	var hour := float(minute_of_day(t)) / 60.0
+	var out := str(list[-1]["name"])         # before the first one the last of yesterday still counts
+	for w: Dictionary in list:
+		if Store.f(w.get("from")) <= hour + 0.0001:
+			out = str(w["name"])
+	return out.strip_edges()
+
+
+## "08:30", or as the calendar writes times (def.clock).
+static func time_text(t: int, def: Dictionary = {}) -> String:
 	var mod := minute_of_day(t)
-	return "%02d:%02d" % [mod / MIN_PER_HOUR, mod % MIN_PER_HOUR]
+	var hours := "%02d:%02d" % [mod / MIN_PER_HOUR, mod % MIN_PER_HOUR]
+	match str(def.get("clock", "")):
+		"12":
+			var h := (mod / MIN_PER_HOUR) % 12
+			return "%d:%02d %s" % [12 if h == 0 else h, mod % MIN_PER_HOUR, I18n.t("am##clock") if mod < 720 else I18n.t("pm##clock")]
+		"names":
+			var name := watch_text(def, t)
+			return name if not name.is_empty() else hours
+		"both":
+			var name := watch_text(def, t)
+			return "%s (%s)" % [hours, name] if not name.is_empty() else hours
+	return hours
 
 
 ## "Thursday, 10 March 1000" (German: "Donnerstag, 10. März 1000").
@@ -456,7 +504,7 @@ static func _is_feast(def: Dictionary, d: Dictionary) -> bool:
 
 ## "Thursday, 10 March 1000, 08:30"
 static func datetime_text(def: Dictionary, t: int) -> String:
-	return "%s, %s" % [date_text(def, t), time_text(t)]
+	return "%s, %s" % [date_text(def, t), time_text(t, def)]
 
 
 ## "March 1000"

@@ -29,6 +29,7 @@ var icon_provider := Callable()
 var tooltip_provider := Callable()
 ## func(row: int, text: String) -> Control: content of the tooltip (LibHover.card), null = the plain text.
 var tooltip_maker := Callable()
+var badge_pressed := Callable()
 
 ## Number of rows (read only, see set_count()).
 var item_count: int:
@@ -448,6 +449,9 @@ func _mouse_button(mb: InputEventMouseButton) -> void:
 	_typed = ""
 	_collapse_to = -1
 	var idx := get_item_at_position(mb.position, true)
+	if idx >= 0 and mb.button_index == MOUSE_BUTTON_LEFT and badge_pressed.is_valid() and badge_pressed.call(idx, mb.position):
+		accept_event()
+		return
 	if idx < 0:
 		empty_clicked.emit(mb.position, mb.button_index)
 		return

@@ -250,10 +250,14 @@ func open_choice(choice: Dictionary) -> AcceptDialog:
 		SheetToolbar.open_level_wizard(self, session)
 		return null
 	var from: Array = H.arr(choice.get("from"))
+	if kind in ["language", "languages"]:
+		from = WorldPrefs.language_choices(session.campaign_id(), from, [])
 	if from.is_empty():
 		return null
 	var n := maxi(1, Store.i(choice.get("n", 1), 1))
 	var chosen := _chosen(choice)
+	if chosen.is_empty() and kind in ["language", "languages"]:
+		chosen = StepChoices.of_species(session.campaign_id(), session.doc, session.derived, from, n)
 	var name_kind := str(OPTION_KIND.get(kind, kind))
 	var box := UI.vbox([], 4)
 	var checks: Array[BaseButton] = []

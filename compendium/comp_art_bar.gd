@@ -193,9 +193,8 @@ func _build() -> void:
 		well.cover = true
 		well.texture_ready.connect(func() -> void: _fit(field))
 		ctl["Well_" + field] = well
-		var clip := Panel.new()
-		clip.add_theme_stylebox_override("panel", _box(Color.WHITE, 8))
-		clip.clip_children = CanvasItem.CLIP_CHILDREN_ONLY
+		SoftEdge.round_off(well, UI.s(8))
+		var clip := Control.new()
 		clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		clip.add_child(UI.full_rect(well))
 		var choose := Button.new()

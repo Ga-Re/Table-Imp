@@ -137,7 +137,7 @@ func build(box: VBoxContainer, before: Dictionary, after: Dictionary) -> void:
 			chip.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 			list.add_child(chip)
 		col.add_child(list)
-		var p := SheetAddPanel.picker({"doc": after, "rs": rs, "derived": da}, "spell", {"class": cls, "max_level": int(row.get("max_level", 0)),
+		var p := SheetAddPanel.picker({"doc": after, "rs": rs, "derived": da, "campaign": wiz.campaign()}, "spell", {"class": cls, "max_level": int(row.get("max_level", 0)),
 			"on_pick": func(pick: Dictionary) -> Dictionary:
 				var args: Dictionary = pick.get("args", {}) if pick.get("args") is Dictionary else {}
 				return add(str(args.get("ref", pick.get("slug", ""))), cls, str(args.get("state", "")), args)})

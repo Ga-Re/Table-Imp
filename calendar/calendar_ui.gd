@@ -44,6 +44,11 @@ static func date_fields(def: Dictionary, t: int, with_time: bool = true) -> Dict
 		UI.form_row(I18n.t("Month"), month, 90),
 		UI.form_row(I18n.t("Day"), day, 90),
 	]
+	if not CalendarDef.eras(def).is_empty():     # the running year, and what people call it
+		var said := UI.muted("= " + CalendarDef.year_text(def, int(d["year"])))
+		said.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		year.value_changed.connect(func(v: float) -> void: said.text = "= " + CalendarDef.year_text(def, int(v)))
+		rows.insert(1, UI.form_row("", said, 90))
 	if with_time:
 		rows.append(UI.form_row(I18n.t("Time"), UI.hbox([hour, UI.label(":"), minute], 6), 90))
 	var value := func() -> int:

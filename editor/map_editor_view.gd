@@ -895,6 +895,17 @@ func open(args: Dictionary) -> void:
 	if bool(args.get("align", false)) and has_map() and id == map_id:
 		open_align.call_deferred(id)
 	if has_map() and id == map_id and not id.is_empty():
+		if args.has("brush_id"):
+			var brush := Library.get_item(args.brush_id)
+			if brush.get("category") in ["texture", "terrain", "pattern"]:
+				set_tool("terrain")
+				var terrain_tool := get_tool("terrain")
+				var slots: Array = terrain_tool.call("slots")
+				var idx := slots.find_custom(func(slot: Dictionary) -> bool: return slot.get("asset_id") == args.brush_id)
+				if idx < 0:
+					terrain_tool.call("add_slot", {"asset_id": args.brush_id})
+				else:
+					terrain_tool.call("set_slot", idx + 1)
 		var lid := str(args.get("level", ""))
 		if not lid.is_empty() and lid != levels.active():
 			levels.switch_level(lid)
@@ -3520,6 +3531,10 @@ func context_entries(p: Vector2) -> Array[Dictionary]:
 				out.append({"text": tr("Go to “%s”") % MapLevels.level_name(doc, tl), "icon": "layers", "call": func() -> void: go_to_stair_target(id)})
 		# interact (wave 10): replace the picture (asks footprint / scale factor, D16) and align it to the grid
 		if kind in ["object", "image", "token"] and sel.size() == 1:
+			var aid := str(it.get("asset_id", ""))
+			if not Library.organizer.group(aid).is_empty():
+				out.append({"text": I18n.t("Change variant …"), "icon": "layers", "call": func() -> void:
+					LibVariants.swap(self, aid, func(chosen: String) -> void: replace_image_with(kind, id, chosen, LibReplace.FOOTPRINT))})
 			out.append({"text": tr("Replace image …"), "icon": "image", "call": func() -> void: replace_image(kind, id)})
 		# wave 11 (fiteditor, M3): ONE entry "Align map …" (the 3-step tool) on every grid type (square, hex, iso); a map
 		# without a grid only when the picture's own grid type is known (the tool then offers to switch the map grid)

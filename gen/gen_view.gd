@@ -59,6 +59,7 @@ var _shop_magic: OptionButton
 var _shop_info: Label
 var _shop_kind: OptionButton
 var _shop_settle: OptionButton
+var _shop_place: OptionButton
 # names
 var _nm_culture: OptionButton
 var _nm_gender: OptionButton
@@ -477,7 +478,11 @@ func _shop_form() -> Array:
 	_shop_magic = _magic_opt()
 	_shop_info = UI.muted("", true)
 	_sync_magic()
-	return [UI.form_row(tr("Shop"), _shop_kind, 82), UI.form_row(tr("Settlement"), _shop_settle, 82),
+	_shop_place = _opt(_shop_places(), "shop_place", "")
+	_shop_place.name = "ShopPlace"
+	_shop_place.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	_shop_place.tooltip_text = tr("Prices, scarce goods and currency of a region or town (card of the place on the world map)")
+	return [UI.form_row(tr("Shop"), _shop_kind, 82), UI.form_row(tr("Settlement"), _shop_settle, 82), UI.form_row(tr("Place"), _shop_place, 82),
 		UI.form_row(tr("Magic items"), _shop_magic, 82), _shop_info, _names_button()]
 
 
@@ -508,6 +513,33 @@ func _relocalize_results() -> void:
 	_queue_save_recent()
 
 
+## Where the shop is: with the party, nowhere special, or in a region or town with its own prices.
+func _shop_places() -> Array:
+	var cid := GenActions.default_campaign()
+	var here := WorldLocal.here(cid)
+	var out: Array = [[tr("With the party") + (": " + WorldLocal.title(here[0]) if not here.is_empty() else ""), ""], [tr("Usual prices"), "-"]]
+	var wid := WorldPrefs.world_for(cid)
+	var towns: Array = []
+	for pid: String in WorldLocal.all(wid) if not wid.is_empty() else {}:
+		if Notes.has_note(pid):
+			towns.append([WorldLocal.title(pid), pid])
+	towns.sort_custom(func(a: Array, b: Array) -> bool: return str(a[0]).naturalnocasecmp_to(str(b[0])) < 0)
+	return out + towns
+
+
+func _shop_level() -> Dictionary:
+	var cid := GenActions.default_campaign()
+	var place := str(_st.get("shop_place", ""))
+	if cid.is_empty() or place == "-":
+		return {}
+	if place.is_empty():
+		var here := WorldLocal.here(cid)
+		place = here[0] if not here.is_empty() else ""
+	if not Notes.has_note(place):
+		return {}
+	return {"place": place, "level": CampaignMoney.prices(cid, place)}
+
+
 func _kind_opts(tab: String) -> Array:
 	match tab:
 		"npc":
@@ -523,7 +555,7 @@ func _kind_opts(tab: String) -> Array:
 			return ["treasure", {"mode": _st.get("tr_mode", "individual"), "tier": _st.get("tr_tier", "t1"),
 				"count": int(_st.get("tr_count", 1)), "magic_source": _magic_source()}]
 		"shop":
-			return ["shop", {"kind": _st.get("shop_kind", ""), "settlement": _st.get("shop_settle", "town"), "magic_source": _magic_source()}]
+			return ["shop", {"kind": _st.get("shop_kind", ""), "settlement": _st.get("shop_settle", "town"), "magic_source": _magic_source()}.merged(_shop_level())]
 	return ["", {}]
 
 

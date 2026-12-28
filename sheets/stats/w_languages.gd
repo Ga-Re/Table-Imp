@@ -24,6 +24,17 @@ func refresh() -> void:
 			H.report(session.set_value("languages_text", H.text_or_null(t))))
 		e.name = "LanguagesEdit"
 		var row := UI.hbox([e], 4)
+		var there := WorldPrefs.languages(WorldPrefs.world_for(session.campaign_id()))
+		if not there.is_empty():
+			var pick := UI.icon_button("quote", I18n.t("Languages of the world"), Callable(), 16)
+			pick.name = "WorldLanguages"
+			pick.pressed.connect(func() -> void:
+				var has := Array(text.split(",", false)).map(func(l: String) -> String: return l.strip_edges())
+				UI.context_menu(pick, Array(there).map(func(l: String) -> Array:
+					return [l, "", func() -> void:
+						var now := has.filter(func(x: String) -> bool: return x != l) + ([] if has.has(l) else [l])
+						H.report(session.set_value("languages_text", H.text_or_null(", ".join(PackedStringArray(now))))), {"check": true, "checked": has.has(l)}])))
+			row.add_child(pick)
 		var m := H.marker(self, "languages_text")
 		if m != null:
 			row.add_child(m)

@@ -88,7 +88,7 @@ and `RulesSchema` only when present; a package that uses them is `format_version
 
 A rules package version goes up with every content change (`version` in the curated file and in the edition's
 `INDEX_ENTRY`); `--index` writes the version, size and sha256 into `official-packages/index.json`. Installed official
-packages are updated from Settings → Content → Character sheets → Rules packages ("Update to …").
+packages are updated from Settings → Character sheets → Rules packages ("Update to …").
 
 ## Licences
 

@@ -8,6 +8,9 @@ no sandbox and no third-party code. Without an extension every dock is empty and
 - `extensions.gd` (`Extensions`) install, remove, switch on / off, start. Checked at install **and before every start**. Lives in
   `App.settings_dir()/extensions/<id>`: per computer, never in the workspace. Code cannot be replaced while the app runs, so an
   update works after a restart. `running.json` exists while extensions run; found at the start = crash → all stay off, with a notice.
+- **Per world:** `Extensions.set_on_in(world, id, on)`; `extensions_off` (ids) in the world document, everything is on by default and it
+  is not part of world packages. Off for the computer beats the world. The world of the running scene counts, else the current world;
+  `_follow_world` stops and starts what differs. World → Settings → Extensions.
 - `ext_docks.gd` (`ExtDocks`) the fixed places an extension can join; each documents the methods the app calls. One object per dock.
 - `ext_api.gd` (`ExtApi`) all an extension gets: dock, settings, events, data folder, language.
 - `ext_settings.gd` (`ExtSettings`) settings described in the manifest; the app stores them and builds the controls.

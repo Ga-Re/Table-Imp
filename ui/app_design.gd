@@ -18,10 +18,12 @@ const CALM_VIEWS := ["play", "map_editor", "scene_editor", "asset_editor"]
 static var parts: Dictionary = {}
 static var inks: Dictionary = {}
 static var heading: Dictionary = {}
+static var tight := false                # "tight": true: narrow margins and gaps, more room for the content (room())
 static var icon_style: Dictionary = {}   # how the design draws the built-in icons (IconPacks.styled)
 static var folder := ""                  # pictures of a design package
 static var level := "full"
 static var radius := -1.0                # corners of the plain boxes next to the drawn ones (-1 = as asked)
+static var turned := false               # the light version of a design whose states were chosen for dark grounds (color())
 static var _files: Dictionary = {}       # folder -> AppAssets.listing of it
 static var _cache: Dictionary = {}
 static var _calm: Theme
@@ -31,6 +33,7 @@ static func clear() -> void:
 	parts = {}
 	inks = {}
 	heading = {}
+	tight = false
 	icon_style = {}
 	folder = ""
 	radius = -1.0
@@ -46,6 +49,7 @@ static func use(doc: Dictionary, p_folder: String = "") -> void:
 	parts = (doc["parts"] as Dictionary).duplicate(true) if doc.get("parts") is Dictionary else {}
 	_load_drawings(doc.get("palette"))
 	radius = Store.f(doc.get("radius", -1.0), -1.0) if not parts.is_empty() else -1.0
+	tight = bool(doc.get("tight", false))
 	heading = doc["heading"] if doc.get("heading") is Dictionary else {}
 	icon_style = doc["icons"] if doc.get("icons") is Dictionary else {}
 	for k: String in ["line", "line_hi", "dark", "fill", "fill_hi", "title"]:
@@ -82,7 +86,19 @@ static func rich() -> bool:
 	return active() and level == "full"
 
 
-static func color(name: String) -> Color:
+## Builds something in the design's colours only, without its drawn parts (the settings window). -> what `build` returns.
+static func plainly(build: Callable) -> Variant:
+	var was := level
+	level = "off"
+	var out: Variant = build.call()
+	level = was
+	return out
+
+
+## Names with "+" / "-" / "--" are lighter / darker. In the light version of a dark design (turned) they do what they are
+## for there: grounds stand out by a shade, dark tints of a colour become light ones, so that dark text reads on them.
+## solid: a part that is filled with the colour itself (the main button) keeps the plain meaning.
+static func color(name: String, solid: bool = false) -> Color:
 	var n := name.rstrip("+-")
 	var c: Color
 	if inks.has(n):
@@ -106,6 +122,11 @@ static func color(name: String) -> Color:
 			"warning": c = AppTheme.WARNING
 			"info": c = AppTheme.INFO
 			_: c = AppTheme.TEXT
+	if turned and not solid and name != n:
+		if n in ["bg", "surface", "surface2", "surface3", "fill", "fill_hi"]:
+			return c.darkened(0.05) if name.ends_with("+") else c.lerp(Color.WHITE, 0.6)
+		if n in ["accent", "accent_dim", "danger", "success"] and name.ends_with("-"):
+			return AppTheme.SURFACE.lerp(c, 0.22 if name.ends_with("--") else 0.36)
 	if name.ends_with("+"):
 		c = c.lightened(0.12)
 	elif name.ends_with("--"):
@@ -120,7 +141,7 @@ static var _hex: RegEx
 static var _width: RegEx
 
 ## Put the colours into a drawing. vars: placeholder -> colour name, "#hex" or [name, strength] (the rest is the surface).
-static func paint(svg: String, vars: Dictionary) -> String:
+static func paint(svg: String, vars: Dictionary, solid: bool = false) -> String:
 	if _names == null:
 		_names = RegEx.create_from_string("\\{([a-z_0-9]+[+-]*)\\}")
 	var out := ""
@@ -131,7 +152,7 @@ static func paint(svg: String, vars: Dictionary) -> String:
 		if v is Array and (v as Array).size() == 2:
 			strength = clampf(Store.f(v[1], 1.0), 0.0, 1.0)
 			v = v[0]
-		var c := Color.html(str(v)) if str(v).begins_with("#") and Color.html_is_valid(str(v)) else color(str(v))
+		var c := Color.html(str(v)) if str(v).begins_with("#") and Color.html_is_valid(str(v)) else color(str(v), solid)
 		out += svg.substr(at, m.get_start() - at) + "#" + AppTheme.SURFACE2.lerp(c, strength).to_html(false)
 		at = m.get_end()
 	return out + svg.substr(at)
@@ -176,7 +197,7 @@ static func image(part: String, state: String, vars: Dictionary, w: int, h: int)
 	var look: Dictionary = (p["states"] as Dictionary).get(state, {}) if p.get("states") is Dictionary and (p["states"] as Dictionary).get(state) is Dictionary else {}
 	look = look.duplicate()
 	look.merge(vars, true)
-	return _raster(paint(str(p["_svg"]), look), w, h)
+	return _raster(paint(str(p["_svg"]), look, part == "primary"), w, h)
 
 
 ## Pixel picture of a part ("" = it is an SVG drawing): "button.hover.png" for a state, else "button.png". A picture beside the
@@ -338,9 +359,11 @@ static func dress(t: Theme, lv: String) -> void:
 			for c: String in ["font_pressed_color", "font_hover_pressed_color", "icon_pressed_color", "icon_hover_pressed_color"]:
 				t.set_color(c, type, AppTheme.TEXT)
 	if has("primary", lv) and tex("primary", "normal") != null:
-		var on := AppTheme.ON_ACCENT if _contrast_on("primary", "normal", AppTheme.ON_ACCENT) >= _contrast_on("primary", "normal", AppTheme.TEXT) else AppTheme.TEXT
-		for c: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color", "icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
-			t.set_color(c, "Primary", on)
+		for st: Array in [["normal", ["font_color", "font_focus_color", "icon_normal_color", "icon_focus_color"]], ["hover", ["font_hover_color", "icon_hover_color"]],
+				["pressed", ["font_pressed_color", "font_hover_pressed_color", "icon_pressed_color", "icon_hover_pressed_color"]]]:
+			var on := AppTheme.ON_ACCENT if _contrast_on("primary", st[0], AppTheme.ON_ACCENT) >= _contrast_on("primary", st[0], AppTheme.TEXT) else AppTheme.TEXT
+			for c: String in st[1]:
+				t.set_color(c, "Primary", on)
 	for type: String in ["Tool", "Nav"]:
 		for st: String in ["pressed", "hover_pressed"]:
 			put.call(type.to_lower(), "pressed", st, type)
@@ -518,6 +541,11 @@ static func gutter() -> int:
 ## Width of the window frame itself (logical px), whatever the level.
 static func edge_of_window() -> float:
 	return float(_four(parts["window"], "pad")[0]) if parts.get("window") is Dictionary else 0.0
+
+
+## A margin or gap (logical px) in the design in use: in a "tight" one everything above a few px shrinks, large ones most.
+static func room(px: float) -> float:
+	return px if not tight or px <= 6.0 else roundf(6.0 + (px - 6.0) * 0.35)
 
 
 ## Outer margin of a view (logical px): less when the window frame already keeps it off the edge.

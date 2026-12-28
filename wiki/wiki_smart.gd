@@ -176,7 +176,9 @@ class Ctx extends WikiSource.Ctx:
 
 	## The value of a field as the view sees it ("" = hidden).
 	func value(p: Dictionary, key: String) -> Variant:
-		return "" if hidden(p, key) else Wiki.field(p, key)
+		if hidden(p, key):
+			return ""
+		return WorldFactions.standing(cid, p) if key == WorldFactions.FIELD else Wiki.field(p, key)
 
 	## The page's tags as the view sees them (the players: only of a known page).
 	func tags_of(p: Dictionary) -> Array:
@@ -772,8 +774,8 @@ static func _field_check(ctx: Ctx, p: Dictionary, key: String, op: String, value
 			return has == (op == "not_empty")
 		"eq", "ne", "gt", "ge", "lt", "le", "between":
 			if type == "scale":
-				var i := WikiTplStd.SCALE.find(str(ctx.value(p, key)))
-				var j := WikiTplStd.SCALE.find(str(value))
+				var i := WorldFactions.index(ctx.wid, str(ctx.value(p, key)))
+				var j := WorldFactions.index(ctx.wid, str(value))
 				if j < 0:
 					return null
 				return i >= 0 and _compare(float(i), op, float(j))
@@ -1098,8 +1100,8 @@ static func value_label(wid: String, cat: String, field: String, v: Variant, mis
 	var f := field_def(wid, cat, field)
 	match str(f.get("type", "")):
 		"scale":
-			var i := WikiTplStd.SCALE.find(str(v))
-			return I18n.t(WikiTplStd.SCALE_LABELS[i]) if i >= 0 else str(v)
+			var step := WorldFactions.label(wid, str(v))
+			return step if not step.is_empty() else str(v)
 		"number":
 			var n: Variant = number_of(v)
 			return format_number(n) if n != null else str(v)

@@ -116,6 +116,9 @@ var _map_chip: PanelContainer
 var _map_lbl: Label
 var _edit_map_btn: Button
 var _play_btn: Button
+var _play_desk: PlayDesk
+var _play_tabs: Control
+var _biome_btn: Button
 var _back_btn: Button
 var _toasted: Dictionary = {}      # reason -> msec of its last toast (guards toast at most every few seconds)
 var _dropped_told := ""
@@ -272,6 +275,8 @@ func _build_topbar() -> Control:
 	_map_chip.mouse_filter = Control.MOUSE_FILTER_PASS
 	_edit_map_btn = UI.button(tr("Edit the map ↗"), "map", func() -> void: edit_map(), "Flat")
 	_edit_map_btn.name = "EditMap"
+	_biome_btn = UI.icon_button("trees", tr("Template and biome"), func() -> void: PlayQuickMap.adjust(self))
+	_biome_btn.visible = false
 	_save_lbl = UI.label("", "Small")
 	_save_lbl.name = "SaveState"
 	_save_lbl.clip_text = true
@@ -285,7 +290,7 @@ func _build_topbar() -> Control:
 	_play_btn.name = "StartInPlay"
 	_play_btn.tooltip_text = tr("Saves the scene and starts it in the play view")
 	var save := UI.icon_button("save", tr("Save (⌘S)"), func() -> void: save_now())
-	var bar := UI.hbox([_back_btn, _title_lbl, _crumb, UI.sep(true), _undo_btn, _redo_btn, UI.sep(true), _map_chip, _edit_map_btn,
+	var bar := UI.hbox([_back_btn, _title_lbl, _crumb, UI.sep(true), _undo_btn, _redo_btn, UI.sep(true), _map_chip, _edit_map_btn, _biome_btn,
 		UI.spacer(), _workspace.menu_button(), _workspace.edit_button(), _save_lbl, save, test_run_button, _play_btn], 6)
 	_topbar = bar
 	for c in bar.get_children():
@@ -309,7 +314,7 @@ func fit_topbar(avail: float = -1.0) -> float:
 		extra = panel_c.get_combined_minimum_size().x - _topbar.get_combined_minimum_size().x
 	_set_text(_edit_map_btn, tr("Edit the map ↗"))
 	_set_text(test_run_button, tr("Test run"))
-	_set_text(_play_btn, tr("Start in play ▶"))
+	_set_text(_play_btn, tr("Present") if _play_desk != null else tr("Start in play ▶"))
 	_set_shown(_title_lbl, true)
 	_set_shown(_save_lbl, true)
 	_map_lbl.custom_minimum_size.x = UI.s(220)
@@ -444,6 +449,7 @@ func set_player_preview(on: bool) -> void:
 
 ## View contract: {scene_id} | {} (keep the open scene or show the start screen).
 func open(args: Dictionary) -> void:
+	_set_play_desk(args.get("play_desk"))
 	var sid := str(args.get("scene_id", ""))
 	if sid.is_empty() and has_map() and scene.active() and _base_outdated():
 		sid = scene.scene_id()
@@ -460,7 +466,34 @@ func open(args: Dictionary) -> void:
 		view.grab_focus.call_deferred()
 	else:
 		_refresh_start()
+	if _play_desk != null and not str(args.get("stamp_id", "")).is_empty() and sid == scene.scene_id():
+		_play_desk.use_tray.call_deferred(str(args.stamp_id), true, sid)
 	_sync_tv_hold()
+
+
+## Private preparation reuses this single editor and its undo/save path.
+func _set_play_desk(desk: PlayDesk) -> void:
+	if _play_tabs != null:
+		remove_child(_play_tabs)
+		_play_tabs.queue_free()
+		_play_tabs = null
+	_play_desk = desk
+	_biome_btn.visible = desk != null and doc.has("quick_map")
+	_editor.offset_top = 0
+	_back_btn.visible = desk == null
+	_title_lbl.text = tr("Private") if desk != null else tr("Scene editor")
+	_play_btn.tooltip_text = tr("Present") if desk != null else tr("Saves the scene and starts it in the play view")
+	if desk != null:
+		_play_tabs = desk.editor_bar(self)
+		add_child(_play_tabs)
+		_play_tabs.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+		_play_tabs.resized.connect(_size_play_tabs)
+		_size_play_tabs()
+	_queue_fit_topbar()
+
+
+func _size_play_tabs() -> void:
+	_editor.offset_top = _play_tabs.size.y
 
 
 ## The scene editor never opens a map file itself: the map editor does.
@@ -501,6 +534,7 @@ func _base_outdated() -> bool:
 
 
 func _on_scene_opened(sid: String) -> void:
+	_biome_btn.visible = _play_desk != null and doc.has("quick_map")
 	_base_sig = MapOverlay.file_sig(Library.doc_path(scene.base_id))
 	_load_record(sid)
 	refresh_token_art("", "", false)   # token art (A3): figures show their source's art as it is now (saved with the next save)
@@ -597,7 +631,13 @@ func start_in_play() -> bool:
 	var sc := Campaigns.find_scene(sid)
 	if sc.is_empty():
 		return false
-	CampaignOps.start_scene(sc)
+	if _play_desk != null:
+		if dirty or fog_dirty or _record_dirty() or _play_desk.selected != sid:
+			App.toast(tr("The scene's changes could not be saved."), "error")
+			return false
+		_play_desk.present(sc)
+	else:
+		CampaignOps.start_scene(sc)
 	return true
 
 # ================================================================ TV hold (play keeps running while its scene is edited)

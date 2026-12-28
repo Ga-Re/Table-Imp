@@ -1,6 +1,6 @@
 class_name PkgPublish
 extends RefCounted
-## Publish a package (.timp) in one of the user's public GitHub repositories (Settings → Accounts):
+## Publish a package (.timp) in one of the user's public GitHub repositories (Settings → Developer):
 ##   * every package version is a release (tag "<package id>-v<version>") with the .timp attached (and its cover picture)
 ##   * index.json in the repository lists all packages with version, download, size and sha256 — a marketplace source:
 ##     others add the repository by its link, or find it in the list of repositories with the topic TOPIC
@@ -73,7 +73,7 @@ static func publish(path: String, target: Dictionary, on_step: Callable = Callab
 		if on_step.is_valid():
 			on_step.call(t)
 	if not GitHubAccount.connected():
-		out["error"] = "Connect GitHub first (Settings → Accounts)."
+		out["error"] = "Connect GitHub first (Settings → Developer)."
 		return out
 	var pack := DmcPack.open_pack(path)
 	if not bool(pack.get("ok", false)):

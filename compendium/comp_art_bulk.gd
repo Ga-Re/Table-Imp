@@ -80,7 +80,7 @@ static func files(dir: String, depth := 0) -> PackedStringArray:
 ## global); skip_done = entries that have a picture (in that field) are left alone.
 static func plan(paths: Array, types: Array = [], world := "-", skip_done := true) -> Dictionary:
 	var index := {}                       # normalised name -> row (first of its name)
-	var all_rows: Array = Compendium.search("", types, 0)
+	var all_rows: Array = Compendium.search("", types, 0, {"all": true})
 	if types.is_empty() or types.has("condition"):
 		all_rows.append_array(CompConditions.rows(world))      # own conditions and rule ones no source describes
 	for row: Dictionary in all_rows:

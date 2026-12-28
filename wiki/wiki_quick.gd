@@ -267,7 +267,7 @@ static func _page_row(wid: String, p: Dictionary, snippet: String) -> Dictionary
 	var t := WikiTpl.get_tpl(wid, Wiki.kind_of(p))
 	var ic := str(t.get("icon", ""))
 	return {"kind": "page", "id": str(p["id"]), "title": str(p["title"]), "sub": I18n.t(str(t.get("label", ""))),
-		"icon": ic if not ic.is_empty() else "file-text", "color": Color(str(t.get("color", WikiTpl.DEFAULT_COLOR))), "snippet": snippet}
+		"icon": ic if not ic.is_empty() else "file-text", "color": AppTheme.ink(Color(str(t.get("color", WikiTpl.DEFAULT_COLOR)))), "snippet": snippet}
 
 
 static func _commands(wid: String, cid: String) -> Array:

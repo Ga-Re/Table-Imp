@@ -1,6 +1,6 @@
 class_name GitHubAccount
 extends RefCounted
-## The GitHub connection of the app (Settings → Accounts): one personal access token, kept in the keychain (SyncSecrets),
+## The GitHub connection of the app (Settings → Developer): one personal access token, kept in the keychain (SyncSecrets),
 ## used to publish packages into the user's own public repositories. Both kinds of token work:
 ##   classic       "ghp_…"         scope public_repo (a prefilled link opens GitHub's form)
 ##   fine-grained  "github_pat_…"  "Contents: Read and write" (+ "Administration: Read and write" to make a repository

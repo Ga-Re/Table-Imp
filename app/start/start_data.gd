@@ -283,13 +283,14 @@ static func tour(wid: String) -> Dictionary:
 	if wm.is_empty():
 		return {}
 	var places := Atlas.world_places(wid)
+	var things := places + Atlas.world_regions(wid)
 	var stops: Array = []
 	for p: Dictionary in places:
 		if str(p.get("map_id", "")) == str(wm["id"]) and _pos(p.get("pos")) != null:
 			stops.append({"name": str(p.get("name", "")), "pos": _pos(p["pos"]), "id": str(p.get("id", ""))})
 	var pins: Array = []
 	for c: Dictionary in Wiki.campaigns_of(wid):
-		var at: Variant = party_on(str(c["id"]), wm, maps, places)
+		var at: Variant = party_on(str(c["id"]), wm, maps, things)
 		if at != null:
 			pins.append({"cid": str(c["id"]), "pos": at["pos"], "label": str(at["label"]), "color": color_of(str(c["id"])), "name": str(c.get("name", ""))})
 	return {"asset_id": str(wm["asset_id"]), "map_id": str(wm["id"]), "aspect": Atlas.aspect(wm), "stops": order(stops), "pins": pins}
@@ -316,13 +317,13 @@ static func party_on(cid: String, wm: Dictionary, maps: Array, places: Array) ->
 		depth += 1
 		var up := {}
 		for p: Dictionary in places:
-			if str(p.get("submap_id", "")) == map_id and not map_id.is_empty():
+			if AtlasNest.leads_to(p, map_id):
 				up = p
 				break
 		if up.is_empty():
 			return null
 		map_id = str(up.get("map_id", ""))
-		pos = _pos(up.get("pos"))
+		pos = _pos(up.get("pos")) if up.has("pos") else AtlasLandDraw.middle(AtlasLand.unpack(up.get("points")))
 		label = str(up.get("name", "")) if label.is_empty() else label
 	if map_id != str(wm["id"]) or pos == null:
 		return null

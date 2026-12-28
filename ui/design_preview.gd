@@ -13,7 +13,7 @@ static var _queue: Array = []            # [[owner, look, cb]]
 static var _busy := false
 static var _textures: Dictionary = {}    # key -> Texture2D
 static var _trials: Array = []           # keys of pictures with choices that are not in use (memory only)
-const TRIALS_MAX := 24
+const TRIALS_MAX := 40
 
 
 static func _dir() -> String:
@@ -32,8 +32,14 @@ static func key_of(look: String, opts: Dictionary = {}) -> String:
 		acc = str(opts["accent"])
 	var b := AppLooks._builtin(look)
 	var stamp := DesignFolder.stamp(look) if look.contains(":") else (DesignFolder.stamp_of(str(b[1])) + App.VERSION.hash() if b.size() == 2 else 0)      # the exported app knows no file times
-	return "%s-%s-%d-%s-%s-%x" % [_name_of(look), acc.trim_prefix("#"), stamp, str(opts.get("ornament", AppDesign.level)), I18n.language,
+	var version := AppLooks.wanted("", str(opts.get("mode", AppLooks.mode_setting())))       # "" = as the design was made
+	return "%s%s-%d-%s-%s-%x" % [_stem(look, version), acc.trim_prefix("#"), stamp, str(opts.get("ornament", AppDesign.level)), I18n.language,
 		str(opts.get("icons", IconPacks.chosen())).hash()]
+
+
+## The beginning of all file names of one version of a design ("" = as it was made).
+static func _stem(look: String, version: String) -> String:
+	return "%s.%s-" % [_name_of(look), version]
 
 
 static func _name_of(look: String) -> String:
@@ -42,17 +48,16 @@ static func _name_of(look: String) -> String:
 
 ## cb(texture: Texture2D or null). owner: the node that asks (nothing is drawn for it once it is gone).
 ## opts: the design with choices that are NOT in use yet – {accent: "#rrggbb" | "", ornament: "full" | "light" | "off",
-## icons: icon set id}. Left out = as saved. Such a picture is kept in memory only.
+## icons: icon set id, mode: "light" | "dark" | "system" | ""}. Left out = as saved. Such a picture is kept in memory only.
 static func request(owner: Node, look: String, cb: Callable, opts: Dictionary = {}) -> void:
 	var k := key_of(look, opts)
 	if _textures.has(k):
 		cb.call(_textures[k])
 		return
-	var trial := k != key_of(look)
+	var trial := k != key_of(look, {"mode": opts["mode"]} if opts.has("mode") else {})
+	opts = opts.duplicate() if trial else {"mode": opts["mode"]} if opts.has("mode") else {}
 	if trial:
-		opts = opts.duplicate()
-	else:
-		opts = {}
+		opts["trial"] = true
 	var file := _dir().path_join(k + ".png")
 	if not trial and FileAccess.file_exists(file):
 		var img := Image.load_from_file(file)
@@ -66,14 +71,17 @@ static func request(owner: Node, look: String, cb: Callable, opts: Dictionary = 
 		_next()
 
 
-## Only the newest picture of a design is kept (in memory and as a file): an accent or ornament change makes new ones.
+## Only the newest picture of each version of a design is kept (in memory and as a file): an accent or ornament change makes new ones.
 static func _keep(look: String, k: String, tex: Texture2D) -> void:
-	var prefix := _name_of(look) + "-"
+	var prefix := ""                                           # the light and the dark picture are kept side by side
+	for v: String in ["", AppLooks.LIGHT, AppLooks.DARK]:
+		if k.begins_with(_stem(look, v)):
+			prefix = _stem(look, v)
 	for old: String in _textures.keys():
 		if old != k and old.begins_with(prefix):
 			_textures.erase(old)
 	for f in DirAccess.get_files_at(_dir()):
-		if f.begins_with(prefix) and f.get_basename() != k:
+		if (f.begins_with(prefix) or f.begins_with(_name_of(look) + "-")) and f.get_basename() != k:
 			DirAccess.remove_absolute(_dir().path_join(f))
 	_textures[k] = tex
 
@@ -104,7 +112,7 @@ static func _draw(look: String, cb: Callable, opts: Dictionary = {}) -> void:
 	# choices that are not in use yet stand in the settings only while the sample is built (never written to the file)
 	var saved := {}
 	if not opts.is_empty():
-		for key: String in ["accents", "ornament", IconPacks.SETTING]:
+		for key: String in ["accents", "ornament", IconPacks.SETTING, AppLooks.MODE_SETTING]:
 			saved[key] = [App.settings.has(key), App.settings.get(key)]
 		if opts.has("accent"):
 			var all: Dictionary = (App.settings.get("accents", {}) as Dictionary).duplicate() if App.settings.get("accents") is Dictionary else {}
@@ -115,6 +123,8 @@ static func _draw(look: String, cb: Callable, opts: Dictionary = {}) -> void:
 			App.settings["accents"] = all
 		if opts.has("ornament"):
 			App.settings["ornament"] = str(opts["ornament"])
+		if opts.has("mode"):
+			App.settings[AppLooks.MODE_SETTING] = str(opts["mode"])
 		if opts.has("icons"):
 			App.settings[IconPacks.SETTING] = str(opts["icons"])
 	# the pictures of the design in use stay alive: what is drawn with them (window frame, marks) is not drawn again
@@ -148,7 +158,7 @@ static func _draw(look: String, cb: Callable, opts: Dictionary = {}) -> void:
 	if img != null and not img.is_empty():
 		img.convert(Image.FORMAT_RGBA8)     # the renderer wants RGBA (an RGB picture is converted with a warning)
 		tex = ImageTexture.create_from_image(img)
-		if opts.is_empty():
+		if not opts.has("trial"):
 			img.save_png(_dir().path_join(k + ".png"))
 			_keep(look, k, tex)
 		else:

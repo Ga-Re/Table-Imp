@@ -95,6 +95,7 @@ static func merge(std: Dictionary, rec: Dictionary) -> Dictionary:
 			t[p] = dev[p]
 	if dev.has("fields"):
 		var list: Array = (dev["fields"] as Array).duplicate(true)
+		_renew_rarity(list, std["fields"])
 		var have := _keys_of(list)
 		for f: Dictionary in std["fields"]:
 			if not (seen.get("fields", []) as Array).has(f["key"]) and not have.has(f["key"]):
@@ -122,6 +123,21 @@ static func merge(std: Dictionary, rec: Dictionary) -> Dictionary:
 	t["modified"] = not dev.is_empty()
 	t["builtin"] = true
 	return t
+
+
+## A changed item template from before "Rarity" became "what sort of thing it is" (December 2026) gets the wider choice,
+## unless its own choice was changed.
+static func _renew_rarity(list: Array, std_fields: Array) -> void:
+	for i in list.size():
+		var f: Dictionary = list[i]
+		if str(f.get("key", "")) != "rarity" or str(f.get("label", "")) != "Rarity" or (f.get("sources", []) as Array).size() != 1:
+			continue
+		var values: Array = ((f["sources"][0] as Dictionary).get("options", []) as Array).map(func(o: Array) -> String: return str(o[0]))
+		if values != ["", "common", "uncommon", "rare", "very rare", "legendary", "artifact"]:
+			continue
+		for s: Dictionary in std_fields:
+			if str(s["key"]) == "rarity":
+				list[i] = s.duplicate(true)
 
 
 static func _keys_of(fields: Array) -> Array:

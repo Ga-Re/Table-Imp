@@ -30,12 +30,18 @@ static func campaign_for(character_id: String, role: String) -> String:
 static func released(cid: String) -> Array:
 	if cid.is_empty() or not CampaignSettings.module_on(cid, "atlas"):
 		return []
+	var world := str(WorldPrefs.of(cid, "players")["maps"])       # the world can decide for all its campaigns
+	if not world.is_empty():
+		return Atlas.maps(cid) if world == "on" else []
 	return Atlas.maps(cid).filter(func(m: Dictionary) -> bool: return bool(m.get("phones", false)))
 
 
 static func state(character_id: String, role: String) -> Dictionary:
 	var cid := campaign_for(character_id, role)
-	return {"maps": released(cid).map(func(m: Dictionary) -> Dictionary: return view(cid, m))}
+	return {"orders": RemoteTown.orders(cid, character_id), "can_mark": not character_id.is_empty(), "maps": released(cid).map(func(m: Dictionary) -> Dictionary:
+		var v := view(cid, m).duplicate()
+		v["marks"] = RemoteTown.marks(cid, str(m["id"]), character_id)
+		return v)}
 
 
 static func view(cid: String, m: Dictionary) -> Dictionary:
@@ -44,14 +50,17 @@ static func view(cid: String, m: Dictionary) -> Dictionary:
 	if AtlasWalk.is_walking(cid, id) and _held.has(key):
 		return _held[key]                    # the TV still shows the walk: the phones do not run ahead
 	var st := Atlas.state(cid)
-	var names := bool(m["tv_names"])
+	var look := WorldPrefs.look(cid, m, true)
+	var names := bool(look["places"])
 	var places: Array = []
 	for p: Dictionary in Atlas.places_of(cid, id):
 		match Atlas.status(p):
 			"known":
-				places.append({"x": p["pos"][0], "y": p["pos"][1], "name": str(p["name"]) if names else "", "icon": str(p["icon"]), "color": _color(str(p["color"])), "pic": _pic(str(p["icon_asset"]))})
+				var known := {"x": p["pos"][0], "y": p["pos"][1], "name": str(p["name"]) if names else "", "icon": str(p["icon"]), "color": _color(str(p["color"])), "pic": _pic(str(p["icon_asset"])), "rank": WorldPrefs.rank(p)}
+				RemoteTown.add_ways(cid, p, known)
+				places.append(known)
 			"rumour":
-				places.append({"x": p["pos"][0], "y": p["pos"][1], "rumour": true})
+				places.append({"x": p["pos"][0], "y": p["pos"][1], "rumour": true, "rank": WorldPrefs.rank(p)})
 	var party: Dictionary = st["party"]
 	var trails: Array = []
 	if str(m.get("old_trails", "")) == "all":
@@ -62,9 +71,16 @@ static func view(cid: String, m: Dictionary) -> Dictionary:
 		trails.append({"old": false, "points": st["trail"]["points"]})
 	var out := {"id": id, "name": str(m["name"]), "rev": revision(cid, m), "aspect": snappedf(Atlas.aspect(m), 0.0001), "places": places, "trails": trails,
 		"party": {"x": party["pos"][0], "y": party["pos"][1], "at_place": not str(party.get("place_id", "")).is_empty(), "pic": _pic(str(st["party_asset"]))} if str(party.get("map_id", "")) == id else {},
-		"label": str(AtlasTrip.of(cid)["label"]) if AtlasTrip.is_on(cid, id) else "", "pins": Store.f(m["pins"], 1.0)}
+		"label": str(AtlasTrip.of(cid)["label"]) if AtlasTrip.is_on(cid, id) else "", "pins": look["pins"], "zoom": look["zoom"],
+		"areas": RemoteTown.areas(cid, id), "up": RemoteTown.up(cid, id), "news": RemoteTown.news(cid, id), "groups": _groups(cid, id)}
 	_held[key] = out
 	return out
+
+
+## The parts of the party that go their own way on this map.
+static func _groups(cid: String, map_id: String) -> Array:
+	return AtlasStroll.groups(cid).filter(func(g: Dictionary) -> bool: return str(g["map_id"]) == map_id).map(func(g: Dictionary) -> Dictionary:
+		return {"x": g["pos"][0], "y": g["pos"][1], "name": AtlasStroll.names(cid, str(g["id"]))})
 
 
 static func _color(c: String) -> String:
@@ -80,7 +96,7 @@ static func revision(cid: String, m: Dictionary) -> String:
 	var id := str(m["id"])
 	var shown := func(list: Array) -> Array: return list.filter(func(r: Dictionary) -> bool: return bool(r["shown"]))
 	var what := [m["asset_id"], str(Library.get_item(str(m["asset_id"])).get("updated", "")), AtlasVeil.is_on(m), AtlasVeil.of(m).get("data", "") if AtlasVeil.is_on(m) else "",
-		shown.call(AtlasLand.regions_of(cid, id)), shown.call(AtlasLand.routes_of(cid, id)), m["tv_names"], m["labels"]]
+		shown.call(AtlasLand.regions_of(cid, id)), shown.call(AtlasLand.routes_of(cid, id)), WorldPrefs.look(cid, m, true)]
 	# asked for with every push to every phone: the text and its checksum are made only when something differs
 	var key := "%s/%s" % [cid, id]
 	var last: Array = _revs.get(key, [])

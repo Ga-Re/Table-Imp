@@ -28,6 +28,8 @@ func apply(before: Dictionary) -> Dictionary:
 	var doc: Dictionary = before.duplicate(true)
 	if values.has("alignment"):
 		doc["alignment"] = str(values["alignment"])
+	if not str(values.get("deity", "")).is_empty():
+		doc["deity"] = str(values["deity"])
 	for k: String in ["portrait_asset", "token_asset"]:
 		if values.has(k):
 			doc[k] = str(values[k])
@@ -48,6 +50,14 @@ func build(box: VBoxContainer, _before: Dictionary, _after: Dictionary) -> void:
 	var al := UI.option(items, str(values.get("alignment", "")), func(v: Variant) -> void: wiz.set_step_value(id, "alignment", str(v)))
 	al.name = "Alignment"
 	box.add_child(UI.form_row(I18n.t("Alignment"), al))
+	var wid := WorldGods.world_of(wiz.doc) if "doc" in wiz and wiz.doc is Dictionary else ""
+	if wid.is_empty():
+		wid = WorldContext.world_id()
+	if not WorldGods.list(wid).is_empty():
+		var god := UI.option(WorldGods.choices(wid, str(values.get("deity", ""))), str(values.get("deity", "")), func(v: Variant) -> void: wiz.set_step_value(id, "deity", str(v)))
+		god.name = "Deity"
+		god.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		box.add_child(UI.form_row(I18n.t("Deity"), god))
 	for pair: Array in TEXTS:
 		var key: String = pair[0]
 		var te := UI.text_edit(str(values.get("text:" + key, "")), "", 54.0, func(t: String) -> void: wiz.set_step_value(id, "text:" + key, t))

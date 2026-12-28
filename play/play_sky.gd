@@ -465,7 +465,7 @@ func light_info() -> Dictionary:
 	var t: Variant = _light_minute()
 	var l := CampaignCalendar.light_state(campaign_id, t)
 	return {"phase": str(l["phase"]), "label": CampaignCalendar.phase_label(str(l["phase"])), "darkness": float(l["darkness"]),
-		"time": CalendarDef.time_text(CampaignCalendar.now(campaign_id) if t == null else int(t))}
+		"time": CalendarDef.time_text(CampaignCalendar.now(campaign_id) if t == null else int(t), CampaignCalendar.defn(campaign_id))}
 
 # ================================================================ weather on the TV
 

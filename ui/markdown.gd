@@ -144,9 +144,9 @@ static func inline(text: String) -> String:
 	var s := text
 	# protect code spans, backslash escapes, images, links and wikilinks with sentinels
 	s = _stash(s, _rx("code", "`([^`]+)`"), keep, func(m: RegExMatch) -> String:
-		return "[code][color=#%s]%s[/color][/code]" % [AppTheme.ACCENT.lightened(0.2).to_html(false), _esc(m.get_string(1))])
+		return "[code][color=#%s]%s[/color][/code]" % [AppTheme.ink(AppTheme.ACCENT, 0.2).to_html(false), _esc(m.get_string(1))])
 	s = _stash(s, _rx("hcode", "(?<!\\\\)<code>(.*?)</code>"), keep, func(m: RegExMatch) -> String:
-		return "[code][color=#%s]%s[/color][/code]" % [AppTheme.ACCENT.lightened(0.2).to_html(false), _esc(_unescape(m.get_string(1)))])
+		return "[code][color=#%s]%s[/color][/code]" % [AppTheme.ink(AppTheme.ACCENT, 0.2).to_html(false), _esc(_unescape(m.get_string(1)))])
 	s = _stash(s, _rx("besc", ESCAPE), keep, func(m: RegExMatch) -> String:
 		return _esc(m.get_string(1)))
 	s = _stash(s, _rx("img", "!\\[((?:\\\\.|[^\\]\\\\])*)\\]\\(\\s*(<[^>]*>|(?:[^()\\s]|\\([^()\\s]*\\))+)[^)]*\\)"), keep, func(m: RegExMatch) -> String:

@@ -266,10 +266,12 @@ static func cost_text(cp: int) -> String:
 	return I18n.t("%s CP") % str(cp)
 
 
-## Weight in lb with one decimal when needed.
-static func weight_text(lb: float) -> String:
+## Weight in lb with one decimal when needed, or as the world of the campaign shows it.
+static func weight_text(lb: float, cid: String = "", players: bool = false) -> String:
 	if lb <= 0.0:
 		return ""
+	if Measures.changes(cid, "weight", players):
+		return Measures.text(cid, "weight", lb, false, players)
 	var t := str(int(lb)) if is_equal_approx(lb, roundf(lb)) else "%.1f" % lb
 	return I18n.t("%s lb") % t
 

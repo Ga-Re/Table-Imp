@@ -86,7 +86,7 @@ func build(box: VBoxContainer, before: Dictionary, after: Dictionary) -> void:
 	var rs := wiz.rules()
 	var flow := UI.flow([], 6)
 	flow.name = "SpeciesList"
-	for s: String in rs.species_list():
+	for s: String in WorldPrefs.allowed(wiz.campaign(), "species", rs.species_list(), ref()):
 		var chip := UI.chip(wiz.name_of("species", s), s == ref(), func(_on: bool) -> void: wiz.set_step_value(id, "ref", s))
 		chip.name = "Sp_" + s
 		chip.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
@@ -95,10 +95,11 @@ func build(box: VBoxContainer, before: Dictionary, after: Dictionary) -> void:
 	if ref().is_empty():
 		return
 	var sd := rs.species(ref())
+	var cid := wiz.campaign()
 	var lines := PackedStringArray()
-	lines.append(I18n.t("Speed %d ft") % Store.i(sd.get("speed", 30), 30))
+	lines.append(I18n.t("Speed %s") % CampaignUnits.feet(cid, float(Store.i(sd.get("speed", 30), 30))))
 	if Store.i(sd.get("darkvision", 0)) > 0:
-		lines.append(I18n.t("Darkvision %d ft") % Store.i(sd["darkvision"]))
+		lines.append(I18n.t("Darkvision %s") % CampaignUnits.feet(cid, float(Store.i(sd["darkvision"]))))
 	var tr_names := PackedStringArray()
 	for t: Variant in sd.get("traits", []):
 		tr_names.append(wiz.name_of("feature", str(t)))

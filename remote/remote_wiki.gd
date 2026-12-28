@@ -80,14 +80,14 @@ static func page(character_id: String, role: String, id: String) -> Dictionary:
 		return out
 	out["pic"] = not picture_path(character_id, role, id).is_empty()
 	out["rev"] = str(n.get("mtime", 0))
-	out["fields"] = fields(n, wid)
+	out["fields"] = fields(n, wid, cid)
 	out["links"] = links(n, cid)
 	out["text"] = text(Wiki.players_md(cid, n), cid, wid)       # without held back sections and tabs
 	return out
 
 
 ## [[label, value]] the players may see.
-static func fields(n: Dictionary, wid: String) -> Array:
+static func fields(n: Dictionary, wid: String, cid: String = "") -> Array:
 	var kind_key := Wiki.kind_of(n)
 	var k := Wiki.kind(wid, kind_key)
 	var own := k.size() > 6
@@ -96,6 +96,8 @@ static func fields(n: Dictionary, wid: String) -> Array:
 	for f: Array in k[5]:
 		var key := str(f[0])
 		var value := WikiMigrate.format_number(Wiki.field(n, key), key) if str(f[2]) == "number" else str(Wiki.field(n, key)).strip_edges()
+		if key == WorldFactions.FIELD:
+			value = WorldFactions.label(wid, WorldFactions.standing(cid, n)) if bool(WorldPrefs.sec(wid, "factions")["phones"]) else ""
 		if value.is_empty() or hidden.has(key):
 			continue
 		if key == "status" and kind_key in ["quest", "questline"]:
@@ -152,7 +154,8 @@ static func text(md: String, cid: String, wid: String) -> String:
 		if not pid.is_empty() and Wiki.known(cid, pid) != "unknown":
 			out += "%s%s|%s%s" % [LINK_OPEN, pid, shown.replace(LINK_CLOSE, "").replace("|", "/"), LINK_CLOSE]
 		else:
-			out += shown
+			var page := Notes.get_note(pid) if not pid.is_empty() else {}
+			out += WorldPrefs.npc_name(cid, pid, shown) if Wiki.kind_of(page) == "npc" else shown
 		pos = m.get_end()
 	return (out + s.substr(pos)).strip_edges()
 

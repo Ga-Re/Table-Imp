@@ -17,6 +17,7 @@ Ein Design ist ein Ordner: `design.json` (Farben, Schrift, Maße) und ein Bild j
 | `inks` | Farben der Zeichnungen: `line`, `line_hi`, `dark`, `fill`, `fill_hi`, `title` (Überschriften) |
 | `palette` | `{"#a2abb1": "line", …}`: Diese Farben in den SVG-Dateien stehen für Namen; `+` heller, `-` / `--` dunkler (`accent-`) |
 | `tint` | `true`: folgt der Akzentfarbe aus den Einstellungen (`AppLooks.tinted()`; die Helligkeit bleibt, damit alles lesbar bleibt) |
+| `light` oder `dark` | die andere Fassung: `{"colors": {…}, "inks": {…}}`; bei den eingebauten von Hand abgestimmt (`tools/designs/versions.py`). Was fehlt, leitet `AppLooks.turned()` aus den Farbtönen ab |
 | `tv` | Handouts und Warteschirm: `paper paper_border ink ink_accent backdrop` |
 | `heading` | `fonts` (installierte Schriften, die erste vorhandene zählt), `file` (Schrift im Ordner), `uppercase`, `small` (auch für kleine Überschriften) |
 | `radius` | Eckenradius der schlichten Kästen daneben |

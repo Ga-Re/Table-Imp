@@ -216,7 +216,7 @@ func _name_chip(ch: Dictionary) -> Button:
 	elif page.is_empty():
 		b.modulate = Color(1, 1, 1, 0.55 if not players.is_empty() else 0.8)
 	elif not players.is_empty() and Wiki.known(players, page) == "rumour":
-		b.add_theme_color_override("font_color", WikiPagePanel.STATE_COLORS["rumour"])
+		b.add_theme_color_override("font_color", AppTheme.ink(WikiPagePanel.STATE_COLORS["rumour"]))
 	return b
 
 

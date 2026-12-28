@@ -39,6 +39,10 @@ static func make(p_opts: Dictionary = {}) -> WizardCreate:
 	return w
 
 
+func campaign() -> String:
+	return campaign_id
+
+
 static func campaign_id_valid(cid: String) -> bool:
 	return not cid.is_empty() and not Campaigns.get_campaign(cid).is_empty()
 

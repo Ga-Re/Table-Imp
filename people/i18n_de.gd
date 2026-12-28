@@ -323,4 +323,5 @@ const DATA := {
 	"Open the party tab of this campaign – who plays in it is set there": "Öffnet den Reiter „Gruppe“ dieser Kampagne – dort legst du fest, wer mitspielt",
 	"No enemies yet. Create your own enemies in the compendium (Monsters) or enable a compendium source.": "Noch keine Gegner. Lege eigene Gegner im Kompendium (Monster) an oder schalte eine Kompendium-Quelle ein.",
 	"Show it in the compendium": "Im Kompendium zeigen",
+	"bright %s, dim %s": "hell %s, dämmrig %s",
 }

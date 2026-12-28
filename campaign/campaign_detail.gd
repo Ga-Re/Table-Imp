@@ -193,7 +193,7 @@ func _fill_world() -> void:
 		var u := CampaignUnits.of(str(doc["id"]))
 		var facts := PackedStringArray()
 		facts.append(tr("Currency: %s") % ", ".join(PackedStringArray(CampaignMoney.coins(str(doc["id"])).map(func(c: Dictionary) -> String: return CampaignMoney.short_of(c)))))
-		facts.append(tr("Units: %s") % (str(u["many"]) if bool(u["on"]) and not str(u["many"]).is_empty() else tr("feet as in the rules")))
+		facts.append(tr("Units: %s") % (str(u["many"]) if CampaignUnits.has_own(u) else (tr("Metres") if str(u["base"]) == "m" else tr("feet as in the rules"))))
 		var fl := UI.label(" · ".join(facts))
 		fl.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		_world_box.add_child(fl)

@@ -66,6 +66,44 @@ static func readable_on(bg: Color) -> Color:
 	return Color.BLACK if AppLooks.contrast(Color.BLACK, solid) >= AppLooks.contrast(Color.WHITE, solid) else Color.WHITE
 
 
+static func is_light() -> bool:
+	return BG.get_luminance() > 0.4
+
+
+## The ground pushed away from the text: darker in a dark design, lighter in a light one. For veils over pictures that
+## carry text in the design's colours.
+static func ground(amount: float) -> Color:
+	return BG.lightened(amount) if is_light() else BG.darkened(amount)
+
+
+static var _inks := {}                      # colour -> ink() on the light ground _inks_on (long lists ask for each row)
+static var _inks_on: Array = []
+
+
+## A colour that belongs to a thing (category, state, tile) as text, icon or line on the design's surfaces: `lift` lighter
+## in a dark design; in a light one as dark as reading needs it.
+static func ink(color: Color, lift: float = 0.0) -> Color:
+	if not is_light():
+		return color.lightened(lift) if lift > 0.0 else color
+	if _inks_on != [SURFACE, BG]:
+		_inks.clear()
+		_inks_on = [SURFACE, BG]
+	if _inks.has(color):
+		return _inks[color]
+	var c := Color(color, 1.0)
+	for i in 24:
+		if AppLooks.contrast(c, SURFACE) >= 4.5 and AppLooks.contrast(c, BG) >= 4.5:
+			break
+		c = c.darkened(0.06)
+	_inks[color] = Color(c, color.a)
+	return _inks[color]
+
+
+## The area behind something in that colour (a tile without a picture).
+static func wash(color: Color, amount: float) -> Color:
+	return color.lightened(amount) if is_light() else color.darkened(amount)
+
+
 ## Badges and tags: the design's "badge", otherwise sb(). A see-through colour is laid over the surface.
 static func pill(bg: Color, radius: float = 9.0, border: Color = Color.TRANSPARENT, border_w: float = 0.0, pad_h: float = 8.0, pad_v: float = 1.0) -> StyleBox:
 	return _drawn("badge", SURFACE2.blend(bg), radius, border, border_w, pad_h, pad_v)
@@ -150,12 +188,15 @@ static func build(ornament: String = "") -> Theme:
 	for c in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
 		t.set_color(c, "Primary", ON_ACCENT)
 	t.set_type_variation("Danger", "Button")
-	_button(t, "Danger", DANGER.darkened(0.35), DANGER.darkened(0.2), DANGER.darkened(0.45), TEXT, focus)
+	if BG.get_luminance() > 0.4:                 # dark text needs a light tint of the colour
+		_button(t, "Danger", SURFACE.lerp(DANGER, 0.2), SURFACE.lerp(DANGER, 0.3), SURFACE.lerp(DANGER, 0.38), TEXT, focus)
+	else:
+		_button(t, "Danger", DANGER.darkened(0.35), DANGER.darkened(0.2), DANGER.darkened(0.45), TEXT, focus)
 	t.set_type_variation("Flat", "Button")
-	_button(t, "Flat", Color.TRANSPARENT, Color(1, 1, 1, 0.07), Color(1, 1, 1, 0.12), TEXT, focus, 6, 4)
+	_button(t, "Flat", Color.TRANSPARENT, Color(TEXT, 0.07), Color(TEXT, 0.12), TEXT, focus, 6, 4)
 	# sidebar navigation entries (toggle)
 	t.set_type_variation("Nav", "Button")
-	_button(t, "Nav", Color.TRANSPARENT, Color(1, 1, 1, 0.05), Color(ACCENT, 0.16), MUTED, focus, 12, 8)
+	_button(t, "Nav", Color.TRANSPARENT, Color(TEXT, 0.05), Color(ACCENT, 0.16), MUTED, focus, 12, 8)
 	t.set_color("font_pressed_color", "Nav", ACCENT)
 	t.set_color("font_hover_pressed_color", "Nav", ACCENT)
 	t.set_color("icon_pressed_color", "Nav", ACCENT)
@@ -165,19 +206,24 @@ static func build(ornament: String = "") -> Theme:
 	t.set_constant("h_separation", "Nav", int(10 * k))
 	# editor tool buttons (square toggle)
 	t.set_type_variation("Tool", "Button")
-	_button(t, "Tool", Color.TRANSPARENT, Color(1, 1, 1, 0.07), Color(ACCENT, 0.22), TEXT, focus, 7, 7)
+	_button(t, "Tool", Color.TRANSPARENT, Color(TEXT, 0.07), Color(ACCENT, 0.22), TEXT, focus, 7, 7)
 	t.set_color("icon_pressed_color", "Tool", ACCENT)
 	t.set_color("icon_hover_pressed_color", "Tool", ACCENT)
 	# small pill (tags / filters, toggle)
 	t.set_type_variation("Chip", "Button")
 	_button(t, "Chip", SURFACE2, SURFACE3, Color(ACCENT, 0.25), MUTED, focus, 10, 2, 12)
 	t.set_font_size("font_size", "Chip", int(12 * k))
-	t.set_color("font_pressed_color", "Chip", ACCENT)
+	var chosen := ACCENT                          # a chosen pill is tinted with the accent: its text has to read on that
+	for under: Color in [BG, SURFACE]:
+		if AppLooks.contrast(ACCENT, under.lerp(ACCENT, 0.25)) < 4.6:
+			chosen = TEXT
+	for c: String in ["font_pressed_color", "font_hover_pressed_color", "icon_pressed_color", "icon_hover_pressed_color"]:
+		t.set_color(c, "Chip", chosen)
 
 	# OptionButton / MenuButton / CheckBox / CheckButton
 	_button(t, "OptionButton", SURFACE2, SURFACE3, SURFACE2.darkened(0.1), TEXT, focus)
 	t.set_stylebox("normal", "OptionButton", sb(SURFACE2, 6, BORDER, 1))
-	_button(t, "MenuButton", Color.TRANSPARENT, Color(1, 1, 1, 0.07), Color(1, 1, 1, 0.12), TEXT, focus)
+	_button(t, "MenuButton", Color.TRANSPARENT, Color(TEXT, 0.07), Color(TEXT, 0.12), TEXT, focus)
 	for cls in ["CheckBox", "CheckButton"]:
 		t.set_color("font_color", cls, TEXT)
 		t.set_color("font_hover_color", cls, TEXT)
@@ -204,7 +250,7 @@ static func build(ornament: String = "") -> Theme:
 	t.set_color("font_uneditable_color", "LineEdit", MUTED)
 	t.set_color("background_color", "TextEdit", Color.TRANSPARENT)
 	t.set_color("background_color", "CodeEdit", Color.TRANSPARENT)
-	t.set_color("current_line_color", "CodeEdit", Color(1, 1, 1, 0.03))
+	t.set_color("current_line_color", "CodeEdit", Color(TEXT, 0.03))
 	t.set_color("line_number_color", "CodeEdit", FAINT)
 	t.set_font("font", "CodeEdit", mono)
 	t.set_font_size("font_size", "CodeEdit", int(13 * k))
@@ -250,14 +296,14 @@ static func build(ornament: String = "") -> Theme:
 		t.set_stylebox("focus", cls, StyleBoxEmpty.new())
 		t.set_stylebox("selected", cls, sb(Color(ACCENT, 0.18), 5))
 		t.set_stylebox("selected_focus", cls, sb(Color(ACCENT, 0.24), 5))
-		t.set_stylebox("hovered", cls, sb(Color(1, 1, 1, 0.05), 5))
+		t.set_stylebox("hovered", cls, sb(Color(TEXT, 0.05), 5))
 		t.set_stylebox("cursor", cls, StyleBoxEmpty.new())
 		t.set_stylebox("cursor_unfocused", cls, StyleBoxEmpty.new())
 		t.set_color("font_color", cls, TEXT)
 		t.set_color("font_selected_color", cls, TEXT)
 		t.set_color("font_hovered_color", cls, TEXT)
 		t.set_color("guide_color", cls, Color.TRANSPARENT)
-	t.set_stylebox("hovered_dimmed", "Tree", sb(Color(1, 1, 1, 0.03), 5))
+	t.set_stylebox("hovered_dimmed", "Tree", sb(Color(TEXT, 0.03), 5))
 	t.set_stylebox("hovered_selected", "Tree", sb(Color(ACCENT, 0.24), 5))
 	t.set_stylebox("hovered_selected_focus", "Tree", sb(Color(ACCENT, 0.28), 5))
 	t.set_stylebox("hovered_selected", "ItemList", sb(Color(ACCENT, 0.24), 5))
@@ -283,7 +329,7 @@ static func build(ornament: String = "") -> Theme:
 	tab_sel.border_color = ACCENT
 	tab_sel.border_width_bottom = int(2 * k)
 	var tab_un := sb(Color.TRANSPARENT, 0, Color.TRANSPARENT, 0, 14, 7)
-	var tab_hover := sb(Color(1, 1, 1, 0.04), 0, Color.TRANSPARENT, 0, 14, 7)
+	var tab_hover := sb(Color(TEXT, 0.04), 0, Color.TRANSPARENT, 0, 14, 7)
 	for cls in ["TabContainer", "TabBar"]:
 		t.set_stylebox("tab_selected", cls, tab_sel)
 		t.set_stylebox("tab_unselected", cls, tab_un)
@@ -302,7 +348,7 @@ static func build(ornament: String = "") -> Theme:
 	# panel keeps every tab within one click; the current tab keeps its own box (and a design's tab picture)
 	t.set_type_variation("TabBarCompact", "TabBar")
 	t.set_stylebox("tab_unselected", "TabBarCompact", sb(Color.TRANSPARENT, 0, Color.TRANSPARENT, 0, 7, 7))
-	t.set_stylebox("tab_hovered", "TabBarCompact", sb(Color(1, 1, 1, 0.04), 0, Color.TRANSPARENT, 0, 7, 7))
+	t.set_stylebox("tab_hovered", "TabBarCompact", sb(Color(TEXT, 0.04), 0, Color.TRANSPARENT, 0, 7, 7))
 	t.set_stylebox("tab_disabled", "TabBarCompact", sb(Color.TRANSPARENT, 0, Color.TRANSPARENT, 0, 7, 7))
 	t.set_stylebox("panel", "TabContainer", sb(SURFACE, 0, Color.TRANSPARENT, 0, 0, 0))
 	t.set_stylebox("tabbar_background", "TabContainer", sb(SURFACE, 0, Color.TRANSPARENT, 0, 0, 0))
@@ -312,8 +358,8 @@ static func build(ornament: String = "") -> Theme:
 	for cls in ["VScrollBar", "HScrollBar"]:
 		t.set_stylebox("scroll", cls, sb(Color.TRANSPARENT, 4, Color.TRANSPARENT, 0, 4, 4))
 		t.set_stylebox("scroll_focus", cls, sb(Color.TRANSPARENT, 4, Color.TRANSPARENT, 0, 4, 4))
-		t.set_stylebox("grabber", cls, sb(Color(1, 1, 1, 0.14), 4, Color.TRANSPARENT, 0, 4, 4))
-		t.set_stylebox("grabber_highlight", cls, sb(Color(1, 1, 1, 0.24), 4, Color.TRANSPARENT, 0, 4, 4))
+		t.set_stylebox("grabber", cls, sb(Color(TEXT, 0.14), 4, Color.TRANSPARENT, 0, 4, 4))
+		t.set_stylebox("grabber_highlight", cls, sb(Color(TEXT, 0.24), 4, Color.TRANSPARENT, 0, 4, 4))
 		t.set_stylebox("grabber_pressed", cls, sb(Color(ACCENT, 0.6), 4, Color.TRANSPARENT, 0, 4, 4))
 	for cls in ["HSlider", "VSlider"]:
 		t.set_stylebox("slider", cls, sb(SURFACE3, 3, Color.TRANSPARENT, 0, 2, 2))

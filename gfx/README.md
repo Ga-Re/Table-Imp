@@ -6,7 +6,7 @@
 | `perf_meter.gd` | `PerfMeter` (pure): pictures a second and the time of one picture for something that is drawn only on change |
 | `perf_overlay.gd` | `PerfOverlay` (Control): the performance display, a small box of numbers on a map view or on the player window |
 
-The page itself is `_graphics()` in `app/views/settings_view.gd`; it is built from `GfxSettings.DEFS` and holds no value
+The page itself is `app/settings/settings_graphics_page.gd`; it is built from `GfxSettings.DEFS` and holds no value
 of its own. German texts: `app/i18n_de.gd`. Tests: `tests/gfx_settings_test.gd` (model and page),
 `tests/gfx_effects_test.gd` (what each value does); pictures of the page: `tests/gfx_settings_shot.gd`; measurements:
 `tools/perf.sh res://tests/review_perf_quality.gd` (its header lists the parts).

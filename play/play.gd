@@ -71,6 +71,7 @@ var view: MapView
 var initiative := PlayInitiative.new()
 var audio: PlayAudio
 var window: PlayWindow
+var presentation := PlayPresentation.new()
 ## playint (wave 7): automatic session log entries (PlayJournal) + calendar time of day / weather (PlaySky).
 var journal: PlayJournal
 var sky: PlaySky
@@ -203,6 +204,7 @@ func _ready() -> void:
 	add_child(flow)
 	weather = PlayWeather.new()
 	add_child(weather)
+	scene_changed.connect(presentation.scene_changed)
 	scene_changed.connect(journal.on_scene_changed)
 	WikiDiscover.watch.call_deferred()       # wiki stage 4: questions of the automatic discovery (also before Play is opened)
 	scene_changed.connect(sky.bind)
@@ -1018,6 +1020,7 @@ func pending_fog_saves() -> int:
 func mark_dirty() -> void:
 	if not _running:
 		return
+	presentation.mark_edit()
 	var now := Time.get_ticks_msec()
 	if not _dirty:
 		_dirty = true
@@ -1574,6 +1577,7 @@ func _on_workspace_leaving() -> void:
 
 
 func _on_workspace_changed() -> void:
+	presentation.clear()
 	if _running:
 		_running = false
 		flow.unload()   # P8: no question / card / fight request of the old workspace's scene survives
@@ -2813,6 +2817,7 @@ func _open_window(preview_size: Vector2i) -> void:
 		w.mode = Window.MODE_EXCLUSIVE_FULLSCREEN
 	elif _win_mode == "fullscreen":
 		w.mode = Window.MODE_FULLSCREEN
+	presentation.attach(w)
 	w.show()
 	_pace_window(w)
 	_wire_window(w)

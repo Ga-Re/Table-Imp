@@ -160,7 +160,7 @@ static func export_entry(area: String, id: String, ex: PkgAreas.Export) -> Dicti
 				for k: String in ["veil", "old_trails", "phones", "tv_names"]:
 					m.erase(k)
 			walk(data, func(a: String) -> String: return ex.asset(a))
-			for p: Dictionary in data["places"]:
+			for p: Dictionary in data["places"] + data["regions"]:
 				for k: String in ["revealed", "rumour", "description", "npc_ids", "note_ids"]:
 					p.erase(k)
 			return {"area": area, "id": id, "title": str(Wiki.get_world(id).get("name", "")), "data": data}
@@ -468,8 +468,12 @@ static func import_entry(area: String, eid: String, d: Dictionary, im: PkgAreas.
 					fix.call(x, "id")
 					fix.call(x, "map_id")
 					fix.call(x, "submap_id")
-					if k == "places":
+					for l: Variant in (x["levels"] if x.get("levels") is Array else []):
+						if l is Dictionary:
+							fix.call(l, "map_id")
+					if k in Atlas.PAGED:
 						x["page_id"] = str(im.remap.get("page:" + str(x.get("page_id", "")), ""))
+					if k == "places":
 						im.remap["place:" + _old_id(ids, str(x["id"]))] = str(x["id"])
 					(w[k] as Array).append(x)
 			Store.ensure_dir(Atlas.world_path(wid).get_base_dir())
@@ -571,6 +575,7 @@ static func finish(im: PkgAreas.Import) -> void:
 	_migrate_maps(im)
 	_people_pages(im)
 	PkgTemplates.finish(im)
+	WorldReuse.remap(im.world_id, im.remap)
 	if im.campaign_id.is_empty():
 		return
 	var imported := {}   # the scenes this import made (their overlays' note pins follow the imported notes)

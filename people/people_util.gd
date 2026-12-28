@@ -473,7 +473,7 @@ static func light_summary(light: Variant) -> String:
 	if not (light is Dictionary) or (light as Dictionary).is_empty():
 		return I18n.t("No light")
 	var l: Dictionary = light
-	var txt := I18n.t("bright %d ft, dim %d ft") % [cells_to_ft(l.get("bright", 0)), cells_to_ft(l.get("dim", 0))]
+	var txt := I18n.t("bright %s, dim %s") % [CampaignUnits.feet(CompUnits.current_campaign(), cells_to_ft(l.get("bright", 0))), CampaignUnits.feet(CompUnits.current_campaign(), cells_to_ft(l.get("dim", 0)))]
 	var name := str(l.get("name", ""))
 	# built-in presets are identified by their key: show their name in the active language
 	for b: Dictionary in BUILTIN_LIGHTS:

@@ -64,7 +64,7 @@ func build(box: VBoxContainer, _before: Dictionary, _after: Dictionary) -> void:
 	grid.name = "Classes"
 	grid.add_theme_constant_override("h_separation", UI.s(8))
 	grid.add_theme_constant_override("v_separation", UI.s(8))
-	for c: String in rs.classes():
+	for c: String in WorldPrefs.allowed(wiz.campaign(), "class", rs.classes(), cls()):
 		grid.add_child(_card(rs, c))
 	box.add_child(grid)
 	if subclass_now():

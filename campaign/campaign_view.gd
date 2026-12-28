@@ -106,7 +106,7 @@ func _build() -> void:
 			new_session(cid), "", tr("Plan the next session of this campaign"))
 	add.name = "NewSession"
 	var head := UI.hbox([UI.h3(tr("Sessions & scenes")), UI.spacer(), add], 8)
-	var left := UI.vbox([head, UI.hbox([_search, _hide_done], 6), _tree, _tree_hint], 10)
+	var left := UI.vbox([head, UI.hbox([_search, _hide_done], 6), SoftEdge.wrap(_tree), _tree_hint], 10)
 	var left_panel := UI.panel(UI.margin(left, 0, 12, 14), "Sidebar")
 	left_panel.custom_minimum_size.x = UI.s(240)
 
@@ -156,13 +156,15 @@ func open(args: Dictionary) -> void:
 		_restore_selection()
 
 
-## open({…, tab = "<tab key>"}): overview | sessions | atlas (+ place_id, map_id, add_map) | party | calendar | notes | settings (campaign page),
+## open({…, tab = "<tab key>"}): overview | sessions | atlas (+ place_id, region_id, map_id, add_map) | party | calendar | notes | settings (campaign page),
 ## overview | scenes | prep | recap | notes (session page).
 func _open_tab(args: Dictionary) -> void:
 	if args.has("tab") and _panel != null:
 		_panel.show_tab(str(args["tab"]))
 		if args.has("place_id") and _panel is CampaignDetailPanel:
 			(_panel as CampaignDetailPanel).atlas.show_place(str(args["place_id"]))
+		if args.has("region_id") and _panel is CampaignDetailPanel:
+			(_panel as CampaignDetailPanel).atlas.show_region(str(args["region_id"]))
 		if args.has("map_id") and _panel is CampaignDetailPanel:
 			(_panel as CampaignDetailPanel).atlas.show_map(str(args["map_id"]))
 		if bool(args.get("add_map", false)) and _panel is CampaignDetailPanel:

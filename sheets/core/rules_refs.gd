@@ -228,7 +228,7 @@ static func _rebuild() -> void:
 	_src = {}
 	for s: Dictionary in Compendium.sources():
 		_src[str(s.get("id", ""))] = {"lang": str(s.get("language", "en")), "srd": Compendium.is_srd_source(str(s.get("id", "")))}
-	for row: Dictionary in Compendium.search("", TYPES, 0):
+	for row: Dictionary in Compendium.search("", TYPES, 0, {"all": true}):
 		var key := "%s|%s|" % [str(row.get("system", "")), str(row.get("type", ""))]
 		var id := str(row.get("id", ""))
 		_add(_by_slug, key + slug_of(id), id)

@@ -19,6 +19,7 @@ const VIA_LABELS := {"zip": "ZIP archive", "7z": "7z archive", "rar": "RAR archi
 const PARTICLE_LABELS := {"fire": "Fire", "smoke": "Smoke", "sparks": "Sparks", "magic": "Magic", "dust": "Dust", "drip": "Drips", "fog": "Fog"}
 const COMPONENT_LABELS := {"sprite": "Image", "light": "Light", "sound": "Sound", "particles": "Particles", "occluder": "Shadow caster"}
 
+var explorer := false
 var _ids := PackedStringArray()
 var _body: VBoxContainer
 var _scroll: ScrollContainer
@@ -238,6 +239,7 @@ func _build_single(it: Dictionary) -> void:
 	_body.add_child(UI.hbox([name_edit, fav], 6))
 	_describe = UI.muted(Library.describe(it), true)
 	_body.add_child(_describe)
+	_quick_actions()
 	var links := cross_links(it)
 	if links != null:
 		_body.add_child(links)
@@ -726,10 +728,14 @@ func _preview(it: Dictionary) -> Control:
 			rect.texture = Library.kind_icon(it)
 			if kind == "image" or kind == "handout":
 				rect.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-				rect.tooltip_text = tr("Click to view full size")
+				var tile := explorer and Library.folders.cat_of(it) == "surface"
+				rect.tooltip_text = I18n.t("Tile preview") if tile else tr("Click to view full size")
 				rect.gui_input.connect(func(e: InputEvent) -> void:
 					if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
-						_open_viewer(id))
+						if tile:
+							LibExplorer.tile(self, id)
+						else:
+							_open_viewer(id))
 			Library.request_thumbnail(id, func(tex: Texture2D) -> void:
 				if is_instance_valid(rect) and tex != null:
 					rect.texture = tex, 512)
@@ -1242,6 +1248,7 @@ func _build_multi() -> void:
 	for k: String in kinds:
 		parts.append("%d × %s" % [int(kinds[k]), Library.kind_label(k)])
 	_body.add_child(UI.hbox([UI.icon_rect("layers", 22, AppTheme.ACCENT), UI.h2(tr("%d entries selected") % n)], 8))
+	_quick_actions()
 	_body.add_child(UI.muted(" · ".join(parts), true))
 
 	var names: Array = tag_n.keys()
@@ -1315,3 +1322,31 @@ func _set_favorites(ids: Array, on: bool) -> void:
 	for id: String in ids:
 		Library.set_favorite(id, on)
 	_guard = false
+
+func _quick_actions() -> void:
+	if not explorer:
+		return
+	var ids := Array(_ids)
+	var flow := UI.flow([], 4)
+	flow.add_child(UI.icon_button("list-plus", I18n.t("Add to session tray"), func() -> void: action_requested.emit("tray", _ids)))
+	flow.add_child(UI.icon_button("trees", I18n.t("Assign biome"), func() -> void: action_requested.emit("biome", _ids)))
+	if ids.size() == 1:
+		var id: String = ids[0]
+		var item := Library.get_item(id)
+		var cat := Library.folders.cat_of(item)
+		if cat in ["map", "map_image", "image", "composite", "token"]:
+			flow.add_child(UI.button(I18n.t("Open privately") if cat in ["map", "map_image"] else I18n.t("Place"), "circle-play", func() -> void: action_requested.emit("play", _ids), "Flat"))
+		if item.get("category") in ["texture", "terrain", "pattern"]:
+			flow.add_child(UI.button(I18n.t("Use as brush"), "brush", func() -> void: action_requested.emit("brush", _ids), "Flat"))
+		if cat == "surface":
+			flow.add_child(UI.button(I18n.t("Tile preview"), "grid-3x3", LibExplorer.tile.bind(self, id), "Flat"))
+		flow.add_child(UI.icon_button("link", I18n.t("Where used"), LibExplorer.usage.bind(self, id)))
+		var g := Library.organizer.group(id)
+		if not g.is_empty():
+			_body.add_child(UI.hbox([UI.expand(UI.h3(g.name), true, false), UI.icon_button("pencil", I18n.t("Object variants"), LibVariants.edit.bind(self, ids))]))
+			_body.add_child(LibVariants.picker(id, false, func(aid: String, _random: bool) -> void: action_requested.emit("select", PackedStringArray([aid])), false))
+	elif LibVariants.possible(ids):
+		flow.add_child(UI.button(I18n.t("Group variants"), "layers", LibVariants.edit.bind(self, ids), "Flat"))
+	if ids.all(func(id: String) -> bool: return Library.folders.cat_of(id) in ["image", "token", "composite"]):
+		flow.add_child(UI.icon_button("layers", I18n.t("New set"), LibEncounter.edit.bind(self, ids)))
+	_body.add_child(flow)
