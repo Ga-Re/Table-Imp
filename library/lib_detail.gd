@@ -716,9 +716,11 @@ func _preview(it: Dictionary) -> Control:
 			var own := not Library.map_thumbnail_path(id).is_empty()
 			if own or Library.has_item(ref):
 				# drawn maps: their rendered thumbnail; image maps: the background image
+				var weak_map: WeakRef = weakref(mp)
 				Library.request_thumbnail(id if own else ref, func(tex: Texture2D) -> void:
-					if is_instance_valid(mp) and tex != null and tex != Library.kind_icon(it):
-						mp.set_texture(tex), 512)
+					var target := weak_map.get_ref() as LibPreviews.MapPreview
+					if target != null and tex != null and tex != Library.kind_icon(it):
+						target.set_texture(tex), 512)
 			inner = mp
 		_:
 			var rect := TextureRect.new()
@@ -736,9 +738,7 @@ func _preview(it: Dictionary) -> Control:
 							LibExplorer.tile(self, id)
 						else:
 							_open_viewer(id))
-			Library.request_thumbnail(id, func(tex: Texture2D) -> void:
-				if is_instance_valid(rect) and tex != null:
-					rect.texture = tex, 512)
+			Library.request_thumbnail(id, EdTexturePalette.icon_to.bind(rect), 512)
 			inner = rect
 	var p := UI.panel(inner, "Inset")
 	return p
@@ -1342,6 +1342,10 @@ func _quick_actions() -> void:
 			flow.add_child(UI.button(I18n.t("Tile preview"), "grid-3x3", LibExplorer.tile.bind(self, id), "Flat"))
 		flow.add_child(UI.icon_button("link", I18n.t("Where used"), LibExplorer.usage.bind(self, id)))
 		var g := Library.organizer.group(id)
+		if cat in ["image", "token", "composite"]:
+			if g.is_empty():
+				flow.add_child(UI.button(I18n.t("Object variants"), "layers", LibVariants.edit.bind(self, ids), "Flat"))
+			flow.add_child(UI.button(I18n.t("Edit actions"), "zap", func() -> void: App.navigate("asset_editor", {"action_asset": id}), "Flat"))
 		if not g.is_empty():
 			_body.add_child(UI.hbox([UI.expand(UI.h3(g.name), true, false), UI.icon_button("pencil", I18n.t("Object variants"), LibVariants.edit.bind(self, ids))]))
 			_body.add_child(LibVariants.picker(id, false, func(aid: String, _random: bool) -> void: action_requested.emit("select", PackedStringArray([aid])), false))

@@ -44,7 +44,7 @@ In the dungeon generator, **Rock walls** uses the current plan to create a solid
 
 ### Private presentation
 
-Opening a private map uses the existing scene editor with the play tab strip. Picture and text scenes have a preview. **Present** starts the scene and copies only the player viewport after fog and vision settle. **Update display** replaces those pixels and the public HUD. An opaque player layer covers the changing live map even while the next picture loads. Public dice, handouts, blackout and calibration retain their own controls. Map animations are still images in this mode. Stopping play or changing workspace clears the presentation.
+Opening a private map uses the existing scene editor with the play tab strip. Picture and text scenes have a preview. **Present** starts the scene and waits until fog and vision settle; from then on the players see it live. An opaque player layer keeps the last picture while another scene is loaded or prepared, until that one is presented. With **Live** switched off (setting `present_live`) the players keep a copy of the player viewport in the same scene, too, and **Update display** replaces those pixels and the public HUD. Public dice, handouts, blackout and calibration retain their own controls. Map animations are still images while a picture is kept. Stopping play or changing workspace clears the presentation.
 
 Local checks run with `tools/godot.sh -s res://tools/test.gd -- res://tests/play_desk_test.gd res://tests/biomes_test.gd`. The two-window driver `tests/play_desk_shot.gd` compares the displayed pixels before and after a private edit, an explicit update and a tab switch.
 

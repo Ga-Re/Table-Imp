@@ -23,7 +23,7 @@ func _ensure() -> void:
 	var raw: Variant = Store.read_json_guarded(path, {})
 	_broken = Store.read_failed(path) or not raw is Dictionary
 	if not _broken:
-		for section in ["groups", "sets", "trays", "rules", "biomes", "stars"]:
+		for section in ["groups", "sets", "trays", "rules", "biomes", "stars", "behaviors", "action_templates"]:
 			var records: Variant = raw.get(section, {})
 			if not records is Dictionary:
 				_broken = true
@@ -31,6 +31,9 @@ func _ensure() -> void:
 			for key: Variant in records:
 				var r: Variant = records[key]
 				if not r is Dictionary or not r.get("items", []) is Array:
+					_broken = true
+					break
+				if section in ["groups", "behaviors", "action_templates"] and not _valid_actions(section, r):
 					_broken = true
 					break
 				if section in ["groups", "sets", "rules"] and (r.get("id") != key or not r.get("name") is String):
@@ -55,6 +58,33 @@ func _ensure() -> void:
 		_broken = true
 	_state = {} if _broken else raw
 	_index()
+
+
+static func _valid_actions(section: String, record: Dictionary) -> bool:
+	if section == "action_templates" and not record.get("name") is String:
+		return false
+	if not record.has("actions"):
+		return section == "groups"
+	if not record.actions is Array:
+		return false
+	for a: Variant in record.actions:
+		if not a is Dictionary or not a.get("enabled") is bool or not a.get("once") is bool:
+			return false
+		for field: String in ["id", "name", "require", "grant", "loot", "note", "sound", "link"]:
+			if not a.get(field) is String:
+				return false
+		if not a.get("switch_id", "") is String or not a.get("switch_op", "") is String:
+			return false
+		for field: String in ["dc", "bonus"]:
+			if typeof(a.get(field)) not in [TYPE_INT, TYPE_FLOAT]:
+				return false
+		for slot: String in ["from", "to", "fail"]:
+			if section == "action_templates":
+				if typeof(a.get(slot, 0)) not in [TYPE_INT, TYPE_FLOAT]:
+					return false
+			elif not a.get(slot) is String:
+				return false
+	return true
 
 
 func _index() -> void:
@@ -116,6 +146,11 @@ func group(id: String) -> Dictionary:
 	return _groups.get(id, {}).duplicate(true)
 
 
+func asset_rules(aid: String) -> Array:
+	_ensure()
+	return _state.get("behaviors", {}).get(aid, {}).get("actions", []).duplicate(true)
+
+
 func save_group(g: Dictionary) -> bool:
 	var seen := {}
 	var cat := ""
@@ -131,7 +166,25 @@ func save_group(g: Dictionary) -> bool:
 		seen[m.id] = true
 	if not seen.has(g.cover):
 		return false
-	return put("groups", g.id, g)
+	# Move single-asset rules with their source when creating a group.
+	var next := _state.duplicate(true)
+	var merged := g.duplicate(true)
+	for aid: String in seen:
+		if next.get("behaviors", {}).has(aid):
+			var rules: Array = merged.get("actions", [])
+			for action: Dictionary in next.behaviors[aid].actions:
+				action.from = aid
+				rules.append(action)
+			merged.actions = rules
+			next.behaviors.erase(aid)
+	for action: Dictionary in merged.get("actions", []):
+		for slot in ["from", "to", "fail"]:
+			if action.get(slot, "") != "" and not seen.has(action[slot]):
+				return false
+	if not next.has("groups"):
+		next.groups = {}
+	next.groups[g.id] = merged
+	return _save(next, "groups")
 
 
 ## Only collapse matches. A search or folder may deliberately exclude the cover.

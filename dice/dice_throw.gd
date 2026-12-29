@@ -10,6 +10,7 @@ extends RefCounted
 ## One roll at a time; more wait in a queue. Dice without a result (they do not come to rest, the extension is switched off) are
 ## rolled by the app: result.app_dice says how many. Result: thrown = true.
 
+## Without a word of the extension about it (sides(), limit()).
 const SIDES := [4, 6, 8, 10, 12, 20, 100]
 const MAX_DICE := 15
 const MAX_QUEUE := 6
@@ -47,6 +48,22 @@ static func place() -> String:
 	return str(s.call("place")) if s != null else "off"
 
 
+## A roll from the dice panel always happens in the panel, whatever is chosen for the others.
+static func place_of(opts: Dictionary) -> String:
+	return "tray" if bool(opts.get("in_panel", false)) and has_panel() else place()
+
+
+## The extension brings a dice panel of its own (ExtDocks "dice.source": panel()).
+static func has_panel() -> bool:
+	var s := source()
+	return s != null and s.has_method("panel")
+
+
+static func limit(where: String) -> int:
+	var s := source()
+	return int(s.call("limit", where)) if s != null and s.has_method("limit") else MAX_DICE
+
+
 static func is_busy() -> bool:
 	return not _job.is_empty()
 
@@ -57,17 +74,27 @@ static func on_table(res: Dictionary) -> bool:
 
 
 static func takes(formula: String, opts: Dictionary) -> bool:
-	if place() == "off" or opts.has("seed") or opts.has("rng") or _queue.size() >= MAX_QUEUE:
+	var where := place_of(opts)
+	if where == "off" or opts.has("seed") or opts.has("rng") or _queue.size() >= MAX_QUEUE:
 		return false
 	var probe := DiceEngine.roll(formula, opts.merged({"faces": {}}, true))
 	if not probe.has("need"):
 		return false
 	var n := 0
+	var can: Array = source().call("sides") if source().has_method("sides") else SIDES
 	for d: Dictionary in probe["need"]:
-		if not SIDES.has(int(d["sides"])):
+		if not can.has(int(d["sides"])):
 			return false
 		n += 2 if int(d["sides"]) == 100 else 1
-	return n <= MAX_DICE
+	return n <= limit(where)
+
+
+## The sides of all dice a formula throws first, null = not a formula.
+static func dice_of(formula: String) -> Variant:
+	var probe := DiceEngine.roll(formula, {"faces": {}})
+	if probe.has("need"):
+		return (probe["need"] as Array).map(func(d: Dictionary) -> int: return int(d["sides"]))
+	return [] if bool(probe.get("ok", false)) else null
 
 
 ## finish: Callable(result), called once.
@@ -76,6 +103,8 @@ static func start(formula: String, opts: Dictionary, finish: Callable) -> Dictio
 	_seq += 1
 	_queue.append({"formula": formula, "opts": opts, "finish": finish, "faces": {"base": {}, "extra": {}}, "thrown": [], "app": 0,
 		"public": str(opts.get("visibility", "gm")) == "public", "id": _seq, "part": 0})
+	if _job.has("done") and bool(opts.get("in_panel", false)):
+		_job = {}                            # who clicks again has seen enough of the last roll
 	_next()
 	return {"ok": true, "pending": true, "error": "", "formula": formula, "total": 0}
 
@@ -85,7 +114,7 @@ static func _next() -> void:
 		return
 	_job = _queue.pop_front()
 	_shown = {}
-	_job["place"] = place()
+	_job["place"] = place_of(_job["opts"])
 	App.set_continuous("dice_throw", true)
 	bus().started.emit(_job)                 # the stage sets the size of the picture
 	_step()
@@ -106,7 +135,7 @@ static func _step() -> void:
 		dice.append({"sides": 10 if int(n["sides"]) == 100 else int(n["sides"]), "tens": false})
 	job["part"] = int(job["part"]) + 1
 	var again := (job["thrown"] as Array).size() > 0
-	if s == null or str(job["place"]) == "off" or (job["thrown"] as Array).size() + dice.size() > MAX_DICE * 2:
+	if s == null or str(job["place"]) == "off" or (job["thrown"] as Array).size() + dice.size() > limit(str(job["place"])) * 2:
 		_landed(int(job["id"]), int(job["part"]), need, [])
 		return
 	var once := _landed.bind(int(job["id"]), int(job["part"]), need)
@@ -152,7 +181,11 @@ static func _landed(id: int, part: int, need: Array, values: Array) -> void:
 
 static func _end(res: Dictionary) -> void:
 	var job := _job
+	job["done"] = true
+	job["part"] = 0                          # done: the waiting time may still run out while the dice lie there
 	res["thrown"] = true
+	if str(job["place"]) == "tray":
+		res["in_room"] = true
 	if int(job["app"]) > 0:
 		res["app_dice"] = int(job["app"])
 	var marks := marks_of(res, job["thrown"])
@@ -165,7 +198,7 @@ static func _end(res: Dictionary) -> void:
 		_shown = res
 	(job["finish"] as Callable).call(res)
 	bus().finished.emit(job, res)
-	await (Engine.get_main_loop() as SceneTree).create_timer(PAUSE).timeout
+	await (Engine.get_main_loop() as SceneTree).create_timer(float(s.call("pause")) if s != null and s.has_method("pause") else PAUSE).timeout
 	if _job.is_empty() or int(_job["id"]) != int(job["id"]):
 		return
 	_job = {}

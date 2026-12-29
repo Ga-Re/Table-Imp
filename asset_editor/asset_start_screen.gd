@@ -41,7 +41,10 @@ func _init() -> void:
 	_empty.visible = false
 
 	var body := UI.vbox([
-		UI.header(tr("Asset editor"), [UI.primary(tr("New asset …"), "plus", ask_new)],
+		UI.header(tr("Asset editor"), [
+			UI.button(I18n.t("Object variants"), "layers", _pick_asset.bind(false)),
+			UI.button(I18n.t("Edit actions"), "zap", _pick_asset.bind(true)),
+			UI.primary(tr("New asset …"), "plus", ask_new)],
 			tr("Build your own assets from images, light, sound and particles.")),
 		_found, _empty,
 	], 14)
@@ -142,3 +145,11 @@ func _delete(id: String) -> void:
 	var name := str(Library.get_item(id).get("name", ""))
 	UI.confirm(self, tr("Delete asset"), tr("Delete “%s”? Maps that use the asset will then show a placeholder.") % name,
 		func() -> void: Library.delete_item(id), tr("Delete"))
+
+
+func _pick_asset(actions: bool) -> void:
+	AssetPicker.pick(self, {"kind": ["image", "composite"]}, func(item: Dictionary) -> void:
+		if actions:
+			AssetActionEditor.edit(self, item.id)
+		else:
+			LibVariants.edit(self, [item.id]))

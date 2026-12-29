@@ -164,6 +164,10 @@ func _card(e: Dictionary) -> Control:
 				get_online(id)
 			else:
 				_install(id))], 8))
+	if Extensions.has_setup(id):
+		var setup := UI.primary(tr("Set up …"), "settings", func() -> void: Extensions.open_setup(id))
+		setup.name = "Setup"
+		rows.add_child(UI.flow([setup], 8))
 	if bool(e["installed"]) and bool(e["ok"]):
 		var own := ExtSettings.rows(m)
 		if not own.is_empty():

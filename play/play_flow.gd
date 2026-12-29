@@ -621,6 +621,13 @@ func flow_weather(kind: String, way: String, only_scene: bool) -> void:
 	Play.weather.change(kind, way, only_scene)
 
 
+## The lights in the room (extension); without it nothing happens.
+func flow_room_light(fx: Dictionary) -> void:
+	var o := ExtDocks.at("room.light")
+	if o != null:
+		o.call("run", fx)
+
+
 ## A sound source of the map: on (a "manual" one starts playing).
 func flow_map_sound(map_sound_id: String) -> void:
 	if _on_view("sound", map_sound_id):

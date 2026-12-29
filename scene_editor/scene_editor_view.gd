@@ -45,7 +45,7 @@ const PANEL_W := 368.0
 const PANEL_MIN_W := 300.0
 ## scene.json keys the scene editor writes (see edit_record()).
 const RECORD_KEYS: Array[String] = ["groups", "start_points", "party_order", "triggers", "combat_music", "music_autostart",
-	"npc_ids", "encounter", "playlist", "ambience", "handouts", "weather"]
+	"npc_ids", "encounter", "playlist", "ambience", "handouts", "weather", "room_light"]
 ## Kinds the select tool never picks here: the map's structure (a door is picked as "door").
 const STRUCT_KINDS: Array[String] = ["wall", "path", "shape", "water", "roof", "label", "drawing", "trace", "image", "stair"]
 ## State actions of MAP items (MapView.get_actions ids; "switch_on:" / "switch_off:" prefixes for object switches).

@@ -22,6 +22,8 @@ const TABS: Array = [
 	["gen", "wand-sparkles", "Generators", "Names, NPCs, loot, rumours and taverns in two clicks"],
 	# wiki stage 4: pages of the scene, search, what the players know (cards over the map, ⌘K)
 	["wiki", "book", "Wiki", "Pages of this scene and of the world: open them as cards, set what the players know (⌘K searches)"],
+	# filled by the extension at the dock "room.light" (_fill_light); hidden without one
+	["light", "lamp", "Light##tab", "Lights in the room: mood, effects, brightness"],
 ]
 
 var tools: PlayTools
@@ -71,6 +73,7 @@ var _rot_accum := 0.0
 # playint (wave 7): calendar widget + dice in the top bar, time of day in the option bar, weather offers
 var _calendar: CalendarWidget
 var _dice_btn: Button
+var _light_quick: HBoxContainer              # the button of the lights in the room (extension)
 var _menu_btn: Button
 var _daylight: Button
 var _sky_label: Label
@@ -330,12 +333,13 @@ func _build() -> void:
 	_dock.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var log_panel := SessionLogPanel.new()   # playint: follows the live session
 	log_panel.setup({"list_height": 140})
-	var panels: Array = [PlayInitiativePanel.new(), PlayScenePanel.new(), PlayHandoutsPanel.new(), PlaySoundPanel.new(), PlayTokensPanel.new(), PlayTvPanel.new(), PlayWeatherPanel.new(), log_panel, PlayGenPanel.new(), PlayWikiPanel.new()]
+	var panels: Array = [PlayInitiativePanel.new(), PlayScenePanel.new(), PlayHandoutsPanel.new(), PlaySoundPanel.new(), PlayTokensPanel.new(), PlayTvPanel.new(), PlayWeatherPanel.new(), log_panel, PlayGenPanel.new(), PlayWikiPanel.new(), Control.new()]
 	for i in panels.size():
 		var m := UI.margin(panels[i], 12)
 		m.name = str(TABS[i][0])
 		var title := I18n.t(str(TABS[i][2]))
 		_dock.add_page(str(TABS[i][0]), title, str(TABS[i][1]), m, "%s – %s" % [title, tr(str(TABS[i][3]))])
+	_dock.set_page_hidden("light", true)
 	_dock.select(saved_dock_tab())
 	_dock.page_changed.connect(_on_tab_changed)
 
@@ -394,6 +398,8 @@ func _build() -> void:
 	var body := UI.hbox([_strip, _line(true), _outline_fold, center, _dock_fold], 0)
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_main = UI.vbox([_build_top_bar(), _line(false), body], 0)
+	ExtDocks.bus().changed.connect(_on_dock_changed)
+	_fill_light()
 	desk = PlayDesk.new()
 	desk.setup(_main)
 	add_child(UI.full_rect(desk))
@@ -571,10 +577,12 @@ func _build_top_bar() -> Control:
 			_outline_fold.expanded = false
 			_outline_btn.set_pressed_no_signal(false)
 		_apply_compact())
+	_light_quick = UI.hbox([], 0)
+	_light_quick.name = "RoomLight"
 	var row := UI.hbox([
 		UI.icon_rect("circle-play", 20, AppTheme.ACCENT), titles,
 		_prev, _scene_opt, _next, _world_btn, _calendar, UI.sep(true),
-		tv_split, _tv_states, UI.sep(true), _dice_btn, menu, _dock_toggle,
+		tv_split, _tv_states, UI.sep(true), _light_quick, _dice_btn, menu, _dock_toggle,
 	], 6)
 	for c in row.get_children():
 		(c as Control).size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -1276,6 +1284,26 @@ func saved_dock_tab() -> String:
 		if str(t[0]) == key:
 			return key
 	return str(TABS[0][0])
+
+
+func _on_dock_changed(dock: String) -> void:
+	if dock == "room.light":
+		_fill_light()
+
+
+## The tab and the top bar button of the lights in the room, while an extension offers them.
+func _fill_light() -> void:
+	var o := ExtDocks.at("room.light")
+	UI.clear(_light_quick)
+	_light_quick.visible = o != null
+	var m := UI.margin(o.call("panel") as Control if o != null else Control.new(), 12)
+	m.name = "light"
+	_dock.replace_page("light", m)
+	_dock.set_page_hidden("light", o == null)
+	if o != null:
+		_light_quick.add_child(o.call("quick") as Control)
+		if saved_dock_tab() == "light":
+			_dock.select("light")
 
 
 func _on_tab_changed(key: String) -> void:

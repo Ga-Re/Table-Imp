@@ -1180,17 +1180,20 @@ func _hud_margin(kk: float) -> float:
 
 func _draw_backdrop(ci: Control) -> void:
 	ci.draw_rect(Rect2(Vector2.ZERO, ci.size), AppLooks.tv_color("backdrop"))
-	if _map_rect.visible:
-		return
-	# theater of the mind: quiet vignette + title
+	if not _map_rect.visible:
+		_draw_title(ci, _backdrop_title)
+
+
+## Theater of the mind: quiet vignette + title.
+func _draw_title(ci: Control, title: String) -> void:
 	var kk := k()
 	var c := ci.size * 0.5
 	for i in 6:
 		var r := ci.size.y * (0.75 - i * 0.1)
 		ci.draw_circle(c, r, Color(AppTheme.ACCENT, 0.012 + i * 0.004))
 	AppDesign.draw_window(ci, Rect2(Vector2.ZERO, ci.size), _design_k(1.8))
-	if not _backdrop_title.is_empty():
-		_text_center(ci, _backdrop_title, c.y, 72 * kk, Color(0.91, 0.9, 0.87, 0.9), -1.0, _title_font())
+	if not title.is_empty():
+		_text_center(ci, title, c.y, 72 * kk, Color(0.91, 0.9, 0.87, 0.9), -1.0, _title_font())
 		_draw_rule(ci, Vector2(c.x, c.y + 71 * kk), 180 * kk, kk)
 
 
@@ -1302,6 +1305,14 @@ func show_publication(snapshot: Dictionary) -> void:
 	_update_cover()
 
 
+## The players see the map itself again.
+func hide_publication() -> void:
+	_publication = {}
+	_published.visible = false
+	_hud.queue_redraw()
+	_update_cover()
+
+
 func render_publication() -> void:
 	_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 	stage_changed()
@@ -1320,7 +1331,8 @@ func _draw_publication(ci: Control) -> void:
 		var extent := tex.get_size() * minf(ratio.x, ratio.y)
 		ci.draw_texture_rect(tex, Rect2((ci.size - extent) * 0.5, extent), false)
 	elif not _publication.is_empty():
-		_text_center(ci, str(_publication.backdrop), ci.size.y * 0.5, 72 * k(), Color.WHITE, -1.0, _title_font())
+		ci.draw_rect(Rect2(Vector2.ZERO, ci.size), AppLooks.tv_color("backdrop"))
+		_draw_title(ci, str(_publication.backdrop))
 
 
 func _draw_hud(ci: Control) -> void:

@@ -13,6 +13,9 @@ no sandbox and no third-party code. Without an extension every dock is empty and
   `_follow_world` stops and starts what differs. World → Settings → Extensions.
 - `ext_docks.gd` (`ExtDocks`) the fixed places an extension can join; each documents the methods the app calls. One object per dock.
 - `ext_api.gd` (`ExtApi`) all an extension gets: dock, settings, events, data folder, language.
+- `player_colors.gd` (`PlayerColors`) a tiny copy of what was presented to the players, for lights around their display
+  (`ExtApi.player_colors`); never the map the GM is still preparing. `GameEvents.now()`: `black` = they see nothing, `shown` = the
+  running scene was presented already.
 - `ext_settings.gd` (`ExtSettings`) settings described in the manifest; the app stores them and builds the controls.
 - `game_events.gd` (`GameEvents.bus().happened(name, data, players)`) what happens in the game; `players` = may the players know.
   Connected only while an extension runs.
@@ -23,6 +26,12 @@ no sandbox and no third-party code. Without an extension every dock is empty and
   `ExtShelf.add()`, so the signature decides. Not a workspace source: extensions belong to the computer.
 - `ext_market.gd` (`ExtMarket`) marketplace category "Extensions": cards with state and install / update / settings.
 - `ext_page.gd` Settings → Extensions: tiles to choose from, below them the chosen package with its own settings.
+
+A setup window of its own: the node of the extension has `open_setup()`; its package page then shows "Set up …". Optional `after_rebuild()`:
+the app window was built anew (design, language), an open window of the extension follows. For its windows and
+panels an extension may use the building blocks `UI`, `AppTheme`, `SettingsKit`, `SettingsFrame` and `PlainWindow`, so that it looks like
+the app; when one of them changes its methods, the extensions need a new version too.
+What it keeps per world lies in the world document (`ExtApi.world_data`), devices and other things of this computer in `data_dir()`.
 
 A new dock: add the name to `ExtDocks.NAMES`, document its methods there, and make the app work with the dock empty.
 `ExtFile.API` goes up when an existing dock or `ExtApi` changes so that old extensions no longer fit.

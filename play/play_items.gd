@@ -78,6 +78,7 @@ const TOKEN_POSE_KEYS: Array[String] = ["size", "rotation", "flip_h", "flip_v", 
 const TOKEN_ART_KEYS: Array[String] = ["art_crop", "art_own", "art_src"]
 
 ## The scene items of the running scene (every level).
+var actions := PlayAssetActions.new()
 var list: Array = []
 var frames_gm: Dictionary = {}
 var frames_locked: Dictionary = {}
@@ -141,6 +142,7 @@ func level() -> String:
 ## Load the scene's saved items + switches (state.json "items"; {} / missing = nothing placed yet — states written
 ## before wave 9 have no such section and load unchanged). Call after the map and its runtime state are applied.
 func load_state(st: Dictionary) -> void:
+	actions.load_state(st.items.get("actions", {}) if st.get("items") is Dictionary else {})
 	list = []
 	frames_gm = {}
 	frames_locked = {}
@@ -215,6 +217,8 @@ func export_state() -> Dictionary:
 			if fit_base.has(id):
 				l[i] = (fit_base[id] as Dictionary).duplicate(true)
 	var out := {"version": STATE_VERSION, "list": l}
+	if not actions.state.is_empty():
+		out.actions = actions.state.duplicate(true)
 	for key: String in ["frames_gm", "frames_locked", "layer_gm", "map_over", "grid_over"]:
 		var d: Dictionary = get(key)
 		if not d.is_empty():
@@ -224,6 +228,7 @@ func export_state() -> Dictionary:
 
 ## Scene closed / another map loads: nothing of this scene stays on the live MapView.
 func unload() -> void:
+	actions.load_state({})
 	list = []
 	frames_gm = {}
 	frames_locked = {}
@@ -848,6 +853,19 @@ func _fit_now(id: String) -> void:
 	_sync_tv_items([id])
 
 # ================================================================ edits (each one undo step)
+
+func set_runtime_switch(id: String, sid: String, on: bool) -> void:
+	var item := find(id)
+	if item.is_empty():
+		return
+	checkpoint()
+	var switches: Dictionary = item.get("switches", {})
+	switches[sid] = on
+	item.switches = switches
+	_update(id)
+	_dirty(true, [id])
+	Play.mark_fog_dirty()
+
 
 func _update(id: String) -> void:
 	view().update_item("runtime", id)

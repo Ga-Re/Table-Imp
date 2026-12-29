@@ -21,6 +21,7 @@ const FX_COLORS := {
 	"sound": Color("#8fbaff"), "light": Color("#d4b25a"), "door": Color("#d4b25a"), "trap": Color("#f08a78"),
 	"group_appears": Color("#e8823a"), "start_combat": Color("#f08a78"), "reveal_area": Color("#7fd6ca"),
 	"weather": Color("#7db7e8"),
+	"room_light": Color("#ffc46b"),
 }
 const LABEL_W := 84.0
 
@@ -463,6 +464,15 @@ func _effect(id: String, i: int, fx: Dictionary, count: int) -> PanelContainer:
 			here.name = "FxWeatherScene"
 			v.add_child(here)
 			v.add_child(_sub(I18n.t("The campaign calendar keeps its weather.") if only else I18n.t("The campaign calendar changes too.")))
+		"room_light":
+			var moods: Array = [[I18n.t("Leave as it is"), ""], [I18n.t("Back to the scene's own"), "@scene"]]
+			moods.append_array(SceneFlow.room_lights("moods").map(func(x: Array) -> Array: return [x[1], x[0]]))
+			var effects: Array = [[I18n.t("None##effect"), ""]]
+			effects.append_array(SceneFlow.room_lights("effects").map(func(x: Array) -> Array: return [x[1], x[0]]))
+			v.add_child(_row(I18n.t("Mood"), _opt(moods, str(fx.get("mood", "")), func(m: Variant) -> void: ops.set_effect(id, i, "mood", str(m)), "FxLightMood")))
+			v.add_child(_row(I18n.t("Effect##light"), _opt(effects, str(fx.get("effect", "")), func(e: Variant) -> void: ops.set_effect(id, i, "effect", str(e)), "FxLightEffect")))
+			v.add_child(_sub(I18n.t("The mood stays until the scene changes or you choose another one.") if ExtDocks.at("room.light") != null
+				else I18n.t("Needs the extension “Light”.")))
 	var p := UI.panel(UI.margin(v, 0, 8, 6), "Inset")
 	p.name = "Fx_%d" % i
 	return p

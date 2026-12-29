@@ -13,8 +13,22 @@ extends RefCounted
 ##       mark(marks: Array[String])                                 per die of the whole roll, in the order thrown:
 ##                                                                  "" | "kept" | "dropped" | "crit" | "fumble" | "none"
 ##       clear()
+##       optional: sides() -> Array[int] · limit(place) -> int      which dice and how many of them it can throw
+##                 pause() -> float                                 seconds the result stays before the next roll of the queue
+##                 panel(host: Dictionary) -> Control               fills the dice tray in place of the app's own buttons. The
+##                     rolls of place "tray" then happen in it; set_area says so (over_map = false) and the panel knows its
+##                     size itself. The control has  show_result(result)  and  take_formula(text). host, all Callables:
+##                       roll(formula) · again(result) · dice(formula) -> Array[sides] or null (not a formula) ·
+##                       actions(result) -> Array[[label, icon, Callable]] · note(result) -> String · history() ·
+##                       settings() -> Array[[label, Control]] · set(key, value) · formula(text): into the app's own field
+##
+##   "room.light"    lights in the room that follow the game. Methods:
+##       panel() -> Control                                         the side panel tab "Light" of Play (made anew each time)
+##       quick() -> Control                                         the button in Play's top bar
+##       moods() / effects() -> Array[[id, name, icon, colours: Array[Color]]]     what a scene and its triggers can choose
+##       run(fx: Dictionary)                                        a trigger's effect: {mood: id | "@scene" | "", effect: id | ""}
 
-const NAMES := ["dice.source"]
+const NAMES := ["dice.source", "room.light"]
 
 static var _docked := {}                 # name -> object
 static var _bus: Bus

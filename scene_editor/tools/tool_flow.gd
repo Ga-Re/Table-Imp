@@ -370,6 +370,19 @@ func _start_card(box: VBoxContainer) -> void:
 	var wr := row(c, "cloud-rain", I18n.t("Weather"), WeatherStart.text(rec().get("weather")),
 		[UI.button(I18n.t("Edit"), "", func() -> void: ed.set_tool("weather"), "Flat")])
 	wr.name = "StartWeather"
+	var chosen := str(rec().get("room_light", ""))
+	if ExtDocks.at("room.light") != null:
+		var items: Array = [[I18n.t("Automatic##room light"), ""]]
+		items.append_array(SceneFlow.room_lights("moods").map(func(x: Array) -> Array: return [x[1], x[0]]))
+		if not chosen.is_empty() and not items.any(func(x: Array) -> bool: return x[1] == chosen):
+			items.append([I18n.t("unknown##light"), chosen])
+		var o := UI.option(items, chosen, func(m: Variant) -> void:
+			se().edit_record(I18n.t("Light in the room"), func(r: Dictionary) -> void: r["room_light"] = str(m)))
+		o.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		o.fit_to_longest_item = false
+		o.clip_text = true
+		o.custom_minimum_size.x = UI.s(130)
+		row(c, "lamp", I18n.t("Light in the room"), "", [o]).name = "StartRoomLight"
 
 
 static func _state_word(kind: String, it: Dictionary) -> String:

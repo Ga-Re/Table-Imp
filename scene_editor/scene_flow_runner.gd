@@ -225,6 +225,8 @@ func run_effect(fx: Dictionary, t: Dictionary = {}, token: Dictionary = {}) -> b
 			return _call("flow_gm_note", [str(fx.get("text", ""))])
 		"weather":
 			return _call("flow_weather", [str(fx.get("kind", "")), str(fx.get("way", "slow")), bool(fx.get("only_scene", false))])
+		"room_light":
+			return _call("flow_room_light", [fx])
 	return false
 
 

@@ -92,6 +92,11 @@ func _on_started(job: Dictionary) -> void:
 		var top := UI.s(SIGN_H)                 # room for the result, so that it never covers a die
 		r = Rect2(r.position + Vector2(0, top), r.size - Vector2(0, top))
 	_note.visible = false
+	if not _over_map and DiceThrow.has_panel():      # the extension shows them in its own panel
+		_pic.visible = false
+		on_box.call(true)
+		src.call("set_area", Vector2i(box.size), false)
+		return
 	if not _over_map:
 		on_box.call(true)
 		r = Rect2(Vector2.ZERO, box.custom_minimum_size.max(box.size))

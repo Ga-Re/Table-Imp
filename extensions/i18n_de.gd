@@ -62,4 +62,5 @@ const DATA := {
 	"The extension does not fit this version of Table Imp. Update both.": "Die Erweiterung passt nicht zu dieser Version von Table Imp. Aktualisiere beide.",
 	"The extension needs a newer version of Table Imp.": "Die Erweiterung braucht eine neuere Version von Table Imp.",
 	"The extension could not be loaded.": "Die Erweiterung konnte nicht geladen werden.",
+	"Set up …": "Einrichten …",
 }

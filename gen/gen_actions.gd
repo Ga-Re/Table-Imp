@@ -123,7 +123,7 @@ static func to_purse(result: Dictionary, campaign_id: String) -> bool:
 	if rows is Array and (rows as Array).is_empty():       # a loot table: gems, art objects and valuables of the wiki among its items
 		var found: Variant = GenEngine.get_field(result, "items").get("data", {})
 		rows = ((found as Dictionary).get("rows", []) as Array).filter(func(r: Variant) -> bool:
-			return r is Dictionary and (str((r as Dictionary).get("kind", "")) in ["gem", "art"] or _is_valuable(r))) if found is Dictionary and (found as Dictionary).get("rows") is Array else []
+			return r is Dictionary and purse_item(r)) if found is Dictionary and (found as Dictionary).get("rows") is Array else []
 	var things: Array = (rows as Array).filter(func(r: Variant) -> bool: return r is Dictionary and Store.f((r as Dictionary).get("gp")) > 0.0) if rows is Array else []
 	if cp <= 0.0 and things.is_empty():
 		App.toast(I18n.t("This result contains no coins."), "info")
@@ -138,6 +138,10 @@ static func to_purse(result: Dictionary, campaign_id: String) -> bool:
 	Campaigns.save_campaign(c)
 	App.toast(I18n.t("%s added to the party purse of “%s”.") % [" + ".join(PackedStringArray(([CampaignMoney.text(list, cp)] if cp > 0.0 else []) + ([I18n.t("%d valuables") % things.size() if things.size() > 1 else str(things[0]["name"])] if not things.is_empty() else []))), c["name"]], "success")
 	return true
+
+
+static func purse_item(row: Dictionary) -> bool:
+	return Store.f(row.get("gp")) > 0.0 and (str(row.get("kind", "")) in ["gem", "art"] or _is_valuable(row))
 
 
 static func _is_valuable(row: Dictionary) -> bool:

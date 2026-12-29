@@ -14,6 +14,7 @@ var result: Dictionary = {}
 var _opts: Dictionary = {}
 var _card: GenCard
 var _hidden: Dictionary = {}      # item row index -> true (not shown on the TV)
+var _receipt: Dictionary = {}
 var _given: Dictionary = {}       # item row index -> character name
 var _items_box: VBoxContainer
 var _logged := false
@@ -170,13 +171,19 @@ func setup(res: Dictionary, opts: Dictionary = {}) -> void:
 	_opts = opts.duplicate()
 	UI.clear(self)
 	_card = GenCard.new()
+	_receipt = _opts.get("receipt", {})
+	_card.compact = not _receipt.is_empty()
 	_card.reroll_field.connect(func(key: String) -> void: _show(GenEngine.reroll(result, key)))
 	_card.lock_changed.connect(func(key: String, on: bool) -> void:
 		GenEngine.set_locked(result, key, on)
 		_card.show_result(result))
 	var reroll := UI.button(I18n.t("Re-roll"), "refresh-cw", func() -> void: _show(GenEngine.reroll(result)), "", I18n.t("New values for every field that is not locked"))
-	var purse := UI.button(I18n.t("Coins to the party purse"), "plus", func() -> void:
-		GenActions.to_purse(result, _campaign()), "Flat", I18n.t("Puts the coins into the purse of the running campaign"))
+	var purse := UI.button(I18n.t("Coins to the party purse"), "plus", Callable(), "Flat", I18n.t("Puts the coins into the purse of the running campaign"))
+	reroll.visible = _receipt.is_empty()
+	purse.disabled = bool(_receipt.get("paid", false))
+	purse.pressed.connect(func() -> void:
+		_to_purse()
+		purse.disabled = bool(_receipt.get("paid", false)))
 	var tv := UI.button(I18n.t("Show on the player display"), "tv", show_on_tv, "Flat", I18n.t("Shows the loot to the players. Rows you switched off below stay yours."))
 	var log := UI.button(I18n.t("Write to the session log"), "notebook-pen", write_log, "Flat", I18n.t("Keeps what was found in the log of this session"))
 	var copy := UI.icon_button("copy", I18n.t("Copy as Markdown"), func() -> void: GenActions.copy(result))
@@ -187,6 +194,31 @@ func setup(res: Dictionary, opts: Dictionary = {}) -> void:
 	add_child(sc)
 	_show(res)
 	_mark_looted()
+
+
+func _to_purse() -> void:
+	if _receipt.is_empty():
+		GenActions.to_purse(result, _campaign())
+		return
+	if _receipt.get("paid", false):
+		return
+	# Keep valuables already handed to a character out of the party purse.
+	var transfer := result.duplicate(true)
+	var items: Array = GenEngine.get_field(transfer, "items").get("data", {}).get("rows", [])
+	var credited := []
+	for i in items.size():
+		if _given.has(i):
+			items[i].gp = 0
+		elif GenActions.purse_item(items[i]):
+			credited.append(i)
+	if GenActions.to_purse(transfer, _campaign()):
+		_receipt.paid = true
+		for i: int in credited:
+			_given[i] = I18n.t("Party purse")
+			_receipt.given[str(i)] = _given[i]
+		_fill_items()
+		Play.mark_dirty()
+		Play.save_now()
 
 
 func _campaign() -> String:
@@ -201,6 +233,8 @@ func _show(r: Dictionary) -> void:
 	result = r
 	_hidden.clear()
 	_given.clear()
+	for i: String in _receipt.get("given", {}):
+		_given[int(i)] = _receipt.given[i]
 	_card.show_result(r)
 	_fill_items()
 
@@ -259,7 +293,7 @@ func _fill_items() -> void:
 ## Puts item row i into the equipment of a character (by its name: a rules or Compendium item when it matches).
 func give_to(i: int, ch: Dictionary) -> bool:
 	var list := rows()
-	if i < 0 or i >= list.size() or _given.has(i):
+	if i < 0 or i >= list.size() or _given.has(i) or _receipt.get("given", {}).has(str(i)):
 		return false
 	var row: Dictionary = list[i]
 	var r := SheetService.add_item_by_name(ch, str(row.get("name_en", row.get("name", ""))), maxi(1, int(row.get("qty", 1))))
@@ -270,6 +304,10 @@ func give_to(i: int, ch: Dictionary) -> bool:
 		App.toast(str(r.get("error", I18n.t("This character has no sheet that takes items."))), "warning")
 		return false
 	_given[i] = str(ch.get("name", "?"))
+	if not _receipt.is_empty():
+		_receipt.given[str(i)] = _given[i]
+		Play.mark_dirty()
+		Play.save_now()
 	App.toast(I18n.t("%s now has: %s") % [str(ch.get("name", "?")), str(row.get("name", ""))], "success")
 	_fill_items()
 	return true

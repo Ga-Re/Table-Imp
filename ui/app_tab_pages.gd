@@ -88,6 +88,20 @@ func keys() -> PackedStringArray:
 	return tabs.keys()
 
 
+## Another content for a page that is there.
+func replace_page(key: String, content: Control) -> void:
+	var old := page(key)
+	if old == null:
+		return
+	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.visible = old.visible
+	_pages[key] = content
+	_clip.add_child(content)
+	_clip.remove_child(old)
+	old.queue_free()
+
+
 func set_page_hidden(key: String, hidden: bool) -> void:
 	tabs.set_tab_hidden(key, hidden)      # hiding the current page → tab_selected → _show
 

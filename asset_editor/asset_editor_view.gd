@@ -85,6 +85,14 @@ func open(args: Dictionary) -> void:
 			_waiting = false
 			open(_pending)
 		return
+	if args.has("action_asset"):
+		var aid := str(args.action_asset)
+		if Library.get_item(aid).get("kind") == "composite":
+			open_asset(aid)
+		else:
+			show_start()
+		AssetActionEditor.edit(self, aid)
+		return
 	var id := str(args.get("asset_id", ""))
 	if not id.is_empty():
 		open_asset(id)
@@ -281,6 +289,10 @@ func _build_editor() -> void:
 		UI.icon_rect("component", 18, AppTheme.ACCENT),
 		_name, UI.sep(true), _undo, _redo, UI.sep(true), _save_btn,
 		UI.spacer(),
+		UI.icon_button("layers", I18n.t("Object variants"), func() -> void: LibVariants.edit(self, [_item_id])),
+		UI.button(I18n.t("Actions"), "zap", func() -> void:
+			save()
+			AssetActionEditor.edit(self, _item_id)),
 		UI.icon_button("copy", tr("Duplicate asset: create a copy and open it"), duplicate_asset),
 		UI.icon_button("library", tr("Show in library"), show_in_library),
 		UI.button(tr("Test in map editor"), "map", test_in_map_editor, "", tr("Saves and opens the map editor – drag the asset from the palette onto the map there")),

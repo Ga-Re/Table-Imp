@@ -115,6 +115,7 @@ static func scene(campaign_id: String, session_id: String, title: String = I18n.
 		"combat_music": "",              # library sound id the music switches to when combat starts ("" = no switch)
 		"music_autostart": false,        # start the playlist when the scene starts
 		"weather": {},                   # weather at the start (WeatherStart); {} = automatic
+		"room_light": "",                # mood of the lights in the room (extension at the dock "room.light"); "" = automatic
 		"npc_ids": [],                   # NPC ids placed in this scene (index for "Appears in"), written on save
 		"created": Store.now_iso(), "updated": Store.now_iso(),
 	}

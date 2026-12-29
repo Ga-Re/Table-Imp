@@ -92,7 +92,7 @@ static func state() -> Dictionary:
 	elif bool(Play.tv["freeze"]):
 		key = "frozen"
 	elif Play.presentation.enabled:
-		key = "black" if Play.presentation.picture.is_empty() else "shared"
+		key = "black" if Play.presentation.picture.is_empty() else ("live" if Play.presentation.is_live() else "shared")
 	var col: Color = {"off": AppTheme.FAINT, "black": AppTheme.DANGER, "paused": AppTheme.WARNING, "codes": AppTheme.INFO,
 		"frozen": AppTheme.INFO, "shared": AppTheme.SUCCESS, "live": AppTheme.SUCCESS}[key]
 	for st: Array in STATES:

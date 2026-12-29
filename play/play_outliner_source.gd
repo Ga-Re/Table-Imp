@@ -464,11 +464,11 @@ func context_menu(node: Dictionary, selected: Array) -> Array:
 
 
 ## Context menu entries of a scene item (outliner) — the map's action popover offers the same actions.
-static func item_menu(id: String) -> Array:
+static func item_menu(id: String, include_custom := true) -> Array:
 	var d := Play.items.find(id)
 	if d.is_empty():
 		return []
-	var out: Array = []
+	var out: Array = Play.items.actions.entries("runtime", id) if include_custom else []
 	var gm := bool(d.get("gm_only", false))
 	out.append([I18n.t("Show to the players") if gm else I18n.t("Hide from the players"), "eye" if gm else "eye-off", func() -> void: Play.items.set_gm(id, not gm)])
 	var lk := bool(d.get("locked", false))
@@ -628,11 +628,11 @@ static func text_dialog(owner: Node, title: String, hint: String, value: String,
 
 
 ## Attachment entries of a token: attach / mount the other selected rows, get off / detach, move to another layer.
-static func token_menu(id: String, selected: Array) -> Array:
+static func token_menu(id: String, selected: Array, include_custom := true) -> Array:
 	var t := Play.find_token(id)
 	if t.is_empty():
 		return []
-	var out: Array = []
+	var out: Array = Play.items.actions.entries("token", id) if include_custom else []
 	var others: Array = selected.filter(func(s: Dictionary) -> bool: return str(s.get("type", "")) == "item" and str(s.get("kind", "")) in ["runtime", "token"] and str(s.get("id", "")) != id)
 	if not others.is_empty():
 		out.append([I18n.t("Attach selection to “%s”") % str(t.get("name", "")), "link", func() -> void:
@@ -678,12 +678,12 @@ static func dup_token_entry(t: Dictionary) -> Array:
 
 
 ## interact (D2): menu of a map-file object / map image — for THIS scene only: show / hide, lock, layer, replace, align.
-static func map_item_menu(kind: String, id: String) -> Array:
+static func map_item_menu(kind: String, id: String, include_custom := true) -> Array:
 	var m := Play.items.map_item(kind, id)
 	if m.is_empty():
 		return []
 	var it: Dictionary = m["item"]
-	var out: Array = []
+	var out: Array = Play.items.actions.entries(kind, id) if include_custom else []
 	var gm := bool(it.get("gm_only", false))
 	if kind == "object":
 		out.append([I18n.t("Show to the players") if gm else I18n.t("Hide from the players"), "eye" if gm else "eye-off", func() -> void: Play.set_object_hidden(id, not gm)])

@@ -29,6 +29,7 @@ const DATA := {
 	"Maximum %d, no minimum (exploding dice)": "Höchstens %d, ohne Untergrenze (explodierende Würfel)",
 	"Public roll": "Öffentlicher Wurf",
 	"Critical damage": "Kritischer Schaden",
+	"Back to the dice": "Zurück zu den Würfeln",
 	"Roll %s (critical hit: dice doubled)": "%s würfeln (kritischer Treffer: doppelte Würfel)",
 	"Roll %s": "%s würfeln",
 	"Recharged!": "Wieder aufgeladen!",

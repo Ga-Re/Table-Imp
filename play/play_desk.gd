@@ -447,6 +447,8 @@ func _tabs(playing: bool) -> Control:
 				overflow.visible = row.get_combined_minimum_size().x > strip.size.x + (overflow.size.x + UI.s(5) if overflow.visible else 0.0)
 		strip.resized.connect(fit)
 		row.minimum_size_changed.connect(fit)
+	if not cid.is_empty():
+		bar.add_child(UI.icon_button("key", I18n.t("Campaign keys"), PlayKeys.edit.bind(self, cid)))
 	var pub := Play.presentation
 	if not pub.picture.is_empty():
 		var status := UI.button(str(pub.picture.title), "cast", _show_picture, "Flat", tr("Last presentation"))
@@ -457,9 +459,17 @@ func _tabs(playing: bool) -> Control:
 		var update: bool = pub.picture.get("id") == selected
 		if update and pub.edited:
 			bar.add_child(UI.muted(tr("Private changes")))
-		var go := UI.primary(tr("Update display") if update else tr("Present"), "cast", pub.publish)
-		go.disabled = pub.pending
-		bar.add_child(go)
+		if update:
+			var live := UI.chip(I18n.t("Live##display"), PlayPresentation.wants_live())
+			live.name = "Live"
+			live.icon = UI.icon("cast", 14)
+			live.tooltip_text = tr("On: the players see every change at once. Off: they keep the picture until you update it.")
+			live.toggled.connect(pub.set_live)
+			bar.add_child(live)
+		if not pub.is_live():
+			var go := UI.primary(tr("Update display") if update else tr("Present"), "cast", pub.publish)
+			go.disabled = pub.pending
+			bar.add_child(go)
 	else:
 		if not pub.picture.is_empty() or _blackout:
 			var black := UI.icon_button("eclipse", I18n.t("Black (B)##display"), func() -> void:

@@ -45,6 +45,12 @@ var _stage := DiceStage.new()        # dice of an extension over the map or in _
 var _throw_fold: Collapsible
 var _ext_fold: Collapsible           # its settings (where, design) in the drawer
 var _ext_slot: VBoxContainer
+var _room: Control                    # panel an extension brings: it takes the place of the buttons and the history
+var _room_slot: MarginContainer
+var _own: Array[Control] = []         # what of the tray is hidden while there is one
+var _back: Button                     # from the history back to the room
+var _body: VBoxContainer
+var _formula_row: HBoxContainer
 
 
 static func hub() -> DiceHub:
@@ -105,6 +111,11 @@ static func _keep(res: Dictionary, opts: Dictionary) -> Dictionary:
 	var t := instance()
 	if t != null and bool(opts.get("open", true)):
 		t.open_tray(false)
+	# not the rolls of phones and dialogs, unless their dice fell there: they would push away what is being chosen
+	if t != null and t._room != null and (bool(opts.get("open", true)) or bool(opts.get("in_panel", false)) or bool(res.get("in_room", false))):
+		if str(res.get("group", "")).is_empty():
+			t._show_room(true)
+			t._room.call("show_result", res)
 	return res
 
 
@@ -112,7 +123,7 @@ static func _keep(res: Dictionary, opts: Dictionary) -> Dictionary:
 static func roll_payload(p: Dictionary, mods: Dictionary = {}) -> Dictionary:
 	var kind := str(p.get("k", ""))
 	var opts := {"kind": kind, "who": str(p.get("w", "")), "label": DiceText.describe(p), "payload": p}
-	for k in ["visibility", "seed", "rng", "open", "live", "then"]:
+	for k in ["visibility", "seed", "rng", "open", "live", "then", "in_panel"]:
 		if mods.has(k):
 			opts[k] = mods[k]
 	var mode := ""
@@ -164,7 +175,7 @@ static func roll_damage(attack: Dictionary, formula: String, mods: Dictionary = 
 	var label := (I18n.t("%s · damage") % DiceText.action_label(str(p.get("l", "")))) if not str(p.get("l", "")).is_empty() else I18n.t("Damage")
 	var opts := {"kind": "damage", "who": str(attack.get("who", "")), "label": label, "crit": crit,
 		"visibility": str(attack.get("visibility", default_visibility()))}
-	for k in ["seed", "rng", "open", "live", "then"]:
+	for k in ["seed", "rng", "open", "live", "then", "in_panel"]:
 		if mods.has(k):
 			opts[k] = mods[k]
 	return roll(formula, opts)
@@ -369,7 +380,7 @@ static func show_on_tv(result: Dictionary) -> void:
 
 ## Roll a recorded result again with the same formula and options: un-doubled formula + crit flag,
 ## advantage mode, DC / target, label, damage formulas, visibility. Stat-block rolls re-roll their payload.
-static func reroll(r: Dictionary, live: bool = false) -> Dictionary:
+static func reroll(r: Dictionary, live: bool = false, in_panel: bool = false) -> Dictionary:
 	if r.get("save_request") is Dictionary:
 		# a save group: the same targets, DC, ability, damage and options again (dicegap, wave 8)
 		var q: Dictionary = r["save_request"]
@@ -378,8 +389,8 @@ static func reroll(r: Dictionary, live: bool = false) -> Dictionary:
 		return roll_saves(int(q["dc"]), str(q["ability"]), q["targets"], o)
 	var p: Variant = r.get("payload")
 	if p is Dictionary and not (p as Dictionary).is_empty() and str(r.get("kind", "")) != "damage":
-		return roll_payload(p, {"adv": r.get("mode") == "adv", "dis": r.get("mode") == "dis", "visibility": r.get("visibility", "gm"), "open": false, "live": live})
-	var opts := {"visibility": r.get("visibility", "gm"), "kind": r.get("kind", "roll"), "who": r.get("who", ""), "open": false, "live": live,
+		return roll_payload(p, {"adv": r.get("mode") == "adv", "dis": r.get("mode") == "dis", "visibility": r.get("visibility", "gm"), "open": false, "live": live, "in_panel": in_panel})
+	var opts := {"visibility": r.get("visibility", "gm"), "kind": r.get("kind", "roll"), "who": r.get("who", ""), "open": false, "live": live, "in_panel": in_panel,
 		"crit": bool(r.get("critical_damage", false)), "mode": str(r.get("mode", "")), "target": int(r.get("target", -1))}
 	if not str(r.get("label", "")).is_empty():
 		opts["label"] = r["label"]
@@ -483,7 +494,10 @@ func _build_content() -> Control:
 
 	_formula = UI.line_edit(tr("e.g. 2d6+3, d20 adv, 4d6kh3"))
 	_formula.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	_formula.text_changed.connect(func(_t: String) -> void: _update_hint())
+	_formula.text_changed.connect(func(t: String) -> void:
+		_update_hint()
+		if _room != null:
+			_room.call("take_formula", t))
 	_formula.text_submitted.connect(func(_t: String) -> void: _roll_field())
 	_formula.gui_input.connect(_on_formula_key)
 	var go := UI.primary(tr("Roll"), "dices", _roll_field)
@@ -505,7 +519,12 @@ func _build_content() -> Control:
 	quick.add_child(UI.button(tr("Disadvantage"), "chevron-down", func() -> void: _roll_mode("dis"), "", tr("Roll the formula (or a d20) with disadvantage: two d20, keep the lower")))
 
 	var clear := UI.icon_button("trash-2", tr("Clear history"), func() -> void: hub().clear(), 15)
-	var hist_head := UI.hbox([UI.label(tr("History"), "Small"), UI.spacer(), clear], 4)
+	_back = UI.icon_button("x", tr("Back to the dice"), func() -> void:
+		hide_picker()
+		_show_room(true), 15)
+	_back.name = "BackToDice"
+	_back.visible = false
+	var hist_head := UI.hbox([UI.label(tr("History"), "Small"), UI.spacer(), clear, _back], 4)
 
 	_list = UI.vbox([], 8)
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -538,7 +557,15 @@ func _build_content() -> Control:
 
 	_apply_visibility_buttons()
 	_update_hint()
-	return UI.vbox([head, UI.hbox([_formula, go], 6), _hint, quick, _ext_fold, _throw_fold, UI.sep(), _scroll, _tv_note, foot], 8)
+	_room_slot = UI.margin(Control.new(), 0, 0, 0)
+	UI.clear(_room_slot)
+	_room_slot.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_room_slot.visible = false
+	_formula_row = UI.hbox([_formula, go], 6)
+	var line := UI.sep()
+	_own = [quick, _ext_fold, _throw_fold, line, foot]
+	_body = UI.vbox([head, _formula_row, _hint, quick, _ext_fold, _throw_fold, line, _room_slot, _scroll, _tv_note, foot], 8)
+	return _body
 
 # ================================================================ thrown dice (extension in the dock "dice.source")
 
@@ -557,6 +584,10 @@ func _build_throw_box() -> void:
 	_stage.on_box = func(show: bool) -> void:
 		if show:
 			open_tray(false)
+		if _room != null:
+			if show:
+				_show_room(true)
+			return
 		_throw_fold.expanded = show
 
 
@@ -566,10 +597,75 @@ func _on_dock(name: String) -> void:
 		return
 	UI.clear(_ext_slot)
 	var m := Extensions.manifest_at(name)
+	_set_room(DiceThrow.source().call("panel", _room_host(m)) if DiceThrow.has_panel() else null)
+	if _room != null:
+		return
 	var rows := ExtSettings.rows(m, true) if not m.is_empty() else []
 	for r: Array in rows:
 		_ext_slot.add_child(UI.form_row(str(r[0]), r[1], 92))
 	_ext_fold.expanded = not rows.is_empty()
+
+
+## The panel of the extension fills the tray; formula and hint stand below it. null: the tray as it always was.
+func _set_room(room: Control) -> void:
+	if _room != null:
+		_room.queue_free()
+	_room = room
+	for c in _own:
+		c.visible = room == null
+	_back.visible = room != null
+	_body.move_child(_formula_row, 1 if room == null else _body.get_child_count() - 3)
+	_body.move_child(_hint, 2 if room == null else _body.get_child_count() - 3)
+	if room != null:
+		_room_slot.add_child(room)
+	_show_room(room != null)
+	_update_hint()
+
+
+## The room, or the history with the saving throws in its place.
+func _show_room(on: bool) -> void:
+	on = on and _room != null
+	_room_slot.visible = on
+	_scroll.visible = not on
+
+
+func _room_host(m: Dictionary) -> Dictionary:
+	return {
+		"roll": func(f: String) -> void: _roll_in_room(f),
+		"again": func(r: Dictionary) -> void: reroll(r, true, true),
+		"dice": DiceThrow.dice_of,
+		"actions": _room_actions,
+		"note": func(r: Dictionary) -> String:
+			var o := _outcome(r)
+			return str(o[0]) if not o.is_empty() else "",
+		"history": func() -> void: _show_room(false),
+		"settings": func() -> Array: return ExtSettings.rows(m).filter(func(x: Array) -> bool: return (x[1] as Control).name != "Ext_design"),
+		"set": func(key: String, v: Variant) -> void: ExtSettings.set_value(m, key, v),
+		"formula": func(t: String) -> void:
+			_formula.text = t
+			_update_hint(),
+	}
+
+
+func _roll_in_room(f: String) -> void:
+	var res := roll(f, {"open": false, "live": true, "in_panel": true})
+	if bool(res["ok"]):
+		_remember(f)
+
+
+## What can be done with a result in the room: the same as on its card.
+func _room_actions(r: Dictionary) -> Array:
+	var out: Array = []
+	var crit := bool(r.get("crit", false))
+	if r.get("damage") is Array:
+		for f: Variant in (r["damage"] as Array).slice(0, 3):
+			var fs := str(f)
+			out.append(["%s %s" % [tr("Critical damage") if crit else tr("Damage"), _short(fs)] if out.is_empty() else "+ " + _short(fs), "swords", func() -> void:
+				roll_damage(r, fs, {"open": false, "live": true, "in_panel": true})])
+	if str(r.get("visibility", "gm")) != "public" or not bool(r.get("shown_on_tv", false)):
+		if hub().tv_connected():
+			out.append([tr("Show to the players"), "tv", func() -> void: show_on_tv(r)])
+	return out
 
 
 func _vis_button(text: String, icon_name: String, tip: String, group: ButtonGroup, value: String) -> Button:
@@ -609,6 +705,7 @@ func _update_tv_note() -> void:
 func _show_picker(p: Dictionary, mods: Dictionary = {}) -> void:
 	_picker.setup(p, mods)
 	_picker_fold.expanded = true
+	_show_room(false)
 	_scroll.scroll_vertical = 0
 
 
@@ -702,9 +799,10 @@ func _roll_field() -> void:
 	var f := _formula.text.strip_edges()
 	if f.is_empty():
 		f = "1d20"
-	var res := roll(f, {"open": false, "live": true})
+	var res := roll(f, {"open": false, "live": true, "in_panel": true})
 	if not bool(res["ok"]):
 		_hint.text = str(res["error"])
+		_hint.visible = true
 		_hint.add_theme_color_override("font_color", AppTheme.DANGER)
 		return
 	_remember(f)
@@ -720,6 +818,7 @@ func _roll_mode(mode: String) -> void:
 	var res := roll(f, {"mode": mode, "open": false, "live": true})
 	if not bool(res["ok"]):
 		_hint.text = str(res["error"])
+		_hint.visible = true
 		_hint.add_theme_color_override("font_color", AppTheme.DANGER)
 		return
 	if f != "1d20":
@@ -773,6 +872,7 @@ func _update_hint() -> void:
 	if _hint == null:
 		return
 	_hint.add_theme_color_override("font_color", AppTheme.MUTED)
+	_hint.visible = _room == null
 	var f := _formula.text.strip_edges()
 	if f.is_empty():
 		_hint.text = tr("Enter rolls 1d20. Also: 4d6kh3, 2d20kl1, 3d6!, 3d6!!, 2d6r1, 1d20cs>=19, (2d6+3)*2, 8d6/2, 1d8[fire]+2, dF, d%, “vs 15”.")
@@ -780,6 +880,7 @@ func _update_hint() -> void:
 	var st := DiceEngine.stats(f)
 	if not bool(st["ok"]):
 		_hint.text = DiceEngine.validate(f)
+		_hint.visible = true
 		_hint.add_theme_color_override("font_color", AppTheme.DANGER)
 		return
 	_hint.text = stats_text(st)

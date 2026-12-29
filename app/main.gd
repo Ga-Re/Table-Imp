@@ -136,6 +136,7 @@ func _ready() -> void:
 	App.setting_changed.connect(_on_setting_changed)
 	SettingsWindow.after_rebuild()
 	WorldWindow.after_rebuild()
+	Extensions.after_rebuild()
 	Downloads.job_added.connect(func(_j: Dictionary) -> void: _update_download_badge())
 	Downloads.job_finished.connect(func(_j: Dictionary) -> void: _update_download_badge())
 	get_viewport().size_changed.connect(_on_window_resized)

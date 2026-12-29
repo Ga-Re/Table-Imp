@@ -81,6 +81,25 @@ static func is_running(id: String) -> bool:
 	return _nodes.has(id)
 
 
+## Opens the set-up window of a running extension (its node has open_setup()). false = it has none.
+static func open_setup(id: String) -> bool:
+	if not has_setup(id):
+		return false
+	(_nodes[id] as Node).call("open_setup")
+	return true
+
+
+## The app window was built anew (design, language, size of a screen): extensions with a window of their own follow (after_rebuild()).
+static func after_rebuild() -> void:
+	for n: Variant in _nodes.values():
+		if is_instance_valid(n) and (n as Node).has_method("after_rebuild"):
+			(n as Node).call("after_rebuild")
+
+
+static func has_setup(id: String) -> bool:
+	return _nodes.has(id) and is_instance_valid(_nodes[id]) and (_nodes[id] as Node).has_method("open_setup")
+
+
 ## The world whose switches count: a running game keeps its world while the GM looks into another one.
 static func world_in_use() -> String:
 	var wid := str(Play.active_campaign().get("world_id", ""))
@@ -298,6 +317,7 @@ static func _write_marker(ids: Array = _nodes.keys()) -> void:
 
 static func _quit() -> void:
 	DiceThrow.quit()
+	PlayerColors.quit()
 	for id: String in _nodes.keys():
 		_stop(id)
 

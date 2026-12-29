@@ -736,7 +736,7 @@ static func _masks(it: Dictionary, doc: Dictionary, masks: Variant, im: PkgAreas
 ## Record keys of the scene editor that travel with an adventure. party_order travels too (P8, lead decision): its
 ## character ids follow the characters the package brings (im.remap "character:<old>"), ids of characters this workspace
 ## has stay, the rest is dropped.
-const SCENE_SETUP_KEYS: Array[String] = ["groups", "start_points", "triggers", "combat_music", "music_autostart", "npc_ids", "weather"]
+const SCENE_SETUP_KEYS: Array[String] = ["groups", "start_points", "triggers", "combat_music", "music_autostart", "npc_ids", "weather", "room_light"]
 
 
 ## Export side of a scene's setup: library sounds of its triggers / combat music as package files, its overlay

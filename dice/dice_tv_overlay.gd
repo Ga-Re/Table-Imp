@@ -83,11 +83,31 @@ func show_throw(job: Dictionary) -> void:
 	_phase = "throw"
 	_alpha = 1.0
 	_pic.texture = src.call("texture")
+	_pic.material = _soft_edges(_pic.texture) if str(job["place"]) == "tray" and DiceThrow.has_panel() else DiceStage.premult()
 	_pic.modulate.a = 1.0
 	_pic.visible = true
 	_place_pic()
 	set_process(true)
 	App.set_continuous(_key(), true)
+
+
+## A dice room (panel of an extension) has a ground: it fades out over the map instead of ending in a hard edge.
+static func _soft_edges(t: Texture2D) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = Shader.new()
+	m.shader.code = """shader_type canvas_item;
+render_mode blend_premul_alpha, unshaded;
+uniform vec4 part = vec4(0.0, 0.0, 1.0, 1.0);
+void fragment() {
+	vec2 p = (UV - part.xy) / part.zw;
+	vec2 e = min(p, 1.0 - p) / vec2(0.2, 0.16);
+	COLOR = texture(TEXTURE, UV) * COLOR.a * smoothstep(0.0, 1.0, clamp(e.x, 0.0, 1.0) * clamp(e.y, 0.0, 1.0));
+}"""
+	if t is AtlasTexture and (t as AtlasTexture).atlas != null:      # there UV counts over the whole picture
+		var all := (t as AtlasTexture).atlas.get_size()
+		var r := (t as AtlasTexture).region
+		m.set_shader_parameter("part", Vector4(r.position.x / all.x, r.position.y / all.y, r.size.x / all.x, r.size.y / all.y))
+	return m
 
 
 ## The roll was not shown after all (no result for the players).

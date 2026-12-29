@@ -896,6 +896,7 @@ func _merge_new_tokens(fresh_tokens: Array, st: Dictionary) -> void:
 
 
 func _close_scene() -> void:
+	presentation.hold()     # first: nothing of what follows is for the players
 	save_now()
 	clear_all_handouts()
 	# audio: no stop here — the next scene's audio.load_scene() keeps shared sounds playing, stop() unloads

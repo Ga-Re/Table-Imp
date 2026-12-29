@@ -331,6 +331,17 @@ func _supply(ch: Dictionary, key: String, delta: int) -> void:
 	_refresh()
 
 
+func _custom_actions() -> void:
+	var entries := Play.items.actions.entries(kind, item_id)
+	for entry: Array in entries:
+		var cb: Callable = entry[2]
+		_action(entry[0], entry[1], func() -> void:
+			close()
+			cb.call(), entry[0])
+	if not entries.is_empty():
+		_sep()
+
+
 func _build_token() -> void:
 	var t := Play.find_token(item_id)
 	if t.is_empty():
@@ -341,6 +352,7 @@ func _build_token() -> void:
 	if bool(t.get("hidden", false)):
 		sub = tr("%s · hidden from the players") % sub
 	_header("user" if str(t.get("kind", "")) != "monster" else "skull", str(t.get("name", "Token")), sub)
+	_custom_actions()
 	var actions := Play.item_actions("token", id)
 	# hit points
 	if str(t.get("kind", "")) != "marker":
@@ -576,6 +588,7 @@ func _build_runtime() -> void:
 	if bool(d.get("gm_only", false)):
 		sub = tr("%s · hidden from the players") % sub
 	_header("image", PlayItems.title(d), sub)
+	_custom_actions()
 	var rot_label := UI.label("%d°" % int(round(Store.f(d.get("rotation", 0.0)))), "Small")
 	rot_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	rot_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -597,7 +610,7 @@ func _build_runtime() -> void:
 	_sep()
 	if MapAttach.is_attached(d):
 		constraint_fold("runtime", id)   # linking (D13): chips instead of the outliner's check rows
-	for e: Variant in PlayOutlinerSource.item_menu(id):
+	for e: Variant in PlayOutlinerSource.item_menu(id, false):
 		if e == null:
 			_sep()
 			continue
@@ -892,6 +905,7 @@ func _build_item() -> void:
 		return
 	var head := _item_title()
 	_header(str(head[0]), str(head[1]), str(head[2]) if head.size() > 2 else "")
+	_custom_actions()
 	var actions := Play.item_actions(kind, item_id)
 	if kind == "object":
 		var kept: Array[Dictionary] = []
@@ -902,7 +916,7 @@ func _build_item() -> void:
 	_engine_actions(actions, ["state", "secret", "note", "rotate", "", "visibility"])
 	if kind in ["object", "image"]:   # interact (wave 10, D2): this scene only — eye, lock, layer, replace, align
 		_sep()
-		for e: Variant in PlayOutlinerSource.map_item_menu(kind, item_id):
+		for e: Variant in PlayOutlinerSource.map_item_menu(kind, item_id, false):
 			if e == null:
 				continue
 			var cb: Callable = e[2]

@@ -31,6 +31,7 @@ const DATA := {
 	"Last presentation": "Letzte Freigabe",
 	"Private changes": "Private Änderungen",
 	"Update display": "Aktualisieren",
+	"On: the players see every change at once. Off: they keep the picture until you update it.": "An: Die Spieler sehen jede Änderung sofort. Aus: Sie behalten das Bild, bis du es aktualisierst.",
 	"Create battle map": "Battlemap erstellen",
 	"Create dungeon": "Dungeon erstellen",
 	"No scenes yet.": "Noch keine Szenen.",
@@ -1414,4 +1415,6 @@ const DATA := {
 	"Temporary hit points": "Temporäre Trefferpunkte",
 	"Show who comes next": "Zeigen, wer als Nächstes dran ist",
 	"Fold the strip together": "Leiste einklappen",
+	"Light##tab": "Licht",
+	"Lights in the room: mood, effects, brightness": "Licht im Raum: Stimmung, Effekte, Helligkeit",
 }

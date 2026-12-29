@@ -13,7 +13,8 @@ extends RefCounted
 ##   {type: "door", door_id, state: 0 closed | 1 open | 2 locked} | {type: "trap", save, dc, damage, damage_type, half,
 ##   detect_skill, detect_dc} | {type: "group_appears", group_id} | {type: "start_combat"} |
 ##   {type: "reveal_area", area_id} | {type: "gm_note", text} |
-##   {type: "weather", kind (WeatherKinds), way: now | slow | front, only_scene (false: the calendar changes too)}
+##   {type: "weather", kind (WeatherKinds), way: now | slow | front, only_scene (false: the calendar changes too)} |
+##   {type: "room_light", mood ("" = leave it, "@scene" = back to the scene's own), effect ("" = none)}   lights in the room (extension)
 ## EVENTS {type: "enter_area", area_id, token: {kind, …}} | {type: "round", round, from?} | {type: "combat_end"} |
 ##   {type: "combat_start"} | {type: "time", phase} | {type: "scene_start"} | {type: "manual", trigger_id}
 ##
@@ -43,17 +44,17 @@ const WHEN_ICONS := {
 	"enter_area": "footprints", "round": "repeat", "manual": "hand", "combat_end": "flag", "combat_start": "swords",
 	"time": "moon", "scene_start": "play",
 }
-const THEN_TYPES: Array[String] = ["read_aloud", "handout", "music", "sound", "weather", "light", "door", "trap", "group_appears",
+const THEN_TYPES: Array[String] = ["read_aloud", "handout", "music", "sound", "weather", "room_light", "light", "door", "trap", "group_appears",
 	"start_combat", "reveal_area", "gm_note"]
 const THEN_LABELS := {
 	"read_aloud": "Show read-aloud text", "handout": "Show handout", "music": "Play music", "sound": "Play sound",
 	"light": "Switch light", "door": "Door state", "trap": "Trap", "group_appears": "Group appears",
-	"start_combat": "Start combat", "reveal_area": "Reveal area", "gm_note": "Note for the GM", "weather": "Weather",
+	"start_combat": "Start combat", "reveal_area": "Reveal area", "gm_note": "Note for the GM", "weather": "Weather", "room_light": "Light in the room",
 }
 const THEN_ICONS := {
 	"read_aloud": "scroll", "handout": "image", "music": "music", "sound": "volume-2", "light": "lightbulb",
 	"door": "door-open", "trap": "triangle-alert", "group_appears": "users", "start_combat": "swords",
-	"reveal_area": "eye", "gm_note": "notebook-pen", "weather": "cloud-rain",
+	"reveal_area": "eye", "gm_note": "notebook-pen", "weather": "cloud-rain", "room_light": "lamp",
 }
 const PHASES: Array[String] = ["dawn", "day", "dusk", "night"]
 const PHASE_LABELS := {"dawn": "Dawn", "day": "Day", "dusk": "Dusk", "night": "Night"}   # = CampaignCalendar.PHASE_LABELS
@@ -135,6 +136,8 @@ static func new_effect(type: String) -> Dictionary:
 			return {"type": type, "area_id": ""}
 		"weather":
 			return {"type": type, "kind": "rain", "way": "slow", "only_scene": false}
+		"room_light":
+			return {"type": type, "mood": "", "effect": ""}
 	return {"type": type}
 
 
@@ -443,6 +446,17 @@ static func describe_effect(fx: Dictionary, names: Dictionary = {}) -> Dictionar
 			out["label"] = I18n.t("Weather: %s") % WeatherKinds.label(kind)
 			out["sub"] = "%s · %s" % [WeatherStart.way_label(str(fx.get("way", "slow"))),
 				I18n.t("only this scene##weather") if bool(fx.get("only_scene", false)) else I18n.t("also in the campaign calendar")]
+		"room_light":
+			var what: Array = []
+			if str(fx.get("mood", "")) == "@scene":
+				what.append(I18n.t("back to the scene's own"))
+			elif not str(fx.get("mood", "")).is_empty():
+				what.append(room_light_name("moods", str(fx["mood"])))
+			if not str(fx.get("effect", "")).is_empty():
+				what.append(room_light_name("effects", str(fx["effect"])))
+			out["label"] = I18n.t("Light in the room: %s") % (" + ".join(what) if not what.is_empty() else "–")
+			if ExtDocks.at("room.light") == null:
+				out["sub"] = I18n.t("Needs the extension “Light”.")
 		"reveal_area":
 			out["label"] = I18n.t("Reveal area “%s”") % _lookup(names, "areas", str(fx.get("area_id", "")), I18n.t("Area"))
 		_:
@@ -593,11 +607,27 @@ static func validate(t: Dictionary, names: Dictionary = {}) -> Array[String]:
 			"weather":
 				if not WeatherKinds.PRESETS.has(str(f.get("kind", ""))):
 					out.append(I18n.t("Choose the weather."))
+			"room_light":
+				if str(f.get("mood", "")).is_empty() and str(f.get("effect", "")).is_empty():
+					out.append(I18n.t("Choose a mood or an effect of the light."))
 			"start_combat":
 				pass
 			_:
 				out.append(I18n.t("Unknown effect"))
 	return out
+
+
+## Moods and effects of the lights in the room, as the extension offers them: [[id, name, icon, colours]].
+static func room_lights(what: String) -> Array:
+	var o := ExtDocks.at("room.light")
+	return o.call(what) if o != null else []
+
+
+static func room_light_name(what: String, id: String) -> String:
+	for x: Array in room_lights(what):
+		if str(x[0]) == id:
+			return str(x[1])
+	return I18n.t("unknown##light")
 
 
 static func _check_ref(out: Array[String], names: Dictionary, group: String, id: String, missing: String, gone: String) -> void:
