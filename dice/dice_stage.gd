@@ -2,9 +2,12 @@ class_name DiceStage
 extends Control
 ## Shows the dice an extension throws (DiceThrow) to the GM: over the free part of the map in Play, or – chosen so, or when no
 ## map is visible – in the box of the dice tray (`box`). Lies in the dice tray's overlay, below the drawer; never takes clicks.
-## The dice stay HOLD seconds over the map, then they fade; in the box they stay until the next throw.
+## The dice stay over the map as long as the extension says (stay(), else HOLD seconds), then they go: as it shows it (vanish()), else
+## they fade. In the box they stay until the next throw.
 
 const HOLD := 5.0
+## The sign with the result goes after this time, also when the dice stay longer.
+const SIGN_T := 8.0
 const FADE := 0.4
 ## Height kept free above the dice for the result (logical px).
 const SIGN_H := 56.0
@@ -26,6 +29,7 @@ var _note: PanelContainer
 var _note_text: Label
 var _over_map := false
 var _turn := 0
+var _going := false                      # the dice are just going away
 var _tween: Tween
 
 
@@ -68,6 +72,12 @@ func _key() -> String:
 	return "dice_stage_%d" % get_instance_id()
 
 
+## Seconds the dice stay over the map, below 0 = until the next throw.
+static func stay() -> float:
+	var src := DiceThrow.source()
+	return float(src.call("stay")) if src != null and src.has_method("stay") else HOLD
+
+
 ## The free part of the map in window coordinates; empty when there is none to speak of.
 func free_map() -> Rect2:
 	if not map_area.is_valid():
@@ -80,6 +90,7 @@ func free_map() -> Rect2:
 
 func _on_started(job: Dictionary) -> void:
 	_turn += 1
+	_going = false
 	if _tween != null:
 		_tween.kill()
 	App.set_continuous(_key(), false)
@@ -131,19 +142,69 @@ func _on_finished(_job: Dictionary, res: Dictionary) -> void:
 		_note.reset_size()
 		_note.position = Vector2(_pic.position.x + (_pic.size.x - _note.size.x) * 0.5, _pic.position.y - _note.size.y - UI.s(2))
 	var mine := _turn
-	await get_tree().create_timer(HOLD).timeout
-	if mine != _turn or not is_inside_tree():
+	var sec := stay()
+	if sec < 0.0 or sec > SIGN_T:
+		await get_tree().create_timer(SIGN_T).timeout
+		if mine != _turn or not is_inside_tree():
+			return
+		_fade_sign()
+		if sec < 0.0:
+			return
+		sec -= SIGN_T
+	await get_tree().create_timer(sec).timeout
+	if mine == _turn and is_inside_tree():
+		_go()
+
+
+func _fade_sign() -> void:
+	if not _note.visible:
 		return
 	App.set_continuous(_key(), true)
+	_tween = create_tween()
+	_tween.tween_property(_note, "modulate:a", 0.0, FADE)
+	_tween.tween_callback(func() -> void:
+		_note.visible = false
+		App.set_continuous(_key(), false))
+
+
+## The GM has seen enough: the dice over the map go now.
+func go_now() -> void:
+	if not _over_map or not _pic.visible or _going:
+		return
+	_turn += 1
+	var mine := _turn
+	while DiceThrow.is_busy() and is_inside_tree():      # the marked dice stay a moment before anything else happens
+		await get_tree().process_frame
+	if mine == _turn and is_inside_tree():
+		_go()
+
+
+func _go() -> void:
+	_going = true
+	if _tween != null:
+		_tween.kill()
+	App.set_continuous(_key(), true)
+	var src := DiceThrow.source()
+	var sec := float(src.call("vanish")) if src != null and src.has_method("vanish") and not DiceThrow.is_busy() else 0.0
+	DiceThrow.bus().leaving.emit(sec)
 	_tween = create_tween().set_parallel()
-	for c: Control in [_pic, _note]:
-		_tween.tween_property(c, "modulate:a", 0.0, FADE)
+	_tween.tween_property(_note, "modulate:a", 0.0, FADE)
+	_tween.tween_property(_pic, "modulate:a", 0.0, FADE if sec <= 0.0 else 0.15).set_delay(sec)
 	_tween.chain().tween_callback(clear)
+
+
+## The map is not to be seen any more: its dice go, too. A throw that still runs ends unseen, its result counts.
+func leave_map() -> void:
+	if _over_map and _pic.visible:
+		if not DiceThrow.is_busy():
+			DiceThrow.bus().leaving.emit(0.0)
+		clear()
 
 
 ## Take the dice away.
 func clear() -> void:
 	_turn += 1
+	_going = false
 	App.set_continuous(_key(), false)
 	_pic.visible = false
 	_box_pic.visible = false

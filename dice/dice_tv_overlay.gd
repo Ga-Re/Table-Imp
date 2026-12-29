@@ -40,10 +40,13 @@ var _res: Dictionary = {}
 var _dice: Array[Dictionary] = []       # {sides, value, kept, crit, fumble, from, to, rot0, flick}
 var _more := 0
 var _t := 0.0
-var _phase := ""                        # "" | "roll" | "hold" | "fade"
+var _phase := ""                        # "" | "throw" | "roll" | "hold" | "alone" | "fade"
 var _alpha := 1.0
 var _hold_id := 0
 var _rng := RandomNumberGenerator.new()
+var _on_map := false                     # they lie over the GM's map
+var _going := false                      # the dice go now
+var _alone := false                      # the card has gone, the dice stay until the GM's picture says so
 var _pic := TextureRect.new()            # dice an extension throws (DiceThrow): the GM's picture, seen here too
 
 
@@ -67,6 +70,7 @@ func _ready() -> void:
 			h.tv_requested.connect(show_result)
 		DiceThrow.bus().started.connect(show_throw)
 		DiceThrow.bus().finished.connect(_after_throw)
+		DiceThrow.bus().leaving.connect(_on_leaving)
 
 
 ## A public roll whose dice are thrown now: they roll here at the same time, the card with the result follows.
@@ -83,6 +87,7 @@ func show_throw(job: Dictionary) -> void:
 	_phase = "throw"
 	_alpha = 1.0
 	_pic.texture = src.call("texture")
+	_on_map = str(job["place"]) == "map"
 	_pic.material = _soft_edges(_pic.texture) if str(job["place"]) == "tray" and DiceThrow.has_panel() else DiceStage.premult()
 	_pic.modulate.a = 1.0
 	_pic.visible = true
@@ -91,7 +96,7 @@ func show_throw(job: Dictionary) -> void:
 	App.set_continuous(_key(), true)
 
 
-## A dice room (panel of an extension) has a ground: it fades out over the map instead of ending in a hard edge.
+## Dice in the room of an extension: a dark patch behind them that fades out over the map instead of ending in a hard edge.
 static func _soft_edges(t: Texture2D) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = Shader.new()
@@ -100,8 +105,10 @@ render_mode blend_premul_alpha, unshaded;
 uniform vec4 part = vec4(0.0, 0.0, 1.0, 1.0);
 void fragment() {
 	vec2 p = (UV - part.xy) / part.zw;
-	vec2 e = min(p, 1.0 - p) / vec2(0.2, 0.16);
-	COLOR = texture(TEXTURE, UV) * COLOR.a * smoothstep(0.0, 1.0, clamp(e.x, 0.0, 1.0) * clamp(e.y, 0.0, 1.0));
+	vec2 e = min(p, 1.0 - p) / vec2(0.08, 0.08);
+	vec4 c = texture(TEXTURE, UV);
+	c.a += (1.0 - c.a) * 0.72 * smoothstep(1.0, 0.25, length((p - 0.5) * 2.0));      // a dark patch, so that they stand out from the map
+	COLOR = c * COLOR.a * smoothstep(0.0, 1.0, clamp(e.x, 0.0, 1.0) * clamp(e.y, 0.0, 1.0));
 }"""
 	if t is AtlasTexture and (t as AtlasTexture).atlas != null:      # there UV counts over the whole picture
 		var all := (t as AtlasTexture).atlas.get_size()
@@ -155,6 +162,7 @@ func _exit_tree() -> void:
 	if DiceThrow.bus().started.is_connected(show_throw):
 		DiceThrow.bus().started.disconnect(show_throw)
 		DiceThrow.bus().finished.disconnect(_after_throw)
+		DiceThrow.bus().leaving.disconnect(_on_leaving)
 
 
 func _enter_tree() -> void:
@@ -284,8 +292,13 @@ func _process(delta: float) -> void:
 				_enter_hold()
 		"fade":
 			_alpha = clampf(1.0 - (_t / FADE_T), 0.0, 1.0)
-			_pic.modulate.a = _alpha
-			if _alpha <= 0.0:
+			if not _alone or _going:
+				_pic.modulate.a = _alpha
+			if _alpha <= 0.0 and _alone and not _going:
+				_phase = "alone"
+				set_process(false)
+				App.set_continuous(_key(), false)
+			elif _alpha <= 0.0:
 				_phase = ""
 				_pic.visible = false
 				_pic.texture = null
@@ -296,19 +309,43 @@ func _process(delta: float) -> void:
 
 func _enter_hold() -> void:
 	_phase = "hold"
+	_alone = false
+	_going = false
 	set_process(false)
 	App.set_continuous(_key(), false)
 	queue_redraw()
 	if not is_inside_tree():
 		return
+	# dice over the map: the GM's picture says when they go (_on_leaving). When that takes longer than the card stays, it goes alone;
+	# else the longer time here is only for the case that nothing is said
+	var stay := DiceStage.stay()
+	_alone = _pic.visible and _on_map and (stay < 0.0 or stay > HOLD_T + 1.0)
+	_fade_after(HOLD_T if _alone or not (_pic.visible and _on_map) else stay + 1.0)
+
+
+func _fade_after(sec: float) -> void:
 	var id := _hold_id
-	get_tree().create_timer(HOLD_T).timeout.connect(func() -> void:
-		if id != _hold_id or _phase != "hold" or not is_inside_tree():
+	get_tree().create_timer(sec).timeout.connect(func() -> void:
+		if id != _hold_id or not _phase in ["hold", "alone"] or not is_inside_tree():
 			return
 		_phase = "fade"
 		_t = 0.0
 		set_process(true)
 		App.set_continuous(_key(), true))
+
+
+## The dice over the map go away: the players see it to the end, then the card fades.
+func _on_leaving(sec: float) -> void:
+	if (_phase in ["hold", "alone"] or (_phase == "fade" and _alone)) and _pic.visible and _on_map and not _going:
+		_hold_id += 1
+		_going = true
+		if _phase == "fade":
+			_phase = "alone"
+			set_process(false)
+			App.set_continuous(_key(), false)
+		_alone = _phase == "alone"
+		queue_redraw()
+		_fade_after(maxf(0.0, sec - FADE_T))
 
 
 ## Hide immediately (e.g. when the scene changes).
@@ -329,7 +366,7 @@ func _font() -> Font:
 
 
 func _draw() -> void:
-	if _phase.is_empty() or _phase == "throw" or _res.is_empty():
+	if _phase.is_empty() or _phase in ["throw", "alone"] or _res.is_empty() or (_alone and _going):
 		return
 	var kk := k()
 	var f := _font()

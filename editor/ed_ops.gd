@@ -725,7 +725,7 @@ static func new_map_doc(name: String, cols: int, rows: int, px: float) -> Dictio
 static func env_presets() -> Array[Dictionary]:
 	var out: Array[Dictionary] = [
 		{"id": "day", "label": I18n.t("Day"), "darkness": 0.0, "ambient": "#ffffff", "global_light": true},
-		{"id": "dusk", "label": I18n.t("Dusk"), "darkness": 0.4, "ambient": "#ffc9a0", "global_light": true},
+		{"id": "dusk", "label": I18n.t("Dusk"), "darkness": 0.4, "ambient": "#ff8a52", "global_light": true},
 		{"id": "night", "label": I18n.t("Night"), "darkness": 0.75, "ambient": "#8fa8ff", "global_light": false},
 		{"id": "dark", "label": I18n.t("Dark"), "darkness": 1.0, "ambient": "#ffffff", "global_light": false},
 	]

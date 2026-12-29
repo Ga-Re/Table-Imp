@@ -344,6 +344,14 @@ func _notification(what: int) -> void:
 		Store.join_tasks()
 
 
+## Closes the app the way its window does – every view and the running game save first – and opens it again. Godot starts the new
+## one as the very last thing, when files, cables and windows of this one are let go of.
+func restart() -> void:
+	get_tree().root.propagate_notification(NOTIFICATION_WM_CLOSE_REQUEST)
+	OS.set_restart_on_exit(true, PackedStringArray() if OS.has_feature("template") else PackedStringArray(["--path", ProjectSettings.globalize_path("res://")]))
+	get_tree().quit()
+
+
 func _exit_tree() -> void:
 	Store.set_quitting()
 	Store.join_tasks()

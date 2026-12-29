@@ -761,15 +761,19 @@ func _open_viewer(id: String) -> void:
 	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var content := UI.vbox([rect, info], 6)
 	UI.dialog(self, str(it["name"]), content, Callable(), tr("Close"), 900, 680)
+	var rect_ref: WeakRef = weakref(rect)        # the window may be closed before the picture arrives
+	var info_ref: WeakRef = weakref(info)
 	Library.request_texture(id, func(tex: Texture2D) -> void:
-		if not is_instance_valid(rect):
+		var r := rect_ref.get_ref() as TextureRect
+		var i := info_ref.get_ref() as Label
+		if r == null or i == null:
 			return
 		if tex == null:
-			info.text = tr("The image cannot be loaded.")
+			i.text = I18n.t("The image cannot be loaded.")
 			return
-		rect.texture = tex
+		r.texture = tex
 		var live := Library.get_item(id)
-		info.text = Library.describe(live) if not live.is_empty() else "")
+		i.text = Library.describe(live) if not live.is_empty() else "")
 
 # ---------------------------------------------------------------- sound
 

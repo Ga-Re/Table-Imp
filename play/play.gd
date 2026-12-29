@@ -61,7 +61,7 @@ const WINDOW_MODES: Array = [["Fullscreen (exclusive, recommended for the TV)", 
 ## key -> [English label (translated at display), darkness, ambient, global_light]
 const ENV_PRESETS := {
 	"day": ["Day", 0.0, "#ffffff", true],
-	"dusk": ["Dusk", 0.35, "#ffd2a6", true],
+	"dusk": ["Dusk", 0.35, "#ff8a52", true],
 	"night": ["Night", 0.7, "#9db4ff", true],
 	"dark": ["Darkness (light sources only)", 1.0, "#ffffff", false],
 }

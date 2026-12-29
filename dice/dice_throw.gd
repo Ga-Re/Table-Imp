@@ -29,6 +29,7 @@ static var _shown: Dictionary = {}       # result whose dice lie on the table
 class Bus extends RefCounted:
 	signal started(job: Dictionary)      # the picture runs from now on
 	signal finished(job: Dictionary, result: Dictionary)
+	signal leaving(seconds: float)       # the dice over the map go away now, 0 = they only fade (DiceStage)
 
 
 static func bus() -> Bus:
@@ -48,9 +49,13 @@ static func place() -> String:
 	return str(s.call("place")) if s != null else "off"
 
 
-## A roll from the dice panel always happens in the panel, whatever is chosen for the others.
-static func place_of(opts: Dictionary) -> String:
-	return "tray" if bool(opts.get("in_panel", false)) and has_panel() else place()
+## A roll from the dice panel has a place of its own: the panel, or (chosen so) the map. More dice than the map takes roll in the panel.
+static func place_of(opts: Dictionary, count: int = 0) -> String:
+	var s := source()
+	var to := place()
+	if bool(opts.get("in_panel", false)) and has_panel():
+		to = "map" if s.has_method("place_own") and str(s.call("place_own")) == "map" else "tray"
+	return "tray" if to == "map" and has_panel() and count > limit("map") else to
 
 
 ## The extension brings a dice panel of its own (ExtDocks "dice.source": panel()).
@@ -74,19 +79,24 @@ static func on_table(res: Dictionary) -> bool:
 
 
 static func takes(formula: String, opts: Dictionary) -> bool:
-	var where := place_of(opts)
-	if where == "off" or opts.has("seed") or opts.has("rng") or _queue.size() >= MAX_QUEUE:
+	if place_of(opts) == "off" or opts.has("seed") or opts.has("rng") or _queue.size() >= MAX_QUEUE:
 		return false
+	var n := _count(formula, opts)
+	return n >= 0 and n <= limit(place_of(opts, n))
+
+
+## How many dice are thrown first, -1 = the extension cannot throw them.
+static func _count(formula: String, opts: Dictionary) -> int:
 	var probe := DiceEngine.roll(formula, opts.merged({"faces": {}}, true))
 	if not probe.has("need"):
-		return false
+		return -1
 	var n := 0
 	var can: Array = source().call("sides") if source().has_method("sides") else SIDES
 	for d: Dictionary in probe["need"]:
 		if not can.has(int(d["sides"])):
-			return false
+			return -1
 		n += 2 if int(d["sides"]) == 100 else 1
-	return n <= limit(where)
+	return n
 
 
 ## The sides of all dice a formula throws first, null = not a formula.
@@ -114,7 +124,7 @@ static func _next() -> void:
 		return
 	_job = _queue.pop_front()
 	_shown = {}
-	_job["place"] = place_of(_job["opts"])
+	_job["place"] = place_of(_job["opts"], _count(str(_job["formula"]), _job["opts"])) if source() != null else "off"
 	App.set_continuous("dice_throw", true)
 	bus().started.emit(_job)                 # the stage sets the size of the picture
 	_step()

@@ -30,8 +30,10 @@ const PHASE_ICONS := {"dawn": "sunrise", "day": "sun", "dusk": "sunrise", "night
 const REASON_LABELS := {"advance": "Time passed", "short_rest": "Short rest", "long_rest": "Long rest", "travel": "Travel", "set": "Date set"}
 
 const NIGHT_AMBIENT := Color(0.30, 0.36, 0.62)
-const DAWN_AMBIENT := Color(1.0, 0.74, 0.56)
-const DUSK_AMBIENT := Color(1.0, 0.62, 0.45)
+const DAWN_AMBIENT := Color(1.0, 0.58, 0.38)
+const DUSK_AMBIENT := Color(1.0, 0.45, 0.25)
+## Between these amounts of daylight the sky keeps the full colour of dawn / dusk.
+const GLOW := Vector2(0.42, 0.6)
 const OVERCAST_AMBIENT := Color(0.74, 0.78, 0.86)
 
 
@@ -1475,7 +1477,7 @@ static func compute_light(m: int, sunrise: int, sunset: int, moon: float = 0.0, 
 	return out
 
 
-## Light for a daylight amount (0 night … 1 full day) and phase: night → warm dawn / dusk colour (at 0.5) → white
+## Light for a daylight amount (0 night … 1 full day) and phase: night → red dawn / dusk colour (GLOW) → white
 ## day, moonlight brightens the night, clouds / rain / fog dim and grey the daylight. dusk = share of the dusk colour
 ## (0..1, CalendarSun.dusk_weight; < 0 = from the phase), so the colour never swaps at solar midnight / noon.
 static func light_from_daylight(daylight: float, phase: String, moon: float = 0.0, weather_factor: float = 1.0, dusk: float = -1.0) -> Dictionary:
@@ -1484,7 +1486,7 @@ static func light_from_daylight(daylight: float, phase: String, moon: float = 0.
 	var dw := clampf(dusk, 0.0, 1.0) if dusk >= 0.0 else (1.0 if phase == "dusk" else 0.0)
 	var mid := _mix_light([DAWN_AMBIENT, 0.68], [DUSK_AMBIENT, 0.64], dw)
 	var day := [Color.WHITE, 1.0]
-	var pair: Array = _mix_light(night, mid, x * 2.0) if x < 0.5 else _mix_light(mid, day, (x - 0.5) * 2.0)
+	var pair: Array = _mix_light(night, mid, x / GLOW.x) if x < GLOW.x else _mix_light(mid, day, (x - GLOW.y) / (1.0 - GLOW.y))
 	var ambient: Color = pair[0]
 	var intensity: float = pair[1]
 	var wf := clampf(weather_factor, 0.3, 1.0)

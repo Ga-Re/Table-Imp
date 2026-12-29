@@ -29,6 +29,8 @@ var _nav_sub_on: Dictionary = {}         # id -> bool: its entry is laid out wit
 var _current := ""
 var _nav_now := ""                       # the entry of the sidebar that belongs to it
 var _content: Control
+var _reserve: Control                    # room at the right edge for a pinned overlay (dice tray)
+var _overlays: Array[Control] = []
 var _toasts: VBoxContainer
 var _notices: VBoxContainer
 var _sidebar: PanelContainer
@@ -303,6 +305,9 @@ func _build() -> void:
 	_content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_content.clip_contents = true
 	root.add_child(_content)
+	_reserve = Control.new()
+	_reserve.visible = false
+	root.add_child(_reserve)
 	_frame = AppDesign.window_frame()
 	if _frame != null:
 		_content.add_child(UI.full_rect(_frame))
@@ -313,6 +318,7 @@ func _build() -> void:
 		if ResourceLoader.exists(path):
 			var ov: Variant = (load(path) as GDScript).new()
 			if ov is Control:
+				_overlays.append(ov)
 				add_child(UI.full_rect(ov))
 
 	# ---- toasts
@@ -341,6 +347,15 @@ func _build() -> void:
 	_apply_sidebar(false)
 
 
+## An overlay that is pinned takes this much (px) of the views' width, 0 = nothing.
+func reserve_right(px: float) -> void:
+	if _reserve == null or (_reserve.visible == (px > 0.0) and is_equal_approx(_reserve.custom_minimum_size.x, px)):
+		return
+	_reserve.custom_minimum_size.x = px
+	_reserve.visible = px > 0.0
+	_on_window_resized()
+
+
 func _toggle_sidebar() -> void:
 	if _narrow and not _collapsed:
 		# narrow window: the toggle only overrides the automatic collapse for now
@@ -363,7 +378,7 @@ func _on_window_resized(animate: bool = true) -> void:
 	_save_window_soon()
 	if _sidebar == null:
 		return
-	var logical_w := float(get_viewport_rect().size.x) / maxf(UI.scale, 0.01)
+	var logical_w := (float(get_viewport_rect().size.x) - (_reserve.custom_minimum_size.x if _reserve != null else 0.0)) / maxf(UI.scale, 0.01)
 	var narrow := logical_w < AUTO_COLLAPSE_W
 	if narrow == _narrow:
 		return
@@ -416,6 +431,10 @@ func _set_sidebar_width(w: float) -> void:
 
 func _exit_tree() -> void:
 	ViewWarmup.cancel_owner(self)
+	for d in UI.open_dialogs():                  # they hang on the window: one of this shell would block those of the next one
+		if d.get_parent() == get_tree().root:
+			d.hide()
+			d.queue_free()
 	# freed mid-animation (shell rebuilt for a language or design switch): don't leave the app drawing continuously
 	if _sidebar_tween != null and _sidebar_tween.is_valid():
 		_sidebar_tween.kill()
@@ -712,6 +731,9 @@ func _on_navigate(view_id: String, args: Dictionary) -> void:
 	if _current in ["play", "map_editor", "scene_editor"] and view_id != _current:
 		Library.drop_unused_textures_soon()     # package 3: pictures no open map shows are let go
 	_current = view_id
+	for ov in _overlays:
+		if ov.has_method("view_changed"):
+			ov.call("view_changed", view_id)
 	var nav := str(def.get("nav", view_id))   # a hidden view shows its parent's sidebar button pressed (scene editor)
 	if args.has("play_desk"):
 		nav = "play"

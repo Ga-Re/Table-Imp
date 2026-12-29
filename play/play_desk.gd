@@ -150,9 +150,11 @@ func _campaign_banner() -> Control:
 	var camp := Campaigns.get_campaign(cid)
 	var cover_id := str(camp.get("cover_asset", ""))
 	if not cover_id.is_empty():
+		var ref: WeakRef = weakref(art)          # the page may be closed before the picture arrives
 		Library.request_texture(cover_id, func(tex: Texture2D) -> void:
-			if tex != null and is_instance_valid(art):
-				art.texture = tex, 1536)
+			var a := ref.get_ref() as TextureRect
+			if tex != null and a != null:
+				a.texture = tex, 1536)
 	var gradient := GradientTexture2D.new()
 	gradient.gradient = Gradient.new()
 	gradient.gradient.colors = PackedColorArray([Color(0.018, 0.045, 0.04, 0.94), Color(0.01, 0.02, 0.02, 0.08)])

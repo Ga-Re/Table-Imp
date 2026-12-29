@@ -153,6 +153,7 @@ func _card(e: Dictionary) -> Control:
 		rows.add_child(_colored(I18n.t(str(e["error"])), AppTheme.DANGER))
 	elif bool(e["restart"]):
 		rows.add_child(_colored(tr("The new version works after a restart of Table Imp."), AppTheme.WARNING))
+		rows.add_child(UI.flow([restart_button()], 8))
 	var about := ExtFile.text(m.get("description", ""))
 	if not about.is_empty():
 		var d := UI.muted(about, true)
@@ -161,9 +162,9 @@ func _card(e: Dictionary) -> Control:
 	if not str(e["update"]).is_empty():
 		rows.add_child(UI.flow([UI.primary(tr("Update to version %s") % str(e["update"]), "download", func() -> void:
 			if bool(e.get("online", false)):
-				get_online(id)
+				get_online(id, self)
 			else:
-				_install(id))], 8))
+				_install(id, self))], 8))
 	if Extensions.has_setup(id):
 		var setup := UI.primary(tr("Set up …"), "settings", func() -> void: Extensions.open_setup(id))
 		setup.name = "Setup"
@@ -186,7 +187,7 @@ func _card(e: Dictionary) -> Control:
 			UI.confirm(self, tr("Delete package"), tr("Delete the package “%s” from the list? To use it again you need its file.") % title,
 				func() -> void: ExtShelf.forget(id), tr("Delete")), "Flat"))
 		if bool(e["ok"]):
-			var go := UI.primary(tr("Install##ext"), "download", func() -> void: _install(id))
+			var go := UI.primary(tr("Install##ext"), "download", func() -> void: _install(id, self))
 			go.name = "Install"
 			foot.add_child(go)
 	rows.add_child(foot)
@@ -201,24 +202,43 @@ func _colored(text: String, color: Color) -> Label:
 	return l
 
 
-static func _install(id: String) -> void:
-	_report(id, ExtShelf.install(id))
+## Also on the card in the marketplace.
+static func restart_button() -> Button:
+	var b := UI.primary(I18n.t("Restart now"), "refresh-cw", App.restart)
+	b.tooltip_text = I18n.t("Everything is saved, also a running game. Then Table Imp opens again.")
+	b.name = "Restart"
+	return b
+
+
+static func _install(id: String, owner: Node = null) -> void:
+	_report(id, ExtShelf.install(id), owner)
 
 
 ## Downloads and installs it from the marketplace.
-static func get_online(id: String) -> void:
-	_report(id, await ExtCatalog.install(id))
+static func get_online(id: String, owner: Node = null) -> void:
+	var from: WeakRef = weakref(owner)
+	var done := await ExtCatalog.install(id)
+	_report(id, done, from.get_ref() as Node)
 
 
-static func _report(id: String, done: Dictionary) -> void:
+static func _report(id: String, done: Dictionary, owner: Node = null) -> void:
 	if not bool(done["ok"]):
 		if not str(done["error"]).is_empty():
 			App.toast(I18n.t(str(done["error"])), "error")
 	elif bool(done["restart"]):
-		App.toast(I18n.t("The new version works after a restart of Table Imp."), "warning")
+		_ask_restart(owner)
 	else:
 		var m: Dictionary = ExtFile.verify(ExtFile.read_dir(Extensions.dir(id)))["manifest"]
 		App.toast(I18n.t("“%s” is installed and switched on.") % ExtFile.text(m.get("name", id)), "success")
+
+
+## Now or later: later the button on the card does it.
+static func _ask_restart(owner: Node) -> void:
+	if owner == null or not owner.is_inside_tree():          # the page was closed while it was loading
+		App.toast(I18n.t("The new version works after a restart of Table Imp."), "warning")
+		return
+	UI.confirm(owner, I18n.t("Restart needed"), I18n.t("The new version works after a restart of Table Imp.") + "\n" + I18n.t("Everything is saved, also a running game. Then Table Imp opens again."),
+		App.restart, I18n.t("Restart now"), I18n.t("Later"))
 
 
 ## Puts the file into the list and asks whether to install it (drop on the window, "Add package …").
@@ -232,4 +252,4 @@ static func install_path(owner: Node, path: String) -> void:
 	chosen = id
 	Extensions.bus().changed.emit()
 	UI.confirm(owner, I18n.t("Install extension"), I18n.t("“%s”, version %s, is in the list. Install it now? The signature is valid.") % [ExtFile.text(m.get("name", id)), str(m.get("version", ""))]
-		+ "\n\n" + ExtFile.text(m.get("description", "")), func() -> void: _install(id), I18n.t("Install##ext"))
+		+ "\n\n" + ExtFile.text(m.get("description", "")), func() -> void: _install(id, owner), I18n.t("Install##ext"))

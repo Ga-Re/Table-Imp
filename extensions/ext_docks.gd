@@ -15,12 +15,18 @@ extends RefCounted
 ##       clear()
 ##       optional: sides() -> Array[int] · limit(place) -> int      which dice and how many of them it can throw
 ##                 pause() -> float                                 seconds the result stays before the next roll of the queue
+##                 place_own() -> "map" | "tray"                    the same for the rolls made in its panel
+##                 stay() -> float                                  seconds the dice stay over the map, below 0 = until the next throw
+##                 vanish() -> float                                the dice over the map go away; seconds it takes, 0 = just fade them
 ##                 panel(host: Dictionary) -> Control               fills the dice tray in place of the app's own buttons. The
 ##                     rolls of place "tray" then happen in it; set_area says so (over_map = false) and the panel knows its
-##                     size itself. The control has  show_result(result)  and  take_formula(text). host, all Callables:
+##                     size itself. The control has  show_result(result)  and  take_formula(text),  optional history_below(on: bool): the
+##                     history has room under the panel, its own way there is not needed; and take_focus(): the tray was opened with
+##                     the keyboard. It puts the app's own formula field (host.field: LineEdit) where it wants it. host, else all Callables:
 ##                       roll(formula) · again(result) · dice(formula) -> Array[sides] or null (not a formula) ·
 ##                       actions(result) -> Array[[label, icon, Callable]] · note(result) -> String · history() ·
-##                       settings() -> Array[[label, Control]] · set(key, value) · formula(text): into the app's own field
+##                       settings() -> Array[[label, Control]] · set(key, value) · formula(text): into the app's own field ·
+##                       about(formula) -> String: what it can bring · leave(): the dice over the map go now · close()
 ##
 ##   "room.light"    lights in the room that follow the game. Methods:
 ##       panel() -> Control                                         the side panel tab "Light" of Play (made anew each time)

@@ -807,12 +807,12 @@ static func slide(control: Control, show: bool, extent_px: float, axis: String =
 # ================================================================ dialogs
 
 ## Yes/No confirmation. on_ok is called on confirm.
-static func confirm(owner: Node, title: String, text: String, on_ok: Callable, ok_text: String = I18n.t("OK")) -> void:
+static func confirm(owner: Node, title: String, text: String, on_ok: Callable, ok_text: String = I18n.t("OK"), cancel_text: String = I18n.t("Cancel")) -> void:
 	var d := ConfirmationDialog.new()
 	d.title = title
 	d.dialog_text = text
 	d.ok_button_text = ok_text
-	d.cancel_button_text = I18n.t("Cancel")
+	d.cancel_button_text = cancel_text
 	d.dialog_autowrap = true
 	d.min_size = Vector2i(s(380), 0)
 	d.confirmed.connect(on_ok)
@@ -870,6 +870,16 @@ static func _host(owner: Node) -> Node:
 	if owner != null and owner.is_inside_tree():
 		return owner.get_window()
 	return (Engine.get_main_loop() as SceneTree).root
+
+
+## The dialogs that are open over the main window or a window beside it.
+static func open_dialogs() -> Array[AcceptDialog]:
+	var out: Array[AcceptDialog] = []
+	for w in (Engine.get_main_loop() as SceneTree).root.get_children():
+		for n: Node in [w] + (w.get_children() if w is Window else []):
+			if n is AcceptDialog and (n as AcceptDialog).visible and not n.is_queued_for_deletion():
+				out.append(n)
+	return out
 
 
 static func _run_dialog(owner: Node, d: AcceptDialog) -> void:

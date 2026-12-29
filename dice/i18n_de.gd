@@ -30,6 +30,8 @@ const DATA := {
 	"Public roll": "Öffentlicher Wurf",
 	"Critical damage": "Kritischer Schaden",
 	"Back to the dice": "Zurück zu den Würfeln",
+	"Pin as a panel beside the view": "Als Panel neben der Ansicht anheften",
+	"Unpin: the dice lie over the view again": "Lösen: Die Würfel liegen wieder über der Ansicht",
 	"Roll %s (critical hit: dice doubled)": "%s würfeln (kritischer Treffer: doppelte Würfel)",
 	"Roll %s": "%s würfeln",
 	"Recharged!": "Wieder aufgeladen!",

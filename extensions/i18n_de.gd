@@ -10,6 +10,8 @@ const DATA := {
 	"Does not work": "Funktioniert nicht",
 	"Not installed": "Nicht installiert",
 	"Restart needed": "Neustart nötig",
+	"Restart now": "Jetzt neu starten",
+	"Everything is saved, also a running game. Then Table Imp opens again.": "Alles wird gespeichert, auch ein laufendes Spiel. Danach öffnet sich Table Imp wieder.",
 	"Update available": "Update verfügbar",
 	"On##ext": "An",
 	"Off##ext": "Aus",

@@ -2194,7 +2194,7 @@ func nomap_hint() -> String:
 func narrow_window() -> bool:
 	if not is_inside_tree():
 		return false        # integrate (wave 9): _sync_tv can run while the view leaves the tree (app exit)
-	return get_viewport_rect().size.x / maxf(0.01, UI.scale) < 1360.0
+	return (get_viewport_rect().size.x - DiceTray.reserved()) / maxf(0.01, UI.scale) < 1360.0
 
 
 ## The outliner pane (tests / drivers).

@@ -126,10 +126,12 @@ static func tile(host: Node, id: String) -> void:
 	var box := UI.vbox([canvas, UI.hbox([label, UI.expand(slider, true, false), grid])])
 	var win := UI.dialog(host, I18n.t("Tile preview"), box, Callable(), I18n.t("Close"), 430)
 	App.workspace_leaving.connect(win.queue_free)
+	var ref: WeakRef = weakref(canvas)           # the window may be closed before the picture arrives
 	Library.request_texture(id, func(tex: Texture2D) -> void:
-		if is_instance_valid(canvas):
+		var c := ref.get_ref() as Control
+		if c != null:
 			state.texture = tex
-			canvas.queue_redraw(), 1024)
+			c.queue_redraw(), 1024)
 
 
 ## Search saved references on demand, off the UI thread, without loading maps into the editor.

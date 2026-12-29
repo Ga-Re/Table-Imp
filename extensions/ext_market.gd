@@ -163,10 +163,12 @@ func _warn(text: String) -> Label:
 func _action(id: String, state: String, here: bool) -> Control:
 	var row := UI.hbox([], 8)
 	if state in ["get", "update", "busy"]:
-		var go := UI.primary(tr("Loading …") if state == "busy" else (tr("Update##ext") if state == "update" else tr("Install##ext")), "download", func() -> void: ExtPage.get_online(id))
+		var go := UI.primary(tr("Loading …") if state == "busy" else (tr("Update##ext") if state == "update" else tr("Install##ext")), "download", func() -> void: ExtPage.get_online(id, self))
 		go.name = "Go"
 		go.disabled = state == "busy"
 		row.add_child(go)
+	if state == "restart":
+		row.add_child(ExtPage.restart_button())
 	if here:
 		var set_up := UI.button(tr("Settings"), "settings", func() -> void:
 			ExtPage.chosen = id

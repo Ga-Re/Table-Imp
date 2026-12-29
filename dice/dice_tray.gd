@@ -2,6 +2,7 @@ class_name DiceTray
 extends Control
 ## The dice tray: a compact drawer at the right edge of the main window, above every view.
 ## Hosted by app/main.gd (OVERLAYS hook), toggled with ⌘⇧D (Ctrl+Shift+D) or DiceTray.toggle().
+## Pinned (setting "dice_tray_pinned") it is a panel beside the view: main.gd keeps its width free (reserve_right).
 ## Formula field + quick dice + history. Each roll is "GM only" (hidden) or "Public" (shown on the
 ## player display through DiceHub.tv_requested → DiceTvOverlay).
 ##
@@ -21,6 +22,9 @@ const M := 12.0            # margin to the window edges
 const MAX_CARDS := 40
 const QUICK := [4, 6, 8, 10, 12, 20, 100]
 const BTN_CHARS := 22      # longest damage-button caption (full formula in the tooltip)
+const ROOM_H := 470.0      # least height of an extension's dice panel; with HISTORY_H more the history stands below it
+const HISTORY_H := 190.0
+const VIEW_MIN_W := 1100.0 # a pinned tray needs at least this much beside it (smallest window), else it lies over the view
 const BD_CHARS := 600      # longest breakdown text in a card (the engine already shortens long dice lists)
 
 static var _instance: DiceTray
@@ -51,6 +55,9 @@ var _own: Array[Control] = []         # what of the tray is hidden while there i
 var _back: Button                     # from the history back to the room
 var _body: VBoxContainer
 var _formula_row: HBoxContainer
+var _in_front := true                 # the room (true) or the history in its place, while there is no space for both
+var _pin: Button
+var _away := false                    # the start screen has no panel beside it
 
 
 static func hub() -> DiceHub:
@@ -454,18 +461,18 @@ func _ready() -> void:
 	row.add_child(_holder)
 
 	_panel = PanelContainer.new()
-	var sb := AppTheme.sb(AppTheme.SURFACE, 10, AppTheme.BORDER, 1, 14, 12)
-	sb.shadow_color = Color(0, 0, 0, 0.45)
-	sb.shadow_size = UI.s(14)
-	_panel.add_theme_stylebox_override("panel", sb)
 	_panel.anchor_top = 0
 	_panel.anchor_bottom = 1
-	_panel.offset_left = UI.s(4)
-	_panel.offset_right = UI.s(4 + W)
-	_panel.offset_top = UI.s(M)
-	_panel.offset_bottom = -UI.s(M)
 	_holder.add_child(_panel)
 	_panel.add_child(_build_content())
+	_body.resized.connect(_layout)
+	resized.connect(_dock)
+	_dock()
+	if pinned() and bool(App.get_setting("dice_tray_open", false)):
+		_open = true
+		_holder.visible = true
+		_holder.custom_minimum_size.x = UI.s(W + 4 + M)
+		_dock.call_deferred()
 
 	var h := hub()
 	h.history_changed.connect(_sync)
@@ -490,7 +497,9 @@ func _build_content() -> Control:
 	_vis_gm = _vis_button(tr("GM only"), "eye-off", tr("Hidden roll: only you see it"), group, "gm")
 	_vis_public = _vis_button(tr("Public"), "tv", tr("Shown on the player display (when it is open) with a short dice animation"), group, "public")
 	var close := UI.icon_button("x", tr("Close (⌘⇧D)"), close_tray, 16)
-	var head := UI.hbox([UI.icon_rect("dices", 20, AppTheme.ACCENT), title, UI.spacer(), _vis_gm, _vis_public, close], 6)
+	_pin = UI.icon_button("panel-right", "", func() -> void: set_pinned(not pinned()), 16)
+	_pin.name = "Pin"
+	var head := UI.hbox([title, UI.spacer(), _vis_gm, _vis_public, UI.hbox([_pin, close], 0)], 6)
 
 	_formula = UI.line_edit(tr("e.g. 2d6+3, d20 adv, 4d6kh3"))
 	_formula.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
@@ -561,6 +570,7 @@ func _build_content() -> Control:
 	UI.clear(_room_slot)
 	_room_slot.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_room_slot.visible = false
+	_room_slot.size_flags_stretch_ratio = 2.4
 	_formula_row = UI.hbox([_formula, go], 6)
 	var line := UI.sep()
 	_own = [quick, _ext_fold, _throw_fold, line, foot]
@@ -606,27 +616,53 @@ func _on_dock(name: String) -> void:
 	_ext_fold.expanded = not rows.is_empty()
 
 
-## The panel of the extension fills the tray; formula and hint stand below it. null: the tray as it always was.
+## The panel of the extension fills the tray; the formula field goes into it, the hint stands below. null: the tray as it always was.
 func _set_room(room: Control) -> void:
+	if _formula.get_parent() != _formula_row:
+		_formula.reparent(_formula_row, false)
+		_formula_row.move_child(_formula, 0)
 	if _room != null:
 		_room.queue_free()
 	_room = room
 	for c in _own:
 		c.visible = room == null
-	_back.visible = room != null
-	_body.move_child(_formula_row, 1 if room == null else _body.get_child_count() - 3)
-	_body.move_child(_hint, 2 if room == null else _body.get_child_count() - 3)
+	_body.move_child(_hint, 2)
 	if room != null:
+		_body.move_child(_hint, _room_slot.get_index())       # right below it
 		_room_slot.add_child(room)
+	_formula_row.visible = _formula.get_parent() == _formula_row
 	_show_room(room != null)
 	_update_hint()
 
 
 ## The room, or the history with the saving throws in its place.
 func _show_room(on: bool) -> void:
-	on = on and _room != null
-	_room_slot.visible = on
-	_scroll.visible = not on
+	_in_front = on
+	_layout()
+
+
+## In a high window the history stands below the room.
+func _layout() -> void:
+	if _body == null or _scroll == null:
+		return
+	var both := _room != null and _free_height() >= UI.s(ROOM_H + HISTORY_H)
+	if both and not is_picker_open():
+		_in_front = true
+	_room_slot.visible = _room != null and _in_front
+	_scroll.visible = _room == null or both or not _in_front
+	_back.visible = _room != null and not _in_front
+	if _room != null and _room.has_method("history_below"):
+		_room.call("history_below", both)
+
+
+## What the room and the history have to share.
+func _free_height() -> float:
+	var gap := float(_body.get_theme_constant("separation"))
+	var out := _body.size.y + gap
+	for c: Control in _body.get_children():
+		if c.visible and c != _room_slot and c != _scroll:
+			out -= c.get_combined_minimum_size().y + gap
+	return out - gap
 
 
 func _room_host(m: Dictionary) -> Dictionary:
@@ -644,6 +680,14 @@ func _room_host(m: Dictionary) -> Dictionary:
 		"formula": func(t: String) -> void:
 			_formula.text = t
 			_update_hint(),
+		"field": _formula,
+		"about": func(t: String) -> String:
+			var st := DiceEngine.stats(t)
+			return stats_text(st) if bool(st["ok"]) else "",
+		"leave": func() -> void: _stage.go_now(),
+		"close": func() -> void:
+			if not pinned():
+				close_tray(),
 	}
 
 
@@ -712,6 +756,7 @@ func _show_picker(p: Dictionary, mods: Dictionary = {}) -> void:
 func hide_picker() -> void:
 	if _picker_fold != null:
 		_picker_fold.expanded = false
+		_layout()
 
 
 func is_picker_open() -> bool:
@@ -768,8 +813,12 @@ func open_tray(focus: bool = true) -> void:
 	if not _open:
 		_open = true
 		_apply_visibility_buttons()
+		_keep_open()
 		UI.slide(_holder, true, W + 4 + M)
-	if focus and _formula != null:
+		_dock()
+	if focus and _room != null and _room.has_method("take_focus"):
+		_room.call("take_focus")
+	elif focus and _formula != null:
 		_formula.grab_focus()
 		_formula.select_all()
 
@@ -780,7 +829,79 @@ func close_tray() -> void:
 	_open = false
 	if _formula != null and _formula.has_focus():
 		_formula.release_focus()
+	_keep_open()
 	UI.slide(_holder, false, W + 4 + M)
+	_dock()
+
+
+static func pinned() -> bool:
+	return bool(App.get_setting("dice_tray_pinned", false))
+
+
+## Beside the view (true) or over its right edge.
+func set_pinned(on: bool) -> void:
+	App.set_setting("dice_tray_pinned", on)
+	_keep_open()
+	_dock()
+
+
+## A pinned panel is there again after a restart.
+func _keep_open() -> void:
+	if pinned() and bool(App.get_setting("dice_tray_open", false)) != _open:
+		App.set_setting("dice_tray_open", _open)
+
+
+## Pinned, open, and the view keeps enough room beside it.
+func is_beside() -> bool:
+	return pinned() and _open and not _away and size.x / maxf(0.01, UI.scale) - (W + 4 + M) >= VIEW_MIN_W
+
+
+## Width (px) the pinned tray takes from the views.
+static func reserved() -> float:
+	var t := instance()
+	return float(UI.s(W + 4 + M)) if t != null and t.is_beside() else 0.0
+
+
+## main.gd: another view is open. The start screen fills the window: a pinned tray waits behind it.
+func view_changed(id: String) -> void:
+	if id != "play":
+		_stage.leave_map()
+	var away := id == "dashboard"
+	if away == _away:
+		return
+	_away = away
+	if pinned() and _open:
+		_holder.visible = not away
+	_dock()
+
+
+## Look and place of the drawer: a card over the view, or a panel that belongs to the window.
+func _dock() -> void:
+	if _panel == null:
+		return
+	var on := pinned()
+	var beside := is_beside()
+	var sb := AppTheme.sb(AppTheme.SURFACE, 0 if beside else 10, AppTheme.BORDER, 0 if beside else 1, 14, 12)
+	if beside:
+		sb.border_width_left = maxi(1, roundi(UI.scale * 0.5))
+	else:
+		sb.shadow_color = Color(0, 0, 0, 0.45)
+		sb.shadow_size = UI.s(14)
+	_panel.add_theme_stylebox_override("panel", sb)
+	_panel.offset_left = 0 if beside else UI.s(4)
+	_panel.offset_right = UI.s(4 + W + (M if beside else 0.0))
+	_panel.offset_top = 0 if beside else UI.s(M)
+	_panel.offset_bottom = 0 if beside else -UI.s(M)
+	_pin.modulate.a = 1.0 if on else 0.6
+	for k: String in ["icon_normal_color", "icon_hover_color"]:
+		if on:
+			_pin.add_theme_color_override(k, AppTheme.ACCENT)
+		else:
+			_pin.remove_theme_color_override(k)
+	_pin.tooltip_text = tr("Unpin: the dice lie over the view again") if on else tr("Pin as a panel beside the view")
+	var host := get_parent()
+	if host != null and host.has_method("reserve_right"):
+		host.call("reserve_right", reserved())
 
 
 ## _input runs before GUI dispatch and before every view's _unhandled_key_input, so the map editor, the asset
@@ -854,7 +975,10 @@ func _on_formula_key(e: InputEvent) -> void:
 		return
 	match k.keycode:
 		KEY_ESCAPE:
-			close_tray()
+			if pinned():
+				_formula.release_focus()
+			else:
+				close_tray()
 			_formula.accept_event()
 		KEY_UP, KEY_DOWN:
 			if _recall.is_empty():
