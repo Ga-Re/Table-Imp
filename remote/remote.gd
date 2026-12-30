@@ -338,6 +338,7 @@ func _wire() -> void:
 	for s: Signal in [Play.state_changed, Play.initiative_changed, Play.tv_changed, Play.tv_view_changed, Play.tokens_changed,
 			Play.handout_shown, Play.handout_cleared, Play.item_state_changed, Play.audio.changed, Play.audio.layers_changed,
 			Play.audio.pads_changed, Play.audio.map_sounds_changed, Campaigns.changed, SessionLog.log_changed,
+			Play.presentation.changed,          # another scene presented, or only opened by the GM
 			Play.calibration_screen_changed]:   # remotegap-fix: the calibration screen covers the TV
 		if not s.is_connected(_on_any):
 			s.connect(_on_any)
@@ -359,10 +360,11 @@ func _unwire() -> void:
 	for s: Signal in [Play.state_changed, Play.initiative_changed, Play.tv_changed, Play.tv_view_changed, Play.tokens_changed,
 			Play.handout_shown, Play.handout_cleared, Play.item_state_changed, Play.audio.changed, Play.audio.layers_changed,
 			Play.audio.pads_changed, Play.audio.map_sounds_changed, Campaigns.changed, SessionLog.log_changed,
+			Play.presentation.changed,          # another scene presented, or only opened by the GM
 			Play.calibration_screen_changed]:   # remotegap-fix: the calibration screen covers the TV
 		if s.is_connected(_on_any):
 			s.disconnect(_on_any)
-	for s: Signal in [Atlas.bus().changed, Atlas.bus().walking]:
+	for s: Signal in [Atlas.bus().changed, Atlas.bus().walking, Wiki.bus().changed]:
 		if s.is_connected(_on_any):
 			s.disconnect(_on_any)
 	if Play.scene_changed.is_connected(_on_scene_changed):

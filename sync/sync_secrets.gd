@@ -18,6 +18,7 @@ const TEST_SERVICE := "Table Imp test"
 const SETTING := "sync_secrets"
 const SECURITY := "/usr/bin/security"
 const B64 := "b64:"
+const MAX_LINE := 3900
 ## Config keys of sync providers that hold secrets.
 const KEYS: Array[String] = ["token"]
 
@@ -70,15 +71,31 @@ static func put(target_id: String, key: String, value: String) -> String:
 		remove(target_id, key)
 		return ""
 	if backend() == "keychain":
-		var out: Array = []
-		var code := OS.execute(SECURITY, ["add-generic-password", "-U", "-s", _service(), "-a", _account(target_id, key),
-			"-l", "%s (%s)" % [_service(), key], "-w", B64 + Marshalls.utf8_to_base64(value)], out, true)
+		var code := _add(PackedStringArray(["add-generic-password", "-U", "-s", _service(), "-a", _account(target_id, key),
+			"-l", "%s (%s)" % [_service(), key], "-w", B64 + Marshalls.utf8_to_base64(value)]))
 		if code == 0:
 			_settings_put(target_id, key, "")          # never keep a second copy
 			return "keychain"
 		push_warning("SyncSecrets: keychain refused the token (code %d), using the app settings." % code)
 	_settings_put(target_id, key, value)
 	return "settings"
+
+
+## Runs one command of the `security` tool through its input, so the value never stands in the list of running programs.
+## The tool cuts a line after about 4000 characters: a longer one (the links of a few dozen phones) goes the open way. -> exit code
+static func _add(args: PackedStringArray) -> int:
+	var line := ""
+	for a in args:
+		line += "\"%s\" " % a.replace("\\", "\\\\").replace("\"", "\\\"")
+	var p := OS.execute_with_pipe(SECURITY, ["-i"], false) if line.length() < MAX_LINE and not line.contains("\n") else {}
+	if p.is_empty():
+		return OS.execute(SECURITY, args, [], true)
+	var io: FileAccess = p["stdio"]
+	io.store_string(line + "\n")
+	io.close()                                  # the end of its input: it runs the command and ends
+	while OS.is_process_running(int(p["pid"])):
+		OS.delay_msec(2)
+	return OS.get_process_exit_code(int(p["pid"]))
 
 
 ## Stored value or "" (keychain first, then the app settings).

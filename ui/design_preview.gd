@@ -31,10 +31,20 @@ static func key_of(look: String, opts: Dictionary = {}) -> String:
 	if opts.has("accent"):
 		acc = str(opts["accent"])
 	var b := AppLooks._builtin(look)
-	var stamp := DesignFolder.stamp(look) if look.contains(":") else (DesignFolder.stamp_of(str(b[1])) + App.VERSION.hash() if b.size() == 2 else 0)      # the exported app knows no file times
+	var stamp := DesignFolder.stamp(look) if look.contains(":") else (_shipped(str(b[1])) + App.VERSION.hash() if b.size() == 2 else 0)      # the exported app knows no file times
 	var version := AppLooks.wanted("", str(opts.get("mode", AppLooks.mode_setting())))       # "" = as the design was made
 	return "%s%s-%d-%s-%s-%x" % [_stem(look, version), acc.trim_prefix("#"), stamp, str(opts.get("ornament", AppDesign.level)), I18n.language,
 		str(opts.get("icons", IconPacks.chosen())).hash()]
+
+
+static var _stamps := {}                 # folder of a design of the app -> its stamp
+
+
+## Designs of the app do not change while it runs: their folders are looked at once (every picture asks two or three times).
+static func _shipped(folder: String) -> int:
+	if not _stamps.has(folder):
+		_stamps[folder] = DesignFolder.stamp_of(folder)
+	return _stamps[folder]
 
 
 ## The beginning of all file names of one version of a design ("" = as it was made).

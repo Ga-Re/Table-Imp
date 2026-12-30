@@ -431,12 +431,12 @@
 			"title": "Deutsch",
 			"type": "language",
 			"lang": "de",
-			"version": "0.1.5",
-			"app_version": "0.1.5",
-			"build": "c47001d94ed5",
+			"version": "0.1.6",
+			"app_version": "0.1.6",
+			"build": "9ca07e434845",
 			"download": "https://raw.githubusercontent.com/Ga-Re/Table-Imp/main/official-packages/language-de.timp",
-			"size": 279641,
-			"sha256": "e8403c5ed60c1671e63b9d917d2e658069ac318f3485f8277a33dd46186224ec"
+			"size": 338681,
+			"sha256": "5d53fe4d0dfc3fee2c99af9e24459acc0370f0da24ef4207a2474d4f3b206b16"
 		}
 	]
 }

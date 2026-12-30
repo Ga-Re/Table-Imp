@@ -487,9 +487,10 @@ static func watch_system() -> void:
 	DisplayServer.set_system_theme_change_callback(system_changed)
 
 
-## The system went light or dark: the app follows at once, also during a game – only a drag that is going on ends first.
+## The system went light or dark: the app follows at once, also during a game – only a drag that is going on ends first, and
+## an open dialog (what is typed there would be lost).
 static func system_changed() -> void:
-	while Input.get_mouse_button_mask() != 0:
+	while Input.get_mouse_button_mask() != 0 or not UI.open_dialogs().is_empty():
 		await App.get_tree().process_frame
 	var now := system_mode()
 	if mode_setting() == SYSTEM and not now.is_empty() and now != mode:

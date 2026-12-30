@@ -92,7 +92,7 @@ static func value(cid: String, key: String, fallback: Variant) -> Variant:
 
 
 static func title(page_id: String) -> String:
-	return str(Notes.get_note(page_id).get("title", "")) if Notes.has_note(page_id) else ""
+	return str(Notes.entry(page_id).get("title", ""))
 
 
 ## "Climate: Arctic · prices 120 %" for lists.

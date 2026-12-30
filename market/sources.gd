@@ -4,7 +4,7 @@ extends RefCounted
 ## MarketSourceFile, market/README.md), seeded from the built-in defaults below. Copies of GitHub repositories
 ## (MarketRepo) live in sub-folders. <workspace>/market/sources.json only keeps the app's state: order, switched-off
 ## sources, seeded defaults, repositories. API keys are NOT stored in the workspace (it may be synced / shared) but in the
-## app settings (user://settings.json → "market_keys").
+## keychain, or without one in the app settings (user://settings.json → "market_keys", which else only names the sources with a key).
 
 const FILE_VERSION := 2
 
@@ -382,18 +382,38 @@ static func blank(type: String = "rss") -> Dictionary:
 
 # ---------------------------------------------------------------- API keys (app settings)
 
+const IN_KEYCHAIN := "@keychain"
+static var _keys := {}                   # source id -> key read from the keychain in this run
+
+
 static func api_key(source_id: String) -> String:
 	var keys: Variant = App.get_setting("market_keys", {})
-	return str(keys.get(source_id, "")) if keys is Dictionary else ""
+	var v := str(keys.get(source_id, "")) if keys is Dictionary else ""
+	if v == IN_KEYCHAIN:
+		if not _keys.has(source_id):
+			_keys[source_id] = SyncSecrets.fetch("market:" + source_id, "key")
+		return str(_keys[source_id])
+	if not v.is_empty() and SyncSecrets.backend() == "keychain":
+		set_api_key(source_id, v)              # from an older version of the app: moves there once
+	return v
 
 
+## In the keychain where there is one (the setting only says so), else in the app settings.
 static func set_api_key(source_id: String, key: String) -> void:
 	var keys: Variant = App.get_setting("market_keys", {})
 	var d: Dictionary = (keys as Dictionary).duplicate() if keys is Dictionary else {}
-	if key.strip_edges().is_empty():
+	key = key.strip_edges()
+	if str(d.get(source_id, "")) == IN_KEYCHAIN and api_key(source_id) == key:
+		return
+	if key.is_empty():
+		if str(d.get(source_id, "")) == IN_KEYCHAIN:
+			SyncSecrets.remove("market:" + source_id, "key")
 		d.erase(source_id)
+	elif SyncSecrets.backend() == "keychain" and not SyncSecrets.put("market:" + source_id, "key", key).is_empty():
+		d[source_id] = IN_KEYCHAIN
 	else:
-		d[source_id] = key.strip_edges()
+		d[source_id] = key
+	_keys.erase(source_id)
 	App.set_setting("market_keys", d)
 
 # ---------------------------------------------------------------- templates for the add dialog

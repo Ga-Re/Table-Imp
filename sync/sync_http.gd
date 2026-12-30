@@ -12,33 +12,20 @@ static func fetch_raw(url: String, method: int = HTTPClient.METHOD_GET, headers:
 	var tree := Engine.get_main_loop() as SceneTree
 	if tree == null:
 		return {"ok": false, "code": 0, "headers": {}, "body": PackedByteArray(), "error": "no scene tree"}
-	var req := HTTPRequest.new()
-	req.timeout = timeout
-	req.use_threads = true
-	req.max_redirects = 4
-	tree.root.add_child(req)
 	var hdrs := PackedStringArray(["User-Agent: " + USER_AGENT])
 	for h in headers:
 		hdrs.append(str(h))
-	var err := req.request_raw(url, hdrs, method, body)
-	if err != OK:
-		req.queue_free()
-		return {"ok": false, "code": 0, "headers": {}, "body": PackedByteArray(), "error": error_string(err)}
-	var r: Array = await req.request_completed
-	req.queue_free()
-	var out_h := {}
-	for line: String in r[2]:
-		var i := line.find(":")
-		if i > 0:
-			out_h[line.substr(0, i).strip_edges().to_lower()] = line.substr(i + 1).strip_edges()
-	var code: int = r[1]
-	var ok: bool = r[0] == HTTPRequest.RESULT_SUCCESS and code >= 200 and code < 300
+	var r: Dictionary = await HttpHops.request(tree.root, url, hdrs, method, body, {"timeout": timeout, "max_redirects": 4})
+	if r["err"] != OK:
+		return {"ok": false, "code": 0, "headers": {}, "body": PackedByteArray(), "error": error_string(r["err"])}
+	var code: int = r["code"]
+	var ok: bool = r["result"] == HTTPRequest.RESULT_SUCCESS and code >= 200 and code < 300
 	var error := ""
-	if r[0] != HTTPRequest.RESULT_SUCCESS:
-		error = I18n.t("Network error (%d)") % r[0]
+	if r["result"] != HTTPRequest.RESULT_SUCCESS:
+		error = I18n.t("Network error (%d)") % r["result"]
 	elif not ok:
 		error = "HTTP %d" % code
-	return {"ok": ok, "code": code, "headers": out_h, "body": r[3], "error": error}
+	return {"ok": ok, "code": code, "headers": r["headers"], "body": r["body"], "error": error}
 
 
 ## multipart/form-data body. parts: [{name, text?} | {name, filename, content_type, bytes}] in this order.

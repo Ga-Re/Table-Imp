@@ -349,13 +349,9 @@ static func write_swap_script() -> String:
 ## Save everything, start the swap and quit. The new version starts by itself.
 static func finish(staged: String, version: String) -> void:
 	var tree := Engine.get_main_loop() as SceneTree
-	var play := tree.root.get_node_or_null("/root/Play")
-	if play != null and play.has_method("save_now"):
-		play.save_now()
 	App.set_setting(SETTING_DONE, version)
-	WindowState.save(tree.root)                  # the new version opens the window where it was
-	Store.set_quitting()
-	Store.join_tasks()
+	# as when the window is closed: every view, the running game and the place of the window are saved (App.restart does the same)
+	tree.root.propagate_notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
 	var log := _work_dir().path_join("swap.log")
 	OS.create_process("/bin/zsh", [write_swap_script(), str(OS.get_process_id()), bundle_path(), staged, "1", log])
 	tree.quit()

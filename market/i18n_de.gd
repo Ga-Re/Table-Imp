@@ -47,7 +47,7 @@ const DATA := {
 	"Remove source": "Quelle entfernen",
 	"Remove “%s” from the source list? Content you have already downloaded stays in the library.": "„%s“ aus der Quellenliste entfernen? Bereits geladene Inhalte bleiben in der Bibliothek.",
 	"API key": "API-Schlüssel",
-	"The key for “%s” is stored only locally in the app settings, not in the workspace folder.": "Der Schlüssel für „%s“ wird nur lokal in den App-Einstellungen gespeichert, nicht im Arbeitsordner.",
+	"The key for “%s” is stored only on this computer, not in the workspace folder.": "Der Schlüssel für „%s“ wird nur auf diesem Computer gespeichert, nicht im Arbeitsordner.",
 	"Get a key (browser)": "Schlüssel beantragen (Browser)",
 	"Save": "Speichern",
 	# ---- view: toolbar, filters, grid
@@ -305,7 +305,7 @@ const DATA := {
 	"Content": "Inhalt",
 	"e.g. CC0, CC BY 4.0 – applies when a package does not state its own": "z. B. CC0, CC BY 4.0 – gilt, wenn ein Paket keine eigene Angabe hat",
 	"Default license": "Standard-Lizenz",
-	"stored only locally in the app settings": "wird nur lokal in den App-Einstellungen gespeichert",
+	"stored only on this computer": "wird nur auf diesem Computer gespeichert",
 	"Token (optional)": "Token (optional)",
 	"Test": "Testen",
 	"Fetch the first page and show what the source returns": "Erste Seite abrufen und zeigen, was die Quelle liefert",

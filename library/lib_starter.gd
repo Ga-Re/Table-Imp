@@ -66,7 +66,8 @@ static func _build_pictures(ctx: LibImport.Ctx) -> void:
 		var cat := str(spec["category"])
 		var tags: Array = ["Starter", LibImport.T(str(LibTextures.CATEGORY_TAGS[cat]))]
 		for t: String in spec["tags"]:
-			tags.append(LibImport.T(t))
+			if not tags.has(LibImport.T(t)):
+				tags.append(LibImport.T(t))
 		var id := str(spec["id"])
 		var src := LibTextures.file(spec)
 		todo.append({"id": "starter-" + id, "name": LibImport.T(str(spec["name"])), "category": cat, "tags": tags, "src": src,

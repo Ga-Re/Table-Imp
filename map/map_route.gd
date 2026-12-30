@@ -66,9 +66,17 @@ var _grids: Array[Grid] = []            # last used at the end
 func _init(view: MapView = null) -> void:
 	_view = view
 	if view != null:
-		view.door_changed.connect(func(_id: String, _s: int) -> void: _door_rev += 1)
+		view.door_changed.connect(_on_door)      # methods, not lambdas: those would keep this route alive as long as the view
 		view.rebuilt.connect(invalidate)
-		view.level_changed.connect(func(_l: String) -> void: invalidate())
+		view.level_changed.connect(_on_level)
+
+
+func _on_door(_id: String, _state: int) -> void:
+	_door_rev += 1
+
+
+func _on_level(_level: String) -> void:
+	invalidate()
 
 
 ## Work on a bare document (tests, tools without a view). Call again / invalidate() after a change.

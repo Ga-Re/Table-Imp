@@ -549,7 +549,7 @@
    "id": "minecart",
    "group": "dungeon",
    "en": "Mine cart",
-   "de": "Lore",
+   "de": "Grubenwagen",
    "ppc": 320.0,
    "tags": [
     "Dungeon"
@@ -650,7 +650,7 @@
    "de": "Marktstand",
    "ppc": 160.0,
    "tags": [
-    "Town"
+    "Town##tag"
    ]
   },
   {
@@ -660,7 +660,7 @@
    "de": "Karren",
    "ppc": 192.0,
    "tags": [
-    "Town"
+    "Town##tag"
    ]
   },
   {
@@ -680,7 +680,7 @@
    "de": "Springbrunnen",
    "ppc": 160.0,
    "tags": [
-    "Town",
+    "Town##tag",
     "Water"
    ]
   },
@@ -691,7 +691,7 @@
    "de": "Brunnen",
    "ppc": 300.0,
    "tags": [
-    "Town",
+    "Town##tag",
     "Water"
    ]
   },
@@ -741,7 +741,7 @@
    "de": "Schmiedezeug",
    "ppc": 403.6,
    "tags": [
-    "Town"
+    "Town##tag"
    ],
    "names": [
     [

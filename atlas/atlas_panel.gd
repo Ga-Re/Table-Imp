@@ -322,6 +322,10 @@ func _on_replaced(c: String) -> void:
 
 ## Pickers, empty state and the card (unless the user is typing in it).
 func refresh() -> void:
+	_filled_once(_refresh)
+
+
+func _refresh() -> void:
 	var maps := Atlas.maps(cid)
 	_empty.visible = maps.is_empty()
 	_main.visible = not maps.is_empty()
@@ -355,12 +359,13 @@ func show_place(place_id: String) -> void:
 	var p := Atlas.get_place(cid, place_id)
 	if p.is_empty():
 		return
-	show_map(str(p["map_id"]))
-	canvas.pointed = ""
-	canvas.shape = ""
-	canvas.selected = place_id
-	canvas.centre_on(Store.v2(p["pos"]))
-	_fill_side()
+	_filled_once(func() -> void:
+		show_map(str(p["map_id"]))
+		canvas.pointed = ""
+		canvas.shape = ""
+		canvas.selected = place_id
+		canvas.centre_on(Store.v2(p["pos"]))
+		_fill_side())
 
 
 ## Open the map of a region with its card.
@@ -843,7 +848,25 @@ static func present(p_cid: String, map_id: String, section: Rect2 = Rect2()) -> 
 
 # ================================================================ card
 
+## Runs `steps`, which may ask for the card several times, and fills it once afterwards.
+func _filled_once(steps: Callable) -> void:
+	_fills_held += 1
+	steps.call()
+	_fills_held -= 1
+	if _fills_held == 0 and _fill_asked:
+		_fill_asked = false
+		_fill_side()
+
+
+var _fills_held := 0
+var _fill_asked := false                 # the card was asked for meanwhile
+
+
 func _fill_side() -> void:
+	if _fills_held > 0:
+		commit_name()
+		_fill_asked = true
+		return
 	if plain and AppDesign.level != "off":       # in a window without the drawn frames of the design
 		AppDesign.plainly(_fill_side)
 		return

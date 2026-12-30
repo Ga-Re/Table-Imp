@@ -714,7 +714,7 @@ func _build_option_bar() -> Control:
 
 func _build_strip() -> Control:
 	var group := ButtonGroup.new()
-	var v := UI.vbox([], 4)
+	var v := UI.vbox([], 3)                  # all tools fit the smallest window (MIN_H in app/main.gd)
 	for id: String in PlayTools.ORDER:
 		var def: Array = PlayTools.TOOLS[id]
 		var b := UI.tool_button(str(def[1]), "%s (%s)\n%s" % [PlayTools.tool_label(id), def[2], PlayTools.tool_hint(id)], group)
@@ -732,7 +732,7 @@ func _build_strip() -> Control:
 	var keys := UI.icon_button("circle-help", "%s (?)" % tr("Keyboard shortcuts"), func() -> void: PlayShortcuts.open(self), 20)
 	v.add_child(keys)
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", AppTheme.sb(AppTheme.SURFACE, 0, Color.TRANSPARENT, 0, 6, 8))
+	p.add_theme_stylebox_override("panel", AppTheme.sb(AppTheme.SURFACE, 0, Color.TRANSPARENT, 0, 6, 6))
 	p.add_child(v)
 	return p
 

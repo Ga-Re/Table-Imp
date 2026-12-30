@@ -131,7 +131,7 @@ static func _population(pid: String) -> int:
 		_people_rev = Wiki.revision()
 		_people.clear()
 	if not _people.has(pid):
-		_people[pid] = Store.i(Wiki.field(Notes.get_note(pid), "population"))
+		_people[pid] = Store.i(Wiki.field(Notes.entry(pid), "population"))
 	return _people[pid]
 
 

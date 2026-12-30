@@ -138,7 +138,7 @@ func _build() -> void:
 	var lic: Dictionary = _src["license"]
 	_license = UI.line_edit(tr("e.g. CC0, CC BY 4.0 – applies when a package does not state its own"), str(lic.get("name", "")))
 	add_child(UI.form_row(tr("Default license"), _license, 150))
-	_key = UI.line_edit(tr("stored only locally in the app settings"), MarketSources.api_key(str(_src["id"])))
+	_key = UI.line_edit(tr("stored only on this computer"), MarketSources.api_key(str(_src["id"])))
 	_key.secret = true
 	var key_form := UI.form_row(tr("API key"), _key, 150)
 	_key_label = key_form.get_child(0)

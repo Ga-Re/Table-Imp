@@ -8,7 +8,7 @@ const ASK := ["wo", "wer", "was", "gibt", "es", "bekommt", "bekomme", "man", "ka
 	"where", "who", "what", "is", "are", "the", "a", "an", "all", "can", "i", "we", "you", "buy", "find", "get", "sells", "sell", "any", "some", "there", "and", "or", "here", "show", "me", "of"]
 const ENDINGS := ["innen", "ies", "en", "er", "es", "e", "n", "s"]
 
-static var _texts: Dictionary = {}       # page id -> [hash of its body, folded goods]
+static var _texts: Dictionary = {}       # page id -> [its entry in the index of the notes (a new one after every change), folded goods]
 
 
 ## Lower case, without accents and punctuation.
@@ -37,14 +37,17 @@ static func stem(w: String) -> String:
 
 ## The kind and the goods of a place, folded.
 static func of_page(p: Dictionary) -> String:
-	var n := AtlasTown.page_of(p)
+	var n := AtlasTown.entry_of(p)
 	if n.is_empty():
 		return ""
-	var body := str(n.get("body", ""))
-	var old: Array = _texts.get(str(n["id"]), [])
-	if old.is_empty() or old[0] != body.hash():
-		old = [body.hash(), fold(" ".join(PackedStringArray(AtlasShop.rows(n).map(func(r: Dictionary) -> String: return str(r["item"])))))]
-		_texts[str(n["id"])] = old
+	var id := str(n["id"])
+	var old: Array = _texts.get(id, [])
+	if old.is_empty() or not is_same(old[0], n):
+		n = AtlasTown.page_of(p)             # the goods are in its text
+		if n.is_empty():
+			return ""
+		old = [Notes.entry(id), fold(" ".join(PackedStringArray(AtlasShop.rows(n).map(func(r: Dictionary) -> String: return str(r["item"])))))]
+		_texts[id] = old
 	var k := AtlasTown.kind(str(Wiki.field(n, "category")))
 	return " %s %s" % [fold(I18n.t(str(k[1]))) if not k.is_empty() else "", old[1]]
 

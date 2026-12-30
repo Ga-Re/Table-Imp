@@ -252,9 +252,13 @@ func _wiki_card() -> Control:
 		_fill_wiki_results(results, pages))
 	box.add_child(search)
 	var chips: Array = []
+	var count := {}
+	for p: Dictionary in pages:
+		var of := Wiki.kind_of(p)
+		count[of] = int(count.get(of, 0)) + 1
 	for k: Array in Wiki.kinds(_wid):
 		var key := str(k[0])
-		var n := pages.filter(func(p: Dictionary) -> bool: return Wiki.kind_of(p) == key).size()
+		var n := int(count.get(key, 0))
 		if n == 0:
 			continue
 		var b := UI.button("%s · %d" % [Wiki.kind_label(_wid, key), n], str(k[2]), func() -> void:

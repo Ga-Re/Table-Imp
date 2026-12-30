@@ -56,7 +56,12 @@ static func page_of(thing: Dictionary) -> Dictionary:
 
 
 static func kind_of(p: Dictionary) -> String:
-	return str(Wiki.field(page_of(p), "category")).strip_edges()
+	return str(Wiki.field(entry_of(p), "category")).strip_edges()
+
+
+## The page of a place without its text (asked for by every place of a map; see Notes.entry).
+static func entry_of(p: Dictionary) -> Dictionary:
+	return Notes.entry(str(p.get("page_id", "")))
 
 
 ## A place becomes a tavern, a temple …: its page says so, its pin gets the symbol, a business its usual opening hours.
@@ -208,7 +213,7 @@ static func closed_places(cid: String, map_id: String) -> Dictionary:
 		return out
 	var now := CampaignCalendar.now(cid)
 	for p: Dictionary in Atlas.places_of(cid, map_id):
-		var n := page_of(p)
+		var n := entry_of(p)
 		if not n.is_empty() and not bool(hours_at(cid, n, now)["open"]):
 			out[str(p["id"])] = true
 	return out

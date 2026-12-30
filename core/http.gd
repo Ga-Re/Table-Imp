@@ -31,40 +31,28 @@ func fetch(url: String, opts: Dictionary = {}) -> Dictionary:
 	if next_ok > now:
 		await get_tree().create_timer((next_ok - now) / 1000.0).timeout
 
-	var req := HTTPRequest.new()
-	req.timeout = float(opts.get("timeout", 30.0))
-	req.max_redirects = int(opts.get("max_redirects", 8))
-	req.body_size_limit = int(opts.get("max_bytes", -1))
-	req.use_threads = true
-	add_child(req)
 	var headers := PackedStringArray(["User-Agent: " + USER_AGENT])
 	for h in opts.get("headers", []):
 		headers.append(str(h))
-	var err := req.request(url, headers, int(opts.get("method", HTTPClient.METHOD_GET)), str(opts.get("body", "")))
-	if err != OK:
-		req.queue_free()
-		return {"ok": false, "code": 0, "headers": {}, "body": PackedByteArray(), "error": error_string(err), "url": url}
-	var r: Array = await req.request_completed
-	req.queue_free()
-	var hdrs := {}
-	for line: String in r[2]:
-		var idx := line.find(":")
-		if idx > 0:
-			hdrs[line.substr(0, idx).strip_edges().to_lower()] = line.substr(idx + 1).strip_edges()
-	var code: int = r[1]
+	var r: Dictionary = await HttpHops.request(self, url, headers, int(opts.get("method", HTTPClient.METHOD_GET)), str(opts.get("body", "")).to_utf8_buffer(),
+		{"timeout": float(opts.get("timeout", 30.0)), "max_redirects": int(opts.get("max_redirects", 8)), "max_bytes": int(opts.get("max_bytes", -1))})
+	if r["err"] != OK:
+		return {"ok": false, "code": 0, "headers": {}, "body": PackedByteArray(), "error": error_string(r["err"]), "url": url}
+	var hdrs: Dictionary = r["headers"]
+	var code: int = r["code"]
 	if code == 429:
 		var after := str(hdrs.get("retry-after", ""))
 		var wait_ms := clampi(int(after), BUSY_MS / 1000, 60) * 1000 if after.is_valid_int() else BUSY_MS
 		var pics := host + " pictures"
 		_host_next_ms[pics] = maxi(int(_host_next_ms.get(pics, 0)), Time.get_ticks_msec() + wait_ms)
-	var ok: bool = r[0] == HTTPRequest.RESULT_SUCCESS and code >= 200 and code < 400
+	var ok: bool = r["result"] == HTTPRequest.RESULT_SUCCESS and code >= 200 and code < 400
 	var error := ""
-	if r[0] != HTTPRequest.RESULT_SUCCESS:
-		error = I18n.t("Network error (%d)") % r[0]
+	if r["result"] != HTTPRequest.RESULT_SUCCESS:
+		error = I18n.t("Network error (%d)") % r["result"]
 	elif not ok:
 		error = "HTTP %d" % code
-	return {"ok": ok, "code": code, "headers": hdrs, "body": r[3], "error": error, "url": url,
-		"too_large": r[0] == HTTPRequest.RESULT_BODY_SIZE_LIMIT_EXCEEDED}
+	return {"ok": ok, "code": code, "headers": hdrs, "body": r["body"], "error": error, "url": url,
+		"too_large": r["result"] == HTTPRequest.RESULT_BODY_SIZE_LIMIT_EXCEEDED}
 
 
 ## How long a picture of this host would wait now (ms); 0 = at once. For queues that prefer a free host.

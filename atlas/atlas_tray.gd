@@ -78,6 +78,8 @@ func clear_search() -> void:
 
 func fill() -> void:
 	UI.clear(_rows)
+	if map_id.is_empty():                     # the panel fills it as soon as it shows a map
+		return
 	var text := _search.text
 	var kind := str(UI.option_value(_filter))
 	if tab == "places":

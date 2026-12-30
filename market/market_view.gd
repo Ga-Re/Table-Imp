@@ -899,7 +899,7 @@ func _ask_key(sid: String) -> void:
 	var e := UI.line_edit(tr("API key"), MarketSources.api_key(sid))
 	e.secret = true
 	var content := UI.vbox([
-		UI.paragraph(tr("The key for “%s” is stored only locally in the app settings, not in the workspace folder.") % src["name"], "Muted"),
+		UI.paragraph(tr("The key for “%s” is stored only on this computer, not in the workspace folder.") % src["name"], "Muted"),
 		e,
 	], 10)
 	var help := str(src.get("key_help_url", ""))

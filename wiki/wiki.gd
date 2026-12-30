@@ -60,7 +60,7 @@ const WORLDS_FOLDER := "Worlds"
 const GM_MARK := "[!gm]"
 
 static var _bus: Bus
-static var _worlds: Dictionary = {}       # world id -> [file time, world] (shared, see get_world)
+static var _worlds: Dictionary = {}       # world id -> [file time, world, frame the file was looked at] (shared, see get_world)
 static var _root := ""
 static var _titles: Dictionary = {}       # page id -> title (to see renames)
 static var _renaming := false
@@ -137,26 +137,31 @@ static func _fill_world(w: Dictionary) -> Dictionary:
 	return w
 
 
-## The world (shared and cached like a campaign: change it, then save_world()). {} = unknown.
+## The world (shared and cached like a campaign: change it, then save_world()). {} = unknown. Lists ask for it hundreds of times:
+## its file is looked at once per frame.
 static func get_world(wid: String) -> Dictionary:
 	if wid.is_empty():
 		return {}
 	if _root != App.workspace:
 		_root = App.workspace
 		_worlds.clear()
+	var hit: Array = _worlds.get(wid, [])
+	var frame := Engine.get_process_frames()
+	if not hit.is_empty() and int(hit[2]) == frame:
+		return hit[1]
 	var p := worlds_dir().path_join(Store.safe_filename(wid) + ".json")
 	if not FileAccess.file_exists(p):
 		_worlds.erase(wid)
 		return {}
 	var mt := FileAccess.get_modified_time(p)
-	var hit: Array = _worlds.get(wid, [])
 	if not hit.is_empty() and int(hit[0]) == mt:
+		hit[2] = frame
 		return hit[1]
 	var w: Variant = Store.read_json(p)
 	if not (w is Dictionary) or str((w as Dictionary).get("id", "")).is_empty():
 		return {}
 	_fill_world(w)
-	_worlds[wid] = [mt, w]
+	_worlds[wid] = [mt, w, frame]
 	_world_rev += 1
 	return w
 
@@ -165,7 +170,7 @@ static func get_world(wid: String) -> Dictionary:
 static func save_world(w: Dictionary, quiet: bool = false) -> void:
 	var p := worlds_dir().path_join(Store.safe_filename(str(w["id"])) + ".json")
 	Store.write_json(p, w)
-	_worlds[str(w["id"])] = [FileAccess.get_modified_time(p), w]
+	_worlds[str(w["id"])] = [FileAccess.get_modified_time(p), w, Engine.get_process_frames()]
 	_world_rev += 1
 	if not quiet:
 		bus().changed.emit(str(w["id"]))
@@ -842,6 +847,21 @@ static func parent_title(n: Dictionary) -> String:
 ## [label, icon] for a page in lists: the category of a place, faction or item ("Region", "Town" …), else the kind.
 static func badge(n: Dictionary) -> Array:
 	var wid := world_id_of(n)
+	var now := "%s|%d|%s" % [App.workspace, _world_rev, I18n.language]
+	if _badges_of != now:
+		_badges_of = now
+		_badges.clear()
+	var key := "%s|%s|%s" % [wid, kind_of(n), field(n, "category")]
+	if not _badges.has(key):
+		_badges[key] = _badge(wid, n)
+	return (_badges[key] as Array).duplicate()
+
+
+static var _badges := {}                  # world | kind | category -> [label, icon]; a list asks once per row
+static var _badges_of := ""               # workspace, world files and language they were made for
+
+
+static func _badge(wid: String, n: Dictionary) -> Array:
 	var k := kind(wid, kind_of(n))
 	var cat := str(field(n, "category"))
 	if not cat.is_empty():

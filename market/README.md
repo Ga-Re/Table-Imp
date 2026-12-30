@@ -122,7 +122,7 @@ die App (Zustand `review`, `MarketUnpackDialog`, `Downloads.finish_review`); die
 Pakete mit `dmc_package.json` und reine Dungeondraft-/VTT-Archive kommen ohne Frage aus. Farbschemata (`theme`, `.json`)
 installiert `AppLooks.install` (`examples/theme.example.json`).
 
-API-Schlüssel stehen in den App-Einstellungen (`user://settings.json` → `market_keys`).
+API-Schlüssel liegen im macOS-Schlüsselbund, ohne Schlüsselbund in den App-Einstellungen (`user://settings.json` → `market_keys`; dort steht sonst nur, für welche Quellen es einen Schlüssel gibt).
 
 ## Felder des Live-Abrufs (`fetch`)
 

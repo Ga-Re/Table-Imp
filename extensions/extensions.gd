@@ -24,6 +24,7 @@ static var _errors := {}                 # id -> error (English) of the last try
 static var _host: Host
 static var _started := false
 static var _world := ""                  # the world in use the last time it was looked at
+static var _wish := ""                   # that world and what it switches off, see _on_wiki()
 ## true after a crash: nothing is started until the user says so.
 static var safe_mode := false
 
@@ -137,6 +138,7 @@ static func _follow_world() -> void:
 	var on := _switched_on()
 	if on.is_empty():
 		return
+	_wish = _wish_now()
 	var wid := world_in_use()
 	var differs := false
 	for id in on:                             # first out, then in: they may want the same dock
@@ -150,6 +152,17 @@ static func _follow_world() -> void:
 	if differs or wid != _world:
 		_world = wid
 		bus().changed.emit()
+
+
+static func _wish_now() -> String:
+	var wid := world_in_use()
+	return "%s %s" % [wid, Wiki.get_world(wid).get(WORLD_OFF, [])]
+
+
+## The wiki tells of every saved page; the folder of the extensions is only looked at when the switches of the world changed.
+static func _on_wiki(_id: String) -> void:
+	if _wish_now() != _wish:
+		_follow_world()
 
 
 ## The manifest of the running extension in a dock ({} = the dock is empty).
@@ -170,11 +183,12 @@ static func start_all() -> void:
 		return
 	_started = true
 	_world = world_in_use()
+	_wish = _wish_now()
 	if not Play.scene_changed.is_connected(_follow_world):
 		Play.scene_changed.connect(_follow_world)
 		App.workspace_changed.connect(_follow_world)
 		WorldContext.bus().changed.connect(_follow_world)
-		Wiki.bus().changed.connect(func(_id: String) -> void: _follow_world())
+		Wiki.bus().changed.connect(_on_wiki)
 	var on := _switched_on()
 	if FileAccess.file_exists(_marker()):
 		var d: Variant = JSON.parse_string(FileAccess.get_file_as_string(_marker()))
@@ -345,9 +359,14 @@ static func install(path: String) -> Dictionary:
 		if not Store.write_bytes(tmp.path_join(n), parts[n]):
 			Store.remove_recursive(tmp)
 			return {"ok": false, "error": "The file could not be written.", "id": id, "restart": false}
-	Store.remove_recursive(target)
-	if DirAccess.rename_absolute(tmp, target) != OK:
+	var old := dir().path_join(".old-" + id)      # the installed one is let go of only when the new one is in its place
+	Store.remove_recursive(old)
+	if DirAccess.dir_exists_absolute(target) and DirAccess.rename_absolute(target, old) != OK or DirAccess.rename_absolute(tmp, target) != OK:
+		if not DirAccess.dir_exists_absolute(target) and DirAccess.dir_exists_absolute(old):
+			DirAccess.rename_absolute(old, target)
+		Store.remove_recursive(tmp)
 		return {"ok": false, "error": "The file could not be written.", "id": id, "restart": false}
+	Store.remove_recursive(old)
 	var restart := _loaded.has(id) and str(_loaded[id]) != str(m["sha256"])
 	if not restart:
 		var err := set_on(id, true)

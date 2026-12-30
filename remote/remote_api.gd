@@ -91,6 +91,18 @@ static func sees_tv(character_id: String, role: String) -> bool:
 	return role == "party" or in_running_campaign(character_id)
 
 
+## Title and initiative as the player display shows them, in the form of PlayWindow.public_hud(): the running scene while it
+## is presented live, else what the players still see of the scene presented last ({} = nothing was presented yet) – never
+## anything of a scene the GM only opened. Without a player display nothing is presented: the phones follow the running scene.
+static func public_hud() -> Dictionary:
+	var pres := Play.presentation
+	if pres.enabled and (Play.is_player_window_open() or assume_tv_open_for_tests) and not pres.is_live():
+		return pres.picture
+	return {"banner": str(Play.active_scene().get("title", "")) if bool(Play.tv.get("show_banner", false)) else "",
+		"rows": Play.initiative.public_order(), "round": Play.initiative.round_no,
+		"initiative": bool(Play.tv.get("show_initiative", false)) and not Play.initiative.is_empty()}
+
+
 ## The handout a device may see right now ({} = none): exactly the one on the TV, only while sees_tv().
 static func public_handout(character_id: String, role: String) -> Dictionary:
 	if not sees_tv(character_id, role):
@@ -216,19 +228,19 @@ static func player_state(character_id: String, role: String, allow: Dictionary) 
 		ch = {}
 	st["character"] = character_view(ch)
 	# initiative: exactly what the TV's initiative strip shows (nothing while the TV is closed / dark)
-	var tv := sees_tv(character_id, role)
+	var hud := public_hud() if sees_tv(character_id, role) else {}
 	var ini := {"visible": false, "round": 0, "order": []}
-	if tv and bool(Play.tv.get("show_initiative", false)) and not Play.initiative.is_empty():
+	if bool(hud.get("initiative", false)) and not (hud["rows"] as Array).is_empty():
 		ini["visible"] = true
-		ini["round"] = Play.initiative.round_no
+		ini["round"] = int(hud["round"])
 		var order: Array = []
-		for e in Play.initiative.public_order():
+		for e: Dictionary in hud["rows"]:
 			var row := {"id": str(e["id"]), "name": str(e["name"]), "kind": str(e["kind"]), "current": bool(e["current"]), "dead": bool(e["dead"]), "hp": str(e["hp"])}
 			order.append(row)
 		ini["order"] = order
 	st["initiative"] = ini
 	# title only when the TV shows it as banner
-	st["title"] = str(Play.active_scene().get("title", "")) if tv and bool(Play.tv.get("show_banner", false)) else ""
+	st["title"] = str(hud.get("banner", ""))
 	st["date"] = game_date(character_id, role)
 	st["handout"] = handout_view(public_handout(character_id, role))
 	st["atlas"] = RemoteAtlas.state(character_id, role)      # world maps the GM released for the phones

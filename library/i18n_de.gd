@@ -1253,7 +1253,7 @@ const DATA := {
 	"Container": "Behälter",
 	"Dungeon": "Verlies",
 	"Plant": "Pflanze",
-	"Town": "Stadt",
+	"Town##tag": "Stadt",
 	"Treasure": "Schatz",
 	"Tree": "Baum",
 	"Comes with the app: light presets, tokens, objects, textures, sounds and ready-made assets.": "Kommt mit der App: Lichtvorlagen, Token, Objekte, Texturen, Klänge und fertige Assets.",

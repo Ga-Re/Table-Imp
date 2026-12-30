@@ -228,6 +228,12 @@ func has_note(id: String) -> bool:
 	return _index.has(id)
 
 
+## What the index knows about a note: everything but the "body", without a look at the disk. For lists, titles and fields; belongs
+## to the index, so only to be read. {} if unknown.
+func entry(id: String) -> Dictionary:
+	return _index.get(id, {})
+
+
 ## Full note including "body" (read fresh from disk). {} if unknown or if the file cannot be read now (its entry stays).
 func get_note(id: String) -> Dictionary:
 	if not _index.has(id):

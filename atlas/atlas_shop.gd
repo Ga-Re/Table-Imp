@@ -21,7 +21,7 @@ static func rows(n: Dictionary) -> Array:
 
 ## Is it a menu (eaten and drunk on the spot, so nothing goes on the sheet)?
 static func is_menu(page_id: String) -> bool:
-	var k := AtlasTown.kind(str(Wiki.field(Notes.get_note(page_id), "category")))
+	var k := AtlasTown.kind(str(Wiki.field(Notes.entry(page_id), "category")))
 	return not k.is_empty() and str(k[5]) == "menu"
 
 
@@ -160,7 +160,7 @@ static func generate(cid: String, page_id: String, seed_v: int = -1) -> Array:
 		return out
 	var people := 0
 	for pid in pages:
-		people = maxi(people, Store.i(Wiki.field(Notes.get_note(pid), "population")))
+		people = maxi(people, Store.i(Wiki.field(Notes.entry(pid), "population")))
 	var shop := GenEngine.shop({"kind": sells, "settlement": "city" if people >= 5000 else ("village" if people > 0 and people < 1000 else "town")}, seed_v)
 	for r: Dictionary in (GenEngine.get_field(shop, "stock").get("data", {}) as Dictionary).get("rows", []):
 		out.append({"item": str(r["name"]), "ref": "", "price": CampaignMoney.text(coins, float(r["cp"])), "qty": str(r["qty"])})

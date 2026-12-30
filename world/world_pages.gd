@@ -283,16 +283,14 @@ class Regions:
 			for t: Dictionary in things:
 				var up := str(homes.get(str(t["page_id"]), "")) if words.is_empty() else ""
 				(below.get_or_add(up if here.has(up) else "", []) as Array).append(t)
-			var rows: Array = []
+			var rows: Array = []                 # [thing, depth, entries inside]
 			_branch(below, "", 0, rows, fits)
 			if rows.is_empty() and not words.is_empty():
 				continue
-			var shown := rows.slice(0, maxi(0, left))
+			var shown := rows.slice(0, maxi(0, left)).map(func(r: Array) -> Control: return _thing(r[0], r[1], r[2]))
 			if rows.is_empty():
 				shown = [UI.margin(UI.muted(tr("Nothing on this map yet."), true), 14)]
 			elif shown.size() < rows.size():
-				for r: Control in rows.slice(shown.size()):
-					r.free()
 				shown.append(UI.margin(UI.muted(tr("%d more – use the search.") % (rows.size() - shown.size()), true), 14))
 			left -= rows.size()
 			_list.add_child(SettingsKit.section(str(m["name"]), shown))
@@ -314,7 +312,7 @@ class Regions:
 			return ra if ra != AtlasLand.is_region(b) else str(a["name"]).naturalnocasecmp_to(str(b["name"])) < 0)
 		for t: Dictionary in list:
 			if fits.call(str(t["name"])):
-				rows.append(_thing(t, depth, (below.get(str(t["page_id"]), []) as Array).size()))
+				rows.append([t, depth, (below.get(str(t["page_id"]), []) as Array).size()])
 			if not str(t["page_id"]).is_empty() and below.has(str(t["page_id"])):
 				_branch(below, str(t["page_id"]), depth + 1, rows, fits)
 
@@ -327,7 +325,7 @@ class Regions:
 			if inside > 0:
 				sub.append(tr("1 entry inside") if inside == 1 else tr("%d entries inside") % inside)
 		else:
-			sub.append(str(Wiki.badge(Notes.get_note(str(t["page_id"])))[0]) if Notes.has_note(str(t["page_id"])) else tr("Place"))
+			sub.append(str(Wiki.badge(Notes.entry(str(t["page_id"])))[0]) if Notes.has_note(str(t["page_id"])) else tr("Place"))
 			pass
 		if not AtlasNest.detail(Atlas.world_key(wid), t).is_empty():
 			sub.append(tr("with its own map"))

@@ -25,6 +25,8 @@ language packages (Settings → General → More languages). Table Imp is an uno
 | Sync | Wiki pages and notes as Markdown in a cloud folder or Obsidian vault, WebDAV, a GitHub repository, Notion, LegendKeeper or Joplin. |
 | Phones | Player phones and a GM tablet over the local network (QR code, no account): character sheet, handouts, initiative, dice, world maps and "What we know". |
 | Packages | Share monsters, NPCs, characters, tables, worlds, adventures, designs and calendars as `.timp` files – with licences, credits and updates – and publish them in a GitHub repository of your own (Settings → Developer; switch on *Show developer settings* in Settings → About & updates first). |
+| Extensions | Signed packages from *Marketplace → Extensions*, for example 3D dice with real physics or LED light that follows the map. |
+| Picture styles | Pictures in one drawing style for campaigns, compendium, wiki and tokens wherever you have none of your own; mixed per area and world. |
 | Designs & icons | The standard design is built in; thirteen more designs (among them Parchment, Starship, Druid's grove, Infernal, Nautical, Celestial, Crypt, Minimal and Cyberpunk) and icon sets come as packages from this repository, each with a preview. Make your own design from a template. |
 | Updates | The app looks for new versions on GitHub, shows what changed, and installs them itself. |
 
@@ -57,7 +59,7 @@ To run it from source instead, install [Godot 4.7.2](https://godotengine.org) an
   (Windows: `%APPDATA%\TableImp`, Linux: `~/.local/share/TableImp`).
 * **Language, design and icon packages** you install: next to the app settings (`languages/`, `designs/`, `icons/`), so
   they apply to every workspace.
-* **Passwords and tokens** of sync targets, the GitHub token and the codes of phones: the macOS keychain (service
+* **Passwords and tokens** of sync targets, the GitHub token, keys of marketplace sources and the codes of phones: the macOS keychain (service
   "Table Imp"), never in the workspace.
 * **Backup:** copy the workspace folder or use *Settings → Storage & backup*. Files that cannot be read are never overwritten
   silently; a copy named `<file>.corrupt-<date>` is kept next to them.
