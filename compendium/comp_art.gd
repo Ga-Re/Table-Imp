@@ -22,6 +22,7 @@ extends RefCounted
 ##   art(id, world) -> {asset_id, portrait_asset, token_asset, token_crop, from: "world" | "global" | "", by: "id" | "name" | ""}
 ##   picture(id, world) -> String        the picture to show for the entry (monsters: portrait, else token picture)
 ##   has(id, world) -> bool
+##   shown(id, world) -> String          picture(), else the one of the chosen picture style (ArtPacks), else a placeholder
 ##   set_art(id, patch, target, all_names)   patch fields "" / {} remove that field; an empty art removes the record
 ##   set_many([[id, patch], …], target, all_names) -> int     the same for many entries: one write, one signal
 ##   clear(id, target, all_names)
@@ -151,6 +152,19 @@ static func picture_of(a: Dictionary) -> String:
 		if not str(a.get(f, "")).is_empty():
 			return str(a[f])
 	return ""
+
+
+## The picture to look at: picture(), else the one of the chosen style, else its placeholder (ArtPacks). Never stored anywhere.
+static func shown(id: String, world := "") -> String:
+	return shown_of_row(Compendium.get_row(id), world)
+
+
+## at_hand, style: a list reads layers(world) and ArtPacks.style_of("compendium", world) once.
+static func shown_of_row(row: Dictionary, world := "", at_hand: Array = [], style := "") -> String:
+	var p := picture_of(art_of_row(row, world, false, at_hand))
+	if not p.is_empty() or row.is_empty():
+		return p
+	return ArtPacks.of_row(row, "", false, style if not style.is_empty() else ArtPacks.style_of("compendium", world))
 
 
 static func has(id: String, world := "") -> bool:

@@ -235,4 +235,7 @@ const DATA := {
 	"Own ground": "Eigener Untergrund",
 	# wave 11 (KEY iso)
 	"Doors do not snap to isometric grids – they are placed freely along the wall (door snapping works on square and hex grids).": "Türen rasten auf isometrischen Rastern nicht ein – sie werden frei an der Wand platziert (das Einrasten von Türen funktioniert auf quadratischen und Hex-Rastern).",
+	"Straight from above##fire": "Genau von oben",
+	"Slightly tilted##fire": "Leicht schräg",
+	"Isometric##fire": "Isometrisch",
 }

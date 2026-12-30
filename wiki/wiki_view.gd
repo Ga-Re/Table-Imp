@@ -199,6 +199,7 @@ func _ready() -> void:
 			_queue_refresh()
 		elif is_visible_in_tree():
 			_fill_header.call_deferred())        # another world: only its name may stand in the header
+	ArtPacks.hub().changed.connect(_queue_refresh)
 	WorldContext.bus().changed.connect(func() -> void:
 		if WorldContext.world_id() != _wid or WorldContext.campaign_id(_wid) != _cid:
 			_choose_world(WorldContext.world_id())

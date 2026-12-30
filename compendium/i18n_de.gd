@@ -697,4 +697,7 @@ const DATA := {
 	"This table comes from a rule (creature type and challenge).": "Diese Tabelle kommt aus einer Regel (Kreaturenart und Herausforderungsgrad).",
 	"What exists in “%s”": "Was es in „%s“ gibt",
 	"Everything installed": "Alles Installierte",
+	"Placeholder · picture style “%s”": "Platzhalter · Bildstil „%s“",
+	"From the picture style “%s”": "Aus dem Bildstil „%s“",
+	"Choose a picture of your own": "Eigenes Bild wählen",
 }

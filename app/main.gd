@@ -959,19 +959,23 @@ func _apply_nav_badge(view_id: String) -> void:
 		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		badge.add_theme_color_override("font_color", Color.WHITE)
-		badge.add_theme_stylebox_override("normal", AppTheme.sb(AppTheme.ACCENT, 9, Color.TRANSPARENT, 0, 6, 0))
 		b.add_child(badge)
 		_nav_badges[view_id] = badge
 	badge.text = text
-	badge.custom_minimum_size = Vector2(UI.s(18), UI.s(18))
 	var collapsed := is_sidebar_collapsed()
-	# expanded: right edge, vertically centred; collapsed: top-right corner of the icon button
+	badge.add_theme_color_override("font_color", AppTheme.readable_on(AppTheme.ACCENT))
+	badge.add_theme_stylebox_override("normal", AppTheme.sb(AppTheme.ACCENT, 9, Color.TRANSPARENT, 0, 3 if collapsed else 6, 0))
+	badge.custom_minimum_size = UI.sv(14, 14) if collapsed else UI.sv(18, 18)
+	if collapsed:
+		badge.add_theme_font_size_override("font_size", UI.s(10))
+	else:
+		badge.remove_theme_font_size_override("font_size")
+	# expanded: right edge, vertically centred; collapsed: small, on the top-right corner of the button, beside the icon
 	badge.set_anchors_preset(Control.PRESET_TOP_RIGHT if collapsed else Control.PRESET_CENTER_RIGHT)
 	badge.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	badge.grow_vertical = Control.GROW_DIRECTION_END if collapsed else Control.GROW_DIRECTION_BOTH
-	badge.offset_right = -UI.s(2 if collapsed else 8)
+	badge.offset_right = UI.s(4) if collapsed else -UI.s(8)
 	badge.offset_left = badge.offset_right
-	badge.offset_top = UI.s(1) if collapsed else 0.0
+	badge.offset_top = -UI.s(4) if collapsed else 0.0
 	badge.offset_bottom = badge.offset_top
 	badge.reset_size()

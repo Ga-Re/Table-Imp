@@ -717,4 +717,12 @@ const DATA := {
 	"Developer": "Entwickler",
 	"Own designs, packages and GitHub": "Eigene Designs, Pakete und GitHub",
 	"These values hold for all sessions. What you change during a game – visible dice, snapping, traces, walls, the section on the TV – stays in Play.": "Diese Werte gelten für alle Runden. Was du während des Spiels änderst – sichtbare Würfel, Einrasten, Spuren, Wände, Ausschnitt auf dem TV –, bleibt unter „Spielen“.",
+	"the picture style": "den Bildstil",
+	"Picture styles": "Bildstile",
+	"Pictures for the compendium, wiki, tokens and campaigns": "Bilder für Kompendium, Wiki, Token und Kampagnen",
+	"It fills campaigns, compendium and wiki with pictures until you add your own. Styles grow with updates and can be mixed or changed later in the settings.": "Er füllt Kampagnen, Kompendium und Wiki mit Bildern, bis du eigene einfügst. Stile wachsen mit Updates und lassen sich später in den Einstellungen mischen oder wechseln.",
+	"Which picture style do you like?": "Welcher Bildstil gefällt dir?",
+	"Loading the picture styles …": "Die Bildstile werden geladen …",
+	"No download": "Ohne Download",
+	"Loading “%s” …": "„%s“ wird geladen …",
 }

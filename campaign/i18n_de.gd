@@ -102,6 +102,7 @@ const DATA := {
 	"Choose cover image": "Titelbild wählen",
 	"Change": "Ändern",
 	"Remove cover image": "Titelbild entfernen",
+	"Theme pictures": "Themenbilder",
 	"No sessions yet": "Noch keine Session",
 	"A session is one evening of play. In it you plan the scenes with their map, handouts, encounter and music.": "Eine Session ist ein Spielabend. Darin planst du die Szenen mit Karte, Handouts, Begegnung und Musik.",
 	"Create first session": "Erste Session anlegen",

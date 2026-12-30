@@ -30,6 +30,7 @@ func _ready() -> void:
 	_build()
 	WorldContext.bus().changed.connect(_on_context_changed)
 	Wiki.bus().changed.connect(func(_w: String) -> void: queue_refresh())
+	ArtPacks.hub().changed.connect(queue_refresh)
 	Campaigns.changed.connect(func(_a: Variant = null, _b: Variant = null) -> void: queue_refresh())
 	Atlas.bus().changed.connect(func(_c: String) -> void: queue_refresh())
 	NpcStore.bus().changed.connect(func(_id: String) -> void: queue_refresh())
@@ -229,6 +230,7 @@ func refresh() -> void:
 	_sync_btn.tooltip_text = tr("Last sync: %s") % SyncPanel.fmt_stamp(WorldOps.last_sync(_wid)) if not WorldOps.last_sync(_wid).is_empty() else ""
 	var asset := WorldOps.cover_asset(w)
 	_cover_btn.text = tr("Change title picture …") if not asset.is_empty() else tr("Choose title picture …")
+	asset = WorldOps.cover_shown(w)
 	if asset != _shown_cover:
 		_shown_cover = asset
 		UI.clear(_cover_slot)

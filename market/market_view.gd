@@ -105,7 +105,8 @@ var _grid_dirty := false
 var _detail_fold: Collapsible          # animated wrapper of the detail pane
 var _gallery: MarketGallery            # gallery panel of a Piwigo source (FA Live Gallery), while one is selected
 var _gallery_holder: VBoxContainer
-var _ext: ExtMarket                    # the extensions, while that category is chosen
+var _ext: Control                      # ExtMarket or ArtMarket, while that category is chosen
+var _ext_note: ExtUpdateNote           # above everything: new versions of the installed extensions
 var _filter_row: Control
 var _multi: Array[String] = []         # package ids selected with ⌘ / Shift-click (several packages)
 var _multi_anchor := ""
@@ -361,7 +362,8 @@ func _build() -> void:
 	var multi_row := UI.hbox([UI.icon_rect("check-check", 18, AppTheme.ACCENT), _multi_label, _multi_btn,
 		UI.button(tr("Clear"), "x", _clear_multi, "Flat", tr("Clear the selection"))], 10)
 	_multi_bar = UI.collapsible(UI.panel(multi_row, "Inset"), false)
-	var main := UI.vbox([toolbar, _sub_chips, filter_row, _found_box, _notice_box, _multi_bar, _grid_scroll, _empty_holder, _gallery_holder], 10)
+	_ext_note = ExtUpdateNote.new()
+	var main := UI.vbox([_ext_note, toolbar, _sub_chips, filter_row, _found_box, _notice_box, _multi_bar, _grid_scroll, _empty_holder, _gallery_holder], 10)
 	main.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_main = main
 
@@ -525,12 +527,20 @@ func _update_categories() -> void:
 				counts[c] = int(counts.get(c, 0)) + 1
 	counts["galleries"] = _galleries().size()
 	counts["extensions"] = ExtCatalog.entries().size()
+	counts["art"] = maxi(ArtPacks.known_offers().size(), ArtPacks.installed().size())
 	for key: String in _cat_rows:
 		var row: Dictionary = _cat_rows[key]
 		var on := key == _category
 		(row["panel"] as PanelContainer).add_theme_stylebox_override("panel", AppTheme.sb(Color(AppTheme.ACCENT, 0.16) if on else Color.TRANSPARENT, 6, Color.TRANSPARENT, 0, 8, 7))
 		(row["label"] as Label).add_theme_color_override("font_color", AppTheme.ACCENT if on else AppTheme.TEXT)
 		(row["count"] as Label).text = str(counts[key]) if int(counts.get(key, 0)) > 0 else ""
+		if key in ["extensions", "art"]:
+			var news := ExtCatalog.news().size() if key == "extensions" else ArtPacks.known_offers().filter(ArtPacks.has_update).size()
+			if news > 0:
+				(row["count"] as Label).text = tr("%d new") % news
+				(row["count"] as Label).add_theme_color_override("font_color", AppTheme.WARNING)
+			else:
+				(row["count"] as Label).remove_theme_color_override("font_color")
 	var items: Array = [[tr("All sources"), ""]]
 	for s in _sources:
 		if (bool(s["enabled"]) and not MarketRules.is_gallery(s)) or str(s["id"]) == _sel_source:
@@ -706,7 +716,7 @@ func _select_source(sid: String) -> void:
 	_sel_source = sid
 	if MarketRules.is_gallery(_source(sid)):
 		_category = "galleries"
-	elif _category in ["galleries", "extensions"]:
+	elif _category in ["galleries", "extensions", "art"]:
 		_category = ""
 	_limit = PAGE_CARDS
 	_clear_multi()
@@ -723,24 +733,25 @@ func _gallery_mode() -> bool:
 	return not _sel_source.is_empty() and str(_source(_sel_source).get("type", "")) == "piwigo"
 
 
-## The extensions have a panel of their own too: they are no packages of the sources.
+## Extensions and picture styles have a panel of their own too: they are no packages of the sources.
 func _ext_mode() -> bool:
-	return _category == "extensions"
+	return _category in ["extensions", "art"]
 
 
 func _update_mode() -> void:
 	var on := _gallery_mode()
 	var ext := _ext_mode()
-	if ext and _ext == null:
-		_ext = ExtMarket.new()
-		_ext.status_changed.connect(func(t: String) -> void:
-			if _ext_mode():
-				_count.text = t)
-		_ext.set_query(_query)
-		_gallery_holder.add_child(_ext)
-	elif not ext and _ext != null:
+	_ext_note.show_link = _category != "extensions"
+	if _ext != null and (not ext or (_ext is ArtMarket) != (_category == "art")):
 		_ext.queue_free()
 		_ext = null
+	if ext and _ext == null:
+		_ext = ArtMarket.new() if _category == "art" else ExtMarket.new()
+		_ext.connect("status_changed", func(t: String) -> void:
+			if _ext_mode():
+				_count.text = t)
+		_ext.call("set_query", _query)
+		_gallery_holder.add_child(_ext)
 	if on and (_gallery == null or str(_gallery.source.get("id", "")) != _sel_source):
 		if _gallery != null:
 			_gallery.queue_free()
@@ -772,7 +783,7 @@ func _update_mode() -> void:
 		_select_package({})
 	elif bool(_selected.get("gallery", false)):
 		_select_package({})
-	_search.placeholder_text = tr("Search the whole gallery …") if on else (tr("Search extensions …") if ext else tr("Search packages …"))
+	_search.placeholder_text = tr("Search the whole gallery …") if on else ((tr("Search picture styles …") if _category == "art" else tr("Search extensions …")) if ext else tr("Search packages …"))
 
 
 func _set_enabled(sid: String, on: bool) -> void:
@@ -913,7 +924,7 @@ func _scope() -> Array[String]:
 	if not _sel_source.is_empty():
 		out.append(_sel_source)
 		return out
-	if _category in ["galleries", "extensions"]:
+	if _category in ["galleries", "extensions", "art"]:
 		return out                           # tiles or a panel of its own, nothing to fetch
 	for s in _sources:
 		if bool(s["enabled"]) and not MarketRules.is_gallery(s):
@@ -925,9 +936,21 @@ func _server_query(src: Dictionary) -> String:
 	return _query if bool(MarketAdapters.capabilities(src)["search"]) else ""
 
 
+## The number beside "Picture styles" (asked for once in a run).
+func _look_for_styles() -> void:
+	var before := ArtPacks.known_offers().size()
+	await ArtPacks.available()
+	if is_instance_valid(self) and is_inside_tree() and ArtPacks.known_offers().size() != before:
+		_update_categories()
+
+
 ## Make sure every source in scope has its first page (for the current query).
 func _refresh_scope(force: bool) -> void:
-	ExtCatalog.refresh(force and _ext_mode())
+	ExtCatalog.refresh(force and _category == "extensions")
+	if force and _ext is ArtMarket:
+		(_ext as ArtMarket).reload()
+	elif not force:
+		_look_for_styles()
 	if _ext_mode():
 		return
 	if force:
@@ -1015,7 +1038,7 @@ func _apply_search() -> void:
 		_gallery.set_query(q)
 		return
 	if _ext_mode():
-		_ext.set_query(q)
+		_ext.call("set_query", q)
 		return
 	_grid_scroll.scroll_vertical = 0
 	_refresh_grid()

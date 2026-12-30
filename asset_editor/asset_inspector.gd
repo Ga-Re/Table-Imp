@@ -744,19 +744,81 @@ func _build_particles() -> void:
 	var presets: Array = []
 	for p: String in MapComposite.PARTICLE_PRESETS:
 		presets.append([AssetDoc.particle_label(p), p])
-	var opt := UI.option(presets, str(_val("particles.preset", "fire")), func(v: Variant) -> void:
-		# a new effect also brings its typical colour
-		session.set_props(_id, {"particles.preset": str(v), "particles.color": str(AssetDoc.PARTICLE_COLORS.get(str(v), "#ffb561"))}, tr("Particle effect")))
+	var preset := str(_val("particles.preset", "fire"))
+	var opt := UI.option(presets, preset, func(v: Variant) -> void:
+		# a new effect also brings its typical colour and settings
+		_put_particles(str(v), AssetDoc.particle_values(str(v)), tr("Particle effect")))
 	_refreshers.append(func() -> void: UI.option_select(opt, str(_val("particles.preset", "fire"))))
-	var amount := _spin("particles.amount", tr("Particle amount"), 1.0, 400.0, 1.0, "", 24.0)
-	_section(tr("Particles"), [
-		_row(tr("Effect"), opt),
-		_row(tr("Color"), _color("particles.color", tr("Particle color"), "#ffb561")),
-		_row(tr("Amount"), amount),
-		_row(tr("Size"), _slider("particles.size", tr("Particle size"), 0.02, 2.0, 0.01, "num", 0.25)),
-		_row(tr("Speed"), _slider("particles.speed", tr("Particle speed"), 0.1, 4.0, 0.05, "x")),
-		UI.muted(tr("Particles are only visible while “Animation” is switched on above."), true),
-	])
+	var rows: Array = [_row(tr("Effect"), opt)]
+	match preset:
+		"fire": rows.append_array(_flame_rows())
+		"smoke": rows.append_array(_smoke_rows())
+		_:
+			rows.append_array([
+				_row(tr("Color"), _color("particles.color", tr("Particle color"), "#ffb561")),
+				_row(tr("Amount"), _spin("particles.amount", tr("Particle amount"), 1.0, 400.0, 1.0, "", 24.0)),
+				_row(tr("Size"), _slider("particles.size", tr("Particle size"), 0.02, 2.0, 0.01, "num", 0.25)),
+				_row(tr("Speed"), _slider("particles.speed", tr("Particle speed"), 0.1, 4.0, 0.05, "x")),
+			])
+	rows.append(UI.muted(tr("A flame stands still while “Animation” is switched off above.") if preset == "fire" else tr("Particles are only visible while “Animation” is switched on above."), true))
+	_section(tr("Particles"), rows)
+
+
+func _put_particles(preset: String, values: Dictionary, label: String) -> void:
+	var out := {"particles.preset": preset}
+	for k: String in values:
+		out["particles." + k] = values[k]
+	session.set_props(_id, out, label, true)
+
+
+## A flame seen from above: a ready-made fire as the start, then every part of its look.
+func _flame_rows() -> Array:
+	var data: Dictionary = _comp().get("particles", {})
+	var styles: Array = [[tr("Own settings"), ""]]
+	var now := ""
+	for k: String in MapFlame.STYLES:
+		var look: Dictionary = MapFlame.STYLES[k][1]
+		styles.append([I18n.t(str(MapFlame.STYLES[k][0]) + "##flame"), k])
+		if look.keys().all(func(key: String) -> bool: return is_equal_approx(MapFlame.value(data, key), MapFlame.value(look, key))):
+			now = k
+	var ready := UI.option(styles, now, func(v: Variant) -> void:
+		if not str(v).is_empty():
+			_put_particles("fire", MapFlame.STYLES[str(v)][1], tr("Kind of fire")))
+	var views: Array = [[I18n.t("Like the map##fire"), ""]]
+	for k: String in MapFlame.VIEWS:
+		views.append([I18n.t(str(MapFlame.VIEW_LABELS[k]) + "##fire"), k])
+	var from := UI.option(views, str(data.get("view", "")), func(v: Variant) -> void:
+		session.set_props(_id, {"particles.view": str(v)}, tr("View of the flame"), true))
+	from.tooltip_text = tr("Where the fire is looked at from. “Like the map” takes the view set in the map's properties.")
+	var single := UI.check(tr("One flame, as on a candle"), MapFlame.value(data, "single") > 0.5, func(on: bool) -> void:
+		session.set_props(_id, {"particles.single": on}, tr("One flame, as on a candle"), true))
+	return [
+		_row(tr("Kind of fire"), ready),
+		_row(I18n.t("View##fire"), from),
+		_row(tr("Color"), _color("particles.color", tr("Flame colour"), "#ffb561")),
+		_row(tr("Width"), _slider("particles.width", tr("Width of the flame"), 0.03, 4.0, 0.01, "num", MapFlame.value(data, "width"))),
+		_row(tr("Depth"), _slider("particles.depth", tr("Depth of the flame"), 0.03, 4.0, 0.01, "num", MapFlame.value(data, "depth"))),
+		_row(tr("Restless"), _slider("particles.rough", tr("How restless the flame is"), 0.0, 1.0, 0.01, "percent", MapFlame.value(data, "rough"))),
+		_row(tr("Wind"), _slider("particles.wind", tr("How much of the wind reaches the flame"), 0.0, 1.0, 0.01, "percent", MapFlame.value(data, "wind"))),
+		_row(tr("Bend"), _slider("particles.lean", tr("How far the flame bends"), 0.0, 1.0, 0.01, "percent", MapFlame.value(data, "lean"))),
+		_row(tr("Glow"), _slider("particles.glow", tr("Glow of the flame"), 0.0, 1.0, 0.01, "percent", MapFlame.value(data, "glow"))),
+		_row(tr("Speed"), _slider("particles.speed", tr("Speed of the flame"), 0.0, 3.0, 0.05, "x")),
+		single,
+		UI.muted(tr("Width and depth in cells. The wind comes from the weather of the map; under a roof it is calm. Without wind the flame bends where “Rotation” below points: 0° = up."), true),
+	]
+
+
+func _smoke_rows() -> Array:
+	var none := MapComposite.SMOKE
+	return [
+		_row(tr("Color"), _color("particles.color", tr("Colour of the smoke"), str(AssetDoc.PARTICLE_COLORS["smoke"]))),
+		_row(tr("Intensity"), _slider("particles.intensity", tr("Intensity of the smoke"), 0.0, 1.0, 0.01, "percent", none["intensity"])),
+		_row(tr("Reach"), _slider("particles.reach", tr("Reach of the smoke"), 0.1, 10.0, 0.05, "num", none["reach"])),
+		_row(I18n.t("Source##smoke"), _slider("particles.size", tr("Size of the source"), 0.02, 3.0, 0.01, "num", none["size"])),
+		_row(tr("Wind"), _slider("particles.drift", tr("How much the wind takes the smoke along"), 0.0, 1.0, 0.01, "percent", none["drift"])),
+		_row(tr("Speed"), _slider("particles.speed", tr("Speed of the smoke"), 0.1, 4.0, 0.05, "x")),
+		UI.muted(tr("Reach and source in cells. Without wind the smoke opens on all sides, with wind it moves where “Rotation” below points: 0° = up. For a fire that is out but still smokes, put the smoke on a switch of its own."), true),
+	]
 
 # ---- light blocker / sound blocker
 

@@ -212,7 +212,8 @@ func _fill_cover() -> void:
 	UI.clear(_cover_box)
 	_cover_box.add_child(CampaignUi.thumb(_cover, 176, 110, "image"))
 	var row := UI.hbox([UI.button(tr("Choose cover image") if _cover.is_empty() else tr("Change"), "image-plus", func() -> void:
-		AssetPicker.pick(self, {"kind": "image"}, _set_cover, tr("Choose cover image")), "Flat")], 2)
+		AssetPicker.pick(self, {"kind": "image"}, _set_cover, tr("Choose cover image")), "Flat"),
+		UI.icon_button("mountain", tr("Theme pictures"), func() -> void: ThemePictures.choose(self, _set_cover), 15)], 2)
 	if not _cover.is_empty():
 		row.add_child(UI.icon_button("x", tr("Remove cover image"), _set_cover.bind({}), 15))
 	_cover_box.add_child(row)

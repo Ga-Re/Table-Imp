@@ -228,8 +228,11 @@ func _derive(c: Dictionary) -> Dictionary:
 				if d["light"].get("anim") is Dictionary:
 					d["light"]["anim"]["type"] = "none"
 			"particles":
-				d["visible"] = false
-				d["particles"]["amount"] = 1
+				if str(d["particles"].get("preset", "fire")) == "fire":
+					d["particles"]["speed"] = 0.0          # a flame stands still
+				else:
+					d["visible"] = false
+					d["particles"]["amount"] = 1
 	return d
 
 
@@ -319,6 +322,7 @@ func _patch(id: String) -> bool:
 					(n as MapSound).setup(Model.fill((d["sound"] as Dictionary).duplicate(), Model.sound()), CELL)
 		_:
 			holder.scale = Vector2(sc, sc)
+	comp.refresh_air()
 	return true
 
 # ================================================================ coordinates
@@ -361,6 +365,11 @@ func set_darkness(on: bool, value: float) -> void:
 	darkness = clampf(value, 0.0, 1.0)
 	_map["environment"]["darkness"] = darkness if on else 0.0
 	view.update_environment()
+
+
+## Wind to try out how flames and smoke take it, 0 calm … 1 storm (towards the right).
+func set_wind(strength: float) -> void:
+	view.air = Vector2.from_angle(0.2) * clampf(strength, 0.0, 1.0) * MapComposite.MAX_WIND
 
 
 func set_animate(on: bool) -> void:
@@ -1252,7 +1261,9 @@ func _draw_gizmos(ci: MapDrawNode) -> void:
 					_dashed_arc(ci, pos, sr, 0.0, TAU, Color(col, 0.95 if sel else 0.55), w2 if sel else w1, UI.s(4) * px)
 			"particles":
 				if sel:
-					ci.draw_arc(pos, Store.f(c["particles"].get("size", 0.25)) * CELL * absf(Store.f(c.get("scale", 1.0), 1.0)) + UI.s(4) * px, 0.0, TAU, 32, accent, w2, true)
+					var pd: Dictionary = c["particles"]
+					var wide := maxf(MapFlame.value(pd, "width"), MapFlame.value(pd, "depth")) * 0.5 if str(pd.get("preset", "fire")) == "fire" else Store.f(pd.get("size", 0.25))
+					ci.draw_arc(pos, wide * CELL * absf(Store.f(c.get("scale", 1.0), 1.0)) + UI.s(4) * px, 0.0, TAU, 32, accent, w2, true)
 
 	# badges for light / sound / particles
 	for c: Dictionary in comps:

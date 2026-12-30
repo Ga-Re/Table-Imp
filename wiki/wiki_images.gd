@@ -165,6 +165,16 @@ static func cover(n: Dictionary) -> Dictionary:
 	return {"file": str(more[0]["file"])} if not more.is_empty() else {}
 
 
+## cover(), else the picture the chosen picture style has for the entry's type, else (not `real`) its placeholder.
+static func shown(n: Dictionary, wid: String, real := false) -> Dictionary:
+	var c := cover(n)
+	if not c.is_empty():
+		return c
+	var kind := Wiki.kind_of(n)
+	var a := ArtPacks.find("wiki", kind, wid) if real else ArtPacks.show("wiki", kind, kind, wid)
+	return {"asset": a} if not a.is_empty() else {}
+
+
 ## Fill a TextureRect with a cover ({file} / {asset}); size: the longer side needed (pixels).
 static func load_into(tr_: TextureRect, c: Dictionary, size: int = 512) -> void:
 	if c.has("file"):

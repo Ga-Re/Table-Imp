@@ -1,0 +1,19 @@
+{
+	"dmc_art": 1,
+	"name": {
+		"en": "Simple",
+		"de": "Schlicht"
+	},
+	"description": {
+		"en": "Quiet symbols instead of pictures. Always there, no download.",
+		"de": "Ruhige Symbole statt Bilder. Immer dabei, ohne Download."
+	},
+	"author": "Table Imp",
+	"version": "1.0.0",
+	"themes": {
+		"tiefe": {
+			"en": "Deep ruins",
+			"de": "Ruinen in der Tiefe"
+		}
+	}
+}

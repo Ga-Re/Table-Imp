@@ -1,7 +1,7 @@
 extends SceneTree
 ## Makes the cloud texture of the map weather: tileable, seeded, no outside source. Run once after changing the recipe:
 ##   tools/godot.sh -s res://tools/gen_weather_clouds.gd [-- <out.png>]
-## Without a name it writes assets/textures/weather/clouds.png, but not over a file changed by hand (--force does).
+## Without a name it writes assets/textures/weather/clouds.webp, but not over a file changed by hand (--force does).
 
 const SIZE := 1024
 const SEED := 4127
@@ -39,10 +39,10 @@ func _init() -> void:
 		print("CLOUDS ", a[0])
 	else:
 		var made := preload("made_files.gd").new("res://assets/textures", a.has("--force"))
-		if made.may_write("weather/clouds.png"):
-			img.save_png(made.path("weather/clouds.png"))
-			made.wrote("weather/clouds.png")
-			print("CLOUDS ", made.path("weather/clouds.png"))
+		if made.may_write("weather/clouds.webp"):
+			img.save_webp(made.path("weather/clouds.webp"), false)
+			made.wrote("weather/clouds.webp")
+			print("CLOUDS ", made.path("weather/clouds.webp"))
 		made.save()
 	quit()
 

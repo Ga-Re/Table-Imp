@@ -1,6 +1,7 @@
 class_name StartSetup
 extends Control
 ## Guided setup of the first world and campaign, shown over the start screen (app/views/dashboard_view.gd):
+##   which picture style (ArtPacks; only while none was chosen and the list can be loaded) →
 ##   how to begin (own world | import a package) → world (name, mood, world map) → rules & time (system, calendar,
 ##   today's date) → campaign (name, pitch, cover) → group (player names, first session) → done (next steps).
 ## Only the two names are required; "Skip the rest & create" takes the defaults. Opens by itself at the very first start
@@ -58,6 +59,9 @@ var _start_value: Callable
 var _thumbs: Dictionary = {}          # library id -> Texture2D
 var _shown_bg := ""
 var _bar_tween: Tween
+var _styles: Array = []               # the picture styles on offer (first screen)
+var _style_busy := false
+var _style_note := ""
 var _bar_from := 0                    # steps the bar showed before the step changed
 var _narrow := false                  # window narrower than the steps need side by side (see NARROW_RAIL_W)
 var _compact := false                 # low window (COMPACT_H)
@@ -90,12 +94,16 @@ func _ready() -> void:
 		for k: String in (d as Dictionary):
 			if _st.has(k):
 				_st[k] = d[k]
+	if str(_st["screen"]) == "path" and ArtPacks.global_choice().is_empty() and ArtPacks.can_ask():
+		_st["screen"] = "style"
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_root = UI.vbox([], 0)
 	_frame_m = UI.margin(_root, 0, SIDE, 26)
 	add_child(UI.full_rect(_frame_m))
 	_fit_flags()
 	_render()
+	if str(_st["screen"]) == "style":
+		_load_styles()
 	resized.connect(func() -> void:
 		if not _fit_queued:
 			_fit_queued = true
@@ -197,6 +205,8 @@ func _render() -> void:
 	_root.add_child(_top_bar())
 	var body: Control
 	match str(_st["screen"]):
+		"style":
+			body = _screen_style()
 		"path":
 			body = _screen_path()
 		"done":
@@ -222,7 +232,7 @@ func _top_bar() -> Control:
 	row.add_child(UI.spacer())
 	if i >= 0:
 		row.add_child(UI.button(tr("Continue later"), "", _later, "Flat", tr("Everything typed is kept; the start screen offers to continue")))
-	elif _st["screen"] == "path":
+	elif _st["screen"] in ["style", "path"]:
 		row.add_child(UI.button(tr("Skip – start empty"), "", _skip_all, "Flat", tr("The setup stays available on the start screen")))
 	var col := UI.vbox([row], 14)
 	if i >= 0:
@@ -260,6 +270,97 @@ func _size_bar(animate: bool) -> void:
 
 func _step_index() -> int:
 	return ["world", "rules", "camp", "group"].find(str(_st["screen"]))
+
+
+## Which pictures the app shows where the GM gave none: a style from the marketplace, downloaded at once, or plain symbols.
+func _screen_style() -> Control:
+	var col := UI.vbox([], 12 if _compact else 18)
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	var eyebrow := UI.label(tr("Welcome to Table Imp"), "Bold")
+	eyebrow.uppercase = true
+	eyebrow.add_theme_color_override("font_color", StartLook.eyebrow())
+	var text := _para(tr("It fills campaigns, compendium and wiki with pictures until you add your own. Styles grow with updates and can be mixed or changed later in the settings."))
+	for l: Label in [eyebrow, _title(tr("Which picture style do you like?"), 40 if _compact else 50), text]:
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		col.add_child(l)
+	text.custom_minimum_size.x = UI.s(680)
+	text.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var cards := UI.flow([], 20)
+	cards.name = "Styles"
+	cards.alignment = FlowContainer.ALIGNMENT_CENTER
+	var offers: Array = _styles.duplicate()
+	offers.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a["id"]) == "painted" and str(b["id"]) != "painted")
+	for e: Dictionary in offers:
+		cards.add_child(_style_card(str(e["id"]), ArtPacks.offer_text(e, "name"), ArtPacks.offer_text(e, "description"), e))
+	if not offers.is_empty():
+		cards.add_child(_style_card(ArtPacks.BASIC, ArtPacks.title(ArtPacks.BASIC), ArtPacks.description(ArtPacks.BASIC), {}))
+	cards.custom_minimum_size.x = minf(UI.s(1080), maxf(UI.s(340), size.x - UI.s(2.0 * SIDE + SCROLL_ROOM)))
+	col.add_child(UI.margin(cards, 0, 0, 8 if _compact else 18))
+	_note = UI.label(tr("Loading the picture styles …") if offers.is_empty() else _style_note, "Muted")
+	_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(_note)
+	var center := CenterContainer.new()
+	center.add_child(col)
+	return _scrolling(center)
+
+
+func _load_styles() -> void:
+	_styles = await ArtPacks.available()
+	if not is_instance_valid(self) or not is_inside_tree() or str(_st["screen"]) != "style":
+		return
+	if _styles.is_empty():
+		_st["screen"] = "path"               # no internet: the marketplace offers the styles later
+	_render()
+
+
+func _style_card(id: String, title: String, text: String, offer: Dictionary) -> Button:
+	var b := Button.new()
+	b.name = "Style_" + id
+	b.custom_minimum_size = UI.sv(340, 316 if _compact else 336)
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	b.tooltip_text = title
+	_style(b, Color(AppTheme.ground(0.3), 0.88), Color(AppTheme.TEXT, 0.2), AppTheme.ACCENT, 14)
+	StartLook.card_button(b, AppTheme.ACCENT, false)
+	var pic := TextureRect.new()
+	pic.custom_minimum_size = UI.sv(300, 168)
+	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	SoftEdge.round_off(pic, UI.s(8))
+	_style_picture(pic, id, offer)
+	var size_text := tr("No download") if offer.is_empty() else tr("%d pictures") % Store.i(offer.get("pictures", 0)) + " · " + Store.human_size(float(Store.i(offer.get("size", 0))))
+	var v := UI.vbox([pic, _heading(title, 22), _para(text, 15), UI.spacer(), UI.label(size_text, "Small")], 8)
+	for c in [v] + v.find_children("*", "Control", true, false):
+		(c as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(UI.full_rect(UI.margin(v, 18)))
+	b.disabled = _style_busy
+	b.pressed.connect(_take_style.bind(id, title, offer))
+	_hover_lift(b)
+	return b
+
+
+func _style_picture(pic: TextureRect, id: String, offer: Dictionary) -> void:
+	var tex := await ArtPacks.preview(id, offer)
+	if is_instance_valid(pic):
+		pic.texture = tex
+
+
+func _take_style(id: String, title: String, offer: Dictionary) -> void:
+	if not offer.is_empty() and not ArtPacks.is_installed(id):
+		_style_busy = true
+		_style_note = tr("Loading “%s” …") % title
+		_render()
+		var r := await ArtPacks.download(offer)
+		_style_busy = false
+		_style_note = ""
+		if not is_instance_valid(self) or not is_inside_tree():
+			return
+		if not bool(r["ok"]):
+			_style_note = I18n.t(str(r["error"]))
+			_render()
+			return
+	ArtPacks.choose(ArtPacks.ALL, id)
+	_st["screen"] = "path"
+	_render()
 
 
 func _screen_path() -> Control:
@@ -580,6 +681,7 @@ func _page_camp() -> Control:
 		cover_row.add_child(CampaignUi.thumb(str(_st["cover"]), 120, 72, "image"))
 	cover_row.add_child(UI.button(tr("Choose cover image") if str(_st["cover"]).is_empty() else tr("Change"), "image-plus", func() -> void:
 		AssetPicker.pick(self, {"kind": "image"}, set_cover, tr("Choose cover image"))))
+	cover_row.add_child(UI.button(tr("Theme pictures"), "mountain", func() -> void: ThemePictures.choose(self, set_cover)))
 	if not str(_st["cover"]).is_empty():
 		cover_row.add_child(UI.icon_button("x", tr("Remove cover image"), func() -> void:
 			_st["cover"] = ""
@@ -947,6 +1049,8 @@ func create() -> Dictionary:
 
 func _later() -> void:
 	var d := _st.duplicate(true)
+	if str(d["screen"]) == "style":
+		d["screen"] = "path"
 	App.set_setting("setup_draft", d)
 	closed.emit("")
 

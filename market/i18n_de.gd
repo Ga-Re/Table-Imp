@@ -657,4 +657,6 @@ const DATA := {
 	"No package repositories found (or GitHub is not reachable).": "Keine Paket-Repositorys gefunden (oder GitHub ist nicht erreichbar).",
 	"Added": "Hinzugefügt",
 	"Table Imp packages": "Table-Imp-Pakete",
+	"Picture styles": "Bildstile",
+	"Search picture styles …": "Bildstile durchsuchen …",
 }

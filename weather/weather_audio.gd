@@ -13,7 +13,7 @@ const MAX_VARIANTS := 16
 
 const LOOPS: Array[String] = ["wind", "rain", "hail"]
 const THUNDER := "thunder"
-const GAINS := {"wind": 0.31, "rain": 0.42, "hail": 0.39}
+const GAINS := {"wind": 0.45, "rain": 0.8, "hail": 0.39}
 const SPEED_OF_SOUND := 343.0
 const VOICES := 4
 const MAX_PENDING := 8
@@ -132,7 +132,7 @@ func _on_lightning(_position: Vector2, distant: bool, distance_m: float) -> void
 
 func thunder(meters: float) -> void:
 	if enabled and _pending.size() < MAX_PENDING:
-		_pending.append({"in": meters / SPEED_OF_SOUND, "gain": 0.7 / (1.0 + meters / 1350.0)})
+		_pending.append({"in": meters / SPEED_OF_SOUND, "gain": 1.1 / (1.0 + meters / 1350.0)})
 
 
 ## Linear loudness of a loop now.

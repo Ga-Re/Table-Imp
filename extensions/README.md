@@ -24,6 +24,9 @@ no sandbox and no third-party code. Without an extension every dock is empty and
 - `ext_catalog.gd` (`ExtCatalog`) what the marketplace offers: `index.json` of the repository `Table-Imp-Extensions`, read at most
   once an hour, last copy kept for offline use. A download is checked against the index (hash, id, version) and goes through
   `ExtShelf.add()`, so the signature decides. Not a workspace source: extensions belong to the computer.
+- `ext_updates.gd` (`ExtUpdates`) looks for new versions of the installed extensions after the start and every three hours (setting
+  "Look for new versions"), shows their number on the marketplace entry of the sidebar; `install()` updates several and asks for the
+  restart once. `ext_update_note.gd` (`ExtUpdateNote`) = the note above the marketplace, also for versions that need a newer app.
 - `ext_market.gd` (`ExtMarket`) marketplace category "Extensions": cards with state and install / update / settings.
 - `ext_page.gd` Settings → Extensions: tiles to choose from, below them the chosen package with its own settings.
 

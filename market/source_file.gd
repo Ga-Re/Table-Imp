@@ -23,7 +23,7 @@ const HEAD := {"name": "name", "description": "description", "link": "homepage",
 ## descriptor keys that are not part of the file (state of the app) or written separately
 ## Entries the app installs in its own dialogs (Settings → General → More languages, Compendium → Sources, Settings →
 ## Content → Character sheets for the rules packages), not in the marketplace.
-const APP_ONLY := ["language", "look", "icons", "compendium_source", "compendium_translation", "rules_data"]
+const APP_ONLY := ["language", "look", "icons", "art", "compendium_source", "compendium_translation", "rules_data"]
 const NOT_IN_FETCH := ["id", "enabled", "builtin", "license", "defaults", "rules", "unpack", "entries", "content_types", "tags", "repo", "file_url"]
 
 # ================================================================ write

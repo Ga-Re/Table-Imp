@@ -719,8 +719,11 @@ static func _overrun_tooltip(l: Label) -> void:
 static func empty_state(icon_name: String, title: String, text: String = "", action_text: String = "", action: Callable = Callable()) -> Control:
 	var v := vbox([], 10)
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
-	var ic := icon_rect(icon_name, 44, AppTheme.FAINT)
-	v.add_child(ic)
+	var art := ArtPacks.find("app", "empty")
+	if art.is_empty():
+		v.add_child(icon_rect(icon_name, 44, AppTheme.FAINT))
+	else:
+		v.add_child(_style_picture(art, 150.0))
 	var t := h2(title)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(t)
@@ -739,6 +742,20 @@ static func empty_state(icon_name: String, title: String, text: String = "", act
 	c.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	c.add_child(v)
 	return c
+
+
+static func _style_picture(id: String, px: float) -> TextureRect:
+	var r := TextureRect.new()
+	r.custom_minimum_size = sv(px, px)
+	r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	r.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var ref: WeakRef = weakref(r)
+	Library.request_thumbnail(id, func(tex: Variant) -> void:
+		var at := ref.get_ref() as TextureRect
+		if at != null and tex is Texture2D:
+			at.texture = tex, 512)
+	return r
 
 
 ## Free all children of a node immediately removing them from layout.

@@ -446,7 +446,8 @@ func _fill_cover() -> void:
 	UI.clear(_cover_box)
 	var id := str(doc.get("cover_asset", ""))
 	_cover_box.add_child(CampaignUi.thumb(id, 176, 110, "image"))
-	var row := UI.hbox([UI.button(tr("Choose cover image") if id.is_empty() else tr("Change"), "image-plus", _pick_cover, "Flat")], 2)
+	var row := UI.hbox([UI.button(tr("Choose cover image") if id.is_empty() else tr("Change"), "image-plus", _pick_cover, "Flat"),
+		UI.icon_button("mountain", tr("Theme pictures"), func() -> void: ThemePictures.choose(self, _set_cover), 15)], 2)
 	if not id.is_empty():
 		row.add_child(UI.icon_button("x", tr("Remove cover image"), _set_cover.bind({}), 15))
 	_cover_box.add_child(row)

@@ -1,11 +1,16 @@
 class_name PlayQuickMap
 extends RefCounted
 ## Quick maps are ordinary library documents. The editor, Play, fog and the
-## campaign exporter need no knowledge of the generator or the source sheets.
+## campaign exporter need no knowledge of the generator or the source sheets (assets/play: 2 x 2 templates per biome).
 const CELL := 64
 const SIZE := Vector2i(24, 16)
 const ROOT := "res://assets/play/"
 const SHEETS := ["wald", "schnee", "wueste", "herbst"]
+## Standard objects (LibObjects) at hand on a new map, per style.
+const OUTDOOR := [["oak", "rock", "fern", "log", "bush", "flowers"], ["snowfir", "snowrock", "icecrystal", "log", "deadtree"],
+	["palm", "sandstone", "cactus", "bones", "rock"], ["maple", "rock", "autumnbush", "stump", "log"]]
+const DUNGEON := [["sarcophagus", "pillar", "altar", "bones", "web"], ["table", "barrel", "rug", "gold", "chest"],
+	["crystals", "rubble", "minecart", "ladder", "log"]]
 const ROCK_TEXELS := 8
 const FLOORS := ["stone_tiles", "wood_planks", "cave_floor"]
 const WALLS := ["stone_wall", "dark_wall", "wood_wall"]
@@ -317,7 +322,7 @@ static func art(file: String) -> Image:
 func background() -> Image:
 	var source := str(SHEETS[style])
 	if source != _sheet_name:
-		_sheet = art(source + ".jpg")
+		_sheet = art(source + ".webp")
 		_sheet_name = source
 	@warning_ignore("integer_division")
 	var tile := _sheet.get_size() / 2
@@ -581,24 +586,13 @@ func _import(img: Image, label: String, category: String) -> String:
 
 
 func _palette() -> Array:
-	var sheet := art("verlies.png" if dungeon else "natur.png")
 	var result := []
 	for id: String in biome.get("members", []):
 		if Library.folders.cat_of(id) in ["image", "token", "composite"]:
 			result.append(id)
-	var labels := [[I18n.t("Oak"), I18n.t("Mossy rock"), I18n.t("Fern"), I18n.t("Log")],
-		[I18n.t("Spruce"), I18n.t("Snowy rock"), I18n.t("Ice crystal"), I18n.t("Log")],
-		[I18n.t("Palm"), I18n.t("Sandstone"), I18n.t("Cactus"), I18n.t("Skull")],
-		[I18n.t("Maple"), I18n.t("Rock"), I18n.t("Bush"), I18n.t("Stump")]]
-	if dungeon:
-		labels = [[I18n.t("Sarcophagus"), I18n.t("Pillar"), I18n.t("Altar"), I18n.t("Bones")],
-			[I18n.t("Table"), I18n.t("Barrels"), I18n.t("Carpet"), I18n.t("Gold")],
-			[I18n.t("Crystals"), I18n.t("Rubble"), I18n.t("Mine cart"), I18n.t("Ladder")]]
-	for n in 4:
-		var cell := Vector2(sheet.get_size()) / 4.0
-		var img := sheet.get_region(Rect2i(Vector2i(Vector2(n, style) * cell), Vector2i(cell)))
-		var id := _import(img.get_region(img.get_used_rect()), labels[style][n], "object")
-		if not id.is_empty() and not result.has(id):
+	for obj: String in (DUNGEON if dungeon else OUTDOOR)[style]:
+		var id := LibObjects.item_id(obj, 1)
+		if Library.has_item(id) and not result.has(id):
 			result.append(id)
 	return result
 
@@ -633,7 +627,7 @@ func create() -> Dictionary:
 			decorated[key] = true
 			var prop := Model.map_object(doc.quick_assets[key % doc.quick_assets.size()])
 			prop.pos = Store.arr((Vector2(p) + Vector2(0.8, 0.8)) * CELL)
-			prop.scale = 0.45
+			prop.scale = 0.7
 			doc.objects.append(prop)
 	var it := Library.create_item("map", title, {"doc": doc, "tags": ["battlemap"]})
 	if it.is_empty() or Library.load_doc(it.id).is_empty():

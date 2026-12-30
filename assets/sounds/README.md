@@ -3,9 +3,11 @@
 - `steps/<ground>/` step sounds. `<ground>` = a key of `GroundKinds.BUILTIN` (`map/ground_kinds.gd`): stone, earth, grass,
   leaves, wood, sand, gravel, snow, water, metal, carpet, mud. EVERY `.ogg` / `.wav` / `.mp3` in the folder is a variant of
   that ground; nothing has to be listed anywhere. Short (0.1 to 0.6 s), one step per file, mono, about -20 dB RMS at the
-  loudest place, peaks below -2 dB. While `snow` has no sounds, steps on a snow cover sound like the ground below. File names are remembered when the GM switches a sound off, so do not rename them.
-- `weather/` wind, rain, hail (loops of 10 s) and thunder0, thunder1 of the map weather (`weather/weather_audio.gd`; the names count, see
-  its head). More variants carry a number: thunder2, thunder3 …; every thunder takes another one. Made for the app, no other source.
+  loudest place, peaks below -2 dB. Every ground has 6 to 9 of them. A ground
+  without sounds is silent; on a snow cover without sounds the ground below is heard. File names are remembered when the GM switches a sound off, so do not rename them.
+- `weather/` sounds of the map weather (`weather/weather_audio.gd`; the names count, see its head): wind0, rain0, hail0 … are loops of
+  about 20 s that run on without end (the end runs into the start, about -16 to -19 LUFS), thunder0 … thunder5 single thunders. More
+  variants carry the next number; every thunder takes another one, a loop picks one when it starts.
 - `ambience/` loops (the end runs into the start), stereo. NOT USED YET: no part of the app plays them, so swapping or adding a file
   changes nothing so far. Set `loop` on the stream when playing them.
 

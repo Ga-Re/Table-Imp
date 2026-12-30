@@ -466,9 +466,9 @@ func _process(_d: float) -> void:
 		if r == null or r.is_queued_for_deletion():
 			continue
 		var id := str(t[1])
-		if not _covers.has(id):
+		if not _covers.has(id):                  # a placeholder only where the picture is large
 			var note := Notes.get_note(id)
-			_covers[id] = WikiImages.cover(note) if not note.is_empty() else {}
+			_covers[id] = WikiImages.shown(note, _wid, int(t[2]) < 200) if not note.is_empty() else {}
 		if not (_covers[id] as Dictionary).is_empty():
 			WikiImages.load_into(r, _covers[id], int(t[2]))
 			(t[3] as Callable).call()

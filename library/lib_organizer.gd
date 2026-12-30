@@ -187,6 +187,17 @@ func save_group(g: Dictionary) -> bool:
 	return _save(next, "groups")
 
 
+## Several at once ({id: group}, checked by the caller); those that are there stay.
+func add_groups(more: Dictionary) -> void:
+	var all := records("groups")
+	var n := all.size()
+	all.merge(more)
+	if all.size() > n:
+		var next := _state.duplicate()
+		next["groups"] = all
+		_save(next, "groups")
+
+
 ## Only collapse matches. A search or folder may deliberately exclude the cover.
 func collapse(ids: PackedStringArray, expanded: Dictionary) -> PackedStringArray:
 	_ensure()

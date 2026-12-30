@@ -27,6 +27,7 @@ workspace), one per imported pack (`dd-…` for Dungeondraft packs, slug of the 
 | `lib_folder_suggest_panel.gd` | `LibFolderSuggestPanel`: window "Suggested folders" |
 | `lib_folder_offer.gd` | `LibFolderOffer`: the quiet line above the grid (first offer, after an import) |
 | `lib_starter.gd` | `LibStarter`: procedural starter content |
+| `lib_objects.gd` | `LibObjects`: the standard map objects and the ready-made ones with fire |
 | `lib_textures.gd` | `LibTextures`: seamless procedural textures (terrain, paths, patterns, roofs) for the starter content |
 | `i18n_de.gd` | German translations of the module (English is the source language) |
 | `asset_browser.gd` | `AssetBrowser`: embeddable thumbnail grid widget |
@@ -228,7 +229,7 @@ Notes for renderers:
 ### Starter content (collection `starter`, stable ids)
 
 Generated on the import worker thread, never while `App.configured` is false (first-run placeholder workspace;
-`Library` reloads on `App.workspace_changed` and generates then). `Library.STARTER_VERSION` (2) is stored in
+`Library` reloads on `App.workspace_changed` and generates then). `Library.STARTER_VERSION` (3) is stored in
 `library/library.json`; upgrades are **additive**: only the content of newer versions is generated, existing items
 (found by id, never by name) are not touched and deleted items of older versions do not come back. Names and tags
 are written in the language active at creation time.
@@ -252,6 +253,14 @@ LibTextures.SPECS                                   # [{id, gen, name, category,
 static func LibTextures.generate(key: String) -> Image          # spec.gen -> RGBA8 image (worker-thread safe), null if unknown
 static func LibTextures.meta_for(spec: Dictionary, img: Image) -> Dictionary
 ```
+
+Version 3 (`LibObjects`, pictures from `assets/objects`, listed in `objects.json`):
+
+* objects `starter-obj-<id>-<1..4>[-<state>]`, four designs each, put into groups by `LibOrganizer.add_groups`
+* ready-made objects with light, sound and flames `starter-asset-<id>-<1..4>` for everything in `LibObjects.FIRES`; the switch
+  "Flame" puts the fire out, "Smoke" (campfire, candle, brazier, fireplace) lets it go on smoking
+* open flames (`flames` in `objects.json`) burn as `MapFlame` on the picture with the state `off`; the burning picture is what the lists show
+* objects and textures of versions 1 and 2 keep id, name and tags and get the new picture; ones deleted earlier come back once
 
 ### Map thumbnails
 

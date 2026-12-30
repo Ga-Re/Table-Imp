@@ -6,7 +6,7 @@ extends Node
 ##           <workspace>/library/collections/<collection_id>/files/...          binary payloads
 ##           <workspace>/library/collections/<collection_id>/docs/<item_id>.json structured payloads
 ## Items are Model.library_item() dictionaries. Collection "local" holds the user's own items,
-## "starter" the procedurally generated starter content, every imported pack gets its own collection.
+## "starter" the starter content, every imported pack gets its own collection.
 ##
 ## Items returned by the query functions are the LIVE index entries: treat them as read-only, or
 ## change them and call `save_item(item)` right away so the indexes and the disk follow.
@@ -29,7 +29,7 @@ signal video_progress(name: String, fraction: float)
 ## Textures are downscaled to this size on load (the original stays on disk). See texture_scale().
 const MAX_TEXTURE_PX := 8192
 const THUMB_BUCKETS: Array[int] = [128, 256, 512]
-const STARTER_VERSION := 2
+const STARTER_VERSION := 3
 
 ## English display names (translate at the point of display: kind_label() / category_label()).
 const KIND_LABELS := {
@@ -463,7 +463,7 @@ func _starter_opts(from_version: int) -> Dictionary:
 	var have := {}
 	for id: String in _by_col.get(LibStarter.COL, {}):
 		have[id] = true
-	return {"starter_from": from_version, "starter_have": have, "starter_names": LibStarter.localized_names(), "silent": true}
+	return {"starter_from": from_version, "starter_have": have, "silent": true}
 
 # ---------------------------------------------------------------- index
 
@@ -790,11 +790,20 @@ func item_count() -> int:
 
 ## {} if unknown.
 func get_item(id: String) -> Dictionary:
+	if id.begins_with(ArtPacks.PREFIX):
+		return ArtPacks.item(id)          # a picture of the chosen style (art/), not in any collection
 	return _items.get(id, {})
 
 
 func has_item(id: String) -> bool:
-	return _items.has(id)
+	return _items.has(id) or id.begins_with(ArtPacks.PREFIX) and not ArtPacks.item(id).is_empty()
+
+
+## The picture styles changed: their pictures are read again.
+func forget_art() -> void:
+	for k: String in _tex.keys():
+		if k.begins_with(ArtPacks.PREFIX):
+			_tex_drop_key(k)
 
 
 static func _as_list(v: Variant) -> Array:
@@ -1718,6 +1727,22 @@ func _job_take(ctx: LibImport.Ctx) -> void:
 		_spawn(_register_late.bind(ctx.root, b[0], b[1], str(ctx.opts.get("folder", ""))), false, "Library late items")
 
 
+## Starter content brings a new picture for an item that is there: file and measures are taken over, name, tags and folder stay.
+func _take_new_file(it: Dictionary) -> void:
+	var live: Dictionary = _items[it["id"]]
+	var old := file_path(it["id"])
+	var old_hash := str((live["meta"] as Dictionary).get("hash", ""))
+	live["file"] = it["file"]
+	live["meta"] = it["meta"]
+	for k: String in _tex.keys():
+		if k.get_slice("|", 0) == str(it["id"]):
+			_tex_drop_key(k)
+	save_item(live)
+	# the old picture goes when it is still the one the app made
+	if old != file_path(it["id"]) and FileAccess.file_exists(old) and FileAccess.get_sha256(old) == old_hash:
+		DirAccess.remove_absolute(old)
+
+
 ## The app quits or leaves the workspace: enter the last files of the running import, without starting tasks for them.
 func _take_rest(ctx: LibImport.Ctx) -> void:
 	var b := ctx.take()
@@ -1761,7 +1786,10 @@ func _job_batch(gen: int, items: Array, cols: Array, quiet: bool = false, opts: 
 			_mark_dirty(str(meta["id"]))
 	for it: Dictionary in items:
 		if _items.has(it["id"]):
+			if bool(it.get("new_file", false)):
+				_take_new_file(it)
 			continue
+		it.erase("new_file")
 		if not _cols.has(it["collection"]):
 			var cname := tr("My content") if it["collection"] == "local" else str(it["collection"])
 			_cols[it["collection"]] = {"id": it["collection"], "name": cname, "created": Store.now_iso(), "source": {}}
@@ -1820,6 +1848,7 @@ func _job_done(gen: int, job: Dictionary, result: Dictionary) -> void:
 	_job_ctx = null
 	var starter := str(job["kind"]) == "starter"
 	if starter:
+		LibObjects.finish()
 		Store.write_json(App.ws("library", "library.json"), {"starter_version": STARTER_VERSION})
 	_drop_empty_collections(result["collections"])
 	# wave 10 (assets): the caller's request id comes back, so a view places only ITS import (not a market download
@@ -2142,14 +2171,22 @@ func _meta_from_doc(it: Dictionary, doc: Dictionary) -> void:
 			meta["thumb_asset"] = ""
 			var types := {}
 			var comps: Variant = doc.get("components", [])
+			var first := true
+			var burns := false
 			if comps is Array:
 				for c in comps:
 					if not (c is Dictionary):
 						continue
 					var type := str(c.get("type", ""))
 					types[type] = int(types.get(type, 0)) + 1
-					if type == "sprite" and str(meta["thumb_asset"]).is_empty() and c.get("sprite") is Dictionary:
+					burns = burns or (type == "particles" and c.get("particles") is Dictionary and str(c["particles"].get("preset", "")) == "fire")
+					# the first picture; a fire's burning one lies over it on the Flame switch
+					if type == "sprite" and c.get("sprite") is Dictionary and (first or str(c.get("switch", "")) == AssetDoc.FLAME_SWITCH):
+						first = false
 						meta["thumb_asset"] = str(c["sprite"].get("asset_id", ""))
+			# open flames burn on the picture without fire: the list shows the burning one
+			if burns:
+				meta["thumb_asset"] = LibObjects.lit(str(meta["thumb_asset"]))
 			meta["components"] = types
 		"creature":
 			creature_meta(meta, doc)
@@ -2312,6 +2349,8 @@ func file_path(id: String) -> String:
 	var it := get_item(id)
 	if it.is_empty() or str(it["file"]).is_empty():
 		return ""
+	if it.has("abs"):
+		return str(it["abs"])
 	return _root.path_join(str(it["collection"])).path_join(str(it["file"]))
 
 
@@ -2335,6 +2374,8 @@ func _image_path(it: Dictionary) -> String:
 	var file := str(it["file"])
 	if file.is_empty() or not LibImport.IMAGE_EXTS.has(file.get_extension().to_lower()):
 		return ""
+	if it.has("abs"):
+		return str(it["abs"])
 	var canon := _anim_path(it)           # animated: frame 0 of the canonical WebP is the fastest still
 	if not canon.is_empty():
 		return canon
@@ -2675,6 +2716,8 @@ func blend_of(item_id: String) -> Dictionary:
 ## Set a picture's blend (normal / {} removes it): saves meta.blend, drops its textures, frames and thumbnails from
 ## memory and emits item_changed. Unchanged values do nothing.
 func set_blend(item_id: String, blend: Dictionary) -> void:
+	if ArtPacks.is_art(item_id):
+		return
 	var it := get_item(item_id)
 	if it.is_empty() or not str(it["kind"]) in ["image", "handout"]:
 		return

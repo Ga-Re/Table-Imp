@@ -315,6 +315,13 @@ func _build_editor() -> void:
 	_dark_slider.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_dark_slider.tooltip_text = tr("How dark the surroundings are")
 	_dark_slider.drag_ended.connect(func(_c: bool) -> void: _store_options())
+	var wind := UI.slider(0.0, 1.0, 0.01, 0.0, func(v: float) -> void: canvas.set_wind(v))
+	wind.name = "TryWind"
+	wind.custom_minimum_size.x = UI.s(80)
+	wind.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	wind.tooltip_text = tr("Try wind: how flames and smoke take it. On maps it comes from the weather.")
+	var wind_icon := UI.icon_rect("wind", 18)
+	wind_icon.tooltip_text = wind.tooltip_text
 	# preview toggles of the composite switches (rebuilt when the switches change)
 	_switch_bar = UI.hbox([], 4)
 	var bar := UI.flow([
@@ -328,6 +335,8 @@ func _build_editor() -> void:
 		_dark_slider,
 		UI.sep(true),
 		_toggle("animate", "play", tr("Animation"), tr("Play flicker, particles and movement")),
+		wind_icon,
+		wind,
 		_toggle("sound", "volume-2", tr("Audio"), tr("Play sounds in the preview")),
 		UI.sep(true),
 		_toggle("figure", "person-standing", tr("Test figure"), tr("Draggable character acting as the listener: shows and plays what a character hears at this spot")),

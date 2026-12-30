@@ -1103,7 +1103,7 @@ func _layout_handout() -> void:
 	_handout_text.add_theme_font_size_override("italics_font_size", int(32 * kk))
 	_handout_text.add_theme_font_size_override("bold_italics_font_size", int(32 * kk))
 	_handout_text.add_theme_font_size_override("mono_font_size", int(28 * kk))
-	_handout_text.add_theme_color_override("default_color", AppLooks.tv_color("ink"))
+	_handout_text.add_theme_color_override("default_color", AppLooks.tv_color("ink") if ArtPacks.find("tokens", "paper").is_empty() else Color("#2a2018"))
 	_handout_text.add_theme_constant_override("line_separation", int(8 * kk))
 	if font != null:
 		_handout_text.add_theme_font_override("normal_font", font)
@@ -1129,7 +1129,14 @@ func _draw_handout_frame(ci: Control) -> void:
 	AppDesign.draw_window(ci, r.grow(roundf(AppDesign.edge_of_window() * dk)), dk)
 
 
+## The picture style may bring a paper of its own (tokens/paper).
 func _paper_style(kk: float) -> StyleBox:
+	var paper := Library.get_texture(ArtPacks.find("tokens", "paper"))
+	if paper != null:
+		var st := StyleBoxTexture.new()
+		st.texture = paper
+		st.set_content_margin_all(64.0 * kk)
+		return st
 	var part := "card" if AppDesign.rich() else "card.light"
 	if not AppDesign.has(part):
 		return _card_style(kk)

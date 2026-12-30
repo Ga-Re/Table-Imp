@@ -1,5 +1,5 @@
 extends SceneTree
-## Writes the built-in map textures (MapTextures.BUILTIN) as PNG files to assets/textures/<category>/<key>.png. The app shows the
+## Writes the built-in map textures (MapTextures.BUILTIN) as WebP files (lossless) to assets/textures/<category>/<key>.webp. The app shows the
 ## files; the generator is only the fallback for a missing or broken one. Files changed by hand stay.
 ##   tools/godot.sh -s res://tools/build_textures.gd [-- --force]
 
@@ -15,10 +15,10 @@ func _run() -> void:
 	var n := 0
 	var table: Dictionary = textures.get("BUILTIN")
 	for key: String in table:
-		var rel := "%s/%s.png" % [table[key]["category"], key]
+		var rel := "%s/%s.webp" % [table[key]["category"], key]
 		if made.may_write(rel):
 			var img: Image = textures.call("generate", key)
-			if img.save_png(made.path(rel)) == OK:
+			if img.save_webp(made.path(rel), false) == OK:
 				made.wrote(rel)
 				n += 1
 	made.save()

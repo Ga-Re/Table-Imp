@@ -38,7 +38,7 @@ static func surface(name: String) -> Texture2D:
 
 
 static func _tile(name: String, side: int) -> Image:
-	var img := AppAssets.image(AppAssets.at("textures/" + name + ".png"), side)
+	var img := AppAssets.image(AppAssets.find(AppAssets.at("textures/" + name).get_base_dir(), name.get_file(), AppAssets.IMAGES), side)
 	if img == null:
 		img = Image.create(side, side, false, Image.FORMAT_RGBA8)
 		img.fill(Color("#6d6a5f"))
@@ -319,6 +319,11 @@ static func head(key: String, icon_name: String) -> Callable:
 					var p := Rect2(r.position + Vector2(r.size.x * (0.46 + i * 0.16), r.size.y * (0.2 - 0.05 * (i % 2))), UI.sv(62, 112))
 					c.draw_style_box(SettingsKit.box(Color("#0b0c0f"), 9, Color(1, 1, 1, 0.25), 1), p)
 					draw_map(c, p.grow(-UI.s(5)), 0.5, Vector2(0.3 + i * 0.25, 0.4))
+			"art":
+				var tex := Library.get_texture(ThemePictures.of(""))
+				if tex != null:
+					var k := maxf(r.size.x / tex.get_width(), r.size.y / tex.get_height())
+					c.draw_texture_rect_region(tex, r, Rect2((tex.get_size() - r.size / k) * Vector2(1.0, 0.5), r.size / k))
 			"graphics":
 				var w := r.size.x / 4.0
 				for i in 4:

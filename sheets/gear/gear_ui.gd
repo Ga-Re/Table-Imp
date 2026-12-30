@@ -113,7 +113,7 @@ static func entry_thumb(session: SheetSession, entry_id: String, px: float = 22.
 	if entry_id.is_empty():
 		return null
 	var wid := Conditions.world_of_campaign(session.campaign_id()) if session != null else ""
-	var pic := CompArt.picture(entry_id, wid if not wid.is_empty() else "-")
+	var pic := CompArt.shown(entry_id, wid if not wid.is_empty() else "-")
 	if pic.is_empty() or not Library.has_item(pic):
 		return null
 	var t := AnimThumb.make(px)

@@ -33,6 +33,8 @@ const TYPE_HINTS := {
 const SWITCH_ICONS := ["flame", "lightbulb", "sparkles", "volume-2", "droplets", "wind", "zap", "power"]
 ## Stable id of the "Flame" switch the fire templates declare.
 const FLAME_SWITCH := "flame"
+## … and of the one for their smoke: a fire that is out can go on smoking.
+const SMOKE_SWITCH := "smoke"
 
 const SPRITE_ANIMS := [["None", "none"], ["Flicker", "flicker"], ["Pulse", "pulse"], ["Float", "bob"], ["Rotate", "rotate"], ["Sway", "sway"]]
 const LIGHT_ANIM_LABELS := {"none": "None", "torch": "Torch", "flicker": "Flicker", "pulse": "Pulse", "candle": "Candle", "magic": "Magical", "lightning": "Lightning"}
@@ -64,6 +66,9 @@ const TEMPLATES: Array[Dictionary] = [
 	{"key": "well", "name": "Well / drips", "icon": "droplets", "text": "Dripping water with a sound nearby"},
 	{"key": "fireplace", "name": "Fireplace", "icon": "brick-wall", "text": "Fire in a wall niche: light and sound only to the front"},
 	{"key": "stove", "name": "Stove", "icon": "box", "text": "Iron stove: glow from the door, muffled behind it"},
+	{"key": "candelabra", "name": "Candle holder", "icon": "lamp", "text": "Several candles with a warm, steady light"},
+	{"key": "street_lamp", "name": "Street lamp", "icon": "lightbulb", "text": "Bright, calm light for streets and squares"},
+	{"key": "forge", "name": "Forge", "icon": "hammer", "text": "Glowing coals, sparks and a deep crackle"},
 ]
 ## Template keys used before the i18n migration (German words) → current keys.
 const _LEGACY_TEMPLATE_KEYS := {"fackel": "torch", "lagerfeuer": "campfire", "kerze": "candle", "kristall": "crystal", "brunnen": "well", "kamin": "fireplace"}
@@ -242,6 +247,15 @@ static func light_anim_label(anim: String) -> String:
 	return I18n.t(str(LIGHT_ANIM_LABELS.get(anim, anim.capitalize())))
 
 
+## What a new effect starts with (key -> value, colour included). style: the ready-made fire (MapFlame.STYLES).
+static func particle_values(preset: String, style := "campfire") -> Dictionary:
+	var out := {"color": str(PARTICLE_COLORS.get(preset, "#ffb561"))}
+	match preset:
+		"fire": out.merge(MapFlame.STYLES[style][1])
+		"smoke": out.merge(MapComposite.SMOKE)
+	return out
+
+
 static func particle_label(preset: String) -> String:
 	return I18n.t(str(PARTICLE_LABELS.get(preset, preset.capitalize()))) if not preset.is_empty() else ""
 
@@ -289,7 +303,7 @@ static func new_component(doc: Dictionary, type: String, opts: Dictionary = {}) 
 		"particles":
 			var preset := str(opts.get("preset", "fire"))
 			c["particles"]["preset"] = preset
-			c["particles"]["color"] = str(PARTICLE_COLORS.get(preset, "#ffb561"))
+			(c["particles"] as Dictionary).merge(particle_values(preset, str(opts.get("style", "campfire"))), true)
 		"light":
 			var extra: Variant = opts.get("light", {})
 			if extra is Dictionary:
@@ -455,9 +469,9 @@ static func add_flame_switch(doc: Dictionary) -> Dictionary:
 		sw = new_switch(doc, I18n.t("Flame"), FLAME_SWITCH)
 		if not (doc.get("switches") is Array):
 			doc["switches"] = []
-		(doc["switches"] as Array).append(sw)
+		(doc["switches"] as Array).push_front(sw)
 	for c: Variant in components(doc):
-		if c is Dictionary and str((c as Dictionary).get("type", "")) in MapComposite.SWITCHABLE_TYPES:
+		if c is Dictionary and str((c as Dictionary).get("type", "")) in MapComposite.SWITCHABLE_TYPES and str((c as Dictionary).get("switch", "")) != SMOKE_SWITCH:
 			(c as Dictionary)["switch"] = str(sw["id"])
 	return sw
 
@@ -630,7 +644,8 @@ static func template_text(key: String) -> String:
 ## `load_doc(id) -> Dictionary` default to the Library; missing starter items are skipped or
 ## replaced by built-in values, so a template always yields a usable asset. Asset and component
 ## names are created in the active language; starter content is referenced by its stable ids only.
-static func build_template(key: String, exists: Callable = Callable(), load_doc: Callable = Callable()) -> Dictionary:
+## design: which of the four pictures of a standard object (LibObjects) it gets.
+static func build_template(key: String, exists: Callable = Callable(), load_doc: Callable = Callable(), design: int = 1) -> Dictionary:
 	key = str(_LEGACY_TEMPLATE_KEYS.get(key, key))
 	var has := func(id: String) -> bool:
 		if exists.is_valid():
@@ -655,9 +670,23 @@ static func build_template(key: String, exists: Callable = Callable(), load_doc:
 		var c := new_component(doc, type, opts)
 		(doc["components"] as Array).append(c)
 		return c
-	var add_sprite := func(asset: String, name: String, width: float) -> void:
-		if has.call(asset):
-			add.call("sprite", name, {"asset_id": asset, "width": width})
+	# a standard object with fire. Open flames: the picture without fire, MapFlame burns on it. Else (lantern, stove …) the burning
+	# picture lies over it and flickers a little, so its glow lives. The "Flame" switch takes either away.
+	var add_sprite := func(obj: String, name: String) -> void:
+		var burning := LibObjects.item_id(obj, design)
+		if not has.call(burning):
+			return
+		var width := LibObjects.cells(burning)
+		var out := LibObjects.item_id(obj, design, "off")
+		if has.call(out) and not LibObjects.flames(obj, design).is_empty():
+			add.call("sprite", name, {"asset_id": out, "width": width})
+			return
+		if has.call(out):
+			add.call("sprite", "%s · %s" % [name, I18n.t("Extinguished")], {"asset_id": out, "width": width})
+		var lit: Dictionary = add.call("sprite", name, {"asset_id": burning, "width": width})
+		if has.call(out):
+			lit["sprite"]["anim"] = {"type": "flicker", "speed": 1.0, "amount": 0.25}
+			lit["switch"] = FLAME_SWITCH
 	var add_light := func(preset_name: String, name: String) -> Dictionary:
 		var p: Dictionary = preset.call(preset_name)
 		var pid := str(p["_id"])
@@ -674,38 +703,63 @@ static func build_template(key: String, exists: Callable = Callable(), load_doc:
 		if not color.is_empty():
 			c["particles"]["color"] = color
 		return c
+	var add_flames := func(obj: String, style: String, name: String, width := 0.0) -> Dictionary:
+		var c: Dictionary = add.call("particles", name, {"preset": "fire", "style": style})
+		var spots := LibObjects.flames(obj, design)
+		if spots.size() == 1:
+			c["pos"] = Store.arr(spots[0])
+		elif not spots.is_empty():
+			c["particles"]["spots"] = Array(spots).map(func(p: Vector2) -> Array: return Store.arr(p))
+		if width > 0.0:
+			c["particles"]["width"] = width
+			c["particles"]["depth"] = width
+		return c
+	# before the flames, so that they shine through it; it has a switch of its own, the second in the list
+	var add_smoke := func(on: bool, values: Dictionary, pos := Vector2.ZERO) -> void:
+		var sw := new_switch(doc, I18n.t("Smoke"), SMOKE_SWITCH)
+		sw["icon"] = "wind"
+		sw["default_on"] = on
+		(doc["switches"] as Array).append(sw)
+		var c: Dictionary = add.call("particles", I18n.t("Smoke"), {"preset": "smoke", "pos": pos, "switch": SMOKE_SWITCH})
+		(c["particles"] as Dictionary).merge(values, true)
 	match key:
 		"torch":
-			add_sprite.call("starter-img-fackel", I18n.t("Torch"), 1.0)
-			add_light.call("fackel", I18n.t("Torchlight"))
+			add_sprite.call("walltorch", I18n.t("Torch"))
+			var lt: Dictionary = add_light.call("fackel", I18n.t("Torchlight"))
+			lt["pos"] = [0.0, 0.13]
 			add_sound.call("starter-snd-feuer", I18n.t("Crackling fire"), 4.0, 0.6)
-			add_particles.call("sparks", I18n.t("Sparks"), 14, 0.08)
+			(add_flames.call("walltorch", "torch", I18n.t("Flames")) as Dictionary)["rotation"] = 180.0
+			add_particles.call("sparks", I18n.t("Sparks"), 8, 0.07, "", Vector2(0, 0.13))
 			add_flame_switch(doc)
 		"campfire":
-			add_sprite.call("starter-img-lagerfeuer", I18n.t("Campfire"), 1.0)
+			add_sprite.call("campfire", I18n.t("Campfire"))
 			add_light.call("lagerfeuer", I18n.t("Firelight"))
 			add_sound.call("starter-snd-feuer", I18n.t("Crackling fire"), 7.0, 0.9)
-			add_particles.call("smoke", I18n.t("Smoke"), 16, 0.3, "", Vector2(0, -0.15))
-			add_particles.call("fire", I18n.t("Flames"), 28, 0.22)
+			add_smoke.call(true, {"intensity": 0.35, "reach": 2.0, "size": 0.35, "drift": 0.7})
+			add_flames.call("campfire", "campfire", I18n.t("Flames"))
+			add_particles.call("sparks", I18n.t("Sparks"), 10, 0.07)
 			add_flame_switch(doc)
 		"candle":
 			doc["size"] = [0.5, 0.5]
-			add_sprite.call("starter-img-kerze", I18n.t("Candle"), 0.5)
+			add_sprite.call("candle", I18n.t("Candle"))
 			add_light.call("kerze", I18n.t("Candlelight"))
 			add_sound.call("starter-snd-feuer", I18n.t("Soft crackle"), 1.5, 0.2)
+			add_smoke.call(false, {"intensity": 0.45, "reach": 0.4, "size": 0.03})
+			add_flames.call("candle", "candle", I18n.t("Flames"))
 			add_flame_switch(doc)
 		"brazier":
-			add_sprite.call("starter-img-lagerfeuer", I18n.t("Brazier"), 0.9)
+			add_sprite.call("brazier", I18n.t("Brazier"))
 			var lb: Dictionary = add_light.call("lagerfeuer", I18n.t("Firelight"))
 			lb["light"]["bright"] = 4.0
 			lb["light"]["dim"] = 8.0
 			add_sound.call("starter-snd-feuer", I18n.t("Crackling fire"), 5.0, 0.75)
-			add_particles.call("fire", I18n.t("Flames"), 22, 0.18)
-			add_particles.call("sparks", I18n.t("Sparks"), 10, 0.07, "", Vector2(0, -0.1))
+			add_smoke.call(false, {"intensity": 0.4, "reach": 1.2, "size": 0.3})
+			add_flames.call("brazier", "brazier", I18n.t("Flames"))
+			add_particles.call("sparks", I18n.t("Sparks"), 10, 0.07)
 			add_flame_switch(doc)
 		"lantern":
 			doc["size"] = [0.5, 0.5]
-			add_sprite.call("starter-img-kerze", I18n.t("Lantern"), 0.5)
+			add_sprite.call("lantern", I18n.t("Lantern"))
 			add_light.call("laterne", I18n.t("Lantern light"))
 			add_sound.call("starter-snd-feuer", I18n.t("Soft hiss"), 1.5, 0.15)
 			add_flame_switch(doc)
@@ -718,22 +772,23 @@ static func build_template(key: String, exists: Callable = Callable(), load_doc:
 			add_particles.call("drip", I18n.t("Drips"), 6, 0.12, "", Vector2(0, -0.25))
 			add_sound.call("starter-snd-tropfen", I18n.t("Water drops"), 5.0, 0.7)
 		"fireplace":
-			doc["size"] = [2.0, 1.0]
+			doc["size"] = [2.0, 1.4]
 			var wall: Dictionary = add.call("occluder", I18n.t("Fireplace wall"), {})
-			wall["occluder"] = {"points": [[-0.9, 0.35], [-0.9, -0.45], [0.9, -0.45], [0.9, 0.35]], "closed": false}
+			wall["occluder"] = {"points": [[-0.9, 0.55], [-0.9, -0.6], [0.9, -0.6], [0.9, 0.55]], "closed": false}
 			# the same masonry muffles the fire for anyone standing behind the fireplace
 			var mute: Dictionary = add.call("sound_blocker", I18n.t("Fireplace masonry"), {})
-			mute["sound_blocker"] = {"points": [[-0.95, 0.4], [-0.95, -0.5], [0.95, -0.5], [0.95, 0.4]], "closed": false}
-			add_sprite.call("starter-img-lagerfeuer", I18n.t("Hearth"), 0.9)
+			mute["sound_blocker"] = {"points": [[-0.95, 0.6], [-0.95, -0.65], [0.95, -0.65], [0.95, 0.6]], "closed": false}
+			add_sprite.call("fireplace", I18n.t("Hearth"))
 			var l2: Dictionary = add_light.call("lagerfeuer", I18n.t("Firelight"))
 			l2["light"]["bright"] = 4.0
 			l2["light"]["dim"] = 9.0
 			add_sound.call("starter-snd-feuer", I18n.t("Hearth fire"), 6.0, 0.8)
-			add_particles.call("smoke", I18n.t("Smoke"), 10, 0.25, "", Vector2(0, -0.2))
-			add_particles.call("fire", I18n.t("Flames"), 26, 0.2)
+			add_smoke.call(false, {"intensity": 0.4, "reach": 1.0, "size": 0.35}, Vector2(0, 0.08))
+			add_flames.call("fireplace", "hearth", I18n.t("Flames"))
 			add_flame_switch(doc)
 		"stove":
 			doc["size"] = [1.0, 1.0]
+			add_sprite.call("stove", I18n.t("Stove"))
 			var body: Dictionary = add.call("occluder", I18n.t("Stove body"), {})
 			body["occluder"] = {"points": [[-0.4, -0.4], [0.4, -0.4], [0.4, 0.4], [-0.4, 0.4]], "closed": true}
 			var shell: Dictionary = add.call("sound_blocker", I18n.t("Iron shell"), {})
@@ -747,6 +802,25 @@ static func build_template(key: String, exists: Callable = Callable(), load_doc:
 			var ss: Dictionary = add.call("sound", I18n.t("Crackling fire"), {"asset_id": "starter-snd-feuer" if has.call("starter-snd-feuer") else "", "pos": Vector2(0, 0.3)})
 			ss["sound"]["radius"] = 4.0
 			ss["sound"]["volume"] = 0.6
+			add_flame_switch(doc)
+		"candelabra":
+			add_sprite.call("candelabra", I18n.t("Candle holder"))
+			var lc: Dictionary = add_light.call("kerze", I18n.t("Candlelight"))
+			lc["light"]["bright"] = 3.0
+			lc["light"]["dim"] = 6.0
+			add_sound.call("starter-snd-feuer", I18n.t("Soft crackle"), 2.0, 0.2)
+			add_flames.call("candelabra", "candle", I18n.t("Flames"), 0.055)
+			add_flame_switch(doc)
+		"street_lamp":
+			add_sprite.call("lamp", I18n.t("Street lamp"))
+			add_light.call("laterne", I18n.t("Lantern light"))
+			add_flame_switch(doc)
+		"forge":
+			doc["size"] = [2.0, 2.0]
+			add_sprite.call("forge", I18n.t("Forge"))
+			add_light.call("lagerfeuer", I18n.t("Firelight"))
+			add_sound.call("starter-snd-feuer", I18n.t("Crackling fire"), 6.0, 0.8)
+			add_particles.call("sparks", I18n.t("Sparks"), 18, 0.08)
 			add_flame_switch(doc)
 		_:
 			pass

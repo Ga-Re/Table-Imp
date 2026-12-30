@@ -24,6 +24,8 @@ var _cell := 0.0
 var _wanted := {"gm": 0.0, "players": 0.0}
 var _exposure: Image                # of the masks: tells which windows face the sky
 var _looking := false
+var _open := {}                    # place -> how open to the wind it is, see wind_at()
+static var _gusts: FastNoiseLite
 
 
 func _init(view: MapView) -> void:
@@ -85,6 +87,7 @@ func set_masks(level_id: String, m: Dictionary) -> void:
 	masks_of = level_id if not m.is_empty() else ""
 	layer.set_masks(m)
 	_exposure = m.get("exposure")
+	_open.clear()
 	_find_windows()
 	changed.emit()
 
@@ -143,6 +146,27 @@ func sync_views() -> void:
 	layer.set_view("gm", gm and _wanted["gm"] > 0.0, _wanted["gm"], rects[0])
 	layer.set_view("players", seen and players.has_area() and _wanted["players"] > 0.0, _wanted["players"], players)
 	changed.emit()
+
+
+## The wind at a place of the map for flames and smoke: direction × strength, 0 calm … 1.7 storm. None where the sky is shut out.
+## Gusts travel over the map with the wind.
+func wind_at(map_pos: Vector2) -> Vector2:
+	var clock := layer.clock
+	if clock == null or _exposure == null or masks_of.is_empty() or _size.x <= 0.0 or _size.y <= 0.0:
+		return Vector2.ZERO
+	var place := Vector2i((map_pos / _size * Vector2(_exposure.get_size())).floor()).clamp(Vector2i.ZERO, _exposure.get_size() - Vector2i.ONE)
+	if not _open.has(place):
+		var e := _exposure.get_pixelv(place)
+		_open[place] = maxf(e.r, e.g)
+	var force := 1.9 * (1.0 - exp(-maxf(0.0, float(clock.current.get("wind", 0.0))) / 55.0)) * float(_open[place])
+	if force < 0.01:
+		return Vector2.ZERO
+	if _gusts == null:
+		_gusts = FastNoiseLite.new()
+		_gusts.frequency = 1.0
+	var axis := clock.wind_axis()
+	var at := clock.clock * 1.1 - map_pos.dot(axis) / maxf(1.0, _cell) * 0.15
+	return axis.rotated(0.25 * _gusts.get_noise_1d(at * 0.7 + 50.0)) * minf(force * (0.9 + 0.6 * _gusts.get_noise_1d(at)), MapComposite.MAX_WIND)
 
 
 func is_seen() -> bool:

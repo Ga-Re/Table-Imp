@@ -94,7 +94,6 @@ var _pending_open: Dictionary = {}
 func _ready() -> void:
 	var import_btn := _menu_button(tr("Import …"), "download", [
 		[tr("Files …"), "file-plus", _import_files_dialog],
-		[I18n.t("Example variants …"), "layers", func() -> void: LibVariants.examples(self)],
 		[tr("Folder …"), "folder-open", _import_folder_dialog],
 	], true)
 	import_btn.tooltip_text = tr("Import images, sounds, video maps, archives (ZIP, 7z, RAR), Dungeondraft packs and Universal VTT maps.\nYou can also drop files onto the window.")

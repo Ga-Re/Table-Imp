@@ -131,6 +131,7 @@ func _ready() -> void:
 	Campaigns.changed.connect(func(_k: String, _id: String) -> void: _mark_dirty())
 	Wiki.bus().changed.connect(func(_wid: String) -> void: _mark_dirty())
 	App.setting_changed.connect(_on_setting)
+	ArtPacks.hub().changed.connect(_mark_dirty)
 	# at app start the Library still reads its index: pictures asked for before that come back empty, so the tiles and
 	# the background are built again once it is there
 	if not Library.is_loaded():
@@ -785,7 +786,7 @@ func _build_cards() -> void:
 		for e: Dictionary in g["entries"]:
 			var t := _campaign_tile(e) if _tab == "c" else _player_tile(e) if _tab == "p" else _world_tile(e)
 			var card := _add_card(_tab + ":" + str(e["id"]), t, shown, pinned)
-			_tile_picture(card, str(t.get("picture", "")), str(t.get("map", "")))
+			_tile_picture(card, str(t.get("picture", "")), str(t.get("map", "")), str(t.get("style", "")))
 	_cards_box.add_tile(_none_tile(), "none", shown.has("none"))
 	if _tab == "c":
 		_cards_box.add_tile(_new_tile(tr("New campaign"), tr("World, rules, group – step by step"), _new_campaign), "new")
@@ -847,7 +848,7 @@ func _campaign_tile(c: Dictionary) -> Dictionary:
 		"cells": {"world": world, "session": str(int(c["session_number"])), "played": str(c["played_text"]),
 			"next": tr("Session in progress") if str(next.get("status", "")) == "running" else CampaignOps.format_date(date, true) if not date.is_empty() else "–",
 			"status": [str(c["status_label"]), _status_color(status)]},
-		"picture": str(c["cover"]), "map": str(_tour(str(c["world_id"])).get("asset_id", "")),
+		"picture": str(c["cover"]), "map": str(_tour(str(c["world_id"])).get("asset_id", "")), "style": ThemePictures.of(cid),
 	}
 
 
@@ -878,7 +879,7 @@ func _world_tile(w: Dictionary) -> Dictionary:
 		"actions": [["book", tr("Open wiki"), func() -> void: App.navigate("wiki", {"world_id": wid})],
 			["plus", tr("New campaign in %s") % w["name"], _new_campaign.bind(wid)]],
 		"cells": {"campaigns": " · ".join(names) if not names.is_empty() else "–", "pages": str(int(w["pages"])), "places": str(int(w["places"]))},
-		"map": str(_tour(wid).get("asset_id", "")),
+		"map": str(_tour(wid).get("asset_id", "")), "style": ArtPacks.find("app", "world", wid),
 	}
 
 
@@ -936,9 +937,9 @@ func _status_color(status: String) -> Color:
 	return AppTheme.SUCCESS if status == "active" else AppTheme.WARNING if status == "paused" else AppTheme.MUTED
 
 
-## The picture of a tile: the cover, else the world map (small thumbnails, never the full pictures).
-func _tile_picture(card: StartCard, cover: String, map_asset: String) -> void:
-	var id := cover if not cover.is_empty() else map_asset
+## The picture of a tile: the cover, else the world map, else the one of the picture style (small thumbnails, never the full pictures).
+func _tile_picture(card: StartCard, cover: String, map_asset: String, style := "") -> void:
+	var id := cover if not cover.is_empty() else map_asset if not map_asset.is_empty() else style
 	if id.is_empty():
 		return
 	var ref: WeakRef = weakref(card)
@@ -1077,6 +1078,8 @@ func _fallback(c: Dictionary) -> void:
 	var id := ""
 	if mode == "cover":
 		id = str(c.get("cover", ""))
+		if id.is_empty():
+			id = ArtPacks.find("app", "start")
 	elif mode == "image":
 		id = str(App.get_setting("start_image", ""))
 	_show_picture(id, true)

@@ -48,6 +48,12 @@ static func cover_asset(w: Dictionary) -> String:
 	return str((maps[0] as Dictionary).get("asset_id", "")) if not maps.is_empty() else ""
 
 
+## cover_asset(), else the picture the chosen picture style has for worlds ("" = none).
+static func cover_shown(w: Dictionary) -> String:
+	var a := cover_asset(w)
+	return a if not a.is_empty() else ArtPacks.find("app", "world", str(w.get("id", "")))
+
+
 ## The title picture over a whole width: sharp (AtlasImage), the thumbnail until it is read.
 static func cover_picture(asset: String) -> TextureRect:
 	var t := TextureRect.new()

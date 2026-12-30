@@ -14,7 +14,8 @@ var _bar := UI.vbox()
 var _home := UI.vbox()
 var _prep_bar: VBoxContainer
 var _refreshing := false
-var _cover: Texture2D
+var _cover: Texture2D                    # the theme picture of the campaign (ThemePictures)
+var _cover_file := ""
 var _context := ""
 var _campaign_selection := ""
 var _live: Control
@@ -31,6 +32,7 @@ func setup(live: Control) -> void:
 	add_child(UI.expand(live))
 	Play.presentation.changed.connect(_redraw_bars)
 	Campaigns.changed.connect(_campaign_changed)
+	ArtPacks.hub().changed.connect(_refresh)
 	Library.loaded.connect(_refresh)
 	App.workspace_changed.connect(_reset)
 	Play.tv_changed.connect(_update_blackout)
@@ -143,8 +145,11 @@ func _campaign_banner() -> Control:
 	var art := TextureRect.new()
 	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	if _cover == null:
-		_cover = ImageTexture.create_from_image(PlayQuickMap.art("tiefe.jpg"))
+	var theme_file := ThemePictures.of(cid)
+	if _cover == null or theme_file != _cover_file:
+		_cover_file = theme_file
+		var img := AppAssets.image(ArtPacks.file_of(theme_file))
+		_cover = ImageTexture.create_from_image(img) if img != null else null
 	art.texture = _cover
 	holder.add_child(art)
 	var camp := Campaigns.get_campaign(cid)

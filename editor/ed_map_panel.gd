@@ -263,6 +263,7 @@ func _build_general() -> Control:
 	_refresh.append(func() -> void:
 		daylight.set_pressed_no_signal(bool(ed.doc["environment"].get("daylight", false))))
 	v.add_child(UI.form_row(I18n.t("Ground##surface"), _build_ground(), 104))
+	v.add_child(UI.form_row(I18n.t("Flames##map"), _build_fire_view(), 104))
 	_refresh.append(func() -> void:
 		var gp := maxf(1.0, Store.f(ed.doc["grid"].get("px", 100.0), 100.0))
 		var s := Store.v2(ed.doc.get("size", [0, 0]))
@@ -271,6 +272,23 @@ func _build_general() -> Control:
 			_name_edit.text = str(ed.doc.get("name", "")))
 	v.add_child(_build_levels())
 	return v
+
+
+## Where the flames of this level are looked at from (MapFlame.VIEWS).
+func _build_fire_view() -> Control:
+	var list: Array = [[I18n.t("Like the grid##fire"), ""]] + MapFlame.VIEWS.keys().map(func(k: String) -> Array: return [I18n.t(str(MapFlame.VIEW_LABELS[k]) + "##fire"), k])
+	var now := func() -> String:
+		var v := str(ed.doc["environment"].get("fire_view", ""))
+		return v if MapFlame.VIEWS.has(v) else ""
+	var o := UI.option(list, now.call(), func(v: Variant) -> void:
+		if str(v) != now.call():
+			ed.edit_section(I18n.t("Change view of the flames"), "environment", func() -> void: ed.doc["environment"]["fire_view"] = str(v)))
+	o.name = "MapFireView"
+	o.clip_text = true
+	o.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	o.tooltip_text = I18n.t("Where fires, torches and candles are looked at from: straight from above, or with flames that rise towards the top of the picture – for tilted and isometric maps. “Like the grid”: from above, on an isometric grid isometric. An asset can have a view of its own.")
+	_refresh.append(func() -> void: UI.option_select(o, now.call()))
+	return o
 
 
 ## What figures walk on where neither a texture nor a prepared picture says it (GroundMap): the shown level's ground.

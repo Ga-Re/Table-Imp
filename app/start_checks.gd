@@ -8,6 +8,7 @@ extends RefCounted
 ##   4. official language packages made for an older app version are fetched again (right after an app update, also when
 ##      the daily check already ran that day: LanguagePacks.refresh_due)
 ##   5. a newer app version (at most once a day)
+## New versions of the extensions only show in the marketplace and on its sidebar entry (ExtUpdates), without a question.
 ## Static: it runs on after a scene reload (a language or design switch rebuilds the window).
 ## Before all of that, migrate_data() (main.gd, right after WikiMigrate, before the first view opens a document) brings the
 ## workspace's data up to date: the scene editor's one-time move (SceneMigration), again after a workspace switch.
@@ -36,6 +37,7 @@ static func run() -> void:
 	_done = true
 	var tree := Engine.get_main_loop() as SceneTree
 	await tree.process_frame
+	ExtUpdates.start()
 	await FirstRules.install_pending()
 	await AppUpdate.clean_leftovers()
 	var upd := AppUpdate.just_updated()

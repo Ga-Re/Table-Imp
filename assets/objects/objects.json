@@ -1,0 +1,1002 @@
+{
+ "objects": [
+  {
+   "id": "oak",
+   "group": "nature",
+   "en": "Oak",
+   "de": "Eiche",
+   "ppc": 160.0,
+   "tags": [
+    "Tree"
+   ],
+   "random": true
+  },
+  {
+   "id": "fir",
+   "group": "nature",
+   "en": "Fir",
+   "de": "Tanne",
+   "ppc": 184.6,
+   "tags": [
+    "Tree"
+   ],
+   "random": true
+  },
+  {
+   "id": "maple",
+   "group": "nature",
+   "en": "Maple",
+   "de": "Ahorn",
+   "ppc": 160.0,
+   "tags": [
+    "Tree",
+    "Autumn"
+   ],
+   "random": true
+  },
+  {
+   "id": "snowfir",
+   "group": "nature",
+   "en": "Snowy fir",
+   "de": "Verschneite Tanne",
+   "ppc": 184.6,
+   "tags": [
+    "Tree",
+    "Snow"
+   ],
+   "random": true
+  },
+  {
+   "id": "palm",
+   "group": "nature",
+   "en": "Palm",
+   "de": "Palme",
+   "ppc": 184.6,
+   "tags": [
+    "Tree",
+    "Desert"
+   ],
+   "random": true
+  },
+  {
+   "id": "deadtree",
+   "group": "nature",
+   "en": "Dead tree",
+   "de": "Toter Baum",
+   "ppc": 184.6,
+   "tags": [
+    "Tree"
+   ],
+   "random": true
+  },
+  {
+   "id": "bush",
+   "group": "nature",
+   "en": "Bush",
+   "de": "Busch",
+   "ppc": 341.5,
+   "tags": [
+    "Plant"
+   ],
+   "random": true
+  },
+  {
+   "id": "autumnbush",
+   "group": "nature",
+   "en": "Autumn bush",
+   "de": "Herbstbusch",
+   "ppc": 341.5,
+   "tags": [
+    "Plant",
+    "Autumn"
+   ],
+   "random": true
+  },
+  {
+   "id": "fern",
+   "group": "nature",
+   "en": "Fern",
+   "de": "Farn",
+   "ppc": 436.4,
+   "tags": [
+    "Plant"
+   ],
+   "random": true
+  },
+  {
+   "id": "flowers",
+   "group": "nature",
+   "en": "Flowers",
+   "de": "Blumen",
+   "ppc": 260.0,
+   "tags": [
+    "Plant"
+   ],
+   "random": true
+  },
+  {
+   "id": "cactus",
+   "group": "nature",
+   "en": "Cactus",
+   "de": "Kaktus",
+   "ppc": 474.0,
+   "tags": [
+    "Plant",
+    "Desert"
+   ],
+   "random": true
+  },
+  {
+   "id": "mushrooms",
+   "group": "nature",
+   "en": "Mushrooms",
+   "de": "Pilze",
+   "ppc": 498.8,
+   "tags": [
+    "Plant"
+   ],
+   "random": true
+  },
+  {
+   "id": "rock",
+   "group": "nature",
+   "en": "Rock",
+   "de": "Fels",
+   "ppc": 270.6,
+   "tags": [
+    "Stone"
+   ],
+   "random": true
+  },
+  {
+   "id": "snowrock",
+   "group": "nature",
+   "en": "Snowy rock",
+   "de": "Verschneiter Fels",
+   "ppc": 270.6,
+   "tags": [
+    "Stone",
+    "Snow"
+   ],
+   "random": true
+  },
+  {
+   "id": "sandstone",
+   "group": "nature",
+   "en": "Sandstone",
+   "de": "Sandstein",
+   "ppc": 274.4,
+   "tags": [
+    "Stone",
+    "Desert"
+   ],
+   "random": true
+  },
+  {
+   "id": "icecrystal",
+   "group": "nature",
+   "en": "Ice crystal",
+   "de": "Eiskristall",
+   "ppc": 363.1,
+   "tags": [
+    "Snow"
+   ],
+   "random": true
+  },
+  {
+   "id": "log",
+   "group": "nature",
+   "en": "Log",
+   "de": "Baumstamm",
+   "ppc": 240.0,
+   "tags": [
+    "Wood"
+   ],
+   "random": true
+  },
+  {
+   "id": "stump",
+   "group": "nature",
+   "en": "Tree stump",
+   "de": "Baumstumpf",
+   "ppc": 480.0,
+   "tags": [
+    "Wood"
+   ],
+   "random": true
+  },
+  {
+   "id": "table",
+   "group": "furniture",
+   "en": "Table",
+   "de": "Tisch",
+   "ppc": 240.0,
+   "tags": [
+    "Furniture",
+    "Wood"
+   ]
+  },
+  {
+   "id": "roundtable",
+   "group": "furniture",
+   "en": "Round table",
+   "de": "Runder Tisch",
+   "ppc": 237.5,
+   "tags": [
+    "Furniture",
+    "Wood"
+   ]
+  },
+  {
+   "id": "counter",
+   "group": "furniture",
+   "en": "Counter",
+   "de": "Tresen",
+   "ppc": 160.0,
+   "tags": [
+    "Furniture",
+    "Wood"
+   ]
+  },
+  {
+   "id": "chair",
+   "group": "furniture",
+   "en": "Chair",
+   "de": "Stuhl",
+   "ppc": 298.8,
+   "tags": [
+    "Furniture",
+    "Wood"
+   ]
+  },
+  {
+   "id": "bench",
+   "group": "furniture",
+   "en": "Bench",
+   "de": "Bank",
+   "ppc": 279.4,
+   "tags": [
+    "Furniture",
+    "Wood"
+   ]
+  },
+  {
+   "id": "bed",
+   "group": "furniture",
+   "en": "Bed",
+   "de": "Bett",
+   "ppc": 240.0,
+   "tags": [
+    "Furniture"
+   ]
+  },
+  {
+   "id": "bookshelf",
+   "group": "furniture",
+   "en": "Bookshelf",
+   "de": "Bücherregal",
+   "ppc": 240.0,
+   "tags": [
+    "Furniture"
+   ]
+  },
+  {
+   "id": "cupboard",
+   "group": "furniture",
+   "en": "Cupboard",
+   "de": "Schrank",
+   "ppc": 281.2,
+   "tags": [
+    "Furniture"
+   ]
+  },
+  {
+   "id": "desk",
+   "group": "furniture",
+   "en": "Desk",
+   "de": "Schreibtisch",
+   "ppc": 279.4,
+   "tags": [
+    "Furniture"
+   ]
+  },
+  {
+   "id": "rug",
+   "group": "furniture",
+   "en": "Rug",
+   "de": "Teppich",
+   "ppc": 160.0,
+   "tags": [
+    "Furniture"
+   ]
+  },
+  {
+   "id": "weaponrack",
+   "group": "furniture",
+   "en": "Weapon rack",
+   "de": "Waffenständer",
+   "ppc": 300.0,
+   "tags": [
+    "Furniture"
+   ],
+   "names": [
+    [
+     "Swords",
+     "Schwerter"
+    ],
+    [
+     "Spears",
+     "Speere"
+    ],
+    [
+     "Axes",
+     "Äxte"
+    ],
+    [
+     "Sabres",
+     "Säbel"
+    ]
+   ]
+  },
+  {
+   "id": "barrel",
+   "group": "container",
+   "en": "Barrel",
+   "de": "Fass",
+   "ppc": 445.0,
+   "tags": [
+    "Container",
+    "Wood"
+   ],
+   "states": [
+    "open",
+    "broken",
+    "burnt"
+   ]
+  },
+  {
+   "id": "crate",
+   "group": "container",
+   "en": "Crate",
+   "de": "Kiste",
+   "ppc": 437.0,
+   "tags": [
+    "Container",
+    "Wood"
+   ],
+   "states": [
+    "open",
+    "broken",
+    "burnt"
+   ]
+  },
+  {
+   "id": "chest",
+   "group": "container",
+   "en": "Chest",
+   "de": "Truhe",
+   "ppc": 480.0,
+   "tags": [
+    "Container",
+    "Wood"
+   ],
+   "states": [
+    "open",
+    "broken",
+    "burnt"
+   ]
+  },
+  {
+   "id": "sacks",
+   "group": "container",
+   "en": "Sacks",
+   "de": "Säcke",
+   "ppc": 406.0,
+   "tags": [
+    "Container"
+   ],
+   "random": true
+  },
+  {
+   "id": "cauldron",
+   "group": "container",
+   "en": "Cauldron",
+   "de": "Kessel",
+   "ppc": 444.0,
+   "tags": [
+    "Container"
+   ],
+   "names": [
+    [
+     "Empty",
+     "Leer"
+    ],
+    [
+     "Green brew",
+     "Grüner Sud"
+    ],
+    [
+     "Stew",
+     "Eintopf"
+    ],
+    [
+     "Potion",
+     "Trank"
+    ]
+   ]
+  },
+  {
+   "id": "sarcophagus",
+   "group": "dungeon",
+   "en": "Sarcophagus",
+   "de": "Sarkophag",
+   "ppc": 228.5,
+   "tags": [
+    "Dungeon",
+    "Stone"
+   ]
+  },
+  {
+   "id": "pillar",
+   "group": "dungeon",
+   "en": "Pillar",
+   "de": "Säule",
+   "ppc": 480.0,
+   "tags": [
+    "Dungeon",
+    "Stone"
+   ]
+  },
+  {
+   "id": "altar",
+   "group": "dungeon",
+   "en": "Altar",
+   "de": "Altar",
+   "ppc": 196.5,
+   "tags": [
+    "Dungeon",
+    "Stone"
+   ]
+  },
+  {
+   "id": "statue",
+   "group": "dungeon",
+   "en": "Statue",
+   "de": "Statue",
+   "ppc": 281.5,
+   "tags": [
+    "Dungeon",
+    "Stone"
+   ]
+  },
+  {
+   "id": "bones",
+   "group": "dungeon",
+   "en": "Bones",
+   "de": "Knochen",
+   "ppc": 441.0,
+   "tags": [
+    "Dungeon"
+   ],
+   "random": true
+  },
+  {
+   "id": "rubble",
+   "group": "dungeon",
+   "en": "Rubble",
+   "de": "Schutt",
+   "ppc": 309.3,
+   "tags": [
+    "Dungeon",
+    "Stone"
+   ],
+   "random": true
+  },
+  {
+   "id": "crystals",
+   "group": "dungeon",
+   "en": "Crystals",
+   "de": "Kristalle",
+   "ppc": 365.0,
+   "tags": [
+    "Dungeon"
+   ],
+   "random": true
+  },
+  {
+   "id": "web",
+   "group": "dungeon",
+   "en": "Cobweb",
+   "de": "Spinnennetz",
+   "ppc": 240.0,
+   "tags": [
+    "Dungeon"
+   ],
+   "random": true
+  },
+  {
+   "id": "trapdoor",
+   "group": "dungeon",
+   "en": "Trapdoor",
+   "de": "Falltür",
+   "ppc": 379.0,
+   "tags": [
+    "Dungeon"
+   ]
+  },
+  {
+   "id": "pit",
+   "group": "dungeon",
+   "en": "Pit",
+   "de": "Grube",
+   "ppc": 206.0,
+   "tags": [
+    "Dungeon"
+   ]
+  },
+  {
+   "id": "gold",
+   "group": "dungeon",
+   "en": "Gold",
+   "de": "Gold",
+   "ppc": 400.0,
+   "tags": [
+    "Treasure"
+   ],
+   "random": true
+  },
+  {
+   "id": "minecart",
+   "group": "dungeon",
+   "en": "Mine cart",
+   "de": "Lore",
+   "ppc": 320.0,
+   "tags": [
+    "Dungeon"
+   ],
+   "names": [
+    [
+     "Empty",
+     "Leer"
+    ],
+    [
+     "Ore",
+     "Erz"
+    ],
+    [
+     "Coal",
+     "Kohle"
+    ],
+    [
+     "Gems",
+     "Edelsteine"
+    ]
+   ]
+  },
+  {
+   "id": "ladder",
+   "group": "dungeon",
+   "en": "Ladder",
+   "de": "Leiter",
+   "ppc": 300.0,
+   "tags": [
+    "Wood"
+   ]
+  },
+  {
+   "id": "coffin",
+   "group": "dungeon",
+   "en": "Coffin",
+   "de": "Sarg",
+   "ppc": 240.0,
+   "tags": [
+    "Dungeon",
+    "Wood"
+   ]
+  },
+  {
+   "id": "gravestone",
+   "group": "dungeon",
+   "en": "Gravestone",
+   "de": "Grabstein",
+   "ppc": 400.0,
+   "tags": [
+    "Stone"
+   ],
+   "random": true
+  },
+  {
+   "id": "magiccircle",
+   "group": "dungeon",
+   "en": "Magic circle",
+   "de": "Magischer Kreis",
+   "ppc": 160.0,
+   "tags": [
+    "Magic"
+   ],
+   "names": [
+    [
+     "White",
+     "Weiß"
+    ],
+    [
+     "Red",
+     "Rot"
+    ],
+    [
+     "Teal",
+     "Türkis"
+    ],
+    [
+     "Gold",
+     "Gold"
+    ]
+   ]
+  },
+  {
+   "id": "tent",
+   "group": "outdoor",
+   "en": "Tent",
+   "de": "Zelt",
+   "ppc": 160.0,
+   "tags": [
+    "Camp"
+   ]
+  },
+  {
+   "id": "stall",
+   "group": "outdoor",
+   "en": "Market stall",
+   "de": "Marktstand",
+   "ppc": 160.0,
+   "tags": [
+    "Town"
+   ]
+  },
+  {
+   "id": "cart",
+   "group": "outdoor",
+   "en": "Cart",
+   "de": "Karren",
+   "ppc": 192.0,
+   "tags": [
+    "Town"
+   ]
+  },
+  {
+   "id": "rowboat",
+   "group": "outdoor",
+   "en": "Rowing boat",
+   "de": "Ruderboot",
+   "ppc": 160.0,
+   "tags": [
+    "Water"
+   ]
+  },
+  {
+   "id": "fountain",
+   "group": "outdoor",
+   "en": "Fountain",
+   "de": "Springbrunnen",
+   "ppc": 160.0,
+   "tags": [
+    "Town",
+    "Water"
+   ]
+  },
+  {
+   "id": "well",
+   "group": "outdoor",
+   "en": "Well",
+   "de": "Brunnen",
+   "ppc": 300.0,
+   "tags": [
+    "Town",
+    "Water"
+   ]
+  },
+  {
+   "id": "fence",
+   "group": "outdoor",
+   "en": "Fence",
+   "de": "Zaun",
+   "ppc": 224.5,
+   "tags": [
+    "Wood"
+   ]
+  },
+  {
+   "id": "net",
+   "group": "outdoor",
+   "en": "Fishing gear",
+   "de": "Fischerzeug",
+   "ppc": 403.6,
+   "tags": [
+    "Water"
+   ],
+   "random": true,
+   "names": [
+    [
+     "Rope and anchor",
+     "Seil und Anker"
+    ],
+    [
+     "Box of fish",
+     "Fischkiste"
+    ],
+    [
+     "Fishing net",
+     "Fischernetz"
+    ],
+    [
+     "Fish trap",
+     "Reuse"
+    ]
+   ]
+  },
+  {
+   "id": "anvil",
+   "group": "outdoor",
+   "en": "Smith's tools",
+   "de": "Schmiedezeug",
+   "ppc": 403.6,
+   "tags": [
+    "Town"
+   ],
+   "names": [
+    [
+     "Anvil",
+     "Amboss"
+    ],
+    [
+     "Grindstone",
+     "Schleifstein"
+    ],
+    [
+     "Bellows",
+     "Blasebalg"
+    ],
+    [
+     "Workbench",
+     "Werkbank"
+    ]
+   ]
+  },
+  {
+   "id": "candle",
+   "group": "fire",
+   "en": "Candle",
+   "de": "Kerze",
+   "ppc": 767.5,
+   "tags": [
+    "Fire",
+    "Light"
+   ],
+   "states": [
+    "off"
+   ],
+   "flames": [
+    [
+     [0, 0]
+    ],
+    [
+     [0, 0]
+    ],
+    [
+     [0, 0]
+    ],
+    [
+     [0, 0]
+    ]
+   ]
+  },
+  {
+   "id": "candelabra",
+   "group": "fire",
+   "en": "Candle holder",
+   "de": "Kerzenständer",
+   "ppc": 450.0,
+   "tags": [
+    "Fire",
+    "Light"
+   ],
+   "states": [
+    "off"
+   ],
+   "flames": [
+    [
+     [0.001, -0.322],
+     [-0.361, 0.307],
+     [0.358, 0.309]
+    ],
+    [
+     [0, -0.387],
+     [0.378, 0.002],
+     [-0.385, -0.004],
+     [0, 0.376]
+    ],
+    [
+     [-0.001, -0.373],
+     [-0.384, -0.093],
+     [0.386, -0.093],
+     [-0.244, 0.357],
+     [0.24, 0.359]
+    ],
+    [
+     [0, -0.449],
+     [-0.382, -0.223],
+     [0.385, -0.226],
+     [0, -0.012],
+     [0.385, 0.203],
+     [-0.385, 0.208],
+     [0, 0.432]
+    ]
+   ]
+  },
+  {
+   "id": "campfire",
+   "group": "fire",
+   "en": "Campfire",
+   "de": "Lagerfeuer",
+   "ppc": 346.2,
+   "tags": [
+    "Fire",
+    "Camp"
+   ],
+   "states": [
+    "off"
+   ],
+   "flames": [
+    [
+     [0, 0]
+    ],
+    [
+     [0, 0]
+    ],
+    [
+     [0, 0]
+    ],
+    [
+     [0, 0]
+    ]
+   ]
+  },
+  {
+   "id": "brazier",
+   "group": "fire",
+   "en": "Brazier",
+   "de": "Feuerschale",
+   "ppc": 453.3,
+   "tags": [
+    "Fire",
+    "Light"
+   ],
+   "states": [
+    "off"
+   ],
+   "flames": [
+    [
+     [0, 0]
+    ],
+    [
+     [0, 0]
+    ],
+    [
+     [0, 0]
+    ],
+    [
+     [0, 0]
+    ]
+   ]
+  },
+  {
+   "id": "walltorch",
+   "group": "fire",
+   "en": "Wall torch",
+   "de": "Wandfackel",
+   "ppc": 480.0,
+   "tags": [
+    "Fire",
+    "Light"
+   ],
+   "states": [
+    "off"
+   ],
+   "flames": [
+    [
+     [0, 0.115]
+    ],
+    [
+     [0, 0.115]
+    ],
+    [
+     [0, 0.115]
+    ],
+    [
+     [0, 0.115]
+    ]
+   ]
+  },
+  {
+   "id": "lantern",
+   "group": "fire",
+   "en": "Lantern",
+   "de": "Laterne",
+   "ppc": 760.0,
+   "tags": [
+    "Fire",
+    "Light"
+   ],
+   "states": [
+    "off"
+   ]
+  },
+  {
+   "id": "stove",
+   "group": "fire",
+   "en": "Stove",
+   "de": "Ofen",
+   "ppc": 398.2,
+   "tags": [
+    "Fire"
+   ],
+   "states": [
+    "off"
+   ]
+  },
+  {
+   "id": "lamp",
+   "group": "fire",
+   "en": "Street lamp",
+   "de": "Straßenlaterne",
+   "ppc": 480.0,
+   "tags": [
+    "Fire",
+    "Light"
+   ],
+   "states": [
+    "off"
+   ]
+  },
+  {
+   "id": "forge",
+   "group": "fire",
+   "en": "Forge",
+   "de": "Esse",
+   "ppc": 224.5,
+   "tags": [
+    "Fire"
+   ],
+   "states": [
+    "off"
+   ]
+  },
+  {
+   "id": "fireplace",
+   "group": "fire",
+   "en": "Fireplace",
+   "de": "Kamin",
+   "ppc": 240.0,
+   "tags": [
+    "Fire"
+   ],
+   "states": [
+    "off"
+   ],
+   "flames": [
+    [
+     [0, 0.07]
+    ],
+    [
+     [0, 0.08]
+    ],
+    [
+     [-0.03, 0.05]
+    ],
+    [
+     [0, 0.085]
+    ]
+   ]
+  }
+ ]
+}

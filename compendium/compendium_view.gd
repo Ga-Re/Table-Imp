@@ -1065,6 +1065,7 @@ func _refresh_list() -> void:
 	_list_units = _units_state()
 	# asked for once, not per row
 	var layers := CompArt.layers(_world_key())
+	var style := ArtPacks.style_of("compendium", _world_key())
 	var cid := CompUnits.current_campaign()
 	if cid.is_empty():
 		cid = CompUnits.NO_CAMPAIGN
@@ -1088,7 +1089,7 @@ func _refresh_list() -> void:
 		(tr("An enemy of your own with a full stat block") if _type == "monster" else tr("An entry of your own in this category"))
 	if not _pic_filter.is_empty():
 		var want := _pic_filter == "with"
-		rows = rows.filter(func(r: Dictionary) -> bool: return (not _row_picture(r, layers).is_empty()) == want)
+		rows = rows.filter(func(r: Dictionary) -> bool: return (not _own_picture(r, layers).is_empty()) == want)
 	var total := rows.size()
 	_pic_items.clear()
 	_tree.clear()
@@ -1104,7 +1105,7 @@ func _refresh_list() -> void:
 		it.set_metadata(0, id)
 		if Compendium.is_favorite(id):
 			it.set_icon(0, _star)
-		var pic := _row_picture(row, layers)
+		var pic := _row_picture(row, layers, style)
 		if not pic.is_empty():
 			_set_thumb(it, pic)
 		var summary := Compendium.row_summary(row, cid)
@@ -1537,8 +1538,20 @@ func _show_on_tokens(key: String) -> void:
 
 
 ## The picture of a list row as it applies to the chosen world ("" = none): a condition's Compendium picture (not its
-## pictures on tokens), else CompArt. layers: CompArt.layers() of a list, read once.
-func _row_picture(row: Dictionary, layers: Array = []) -> String:
+## pictures on tokens), else CompArt; an entry nobody gave a picture shows the one of the picture style or its placeholder.
+## layers: CompArt.layers() of a list, style: ArtPacks.style_of(), both read once.
+func _row_picture(row: Dictionary, layers: Array = [], style := "") -> String:
+	var pic := _own_picture(row, layers)
+	return pic if not pic.is_empty() or row.is_empty() else ArtPacks.of_row(_style_row(row), "", false, style if not style.is_empty() else ArtPacks.style_of("compendium", _world_key()))
+
+
+## A condition's row by its key (it has the English name).
+static func _style_row(row: Dictionary) -> Dictionary:
+	return {"type": "condition", "name_en": str(row["cond_key"])} if row.has("cond_key") else row
+
+
+## The picture somebody assigned ("" = none).
+func _own_picture(row: Dictionary, layers: Array = []) -> String:
 	if CompEnemies.is_ref(str(row.get("id", ""))):
 		return CompEnemies.picture_of(row)
 	if str(row.get("type", "")) == "condition":
@@ -1619,7 +1632,8 @@ func _on_thumb(tex: Variant, asset_id: String, serial: int) -> void:
 
 ## "Show on TV" for an entry with a picture, while a scene runs. The GM decides: nothing is ever shown by itself.
 func _add_tv_button(id: String) -> void:
-	if not Play.is_running() or _row_picture(_row_of(id)).is_empty():
+	var pic := _row_picture(_row_of(id))
+	if not Play.is_running() or pic.is_empty() or ArtPacks.is_placeholder(pic):
 		return
 	var b := UI.button(tr("Show on TV"), "tv", func() -> void: show_on_tv(id), "", tr("Show this entry's picture to the players"))
 	b.name = "ShowOnTv"
@@ -1630,7 +1644,7 @@ func _add_tv_button(id: String) -> void:
 func show_on_tv(id: String) -> bool:
 	var row := _row_of(id)
 	var pic := _row_picture(row)
-	if pic.is_empty() or not Play.is_running():
+	if pic.is_empty() or ArtPacks.is_placeholder(pic) or not Play.is_running():
 		return false
 	Play.show_handout({"id": "cmp-image-" + id, "title": str(row.get("name", "")), "caption": "", "asset_id": pic})
 	if Play.is_player_window_open():

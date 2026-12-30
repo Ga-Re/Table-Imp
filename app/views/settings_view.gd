@@ -7,12 +7,13 @@ extends SettingsFrame
 ## Only the colours of the design are used, no drawn frames (AppDesign.plainly).
 
 ## Page keys below their group, in the order of the list.
-const GROUPS := [["App", ["general", "appearance", "start"]], ["At the table", ["tv", "play", "weather", "devices"]],
+const GROUPS := [["App", ["general", "appearance", "art", "start"]], ["At the table", ["tv", "play", "weather", "devices"]],
 	["Content##settings", ["rules", "sheets", "notes", "extensions"]], ["System", ["storage", "graphics", "about", "developer"]]]
 ## key: [title, icon, one line about it]
 const PAGES := {
 	"general": ["General##settings", "settings", "Language and what happens at the start"],
 	"appearance": ["Appearance##settings", "palette", "Design, light or dark, colour, icons and size"],
+	"art": ["Picture styles", "image", "Pictures for the compendium, wiki, tokens and campaigns"],
 	"start": ["Start screen", "house", "Tiles, lists and background"],
 	"tv": ["Player display", "tv", "The screen on the table"],
 	"play": ["Running the game", "swords", "Habits for every session"],
@@ -102,6 +103,7 @@ func _make_body(key: String) -> Control:
 	match key:
 		"general": return SettingsGeneralPage.new()
 		"appearance": return SettingsLookPage.new()
+		"art": return ArtPage.new()
 		"start": return SettingsStartPage.new()
 		"tv": return SettingsTvPage.new()
 		"play": return SettingsPlayPage.new()

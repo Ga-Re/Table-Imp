@@ -226,14 +226,14 @@ static func _report(id: String, done: Dictionary, owner: Node = null) -> void:
 		if not str(done["error"]).is_empty():
 			App.toast(I18n.t(str(done["error"])), "error")
 	elif bool(done["restart"]):
-		_ask_restart(owner)
+		ask_restart(owner)
 	else:
 		var m: Dictionary = ExtFile.verify(ExtFile.read_dir(Extensions.dir(id)))["manifest"]
 		App.toast(I18n.t("“%s” is installed and switched on.") % ExtFile.text(m.get("name", id)), "success")
 
 
 ## Now or later: later the button on the card does it.
-static func _ask_restart(owner: Node) -> void:
+static func ask_restart(owner: Node) -> void:
 	if owner == null or not owner.is_inside_tree():          # the page was closed while it was loading
 		App.toast(I18n.t("The new version works after a restart of Table Imp."), "warning")
 		return

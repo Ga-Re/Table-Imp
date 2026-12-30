@@ -109,8 +109,10 @@ static func of_npc(npc: Dictionary) -> Dictionary:
 
 
 ## An EnemyDB record (library creature or compendium monster with its overlay).
+## Without a picture: the one of the chosen picture style, if it has a real one (ArtPacks.token_of).
 static func of_enemy(rec: Dictionary) -> Dictionary:
-	return of_doc(rec)
+	var own := of_doc(rec)
+	return own if rec.is_empty() or not str(own["asset_id"]).is_empty() else ArtPacks.token_of(rec)
 
 
 static func of_ref(ref: String) -> Dictionary:
@@ -186,6 +188,8 @@ static func is_own_picture(t: Dictionary) -> bool:
 		return true
 	var cur := str(t.get("asset_id", ""))
 	if cur.is_empty():
+		return false
+	if ArtPacks.is_art(cur):
 		return false
 	if t.has("art_src"):
 		return cur != str(t["art_src"])

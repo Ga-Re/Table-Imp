@@ -378,8 +378,8 @@ static func describe(meta: String) -> Dictionary:
 static func entry_picture(row: Dictionary) -> String:
 	if str(row.get("type", "")) == "condition":
 		var key := CompConditions.key_for_row(row)
-		return Conditions.picture_of(key) if not key.is_empty() else ""     # its Compendium picture, not the token effect
-	return CompArt.picture_of(CompArt.art_of_row(row))
+		return Conditions.shown_picture(key) if not key.is_empty() else ""     # its Compendium picture, not the token effect
+	return CompArt.shown_of_row(row)
 
 
 ## Short text of a card (Markdown): conditions their effects, monsters type + values, spells and items their line + the

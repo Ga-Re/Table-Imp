@@ -1484,4 +1484,8 @@ const DATA := {
 	# ground of the map (GroundMap)
 	"Counts on this level wherever neither a floor texture nor the prepared map picture says what the ground is. It decides how steps sound in Play.": "Gilt auf diesem Geschoss überall, wo weder eine Bodentextur noch das vorbereitete Kartenbild den Untergrund vorgibt. Danach klingen die Schritte im Spiel.",
 	"Change ground of the map": "Untergrund der Karte ändern",
+	"Flames##map": "Flammen",
+	"Like the grid##fire": "Wie das Raster",
+	"Change view of the flames": "Ansicht der Flammen ändern",
+	"Where fires, torches and candles are looked at from: straight from above, or with flames that rise towards the top of the picture – for tilted and isometric maps. “Like the grid”: from above, on an isometric grid isometric. An asset can have a view of its own.": "Von wo aus man Feuer, Fackeln und Kerzen sieht: genau von oben oder mit Flammen, die zum oberen Bildrand schlagen – für schräge und isometrische Karten. „Wie das Raster“: von oben, bei einem isometrischen Raster isometrisch. Ein Asset kann eine eigene Ansicht haben.",
 }

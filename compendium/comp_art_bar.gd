@@ -371,16 +371,37 @@ func _fit(field: String) -> void:
 
 
 ## One field: its picture (or its "Add" button), and whether the target itself stores it (only then it can be removed).
+## A field nobody assigned a picture to shows the one of the picture style, or its placeholder (a token: only a real one).
 func _show_field(field: String, aid: String, own_has: bool, origin: String) -> void:
+	var from_style := aid.is_empty()
+	if from_style:
+		aid = _style_picture(field)
+		if not aid.is_empty():
+			var name := ArtPacks.title(aid.trim_prefix(ArtPacks.PREFIX).get_slice("/", 0))
+			origin = I18n.t("Placeholder · picture style “%s”" if ArtPacks.is_placeholder(aid) else "From the picture style “%s”") % name
 	(ctl["Well_" + field] as AnimThumb).show_asset(aid)
 	(ctl["Area_" + field] as Control).visible = not aid.is_empty()
-	(ctl["Add_" + field] as Control).visible = aid.is_empty()
+	(ctl["Add_" + field] as Control).visible = from_style
 	(ctl["Origin_" + field] as Label).text = origin
 	var rm := ctl["Remove_" + field] as Button
-	rm.visible = not aid.is_empty()
+	rm.visible = not from_style
+	(ctl["Change_" + field] as Button).tooltip_text = I18n.t("Choose a picture of your own") if from_style else I18n.t("Change picture")
+	if ctl.has("Blend_" + field):
+		(ctl["Blend_" + field] as Control).visible = not from_style
 	rm.disabled = not own_has
 	rm.tooltip_text = I18n.t("Remove picture") if own_has else I18n.t("This picture comes from the global set. Switch to “Global” to remove it.")
 	_fit(field)
+
+
+func _style_picture(field: String) -> String:
+	var style := ArtPacks.style_of("compendium", world())
+	if not _cond_key.is_empty():
+		return Conditions.shown_picture(_cond_key, world())
+	if field == "portrait_asset":
+		# a token picture of its own already shows the monster: no placeholder beside it
+		var art := token_art()
+		return ArtPacks.of_row(_row, "", not str(art["token_asset"]).is_empty(), style)
+	return ArtPacks.of_row(_row, field, false, style)
 
 
 ## After every field is set: the "Add" row, "Reset" on the first picture shown, and the view lays out again.

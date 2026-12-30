@@ -117,7 +117,8 @@ func _card(x: Dictionary) -> Control:
 	rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	area.add_child(UI.full_rect(rect))
 	_show_picture(rect, area.get_child(0), x)
-	var badge := _badge(state)
+	var here := bool((x["package"] as Dictionary).get("installed", false))
+	var badge := _badge(state) if state != "too_new" or not here else [tr("New version"), AppTheme.WARNING.darkened(0.4), "refresh-cw"]
 	if not badge.is_empty():
 		var b := MarketCard.badge(str(badge[0]), badge[1], AppTheme.TEXT, str(badge[2]))
 		b.size_flags_vertical = Control.SIZE_SHRINK_END
@@ -128,7 +129,7 @@ func _card(x: Dictionary) -> Control:
 	for l: Label in [title, about]:
 		l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	var facts := tr("Version %s") % str(e["version"])
-	if state == "update":
+	if state == "update" or (state == "too_new" and here):
 		facts += " · " + tr("installed: %s") % str((x["package"]["manifest"] as Dictionary).get("version", "?"))
 	if Store.i(e.get("size", 0)) > 0:
 		facts += " · " + Store.human_size(float(e["size"]))
@@ -143,11 +144,11 @@ func _card(x: Dictionary) -> Control:
 	elif state == "restart":
 		rows.add_child(_warn(tr("The new version works after a restart of Table Imp.")))
 	elif state == "too_new":
-		rows.add_child(_warn(tr("The extension needs a newer version of Table Imp.")))
+		rows.add_child(_warn(tr("Version %s needs Table Imp %s or newer.") % [str(e["version"]), str(e.get("min_app", ""))]))
 	var gap := UI.spacer()
 	gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	rows.add_child(gap)
-	rows.add_child(_action(id, state, bool((x["package"] as Dictionary).get("installed", false))))
+	rows.add_child(_action(id, state, here))
 	rows.custom_minimum_size.x = UI.s(CARD_W - 24)
 	var c := UI.panel(rows, "Card")
 	c.name = "Offer_" + id

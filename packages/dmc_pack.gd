@@ -18,7 +18,7 @@ const MAX_FILE_BYTES := 64 * 1024 * 1024
 const MAX_TOTAL_BYTES := 768 * 1024 * 1024
 const MAX_JSON_BYTES := 8 * 1024 * 1024
 const FOLDERS := ["monsters", "npcs", "characters", "roll_tables", "encounter_tables", "travel", "media",
-	"world", "pages", "world_maps", "maps", "campaign", "notes", "designs", "calendars", "language", "look", "icons", "sheets", "conditions", "comp_art", "templates"]  # wiki stage 7; language, look, icons: app shell; sheets: templates; conditions: token art
+	"world", "pages", "world_maps", "maps", "campaign", "notes", "designs", "calendars", "language", "look", "icons", "sheets", "conditions", "comp_art", "templates", "art"]  # wiki stage 7; language, look, icons: app shell; sheets: templates; conditions: token art
 
 
 ## Write a package. files: {relative path: PackedByteArray | String}. -> "" or an English error.
@@ -136,17 +136,19 @@ static func read(path: String) -> Dictionary:
 	return r
 
 
-## A relative path inside a package that may be read: manifest.json or <known folder>/<file name>, nothing else.
+## A relative path inside a package that may be read: manifest.json or <known folder>/<file name>, nothing else (art: up to two folders more).
 static func safe_path(rel: String) -> bool:
 	if rel == "manifest.json":
 		return true
 	if rel.begins_with("/") or rel.contains("\\") or rel.contains("..") or rel.contains(":") or rel.length() > 200:
 		return false
 	var parts := rel.split("/")
-	if parts.size() != 2 or not FOLDERS.has(parts[0]):
-		return false
-	var f := parts[1]
-	return not f.is_empty() and not f.begins_with(".") and Store.safe_filename(f) == f
+	if parts.size() < 2 or parts.size() > (4 if parts[0] == "art" else 2) or not FOLDERS.has(parts[0]):
+		return false                         # a picture style has folders of its own (art/compendium/monster/…)
+	for f: String in parts.slice(1):
+		if f.is_empty() or f.begins_with(".") or Store.safe_filename(f) != f:
+			return false
+	return true
 
 
 ## JSON of one file of a read package ({} when missing / broken / too big).

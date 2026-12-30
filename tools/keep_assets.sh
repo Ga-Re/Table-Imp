@@ -4,7 +4,7 @@
 # (tools/godot.sh). More folders: add them to FOLDERS.
 setopt null_glob extended_glob
 ROOT="${0:A:h:h}"
-FOLDERS=(icons textures designs app play)
+FOLDERS=(icons textures objects effects designs app play art)
 for dir in $FOLDERS; do
   for f in "$ROOT/assets/$dir"/**/*.(#i)(svg|png|webp|jpg|jpeg|ttf|otf); do
     [[ -f "$f.import" && "$(<"$f.import")" == *'importer="keep"'* ]] && continue

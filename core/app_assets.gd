@@ -138,22 +138,39 @@ static func image(path: String, max_side: int = 0) -> Image:
 	return img
 
 
-## Size of a picture as image() returns it; (0, 0) = not readable. A PNG is not decoded for it.
+## Size of a picture as image() returns it; (0, 0) = not readable. A PNG or WebP is not decoded for it.
 static func image_size(path: String, max_side: int = 0) -> Vector2i:
 	path = real(path)
 	if path.is_empty():
 		return Vector2i.ZERO
 	var f := FileAccess.open(path, FileAccess.READ)
-	if f != null and f.get_length() > 24:
-		var head := f.get_buffer(24)
+	if f != null and f.get_length() > 30:
+		var head := f.get_buffer(30)
 		if head.slice(0, 4).hex_encode() == "89504e47":
 			f.big_endian = true
 			f.seek(16)
 			var w := f.get_32()
 			var h := f.get_32()
 			return fitted(Vector2i(w, h), max_side) if w > 0 and h > 0 and w <= 16384 and h <= 16384 else Vector2i.ZERO
+		if head.slice(0, 4).get_string_from_ascii() == "RIFF" and head.slice(8, 12).get_string_from_ascii() == "WEBP":
+			var size := _webp_size(head)
+			if size != Vector2i.ZERO:
+				return fitted(size, max_side)
 	var img := image(path, max_side)
 	return img.get_size() if img != null else Vector2i.ZERO
+
+
+# from the first 30 bytes; (0, 0) = another kind of WebP
+static func _webp_size(head: PackedByteArray) -> Vector2i:
+	match head.slice(12, 16).get_string_from_ascii():
+		"VP8X":
+			return Vector2i(head.decode_u16(24) | head[26] << 16, head.decode_u16(27) | head[29] << 16) + Vector2i.ONE
+		"VP8L":
+			var bits := head.decode_u32(21)
+			return Vector2i(bits & 0x3fff, bits >> 14 & 0x3fff) + Vector2i.ONE if head[20] == 0x2f else Vector2i.ZERO
+		"VP8 ":
+			return Vector2i(head.decode_u16(26) & 0x3fff, head.decode_u16(28) & 0x3fff)
+	return Vector2i.ZERO
 
 
 static func fitted(size: Vector2i, max_side: int) -> Vector2i:

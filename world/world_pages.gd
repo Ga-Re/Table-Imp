@@ -193,6 +193,8 @@ class Look:
 				line.add_child(rm)
 			rows.append(SettingsKit.wide(tr("Own picture"), tr("Click it, or drop a picture onto it."), line))
 		add("", rows)
+		add(tr("Picture style"), ArtLook.rows(wid))
+		add(tr("Another style per area"), ArtLook.area_rows(wid))
 		add(tr("Start screen"), [named(SettingsKit.wide(tr("Colour on the start screen"), tr("The colour of this world's tile: its frame and glow under the pointer, its chips and its button."),
 			StartLook.color_row(wid, str(w.get("accent", "")), func(hex: String) -> void:
 				var doc := Wiki.get_world(id)

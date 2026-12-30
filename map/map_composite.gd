@@ -4,7 +4,7 @@ extends Node2D
 ##   sprite    -> Sprite2D (tint, opacity, anim flicker | pulse | bob | rotate | sway)
 ##   light     -> MapLight
 ##   sound     -> MapSound
-##   particles -> CPUParticles2D preset (fire | smoke | sparks | magic | dust | drip | fog)
+##   particles -> fire: MapFlame, a flame seen from above; else a CPUParticles2D preset (smoke | sparks | magic | dust | drip | fog)
 ##   occluder  -> LightOccluder2D
 ##   sound_blocker -> no node; MapView adds sound-only walls per placed object (sound_blocker_shapes)
 ##
@@ -31,6 +31,7 @@ const IMPLICIT_SWITCH := "light"
 const SWITCHABLE_TYPES := ["light", "particles", "sound"]
 
 static var _dot_tex: Texture2D
+static var _puff_tex: Texture2D
 static var _noise: FastNoiseLite
 
 var doc: Dictionary = {}
@@ -48,6 +49,7 @@ var lights: Array[MapLight] = []
 var sounds: Array[MapSound] = []
 var occluders: Array[LightOccluder2D] = []
 var particles: Array[CPUParticles2D] = []
+var flames: Array[MapFlame] = []
 
 var _nodes: Dictionary = {}              # component id -> Node2D
 var _reach := -1.0                       # get_reach(), -1 = work it out again
@@ -55,6 +57,7 @@ var _anims: Array[Dictionary] = []
 var _time := 0.0
 var _switch_parts: Dictionary = {}       # switch id -> [{type, node}]
 var _switch_state: Dictionary = {}       # switch id -> bool (missing = default_on)
+var _air := [Vector2.ZERO, "", Transform2D.IDENTITY]   # see set_air()
 var _has_listener := false
 var _listener := Vector2.ZERO
 
@@ -106,6 +109,7 @@ func rebuild() -> void:
 	sounds.clear()
 	occluders.clear()
 	particles.clear()
+	flames.clear()
 	_nodes.clear()
 	_reach = -1.0
 	_anims.clear()
@@ -125,6 +129,7 @@ func rebuild() -> void:
 		_build_component(comps[idx])
 	for def in switch_defs_of(doc):
 		_apply_switch(str(def["id"]))
+	refresh_air()
 	_update_standalone()
 	rebuilt.emit()
 
@@ -164,8 +169,16 @@ func _build_component(c: Dictionary) -> void:
 				sounds.append(s)
 		"particles":
 			holder.scale = Vector2(sc, sc)
-			if enable_particles:
+			if str((c.get("particles", {}) as Dictionary).get("preset", "fire")) == "fire":
+				var f := MapFlame.new()          # stands still until advance(), so it is there without particles, too
+				holder.add_child(f)
+				f.setup(c.get("particles", {}), cell_px)
+				flames.append(f)
+			elif enable_particles:
 				var p := make_particles(c.get("particles", {}), cell_px)
+				p.set_meta("calm", p.gravity)
+				p.set_meta("data", c.get("particles", {}))
+				p.set_meta("cell", cell_px)
 				holder.add_child(p)
 				particles.append(p)
 		"occluder":
@@ -225,9 +238,12 @@ func get_reach() -> float:
 		var tall := float(n.texture.get_height()) / maxf(1.0, float(n.texture.get_width())) if n.texture != null else 4.0
 		# half the diagonal, twice for pulsing, and the way of bobbing
 		r = maxf(r, _offset_of(n) + (width * (1.0 + tall) * (1.0 + absf(float(a["amount"]))) + absf(float(a["amount"])) * cell_px) * _scale_of(n))
+	for f in flames:
+		r = maxf(r, _offset_of(f) + f.reach_px() * _scale_of(f))
 	for p in particles:
-		var fly := p.initial_velocity_max * p.lifetime + 0.5 * p.gravity.length() * p.lifetime * p.lifetime
-		var dot := p.scale_amount_max * 2.0 * float(_dot().get_width())
+		var push := maxf((p.get_meta("calm") as Vector2).length(), _push(p, Vector2(MAX_WIND, 0)).length())
+		var fly := p.initial_velocity_max * p.lifetime + 0.5 * push * p.lifetime * p.lifetime
+		var dot := p.scale_amount_max * 2.0 * float(p.texture.get_width())
 		r = maxf(r, _offset_of(p) + (p.emission_sphere_radius + fly + dot) * 1.25 * _scale_of(p))
 	_reach = r
 	return r
@@ -391,16 +407,54 @@ func is_animated() -> bool:
 	for p in particles:
 		if is_instance_valid(p) and p.emitting:
 			return true
+	for f in flames:
+		if is_instance_valid(f) and f.speed > 0.0 and f.is_visible_in_tree():
+			return true
 	for l in lights:
 		if l.is_animated():
 			return true
 	return false
 
 
+## The wind over the map and where it is looked at from (MapFlame.set_air); placed: how this asset lies on the map. Flames, smoke
+## and sparks follow it. Stays until the next call, also over a rebuild.
+func set_air(wind: Vector2, map_view: String, placed := Transform2D.IDENTITY) -> void:
+	var now := [wind, map_view, placed]
+	if now != _air:
+		_air = now
+		refresh_air()
+
+
+## After a component was moved or turned in place.
+func refresh_air() -> void:
+	for f in flames:
+		f.set_air(_air[0], _air[1], (_air[2] as Transform2D) * (f.get_parent() as Node2D).transform)
+	for p in particles:
+		var wind := MapFlame.into(_air[0], (_air[2] as Transform2D) * (p.get_parent() as Node2D).transform)
+		p.gravity = (p.get_meta("calm") as Vector2) * (1.0 - minf(wind.length(), 1.0)) + _push(p, wind)
+
+
+const MAX_WIND := 1.7
+
+## What the wind does to these particles (gravity, px / s²): smoke as much as its "drift" lets it, sparks fly along.
+static func _push(p: CPUParticles2D, wind: Vector2) -> Vector2:
+	var pd: Dictionary = p.get_meta("data")
+	var way := wind * float(p.get_meta("cell", 100.0))
+	match str(pd.get("preset", "")):
+		"smoke":
+			var reach := clampf(Store.f(pd.get("reach", SMOKE["reach"])), 0.1, 20.0)
+			return way * 3.4 * reach * clampf(Store.f(pd.get("drift", SMOKE["drift"])), 0.0, 1.0) / (p.lifetime * p.lifetime)
+		"sparks":
+			return way * 1.6
+	return Vector2.ZERO
+
+
 ## Advance all animations to absolute time t (seconds).
 func advance(t: float) -> void:
 	for l in lights:
 		l.advance(t)
+	for f in flames:
+		f.advance(t)
 	if _anims.is_empty():
 		return
 	if _noise == null:
@@ -449,7 +503,12 @@ func _apply_sounds() -> void:
 
 # ---------------------------------------------------------------- particles
 
-## CPUParticles2D for a particles component dictionary {preset, color, amount, size, speed}.
+## What new smoke starts with. intensity 0 … 1 = how thick, reach = how far it spreads (cells), size = where it comes from (cells),
+## drift 0 = straight up, so it opens on all sides, 1 = the wind takes all of it (towards the component's direction, up unrotated).
+const SMOKE := {"intensity": 0.5, "reach": 1.2, "size": 0.25, "drift": 0.5, "speed": 1.0}
+
+
+## CPUParticles2D for a particles component dictionary {preset, color, amount, size, speed}; smoke: see SMOKE.
 static func make_particles(pd: Dictionary, p_cell_px: float) -> CPUParticles2D:
 	var p := CPUParticles2D.new()
 	var preset := str(pd.get("preset", "fire"))
@@ -468,29 +527,48 @@ static func make_particles(pd: Dictionary, p_cell_px: float) -> CPUParticles2D:
 	var curve := Curve.new()
 	match preset:
 		"smoke":
-			p.lifetime = 2.6
-			p.direction = Vector2(0, -1)
-			p.spread = 22.0
-			p.gravity = Vector2(0, -12) * k
-			p.initial_velocity_min = 14.0 * k
-			p.initial_velocity_max = 30.0 * k
+			var thick := clampf(Store.f(pd.get("intensity", SMOKE["intensity"])), 0.0, 1.0)
+			var reach := clampf(Store.f(pd.get("reach", SMOKE["reach"])), 0.1, 20.0)
+			var drift := clampf(Store.f(pd.get("drift", SMOKE["drift"])), 0.0, 1.0)
+			p.amount = clampi(int(8.0 + 16.0 * thick + 6.0 * reach), 8, 70)
+			p.lifetime = 4.5
+			p.randomness = 0.4
+			p.spread = 180.0
+			# the wind grips it more the higher it is; the rest opens on all sides
+			var way := reach * p_cell_px
+			p.initial_velocity_min = way * 0.1 / p.lifetime
+			p.initial_velocity_max = way * lerpf(0.75, 0.2, drift) / p.lifetime
+			p.gravity = Vector2(0, -2.0 * way * 0.8 * drift / (p.lifetime * p.lifetime))
 			p.emission_shape = CPUParticles2D.EMISSION_SHAPE_SPHERE
 			p.emission_sphere_radius = size * p_cell_px * 0.3
-			_ramp(ramp, [0.0, 0.25, 1.0], [Color(color, 0.0), Color(color, 0.32), Color(color, 0.0)])
-			_curve(curve, [0.5, 1.0, 1.6])
-		"sparks":
+			p.texture = _puff()
+			var wide := size + reach * 0.75
+			px = wide * p_cell_px / float(_puff().get_width())
+			p.scale_amount_min = px * 0.75
+			p.scale_amount_max = px * 1.15
+			p.angle_max = 360.0
+			p.angular_velocity_min = -22.0
+			p.angular_velocity_max = 22.0
+			# many small clouds lie over each other at the source: each is faint there, thickest on its way
+			var top := 0.06 * minf(1.0, thick * 10.0) + 0.6 * pow(thick, 1.4)
+			_ramp(ramp, [0.0, 0.08, 0.32, 0.65, 1.0], [Color(color, 0.0), Color(color, top * 0.45), Color(color, top), Color(color, top * 0.5), Color(color, 0.0)])
+			_curve(curve, [size / wide, lerpf(size / wide, 1.0, 0.6), 1.0])
+		"sparks":                            # they jump towards the viewer: out on all sides, then they go out
 			additive = true
-			p.lifetime = 0.9
-			p.direction = Vector2(0, -1)
-			p.spread = 55.0
-			p.gravity = Vector2(0, 160) * k
-			p.initial_velocity_min = 60.0 * k
-			p.initial_velocity_max = 150.0 * k
+			p.lifetime = 1.1
+			p.spread = 180.0
+			p.gravity = Vector2.ZERO
+			p.initial_velocity_min = 20.0 * k
+			p.initial_velocity_max = 85.0 * k
+			p.damping_min = 30.0 * k
+			p.damping_max = 70.0 * k
+			p.emission_shape = CPUParticles2D.EMISSION_SHAPE_SPHERE
+			p.emission_sphere_radius = size * p_cell_px * 0.6
 			p.scale_amount_min = px * 0.25
-			p.scale_amount_max = px * 0.5
-			p.explosiveness = 0.15
-			_ramp(ramp, [0.0, 0.7, 1.0], [Color(1, 1, 1, 1), color, Color(color, 0.0)])
-			_curve(curve, [1.0, 0.8, 0.2])
+			p.scale_amount_max = px * 0.55
+			p.randomness = 0.6
+			_ramp(ramp, [0.0, 0.1, 0.65, 1.0], [Color(1, 1, 1, 0), Color(1, 1, 1, 1), color, Color(color, 0.0)])
+			_curve(curve, [0.7, 1.0, 0.3])
 		"magic":
 			additive = true
 			p.lifetime = 1.8
@@ -548,21 +626,6 @@ static func make_particles(pd: Dictionary, p_cell_px: float) -> CPUParticles2D:
 			p.scale_amount_max = px * 4.0
 			_ramp(ramp, [0.0, 0.4, 1.0], [Color(color, 0.0), Color(color, 0.13), Color(color, 0.0)])
 			_curve(curve, [0.7, 1.0, 1.2])
-		_:  # fire
-			additive = true
-			p.lifetime = 0.95
-			p.direction = Vector2(0, -1)
-			p.spread = 16.0
-			p.gravity = Vector2(0, -45) * k
-			p.initial_velocity_min = 18.0 * k
-			p.initial_velocity_max = 46.0 * k
-			p.emission_shape = CPUParticles2D.EMISSION_SHAPE_SPHERE
-			p.emission_sphere_radius = size * p_cell_px * 0.22
-			var hot := color.lightened(0.45)
-			var cool := color.darkened(0.35)
-			cool.h = fposmod(cool.h - 0.04, 1.0)
-			_ramp(ramp, [0.0, 0.15, 0.6, 1.0], [Color(hot, 0.0), Color(hot, 0.85), Color(color, 0.55), Color(cool, 0.0)])
-			_curve(curve, [0.6, 1.0, 0.25])
 	p.color_ramp = ramp
 	p.scale_amount_curve = curve
 	p.preprocess = p.lifetime
@@ -583,6 +646,27 @@ static func _curve(c: Curve, values: Array) -> void:
 	c.max_value = 2.0
 	for i in values.size():
 		c.add_point(Vector2(float(i) / float(maxi(1, values.size() - 1)), float(values[i])))
+
+
+## A cloud with a frayed edge (smoke).
+static func _puff() -> Texture2D:
+	if _puff_tex == null:
+		var n := FastNoiseLite.new()
+		n.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+		n.fractal_octaves = 4
+		n.frequency = 0.028
+		n.seed = 7
+		var img := Image.create(128, 128, true, Image.FORMAT_LA8)
+		for y in 128:
+			for x in 128:
+				var d := Vector2(x - 63.5, y - 63.5).length() / 64.0
+				var v := n.get_noise_2d(x, y)
+				var a := smoothstep(0.0, 0.55, 0.92 - d + v * 0.75) * smoothstep(1.0, 0.8, d)
+				var g := clampf(0.86 + v * 0.45 - 0.12 * d, 0.6, 1.0)
+				img.set_pixel(x, y, Color(g, g, g, a))
+		img.generate_mipmaps()
+		_puff_tex = ImageTexture.create_from_image(img)
+	return _puff_tex
 
 
 static func _dot() -> Texture2D:

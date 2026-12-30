@@ -1,9 +1,8 @@
 class_name LibStarter
 extends RefCounted
-## Starter content, generated once per workspace into the collection "starter".
-## Everything is drawn / synthesised procedurally here (no third-party material, CC0):
-## light presets, a few objects and tokens at 256 px per cell, two floor textures, three ambience
-## loops and ready-made composite assets (torch, campfire, candle).
+## Starter content, made once per workspace in the collection "starter" (CC0, no third-party material): light presets, tokens
+## and three ambience loops drawn / synthesised here, the standard map objects (LibObjects, assets/objects) and seamless
+## textures (LibTextures, assets/textures), ready-made objects with light and sound (LibObjects.finish).
 ## Names, tags and descriptions are English source strings in here and are written in the language
 ## active at generation time (LibImport.T, thread-safe). Ids and file names are fixed (they predate
 ## the English source language, hence "starter-asset-fackel") — look items up by id, never by name.
@@ -14,7 +13,7 @@ const COL := "starter"
 const SS := 4                          # supersampling factor for anti-aliased span drawing
 const SOURCE := {
 	"source_id": "starter", "author": "Table Imp", "license": "CC0 1.0",
-	"attribution": "Procedurally generated – free to use",     # translated in _source()
+	"attribution": "Made for Table Imp – free to use",     # translated in source()
 }
 
 ## id suffix -> [name (English source), bright, dim, color, intensity, anim type, anim speed, anim intensity]
@@ -41,68 +40,70 @@ const TOKENS := [
 
 
 ## ctx.opts (prepared on the main thread by Library._starter_opts()):
-##   starter_from  version already present in the workspace (0 = nothing yet). Only the content
-##                 added by later versions is generated — upgrades are additive.
-##   starter_have  {item id: true} of starter items that already exist (never touched again)
-##   starter_names {English text: text in the active language} for names / tags (see localized_names())
+##   starter_from  version already present in the workspace (0 = nothing yet). Only what later versions added is made.
+##   starter_have  {item id: true} of the starter items that are there
+## Version 3 brought new pictures for objects and textures: items that are there keep name, tags and id and get the new file
+## (Library._take_new_file); items the user deleted before come back once.
 static func build(ctx: LibImport.Ctx) -> void:
 	var from := int(ctx.opts.get("starter_from", 0))
 	if from < 1:
 		_build_v1(ctx)
-	if from < 2 and not ctx.cancelled():
-		_build_textures(ctx)
+	if from < 3 and not ctx.cancelled():
+		_build_pictures(ctx)
 
 
-## English source strings of generated names / tags that are translated when the content is created.
-static func localized_names() -> Dictionary:
-	var out := {}
-	for spec: Dictionary in LibTextures.SPECS:
-		out[spec["name"]] = LibImport.T(str(spec["name"]))
-		for t: String in spec["tags"]:
-			out[t] = LibImport.T(t)
-	for c: String in LibTextures.CATEGORY_TAGS:
-		out[LibTextures.CATEGORY_TAGS[c]] = LibImport.T(str(LibTextures.CATEGORY_TAGS[c]))
-	return out
-
-
-## Version 2: seamless terrain, path strips, patterns and roofs (LibTextures). Items are identified
-## by their stable ids ("starter-terrain-grass" …), never by name.
-static func _build_textures(ctx: LibImport.Ctx) -> void:
+static func _build_pictures(ctx: LibImport.Ctx) -> void:
 	var dir := ctx.root.path_join(COL)
 	if not FileAccess.file_exists(dir.path_join("collection.json")):
 		Store.ensure_dir(dir)
 		ctx.add_collection(_collection_meta())
-	var have: Dictionary = ctx.opts.get("starter_have", {})
-	var names: Dictionary = ctx.opts.get("starter_names", {})
 	var todo: Array = []
+	for p: Dictionary in LibObjects.pictures():
+		p["category"] = "object"
+		p["extra"] = {"ppc": p["ppc"]}
+		todo.append(p)
 	for spec: Dictionary in LibTextures.SPECS:
-		if not have.has("starter-" + str(spec["id"])):
-			todo.append(spec)
+		var cat := str(spec["category"])
+		var tags: Array = ["Starter", LibImport.T(str(LibTextures.CATEGORY_TAGS[cat]))]
+		for t: String in spec["tags"]:
+			tags.append(LibImport.T(t))
+		var id := str(spec["id"])
+		var src := LibTextures.file(spec)
+		todo.append({"id": "starter-" + id, "name": LibImport.T(str(spec["name"])), "category": cat, "tags": tags, "src": src,
+			"rel": "textures/%s/%s.webp" % [cat, id.substr(id.find("-") + 1)], "extra": LibTextures.meta_for(spec, AppAssets.image_size(src))})
 	ctx.total += todo.size()
-	for spec: Dictionary in todo:
+	for p: Dictionary in todo:
 		if ctx.cancelled():
 			return
-		var img := LibTextures.generate(str(spec["gen"]))
-		if img == null:
-			continue
-		var cat := str(spec["category"])
-		var tags: Array = ["Starter", str(names.get(LibTextures.CATEGORY_TAGS[cat], LibTextures.CATEGORY_TAGS[cat]))]
-		for t: String in spec["tags"]:
-			tags.append(str(names.get(t, t)))
-		var id := str(spec["id"])
-		_image_item(ctx, "starter-" + id, str(names.get(spec["name"], spec["name"])), cat, tags,
-			"textures/%s/%s.png" % [cat, id.substr(id.find("-") + 1)], img, LibTextures.meta_for(spec, img))
+		var bytes := FileAccess.get_file_as_bytes(str(p["src"]))
+		if not bytes.is_empty():
+			_picture_item(ctx, p, bytes)
+
+
+static func _picture_item(ctx: LibImport.Ctx, p: Dictionary, bytes: PackedByteArray) -> void:
+	var it := _base_item(str(p["id"]), "image", str(p["name"]), str(p["category"]), p["tags"])
+	it["file"] = "files/" + str(p["rel"])
+	var hash := LibImport.sha256_bytes(bytes)
+	ctx.lib.call("_claim_hash", hash, it["id"])
+	var size := AppAssets.image_size(str(p["src"]))
+	it["meta"] = {"w": size.x, "h": size.y, "hash": hash, "size": bytes.size()}
+	it["meta"].merge(p["extra"], true)
+	if (ctx.opts.get("starter_have", {}) as Dictionary).has(it["id"]):
+		it["new_file"] = true
+	if Store.write_bytes(ctx.root.path_join(COL).path_join(str(it["file"])), bytes):
+		ctx.emit(it)
+	ctx.step(str(p["name"]))
 
 
 static func _collection_meta() -> Dictionary:
 	return {
 		"id": COL, "name": LibImport.T("Starter content"),
-		"description": LibImport.T("Bundled, procedurally generated examples: light presets, tokens, objects, textures, sounds and ready-made assets."),
-		"source": _source(), "created": Store.now_iso(),
+		"description": LibImport.T("Comes with the app: light presets, tokens, objects, textures, sounds and ready-made assets."),
+		"source": source(), "created": Store.now_iso(),
 	}
 
 
-static func _source() -> Dictionary:
+static func source() -> Dictionary:
 	var src := SOURCE.duplicate()
 	src["attribution"] = LibImport.T(str(SOURCE["attribution"]))
 	return src
@@ -122,7 +123,7 @@ static func _build_v1(ctx: LibImport.Ctx) -> void:
 		return
 	Store.ensure_dir(dir)
 	ctx.add_collection(_collection_meta())
-	ctx.total += LIGHTS.size() + TOKENS.size() + 7 + 3 + 3
+	ctx.total += LIGHTS.size() + TOKENS.size() + 3
 
 	# ---- light presets
 	for l: Array in LIGHTS:
@@ -137,31 +138,16 @@ static func _build_v1(ctx: LibImport.Ctx) -> void:
 		doc["anim"] = {"type": l[6], "speed": l[7], "intensity": l[8]}
 		_doc_item(ctx, "starter-light-" + str(l[0]), "light", lname, "", _tags(["Starter", "Light"]), doc)
 
-	# ---- images
-	_image_item(ctx, "starter-img-fackel", LibImport.T("Torch (wall sconce)"), "object", _tags(["Starter", "Fire", "Light"]), "objects/fackel.png", _torch())
-	_image_item(ctx, "starter-img-lagerfeuer", LibImport.T("Campfire"), "object", _tags(["Starter", "Fire", "Camp"]), "objects/lagerfeuer.png", _campfire())
-	_image_item(ctx, "starter-img-kerze", LibImport.T("Candle"), "object", _tags(["Starter", "Fire", "Light"]), "objects/kerze.png", _candle())
-	_image_item(ctx, "starter-img-fass", LibImport.T("Barrel"), "object", _tags(["Starter", "Furniture", "Wood"]), "objects/fass.png", _barrel())
-	_image_item(ctx, "starter-img-kiste", LibImport.T("Crate"), "object", _tags(["Starter", "Furniture", "Wood"]), "objects/kiste.png", _crate())
+	# ---- tokens
 	for t: Array in TOKENS:
 		if ctx.cancelled():
 			return
 		_image_item(ctx, "starter-token-" + str(t[0]), LibImport.T(str(t[1])), "token", _tags(["Starter", "Token"]), "tokens/%s.png" % str(t[0]), _token(Color(str(t[2])), str(t[3])))
-	_image_item(ctx, "starter-tex-stein", LibImport.T("Stone floor"), "texture", _tags(["Starter", "Floor", "Stone"]), "textures/steinboden.png", _stone_floor(), {"seamless": true})
-	_image_item(ctx, "starter-tex-holz", LibImport.T("Floorboards"), "texture", _tags(["Starter", "Floor", "Wood"]), "textures/holzdielen.png", _wood_floor(), {"seamless": true})
 
 	# ---- ambience loops
 	_sound_item(ctx, "starter-snd-feuer", LibImport.T("Crackling fire"), _tags(["Starter", "Fire"]), "sounds/feuerknistern.wav", _fire_audio(), 6.0)
 	_sound_item(ctx, "starter-snd-wind", LibImport.T("Wind"), _tags(["Starter", "Weather"]), "sounds/wind.wav", _wind_audio(), 8.0)
 	_sound_item(ctx, "starter-snd-tropfen", LibImport.T("Dripping water"), _tags(["Starter", "Cave", "Water"]), "sounds/wassertropfen.wav", _drip_audio(), 8.0)
-
-	# ---- composite assets
-	_doc_item(ctx, "starter-asset-fackel", "composite", LibImport.T("Torch"), "", _tags(["Starter", "Fire", "Light"]),
-		_fire_composite(LibImport.T("Torch"), "starter-img-fackel", 1.0, LIGHTS[0], 4.0, 0.6, "sparks", 14, 0.08))
-	_doc_item(ctx, "starter-asset-lagerfeuer", "composite", LibImport.T("Campfire"), "", _tags(["Starter", "Fire", "Camp"]),
-		_fire_composite(LibImport.T("Campfire"), "starter-img-lagerfeuer", 1.0, LIGHTS[3], 7.0, 0.9, "fire", 28, 0.22))
-	_doc_item(ctx, "starter-asset-kerze", "composite", LibImport.T("Candle"), "", _tags(["Starter", "Fire", "Light"]),
-		_fire_composite(LibImport.T("Candle"), "starter-img-kerze", 0.5, LIGHTS[1], 0.0, 0.0, "", 0, 0.0))
 
 # ================================================================ item helpers
 
@@ -171,7 +157,7 @@ static func _base_item(id: String, kind: String, name: String, category: String,
 	it["category"] = category
 	it["tags"] = tags.duplicate()
 	it["collection"] = COL
-	it["source"] = _source()
+	it["source"] = source()
 	return it
 
 
@@ -205,45 +191,6 @@ static func _sound_item(ctx: LibImport.Ctx, id: String, name: String, tags: Arra
 	if Store.write_bytes(ctx.root.path_join(COL).path_join(str(it["file"])), wav):
 		ctx.emit(it)
 	ctx.step(name)
-
-
-static func _fire_composite(name: String, sprite_id: String, width: float, light: Array, sound_radius: float, volume: float, particles: String, amount: int, psize: float) -> Dictionary:
-	var doc := Model.composite(name)
-	doc["size"] = [width, width]
-	var sp := Model.component("sprite")
-	sp["name"] = name
-	sp["sprite"]["asset_id"] = sprite_id
-	sp["sprite"]["width"] = width
-	doc["components"].append(sp)
-	var li := Model.component("light")
-	li["name"] = LibImport.T("Light")
-	li["z"] = 1
-	li["light"]["bright"] = light[2]
-	li["light"]["dim"] = light[3]
-	li["light"]["color"] = light[4]
-	li["light"]["intensity"] = light[5]
-	li["light"]["anim"] = {"type": light[6], "speed": light[7], "intensity": light[8]}
-	li["light"]["preset_id"] = "starter-light-" + str(light[0])
-	doc["components"].append(li)
-	if sound_radius > 0.0:
-		var so := Model.component("sound")
-		so["name"] = LibImport.T("Crackling fire")
-		so["sound"]["asset_id"] = "starter-snd-feuer"
-		so["sound"]["radius"] = sound_radius
-		so["sound"]["volume"] = volume
-		so["sound"]["trigger"] = "proximity"
-		so["sound"]["loop"] = true
-		doc["components"].append(so)
-	if not particles.is_empty():
-		var pa := Model.component("particles")
-		pa["name"] = LibImport.T("Sparks") if particles == "sparks" else LibImport.T("Flames")
-		pa["z"] = 2
-		pa["particles"]["preset"] = particles
-		pa["particles"]["color"] = light[4]
-		pa["particles"]["amount"] = amount
-		pa["particles"]["size"] = psize
-		doc["components"].append(pa)
-	return doc
 
 # ================================================================ drawing primitives
 # Opaque shapes are drawn as horizontal spans (native fill_rect) on a canvas SS times larger than
@@ -331,175 +278,6 @@ static func _poly(img: Image, pts: PackedVector2Array, c: Color) -> void:
 			_span(img, y, xs[i], xs[i + 1], c)
 
 
-## Thick line with round caps.
-static func _line(img: Image, a: Vector2, b: Vector2, width: float, c: Color) -> void:
-	var d := (b - a)
-	if d.length() < 0.01:
-		_disc(img, a.x, a.y, width * 0.5, c)
-		return
-	var nrm := d.normalized().orthogonal() * width * 0.5
-	_poly(img, PackedVector2Array([a + nrm, b + nrm, b - nrm, a - nrm]), c)
-	_disc(img, a.x, a.y, width * 0.5, c)
-	_disc(img, b.x, b.y, width * 0.5, c)
-
-
-## Soft radial glow blended onto a finished (target resolution) image.
-static func _glow(img: Image, cx: float, cy: float, r: float, c: Color) -> void:
-	var n := 48
-	var g := Image.create(n, n, false, Image.FORMAT_RGBA8)
-	for y in n:
-		for x in n:
-			var d := Vector2(x + 0.5 - n * 0.5, y + 0.5 - n * 0.5).length() / (n * 0.5)
-			var a := clampf(1.0 - d, 0.0, 1.0)
-			g.set_pixel(x, y, Color(c.r, c.g, c.b, c.a * a * a))
-	var size := maxi(2, roundi(r * 2.0))
-	g.resize(size, size, Image.INTERPOLATE_BILINEAR)
-	img.blend_rect(g, Rect2i(0, 0, size, size), Vector2i(roundi(cx - r), roundi(cy - r)))
-
-
-static func _hash(x: int, y: int, seed: int) -> float:
-	var n := (x * 374761393 + y * 668265263 + seed * 1442695041) & 0x7fffffff
-	n = ((n ^ (n >> 13)) * 1274126177) & 0x7fffffff
-	return float((n ^ (n >> 16)) & 0xffff) / 65535.0
-
-
-## Per-pixel brightness noise on opaque pixels (target resolution).
-static func _grain(img: Image, amount: float, seed: int, streak: int = 1) -> Image:
-	var w := img.get_width()
-	var h := img.get_height()
-	var d := img.get_data()
-	var i := 0
-	for y in h:
-		for x in w:
-			if d[i + 3] > 0:
-				var k := 1.0 + (_hash(x / streak, y, seed) - 0.5) * amount
-				d[i] = clampi(int(d[i] * k), 0, 255)
-				d[i + 1] = clampi(int(d[i + 1] * k), 0, 255)
-				d[i + 2] = clampi(int(d[i + 2] * k), 0, 255)
-			i += 4
-	return Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, d)
-
-
-static func _flame(img: Image, cx: float, cy: float, r: float) -> void:
-	_disc(img, cx, cy, r, Color("#f0701a"))
-	_disc(img, cx + r * 0.06, cy - r * 0.05, r * 0.72, Color("#ff9d24"))
-	_disc(img, cx - r * 0.04, cy + r * 0.04, r * 0.46, Color("#ffd257"))
-	_disc(img, cx, cy, r * 0.22, Color("#fff3c4"))
-
-# ================================================================ images (256 px per cell)
-
-static func _torch() -> Image:
-	var img := _canvas(256)
-	# wall plate (wall side = top), iron arm, wooden shaft, charred head
-	_rrect(img, 92, 10, 164, 36, 6, Color("#2b2e36"))
-	_rrect(img, 97, 14, 159, 32, 4, Color("#474c58"))
-	_disc(img, 106, 23, 4, Color("#22252b"))
-	_disc(img, 150, 23, 4, Color("#22252b"))
-	_line(img, Vector2(128, 30), Vector2(128, 96), 12, Color("#2b2e36"))
-	_line(img, Vector2(128, 60), Vector2(128, 150), 20, Color("#5a3d24"))
-	_line(img, Vector2(125, 62), Vector2(125, 146), 5, Color("#7a5634"))
-	_ring(img, 128, 100, 13, 6, Color("#3a3e48"))
-	_disc(img, 128, 150, 30, Color("#2a2019"))
-	_disc(img, 128, 150, 25, Color("#3b2a1c"))
-	_flame(img, 128, 150, 21)
-	img = _finish(img)
-	_glow(img, 128, 150, 92, Color(1.0, 0.62, 0.2, 0.42))
-	return img
-
-
-static func _campfire() -> Image:
-	var img := _canvas(256)
-	_disc(img, 128, 128, 84, Color("#211c1a"))
-	_disc(img, 128, 128, 70, Color("#2e2623"))
-	# stone ring
-	for i in 11:
-		var a := TAU * i / 11.0 + 0.2
-		var p := Vector2(128, 128) + Vector2.from_angle(a) * 92.0
-		var r := 21.0 + 5.0 * _hash(i, 3, 7)
-		var g := 0.42 + 0.16 * _hash(i, 9, 2)
-		_disc(img, p.x, p.y, r, Color(g * 0.62, g * 0.62, g * 0.66))
-		_disc(img, p.x - 2, p.y - 3, r - 4, Color(g, g, g * 1.06))
-		_disc(img, p.x - 6, p.y - 8, r * 0.36, Color(g * 1.25, g * 1.25, g * 1.3))
-	# logs
-	for i in 3:
-		var a := TAU * i / 3.0 + 0.5
-		var d := Vector2.from_angle(a)
-		_line(img, Vector2(128, 128) - d * 58.0, Vector2(128, 128) + d * 58.0, 24, Color("#3d2817"))
-		_line(img, Vector2(128, 128) - d * 54.0 + d.orthogonal() * 4.0, Vector2(128, 128) + d * 54.0 + d.orthogonal() * 4.0, 9, Color("#6b4526"))
-		_disc(img, 128 + d.x * 58.0, 128 + d.y * 58.0, 10, Color("#8a6a45"))
-		_disc(img, 128 + d.x * 58.0, 128 + d.y * 58.0, 5, Color("#5c4128"))
-	_flame(img, 128, 128, 40)
-	img = _grain(_finish(img), 0.12, 11)
-	_glow(img, 128, 128, 120, Color(1.0, 0.55, 0.15, 0.38))
-	return img
-
-
-static func _candle() -> Image:
-	var img := _canvas(128)
-	_disc(img, 64, 64, 44, Color("#4a3a22"))
-	_disc(img, 64, 64, 40, Color("#8c6d3a"))
-	_disc(img, 62, 62, 33, Color("#a98848"))
-	_disc(img, 64, 64, 22, Color("#d9cfb4"))
-	_disc(img, 63, 63, 18, Color("#f1e9d2"))
-	_disc(img, 70, 72, 6, Color("#e6dcc0"))
-	_disc(img, 64, 64, 3.5, Color("#2a2019"))
-	_flame(img, 64, 64, 9)
-	img = _finish(img)
-	_glow(img, 64, 64, 46, Color(1.0, 0.8, 0.4, 0.4))
-	return img
-
-
-static func _barrel() -> Image:
-	var img := _canvas(256)
-	_disc(img, 128, 128, 116, Color("#2a2420"))
-	_disc(img, 128, 128, 110, Color("#5b5f6a"))            # iron hoop
-	_disc(img, 128, 128, 100, Color("#4a321c"))
-	_disc(img, 128, 128, 94, Color("#8a5f36"))
-	# lid planks
-	var xs: Array[int] = [-70, -42, -14, 14, 42, 70]
-	for i in xs.size():
-		var x := 128.0 + xs[i]
-		var h := sqrt(maxf(0.0, 94.0 * 94.0 - float(xs[i] * xs[i])))
-		_line(img, Vector2(x, 128 - h + 3), Vector2(x, 128 + h - 3), 3, Color("#5e3f22"))
-	for i in 7:
-		var x := 128.0 - 84.0 + i * 28.0
-		var h := sqrt(maxf(0.0, 90.0 * 90.0 - (x - 128.0) * (x - 128.0)))
-		if h > 12.0:
-			_line(img, Vector2(x + 4, 128 - h + 8), Vector2(x + 4, 128 + h - 8), 5, Color("#9a6d40"))
-	_ring(img, 128, 128, 97, 5, Color("#3b2815"))
-	_disc(img, 128, 96, 9, Color("#3b2815"))               # bung
-	_disc(img, 128, 96, 6, Color("#6e4a29"))
-	for a in [0.4, 1.9, 3.5, 5.0]:
-		var p := Vector2(128, 128) + Vector2.from_angle(a) * 105.0
-		_disc(img, p.x, p.y, 3.5, Color("#30333a"))
-	return _grain(_finish(img), 0.14, 5, 1)
-
-
-static func _crate() -> Image:
-	var img := _canvas(256)
-	_rrect(img, 14, 14, 242, 242, 8, Color("#2b2118"))
-	_rrect(img, 20, 20, 236, 236, 5, Color("#7b5632"))
-	# inner planks
-	for i in 5:
-		var y0 := 44.0 + i * 33.6
-		_rect(img, 44, y0, 212, y0 + 31.6, Color("#946a3e") if i % 2 == 0 else Color("#8a6238"))
-		_rect(img, 44, y0 + 31.6, 212, y0 + 33.6, Color("#4f361e"))
-	# diagonal brace
-	_line(img, Vector2(52, 204), Vector2(204, 52), 26, Color("#4f361e"))
-	_line(img, Vector2(52, 204), Vector2(204, 52), 21, Color("#7b5632"))
-	# frame
-	for r: Array in [[20, 20, 236, 44], [20, 212, 236, 236], [20, 20, 44, 236], [212, 20, 236, 236]]:
-		_rect(img, r[0], r[1], r[2], r[3], Color("#6d4b2a"))
-	_rect(img, 44, 43, 212, 45, Color("#4f361e"))
-	_rect(img, 44, 211, 212, 213, Color("#4f361e"))
-	_rect(img, 43, 44, 45, 212, Color("#4f361e"))
-	_rect(img, 211, 44, 213, 212, Color("#4f361e"))
-	for p: Vector2 in [Vector2(32, 32), Vector2(224, 32), Vector2(32, 224), Vector2(224, 224), Vector2(128, 32), Vector2(128, 224), Vector2(32, 128), Vector2(224, 128)]:
-		_disc(img, p.x, p.y, 4.5, Color("#2f3138"))
-		_disc(img, p.x - 1, p.y - 1, 2, Color("#6a6f7c"))
-	return _grain(_finish(img), 0.16, 23, 3)
-
-
 static func _token(color: Color, glyph: String) -> Image:
 	var img := _canvas(256)
 	var light := color.lightened(0.72)
@@ -538,62 +316,6 @@ static func _token(color: Color, glyph: String) -> Image:
 	_ring(img, 128, 128, 120, 8, color.darkened(0.62))
 	return _finish(img)
 
-
-## 512 px = 2 x 2 cells, seamless.
-static func _stone_floor() -> Image:
-	var px := 512
-	var img := Image.create(px, px, false, Image.FORMAT_RGBA8)
-	img.fill(Color("#3a3b40"))
-	var cell := 128
-	var gap := 5
-	for row in 4:
-		var shift := 0 if row % 2 == 0 else cell / 2
-		for colm in 5:
-			var x0 := colm * cell - shift
-			var g := 0.40 + 0.14 * _hash(colm % 4 if shift == 0 else (colm + 3) % 4, row, 31)
-			var tint := Color(g * 0.98, g, g * 1.05)
-			var r := Rect2i(x0 + gap / 2 + 1, row * cell + gap / 2 + 1, cell - gap - 1, cell - gap - 1)
-			# wrap around the right edge so the tile repeats seamlessly
-			for wrap in [0, px]:
-				var rr := Rect2i(r.position + Vector2i(wrap if x0 < 0 else 0, 0), r.size).intersection(Rect2i(0, 0, px, px))
-				if rr.size.x > 0:
-					img.fill_rect(rr, tint)
-					# bevel: light top/left, dark bottom/right
-					img.fill_rect(Rect2i(rr.position, Vector2i(rr.size.x, 3)), tint.lightened(0.12))
-					img.fill_rect(Rect2i(rr.position + Vector2i(0, rr.size.y - 3), Vector2i(rr.size.x, 3)), tint.darkened(0.18))
-				if x0 >= 0:
-					break
-	return _grain(img, 0.18, 41)
-
-
-## 512 px = 2 x 2 cells, seamless planks.
-static func _wood_floor() -> Image:
-	var px := 512
-	var plank := 64
-	var d := PackedByteArray()
-	d.resize(px * px * 4)
-	var i := 0
-	for y in px:
-		var row := y / plank
-		var ly := y % plank
-		var joint := int(_hash(row, 1, 77) * px)
-		var base := 0.50 + 0.12 * _hash(row, 2, 77)
-		for x in px:
-			var k := base
-			# grain: periodic in x (period 512) so the tile repeats
-			k += 0.035 * sin(ly * 0.85 + 2.6 * sin(TAU * (x + joint) / 512.0 * 2.0) + row * 1.7)
-			k += 0.05 * (_hash(x / 6, y, 13) - 0.5)
-			var dx := absi(x - joint)
-			if ly < 2 or dx < 2 or px - dx < 2:
-				k *= 0.45
-			elif ly < 4:
-				k *= 0.85
-			d[i] = clampi(int(k * 1.12 * 255.0), 0, 255)
-			d[i + 1] = clampi(int(k * 0.74 * 255.0), 0, 255)
-			d[i + 2] = clampi(int(k * 0.44 * 255.0), 0, 255)
-			d[i + 3] = 255
-			i += 4
-	return Image.create_from_data(px, px, false, Image.FORMAT_RGBA8, d)
 
 # ================================================================ audio (16 bit mono WAV loops)
 

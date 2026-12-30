@@ -155,6 +155,40 @@ static func newer(id: String, version: String) -> String:
 	return ""
 
 
+static func is_busy(id: String) -> bool:
+	return _busy.has(id)
+
+
+## The name of an offered extension.
+static func title(id: String) -> String:
+	for e: Dictionary in entries():
+		if str(e["id"]) == id:
+			return ExtFile.text(e.get("name", id))
+	return id
+
+
+## id -> version of what is installed, read from the manifests only (cheap; the signature is checked elsewhere).
+static func installed_versions() -> Dictionary:
+	var out := {}
+	for id in Store.list_dirs(Extensions.dir()):
+		if ExtFile.valid_id(id):
+			var m: Variant = Store.read_json(Extensions.dir(id).path_join("manifest.json"), null)
+			if m is Dictionary:
+				out[id] = str(m.get("version", "0"))
+	return out
+
+
+## New versions of installed extensions: [{id, name, version, min_app, fits}]. fits = false: this Table Imp is too old for it.
+static func news() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var have := installed_versions()
+	for e: Dictionary in entries():
+		var id := str(e["id"])
+		if have.has(id) and AppUpdate.compare(str(e["version"]), str(have[id])) > 0:
+			out.append({"id": id, "name": title(id), "version": str(e["version"]), "min_app": str(e.get("min_app", "")), "fits": fits(e)})
+	return out
+
+
 static func updates() -> int:
 	return list().filter(func(x: Dictionary) -> bool: return x["state"] == "update").size()
 

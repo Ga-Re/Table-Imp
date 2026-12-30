@@ -130,6 +130,12 @@ static func picture_of(key: String, world_id := "") -> String:
 	return str((p as Dictionary).get("asset_id", "")) if p is Dictionary else ""
 
 
+## picture_of(), else the one of the chosen picture style, else its placeholder (ArtPacks). To look at, never stored.
+static func shown_picture(key: String, world_id := "") -> String:
+	var p := picture_of(key, world_id)
+	return p if not p.is_empty() else ArtPacks.of_row({"type": "condition", "name_en": key.get_slice(" ", 0)}, "", false, ArtPacks.style_of("compendium", world_id))
+
+
 ## Display label: built-ins translated ("Exhaustion 3" reads as its level), own conditions = the user's name (never
 ## translated). Unknown text is shown as it is.
 static func label(key: String, world_id := "") -> String:

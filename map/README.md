@@ -469,7 +469,9 @@ c.setup(composite_doc, 128.0)   # px per cell; call again (or c.rebuild()) after
 c.set_listener(global_pos)      # optional: preview sound components; c.clear_listener()
 c.component_node(component_id) -> Node2D      c.get_bounds() -> Rect2 (footprint, local px)
 c.lights / c.sounds / c.particles / c.occluders;  c.enable_lights / enable_sounds / enable_particles
-MapComposite.make_particles(particles_dict, cell_px) -> CPUParticles2D   # fire smoke sparks magic dust drip fog
+c.flames: Array[MapFlame]     # preset "fire": a computed film (flame.gdshader) or one candle flame (flame_single.gdshader); moves only through advance()
+c.set_air(wind, view, transform)   # wind over the map (direction × strength, 0 … 1.7) and MapFlame.VIEWS; flames, smoke and sparks follow it
+MapComposite.make_particles(particles_dict, cell_px) -> CPUParticles2D   # smoke (SMOKE: intensity reach drift …) sparks magic dust drip fog
 ```
 
 Lighting in a standalone preview needs a `CanvasModulate` (dark) in the same canvas to be visible.

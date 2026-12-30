@@ -3,7 +3,7 @@ extends SubViewport
 ## The clock owns the state of the clouds; the choice of the gap a shaft of light falls through is made here, seeded.
 
 const Pass := preload("shaders/sunlight.gdshader")
-## Own seeded cloud texture: assets/textures/weather/clouds.png (tools/gen_weather_clouds.gd). Tileable.
+## Own seeded cloud texture: assets/textures/weather/clouds.webp (tools/gen_weather_clouds.gd). Tileable.
 const CLOUDS := "textures/weather"
 ## Length unit of the light: the map height of the tech demo, about 22 cells.
 const REF := 1325.0

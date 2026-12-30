@@ -1,10 +1,10 @@
 extends RefCounted
-## Which files of a folder a script wrote last: <folder>/generated.json = {"about": …, "files": {"terrain/grass.png": sha256}}.
+## Which files of a folder a script wrote last: <folder>/generated.json = {"about": …, "files": {"terrain/grass.webp": sha256}}.
 ## A file that looks different now was changed by hand: the script leaves it alone and names it. So it does with a picture that
-## was swapped for one of another format (grass.png deleted, grass.webp put in): a new grass.png would win over it.
+## was swapped for one of another format (grass.webp deleted, grass.png put in): there must not be two.
 ##
 ##   var made := MadeFiles.new("res://assets/textures", force)
-##   if made.may_write("terrain/grass.png"): img.save_png(made.path("terrain/grass.png")); made.wrote("terrain/grass.png")
+##   if made.may_write("terrain/grass.webp"): img.save_webp(made.path("terrain/grass.webp")); made.wrote("terrain/grass.webp")
 ##   made.save()
 
 const FILE := "generated.json"

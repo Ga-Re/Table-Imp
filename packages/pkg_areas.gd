@@ -86,8 +86,8 @@ class Export extends RefCounted:
 	## A library picture / sound as a package file ("media/…"), a doc item (map, composite) as an entry ("doc/…"), a foreign
 	## one as a named reference ("ref/…"); "" = none.
 	func asset(asset_id: String) -> String:
-		if asset_id.is_empty():
-			return ""
+		if asset_id.is_empty() or ArtPacks.is_art(asset_id):
+			return ""                        # a style's picture: the style in use there shows its own
 		var it := Library.get_item(asset_id)
 		if it.is_empty():
 			return ""

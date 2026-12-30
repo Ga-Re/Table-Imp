@@ -232,6 +232,7 @@ static func map(name: String = I18n.t("New map"), w: int = 3000, h: int = 2000) 
 			"ambient": "#ffffff",        # ambient light color (CanvasModulate) at darkness 0
 			"darkness": 0.0,             # 0 = fully lit, 1 = only light sources illuminate
 			"global_light": true,        # if false and darkness>0, vision needs light/darkvision
+			"fire_view": "",           # MapFlame.VIEWS: where its flames are looked at from ("" = as the grid)
 			"daylight": false,           # wave 7 calendar: follow the campaign's time of day (CampaignCalendar.map_environment)
 		},
 		"fog": {
@@ -740,6 +741,7 @@ static func component(type: String) -> Dictionary:
 			c["particles"] = {
 				"preset": "fire",        # fire | smoke | sparks | magic | dust | drip | fog
 				"color": "#ffb561", "amount": 24, "size": 0.25, "speed": 1.0,
+				# fire also: MapFlame (width, depth, rough, lean, glow, wind, single, view, spots); smoke also: MapComposite.SMOKE (intensity, reach, drift)
 			}
 		"occluder":
 			c["occluder"] = {"points": [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]], "closed": true}

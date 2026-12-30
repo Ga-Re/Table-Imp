@@ -4,7 +4,7 @@ extends RefCounted
 ##
 ## * `MapTextures.request(src, target, method)` resolves `src.asset_id` through the Library (via
 ##   MapAssets) and falls back to the built-in texture `src.builtin`.
-## * Built-in textures are the pictures in assets/textures/<category>/<key>.png. They are read on a worker thread the first
+## * Built-in textures are the pictures in assets/textures/<category>/<key>.webp. They are read on a worker thread the first
 ##   time they are used; the returned ImageTexture shows a flat colour until then and is updated in place. A missing or
 ##   broken file is replaced by the generated picture (generate(): the same pixels tools/build_textures.gd wrote).
 ## * Any other picture in such a folder is a further texture with the key "<category>/<file name>" and shows up in the editor.
@@ -18,34 +18,34 @@ extends RefCounted
 
 const BUILTIN := {
 	# ---- terrain (seamless ground, soft)
-	"grass": {"label": "Grass", "category": "terrain", "gen": "ramp", "tile_cells": 5.0, "colors": ["#2f5320", "#47702b", "#5f8a35", "#86a64a"], "f1": 0.006, "f2": 0.05, "mix": 0.45, "seed": 11},
-	"dirt": {"label": "Dirt", "category": "terrain", "gen": "ramp", "tile_cells": 5.0, "colors": ["#4a3524", "#67492f", "#80603f", "#99794f"], "f1": 0.008, "f2": 0.06, "mix": 0.4, "seed": 23},
-	"stone": {"label": "Rocky ground", "category": "terrain", "gen": "ramp", "tile_cells": 5.0, "colors": ["#4b4d50", "#63666a", "#7d8084", "#9a9c9d"], "f1": 0.01, "f2": 0.07, "mix": 0.4, "cracks": 0.22, "cell": 0.012, "seed": 37},
-	"sand": {"label": "Sand", "category": "terrain", "gen": "ramp", "tile_cells": 5.0, "colors": ["#b89b62", "#cdb078", "#dcc28c", "#e9d5a5"], "f1": 0.005, "f2": 0.12, "mix": 0.3, "seed": 41},
-	"snow": {"label": "Snow", "category": "terrain", "gen": "ramp", "tile_cells": 5.0, "colors": ["#b9c9d8", "#d6e1ea", "#eaf1f6", "#fbfdff"], "f1": 0.005, "f2": 0.04, "mix": 0.3, "seed": 53},
-	"mud": {"label": "Mud", "category": "terrain", "gen": "ramp", "tile_cells": 5.0, "colors": ["#2c2219", "#3d2f22", "#4f3f2d", "#5e4d38"], "f1": 0.009, "f2": 0.03, "mix": 0.5, "seed": 67},
-	"cave_floor": {"label": "Cave floor", "category": "terrain", "gen": "ramp", "tile_cells": 5.0, "colors": ["#3b3631", "#4f4841", "#655c52", "#7a7064"], "f1": 0.008, "f2": 0.06, "mix": 0.4, "cracks": 0.3, "cell": 0.03, "seed": 71},
-	"rock": {"label": "Rock", "category": "terrain", "gen": "ramp", "tile_cells": 5.0, "colors": ["#131214", "#1e1c1f", "#2a282b", "#383538"], "f1": 0.012, "f2": 0.08, "mix": 0.4, "cracks": 0.5, "cell": 0.02, "seed": 83},
+	"grass": {"label": "Grass", "category": "terrain", "gen": "ramp", "tile_cells": 5.0, "colors": ["#70834d", "#7f9457", "#899d60", "#93a569"], "f1": 0.006, "f2": 0.05, "mix": 0.45, "seed": 11},
+	"dirt": {"label": "Dirt", "category": "terrain", "gen": "ramp", "tile_cells": 5.0, "colors": ["#8c6c51", "#97785a", "#9f8062", "#a98a6a"], "f1": 0.008, "f2": 0.06, "mix": 0.4, "seed": 23},
+	"stone": {"label": "Rocky ground", "category": "terrain", "gen": "ramp", "tile_cells": 5.0, "colors": ["#828178", "#9d9c93", "#a8a89e", "#b4b3a9"], "f1": 0.01, "f2": 0.07, "mix": 0.4, "cracks": 0.22, "cell": 0.012, "seed": 37},
+	"sand": {"label": "Sand", "category": "terrain", "gen": "ramp", "tile_cells": 5.0, "colors": ["#dec79e", "#e4cfa8", "#e8d6b1", "#edddba"], "f1": 0.005, "f2": 0.12, "mix": 0.3, "seed": 41},
+	"snow": {"label": "Snow", "category": "terrain", "gen": "ramp", "tile_cells": 5.0, "colors": ["#e4e8e7", "#eff1ed", "#f6f6f0", "#f9f9f3"], "f1": 0.005, "f2": 0.04, "mix": 0.3, "seed": 53},
+	"mud": {"label": "Mud", "category": "terrain", "gen": "ramp", "tile_cells": 5.0, "colors": ["#453b2f", "#514637", "#5c5141", "#666356"], "f1": 0.009, "f2": 0.03, "mix": 0.5, "seed": 67},
+	"cave_floor": {"label": "Cave floor", "category": "terrain", "gen": "ramp", "tile_cells": 5.0, "colors": ["#5a5247", "#776e61", "#898072", "#978d7f"], "f1": 0.008, "f2": 0.06, "mix": 0.4, "cracks": 0.3, "cell": 0.03, "seed": 71},
+	"rock": {"label": "Rock", "category": "terrain", "gen": "ramp", "tile_cells": 5.0, "colors": ["#1e1f21", "#212223", "#232526", "#262828"], "f1": 0.012, "f2": 0.08, "mix": 0.4, "cracks": 0.5, "cell": 0.02, "seed": 83},
 	# ---- patterns (floors; one tile = `tile_cells` cells)
-	"stone_tiles": {"label": "Stone tiles", "category": "pattern", "gen": "tiles", "tile_cells": 4.0, "colors": ["#5a5750", "#726e65", "#8a857a", "#9e998c"], "seed": 101},
-	"wood_planks": {"label": "Wood planks", "category": "pattern", "gen": "planks", "tile_cells": 4.0, "colors": ["#4a2f1a", "#6a4526", "#855a33", "#9c6e42"], "seed": 113},
-	"cobblestone": {"label": "Cobblestone", "category": "pattern", "gen": "cobble", "tile_cells": 4.0, "colors": ["#4a4a48", "#62625f", "#7c7b76", "#96948d"], "seed": 127},
-	"bricks": {"label": "Bricks", "category": "pattern", "gen": "bricks", "tile_cells": 4.0, "colors": ["#6e3324", "#8a412d", "#a35038", "#b96347"], "seed": 131},
-	"marble": {"label": "Marble", "category": "pattern", "gen": "tiles", "tile_cells": 4.0, "colors": ["#b7b4ad", "#cfccc5", "#e2e0da", "#f3f1ec"], "tiles": 2, "seed": 137},
+	"stone_tiles": {"label": "Stone tiles", "category": "pattern", "gen": "tiles", "tile_cells": 4.0, "colors": ["#989283", "#beb7a6", "#c8c0af", "#cfc8b6"], "seed": 101},
+	"wood_planks": {"label": "Wood planks", "category": "pattern", "gen": "planks", "tile_cells": 4.0, "colors": ["#7c5736", "#8d643e", "#976e47", "#a17850"], "seed": 113},
+	"cobblestone": {"label": "Cobblestone", "category": "pattern", "gen": "cobble", "tile_cells": 4.0, "colors": ["#69655a", "#807d72", "#a2a199", "#b2b2a9"], "seed": 127},
+	"bricks": {"label": "Bricks", "category": "pattern", "gen": "bricks", "tile_cells": 4.0, "colors": ["#905f4a", "#a16b54", "#aa765f", "#b0826a"], "seed": 131},
+	"marble": {"label": "Marble", "category": "pattern", "gen": "tiles", "tile_cells": 4.0, "colors": ["#e0dcd0", "#ede9de", "#f1ede2", "#f3f0e5"], "tiles": 2, "seed": 137},
 	# ---- path strips (U along the path, V across; soft or framed edges)
-	"dirt_road": {"label": "Dirt road", "category": "path", "gen": "strip", "w": 512, "h": 128, "path_width": 1.5, "inner": "ramp", "colors": ["#5a4129", "#73552f", "#8c6c42", "#a58556"], "f1": 0.008, "f2": 0.06, "mix": 0.45, "soft": 0.38, "rag": 0.5, "seed": 149},
-	"cobble_road": {"label": "Cobbled road", "category": "path", "gen": "strip", "w": 512, "h": 128, "path_width": 1.5, "inner": "cobble", "colors": ["#4a4a48", "#62625f", "#7c7b76", "#96948d"], "soft": 0.14, "rag": 0.5, "seed": 151},
-	"gravel_path": {"label": "Gravel path", "category": "path", "gen": "strip", "w": 512, "h": 128, "path_width": 1.0, "inner": "ramp", "colors": ["#6f6a60", "#8a8478", "#a39d90", "#bdb7a9"], "f1": 0.02, "f2": 0.2, "mix": 0.6, "soft": 0.3, "rag": 0.6, "seed": 157},
-	"hedge": {"label": "Hedge", "category": "path", "gen": "strip", "w": 512, "h": 128, "path_width": 0.6, "inner": "cobble", "colors": ["#16300f", "#234a18", "#2f6320", "#3f7d2a"], "soft": 0.12, "rag": 0.9, "seed": 163},
+	"dirt_road": {"label": "Dirt road", "category": "path", "gen": "strip", "w": 512, "h": 128, "path_width": 1.5, "inner": "ramp", "colors": ["#815f49", "#977156", "#a88363", "#b59471"], "f1": 0.008, "f2": 0.06, "mix": 0.45, "soft": 0.38, "rag": 0.5, "seed": 149},
+	"cobble_road": {"label": "Cobbled road", "category": "path", "gen": "strip", "w": 512, "h": 128, "path_width": 1.5, "inner": "cobble", "colors": ["#5c5a4f", "#78756a", "#8c8d82", "#9d9e93"], "soft": 0.14, "rag": 0.5, "seed": 151},
+	"gravel_path": {"label": "Gravel path", "category": "path", "gen": "strip", "w": 512, "h": 128, "path_width": 1.0, "inner": "ramp", "colors": ["#999088", "#bcb5ab", "#c9c5bd", "#d0cec6"], "f1": 0.02, "f2": 0.2, "mix": 0.6, "soft": 0.3, "rag": 0.6, "seed": 157},
+	"hedge": {"label": "Hedge", "category": "path", "gen": "strip", "w": 512, "h": 128, "path_width": 0.6, "inner": "cobble", "colors": ["#49593c", "#62754c", "#7f915c", "#91a469"], "soft": 0.12, "rag": 0.9, "seed": 163},
 	# ---- visible walls (opaque strips with a dark outline)
-	"stone_wall": {"label": "Stone wall", "category": "wall", "gen": "wall", "w": 512, "h": 64, "path_width": 0.3, "colors": ["#3c3a37", "#55524d", "#6e6a63", "#858076"], "blocks": 6, "seed": 173},
-	"wood_wall": {"label": "Wooden wall", "category": "wall", "gen": "wall", "w": 512, "h": 64, "path_width": 0.2, "colors": ["#3a2414", "#54361d", "#6d4828", "#835a35"], "blocks": 3, "seed": 179},
-	"dark_wall": {"label": "Dark wall", "category": "wall", "gen": "wall", "w": 512, "h": 64, "path_width": 0.25, "colors": ["#0d0c0d", "#161516", "#1f1e20", "#29282a"], "blocks": 4, "seed": 181},
+	"stone_wall": {"label": "Stone wall", "category": "wall", "gen": "wall", "w": 512, "h": 64, "path_width": 0.3, "colors": ["#46433e", "#79756d", "#8c887e", "#99968c"], "blocks": 6, "seed": 173},
+	"wood_wall": {"label": "Wooden wall", "category": "wall", "gen": "wall", "w": 512, "h": 64, "path_width": 0.2, "colors": ["#2e2119", "#6d5440", "#876951", "#9b7c5f"], "blocks": 3, "seed": 179},
+	"dark_wall": {"label": "Dark wall", "category": "wall", "gen": "wall", "w": 512, "h": 64, "path_width": 0.25, "colors": ["#131414", "#292a2a", "#343535", "#3f3f3f"], "blocks": 4, "seed": 181},
 	# ---- roofs
-	"roof_shingles": {"label": "Clay shingles", "category": "roof", "gen": "shingles", "tile_cells": 4.0, "colors": ["#5c2a1c", "#7c3a25", "#96492e", "#ad5a3a"], "seed": 191},
-	"roof_slate": {"label": "Slate roof", "category": "roof", "gen": "shingles", "tile_cells": 4.0, "colors": ["#2c333b", "#3d4650", "#4f5a66", "#63707d"], "seed": 193},
-	"roof_thatch": {"label": "Thatched roof", "category": "roof", "gen": "thatch", "tile_cells": 4.0, "colors": ["#6b5424", "#8a6d30", "#a8873f", "#c2a155"], "seed": 197},
-	"roof_wood": {"label": "Wooden roof", "category": "roof", "gen": "planks", "tile_cells": 4.0, "colors": ["#3a2616", "#523720", "#69472b", "#7d5837"], "seed": 199},
+	"roof_shingles": {"label": "Clay shingles", "category": "roof", "gen": "shingles", "tile_cells": 4.0, "colors": ["#764c3b", "#ab6c55", "#bf7d61", "#ca8c6b"], "seed": 191},
+	"roof_slate": {"label": "Slate roof", "category": "roof", "gen": "shingles", "tile_cells": 4.0, "colors": ["#5d6568", "#828c8f", "#949fa2", "#a3adaf"], "seed": 193},
+	"roof_thatch": {"label": "Thatched roof", "category": "roof", "gen": "thatch", "tile_cells": 4.0, "colors": ["#ae9669", "#baa274", "#c4ad7e", "#d0ba8c"], "seed": 197},
+	"roof_wood": {"label": "Wooden roof", "category": "roof", "gen": "planks", "tile_cells": 4.0, "colors": ["#4c3c2d", "#5a4635", "#5f4a38", "#65503c"], "seed": 199},
 	# ---- fallback
 	"blank": {"label": "Plain", "category": "other", "gen": "ramp", "tile_cells": 4.0, "colors": ["#77777a", "#808084", "#88888c", "#909094"], "f1": 0.01, "f2": 0.08, "mix": 0.3, "seed": 5},
 }
@@ -53,7 +53,7 @@ const BUILTIN := {
 const FOLDER := "textures"
 const CATEGORIES: Array[String] = ["terrain", "pattern", "path", "wall", "roof", "other"]
 const MAX_SIDE := 2048                   # larger pictures are made smaller when they are read
-const MADE := "generated.json"           # what tools/build_textures.gd wrote last: {files: {"terrain/grass.png": sha256}}
+const MADE := "generated.json"           # what tools/build_textures.gd wrote last: {files: {"terrain/grass.webp": sha256}}
 
 static var _defs: Dictionary = {}        # key -> BUILTIN entry + file, names, ground
 static var _cache: Dictionary = {}       # key -> ImageTexture

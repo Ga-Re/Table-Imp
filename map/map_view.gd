@@ -187,6 +187,8 @@ var _free: Dictionary = {}
 var _tok_roots: Dictionary = {}
 var _tok_gm_top: Node2D
 var weather: MapWeather              # null = no map weather (set_weather_on)
+## Wind for flames and smoke of a view without map weather (try-out in the asset editor), see MapWeather.wind_at().
+var air := Vector2.ZERO
 var _tok_gm_subs: Dictionary = {}    # layersedit-fix: token frame -> sub-root of _tok_gm_top (frame eye / opacity)
 const TOKEN_ORDER: Array[String] = ["mount", "character", "attachment"]   # token roots bottom -> top
 var _attach_states: Dictionary = {}  # layersedit-fix: id -> inherited player visibility (1 unseen, 2 hidden) of attached items
@@ -967,6 +969,7 @@ func get_grid_node() -> MapGrid:
 
 
 func _apply_grid() -> void:
+	_refresh_fire_view()
 	_grid.setup(effective_grid(), _map_size)
 	if _help_on:
 		_setup_helper()
@@ -1203,6 +1206,20 @@ func _draw_outer(ci: MapDrawNode) -> void:
 	ci.draw_rect(Rect2(-60000, -60000, 120000 + _map_size.x, 120000 + _map_size.y), col)
 
 
+## Where the map is looked at from, for its flames (a key of MapFlame.VIEWS).
+func fire_view() -> String:
+	return MapFlame.view_of(_doc)
+
+
+func _refresh_fire_view() -> void:
+	var v := fire_view()
+	for nodes: Dictionary in [_objects, _runtime_nodes]:
+		for o: MapObject in nodes.values():
+			if o.fire_view != v:
+				o.fire_view = v
+				o.apply_air()
+
+
 func _apply_environment() -> void:
 	var env: Dictionary = _doc.get("environment", {})
 	var darkness := clampf(Store.f(env.get("darkness", 0.0)), 0.0, 1.0)
@@ -1213,6 +1230,7 @@ func _apply_environment() -> void:
 		weather.ambient_changed()
 	_env_factor = lerpf(0.3, 1.0, darkness)
 	_limited = darkness > 0.001 and not bool(env.get("global_light", true))
+	_refresh_fire_view()
 	for t: MapToken in _tokens.values():
 		_apply_darkvision(t)
 
@@ -1496,6 +1514,7 @@ func _put_object(d: Dictionary, sort: bool) -> bool:
 		var layer := _layer_for(str(d.get("layer", "objects")), "objects")
 		parent = layer["obj"]
 	n.layer_gm_only = _object_layer_gm(d)   # layersplay-fix: + its fixed layer hidden from the players
+	n.fire_view = fire_view()
 	var order := n.get_parent() != parent or n.sorted_z != Store.i(d.get("z", 0))
 	_place(n, parent)
 	n.setup(d, _cell)
@@ -2635,6 +2654,8 @@ func _process(delta: float) -> void:
 				l.advance(_time)
 		for o in _anim_objects:
 			if is_instance_valid(o) and o.on_screen:
+				o.wind = weather.wind_at(o.global_position) if weather != null else air
+				o.apply_air()
 				o.advance(_time)
 		for t in _anim_tokens:
 			if is_instance_valid(t):
@@ -3424,6 +3445,7 @@ func _put_runtime(d: Dictionary, sort: bool) -> bool:
 	var order := n.get_parent() != parent or n.sorted_z != Store.i(d.get("z", 0))
 	_place(n, parent)
 	n.layer_gm_only = _band_gm(f)   # layersplay-fix: its fixed layer hidden from the players -> lights off
+	n.fire_view = fire_view()
 	n.setup(d, _cell)
 	n.visible = not _group_off(d)
 	if sort and order:

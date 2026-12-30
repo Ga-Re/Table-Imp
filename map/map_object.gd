@@ -17,6 +17,9 @@ var attach_state := 0
 ## Kept by MapView: the z it was last sorted with, and whether a camera shows it (particles outside the picture rest).
 var sorted_z := 0
 var on_screen := true
+## The map's wind and view for flames and smoke (MapComposite.set_air), kept by MapView.
+var wind := Vector2.ZERO
+var fire_view := ""
 
 var _asset := ""
 var _kind := ""
@@ -41,6 +44,7 @@ func setup(d: Dictionary, p_cell_px: float) -> void:
 	if composite != null:
 		_apply_light_flags()
 		apply_switches()
+		apply_air()
 	_update_occluder()
 	_update_label()
 	queue_redraw()
@@ -57,6 +61,7 @@ func _apply_xform() -> void:
 ## up again.
 func apply_pose() -> void:
 	_apply_xform()
+	apply_air()
 	_update_label()                      # stands level under the picture, so it depends on the pose
 
 
@@ -221,6 +226,11 @@ func is_animated() -> bool:
 func advance(t: float) -> void:
 	if composite != null:
 		composite.advance(t)
+
+
+func apply_air() -> void:
+	if composite != null:
+		composite.set_air(wind, fire_view, transform)
 
 
 func _update_occluder() -> void:

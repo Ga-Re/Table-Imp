@@ -91,7 +91,7 @@ func _next() -> void:
 	if not _tpls.has(key):
 		_tpls[key] = WikiTpl.get_tpl(_wid, key)
 	var t: Dictionary = _tpls[key]
-	var cover := WikiImages.cover(p)
+	var cover := WikiImages.shown(p, _wid)
 	var file := str(cover.get("file", ""))
 	if not file.is_empty() or WikiImages.count_named(p) > 0:
 		_files[file] = _file_time(file)          # "" = a picture that is missing: it may come any time

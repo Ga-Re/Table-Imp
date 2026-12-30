@@ -1165,7 +1165,7 @@ func _process(_d: float) -> void:
 		if tr_ == null or tr_.is_queued_for_deletion():
 			continue
 		var n := Notes.get_note(str(t[1]))
-		var cover := WikiImages.cover(n) if not n.is_empty() else {}
+		var cover := WikiImages.shown(n, wid, true) if not n.is_empty() else {}
 		if not cover.is_empty():
 			if cover.has("file"):
 				_uses_file(str(cover["file"]))
