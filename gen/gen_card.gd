@@ -29,7 +29,18 @@ func show_result(r: Dictionary) -> void:
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	title.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	title.custom_minimum_size.x = UI.s(120)
-	_box.add_child(UI.vbox([kind_label, title], 2))
+	var names := UI.vbox([kind_label, title], 2)
+	names.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var head := UI.hbox([names, UI.icon_rect("grip-vertical", 16, AppTheme.FAINT)], 6)
+	head.name = "Head"
+	head.mouse_filter = Control.MOUSE_FILTER_STOP
+	head.mouse_default_cursor_shape = Control.CURSOR_DRAG
+	head.tooltip_text = I18n.t("Drag the result: an NPC onto the map, loot onto a character, anything into a text, the wiki or the log")
+	names.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	head.set_drag_forwarding(func(_at: Vector2) -> Variant:
+		DragCard.put(head, str(r.get("title", "")), str({"npc": "user", "treasure": "coins", "tavern": "beer"}.get(str(r.get("kind", "")), "sparkles")))
+		return DragData.result(r), Callable(), Callable())
+	_box.add_child(head)
 	var warn := str(r.get("warning", ""))
 	if not warn.is_empty():
 		var w := UI.label(warn, "Small")
@@ -67,7 +78,14 @@ func _row(f: Dictionary, buttons: bool) -> Control:
 	var lrows: Array = (f.get("data", {}) as Dictionary).get("rows", []) if f.get("data") is Dictionary and str(result.get("kind", "")) == "treasure" else []
 	for i in items.size():
 		var linked := LootTables.link_line(str(items[i]), lrows[i]) if lrows.size() == items.size() and lrows[i] is Dictionary else str(items[i])
-		val.add_child(_link_label("• " + linked) if linked != str(items[i]) else _value_label("• " + str(items[i])))
+		var line: Control = _link_label("• " + linked) if linked != str(items[i]) else _value_label("• " + str(items[i]))
+		if lrows.size() == items.size() and lrows[i] is Dictionary:      # one thing out of the loot
+			line.mouse_filter = Control.MOUSE_FILTER_STOP
+			line.mouse_default_cursor_shape = Control.CURSOR_DRAG
+			line.set_drag_forwarding(func(_at: Vector2) -> Variant:
+				DragCard.put(line, str(lrows[i].get("name", items[i])), "package")
+				return DragData.goods([lrows[i]], str(lrows[i].get("name", items[i]))), Callable(), Callable())
+		val.add_child(line)
 	var row := UI.hbox([lab, val], 10)
 	if not buttons or bool(f.get("derived", false)):
 		if bool(f.get("derived", false)) and buttons:

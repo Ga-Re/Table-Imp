@@ -61,7 +61,7 @@ const DATA := {
 	# wiki stage 7
 	"Worlds (whole)": "Welten (ganz)",
 	"Wiki pages": "Wiki-Seiten",
-	"Battle maps": "Kampfkarten",
+	"Battle maps": "Battlemaps",
 	"Adventures (campaigns)": "Abenteuer (Kampagnen)",
 	"Calendars": "Kalender",
 	"%d sessions": "%d Sessions",

@@ -18,7 +18,7 @@ func _ready() -> void:
 	var root := UI.hbox([], 14)
 	add_child(root)
 	if not Remote.is_running():
-		root.add_child(UI.empty_state("link", tr("The remote is off"), tr("Switch on “Tablet remote & player phones” in the TV tab first.")))
+		root.add_child(UI.empty_state("link", tr("The remote is off"), tr("Switch on “Tablet remote & player phones” in the panel “Display” first.")))
 		return
 	# remotegap: phones are about to scan these codes (maybe all at once) — the accept thread polls fast while the
 	# dialog is open and for RemoteServer.HOT_MS afterwards

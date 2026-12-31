@@ -7,9 +7,12 @@ var _path := ""
 var _state: Dictionary
 var _groups := {}
 var _broken := false
+var _unsaved := false                    # the list of what was used last waits for flush()
+const RECENT := 60
 
 
 func reset() -> void:
+	flush()
 	_path = ""
 	_state = {}
 	_groups.clear()
@@ -104,6 +107,7 @@ func _save(next: Dictionary, section: String) -> bool:
 		App.toast(I18n.t("Could not save library organization."))
 		return false
 	_state = next
+	_unsaved = false
 	if section == "groups":
 		_index()
 	changed.emit(section)
@@ -133,12 +137,23 @@ func remember(id: String) -> void:
 			return
 		a.erase(id)
 		a.push_front(id)
-		a.resize(mini(24, a.size()))
+		a.resize(mini(RECENT, a.size()))
 	else:
 		a.clear()
-	var next := _state.duplicate()
-	next["recent"] = a
-	_save(next, "recent")
+	if _broken:
+		return
+	_state["recent"] = a                 # written a moment later: placing things in a row is one write
+	if not _unsaved:
+		_unsaved = true
+		(Engine.get_main_loop() as SceneTree).create_timer(1.0).timeout.connect(flush)
+	changed.emit("recent")
+
+
+## Writes the list of what was used last, if it changed.
+func flush() -> void:
+	if _unsaved and not _broken and not _path.is_empty():
+		_unsaved = false
+		Store.write_json_guarded(_path, _state)
 
 
 func group(id: String) -> Dictionary:

@@ -145,6 +145,25 @@ func export_state() -> Dictionary:
 	return st
 
 
+## While a step is taken back or done again nothing fires; afterwards the round is the one it is now.
+func look_away(on: bool) -> void:
+	_suspended = on
+	if not on:
+		_round = Play.initiative.round_no
+
+
+## Which triggers have fired, as it was (PlayHistory). Questions that are open stay open.
+func take_back(st: Dictionary) -> void:
+	var asked := runner.pending.duplicate(true)
+	var due := runner.due.duplicate(true)
+	runner.load_state(st)
+	runner.pending = asked
+	runner.due = due
+	music_before = str(st.get("music_before", ""))
+	combat_music_on = bool(st.get("combat_music", false))
+	changed.emit()
+
+
 ## The scene record as it is now (the scene editor saves into the same cached record).
 func record() -> Dictionary:
 	if _scene_id.is_empty():

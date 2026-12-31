@@ -120,7 +120,6 @@ var _name_edit: LineEdit
 var _undo_btn: Button
 var _redo_btn: Button
 var _preview_btn: Button
-var _save_lbl: Label
 var _overlay_menu: MenuButton
 var _topbar: HBoxContainer
 var _props_btn: Button               # "Map settings …"
@@ -141,6 +140,7 @@ var _calm_wait_since := 0             # ticks (ms) since a costly autosave waits
 var _save_error_told := false         # scene mode: the user knows that saving fails
 const Workspace = preload("res://editor/ed_workspace.gd")
 var _workspace: Workspace
+var _cards: WikiCardHost                     # floating wiki cards over the map
 var _dock: AppTabPages                # group currently containing Properties
 var _opt_box: VBoxContainer
 var _opt_title: Label
@@ -163,10 +163,7 @@ var _import_cbs: Dictionary = {}   # assets-fix: request id -> callback of impor
 var _import_result: Dictionary = {}
 var _layers: EdLayers
 var _assets: AssetBrowser
-var _status_pos: Label
-var _status_sel: Label
-var _status_hint: Label
-var _status_job: Label
+var _status: StatusBar                  # the bar at the very bottom (null in shells without one)
 var _autosave: Timer
 var _banner: PanelContainer
 var _banner_lbl: Label
@@ -211,6 +208,8 @@ var anim_on := true
 # ================================================================ build
 
 func _ready() -> void:
+	set_meta("keys_view", keys_view())
+	App.setting_changed.connect(_on_keys_changed)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	scene = _new_scene_state()
 	# every text in the editor is translated explicitly (tr / I18n.t); Godot's automatic control
@@ -237,7 +236,6 @@ func _ready() -> void:
 		tools[def["id"]] = t
 	Library.changed.connect(_on_library_changed)
 	Library.import_finished.connect(_on_import_finished)
-	Library.import_progress.connect(_on_import_progress)
 	visibility_changed.connect(_on_visibility_changed)
 	App.workspace_changed.connect(_on_workspace_changed)
 	Play.state_changed.connect(_on_play_state_conditions)   # conditions (review fix D): Play sets its world; ours wins while shown
@@ -389,6 +387,7 @@ func _build_editor() -> Control:
 	_workspace.bind_toolbars(_quickbar, levels)
 	_workspace.register("tools", tr("Tools"), "wrench", _build_palette())
 	_build_dock()
+	_build_shared_panels()
 	_workspace.layout_changed.connect(_dock_changed)
 	_workspace.setup(center, dock_setting(), dock_default_width())
 	var rows: Array = []
@@ -396,9 +395,10 @@ func _build_editor() -> Control:
 	if top != null:
 		rows.append(top)
 	rows.append(_workspace)
-	var status := _build_statusbar()
-	if status != null:
-		rows.append(status)
+	_status = _build_statusbar()
+	if _status != null:
+		_workspace.bind_status(_status)
+		rows.append(_status)
 	var root := UI.vbox(rows, 0)
 	return UI.full_rect(root)
 
@@ -444,11 +444,6 @@ func _build_topbar() -> Control:
 	_scenes_btn.get_popup().id_pressed.connect(_on_scenes_item)
 	_new_scene_btn = UI.button(tr("+ New scene with this map"), "", func() -> void: new_scene_dialog(), "Flat", tr("Creates a scene that uses this map and opens it in the scene editor"))
 	_new_scene_btn.name = "NewSceneButton"
-	_save_lbl = UI.label("", "Small")
-	_save_lbl.clip_text = true
-	_save_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_save_lbl.custom_minimum_size.x = UI.s(110)
-	_save_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	var save := UI.icon_button("save", tr("Save (⌘S)"), func() -> void: save_now())
 	var export := MenuButton.new()
 	_export_btn = export
@@ -473,7 +468,7 @@ func _build_topbar() -> Control:
 	var bar := UI.hbox([
 		back, _name_edit, UI.sep(true), _undo_btn, _redo_btn, UI.sep(true),
 		_overlay_menu, _preview_btn, UI.sep(true), _props_btn, _scenes_btn, _new_scene_btn,
-		UI.spacer(), _workspace.menu_button(), _workspace.edit_button(), _save_lbl, save, export, _more_btn,
+		UI.spacer(), _workspace.menu_button(), _workspace.edit_button(), save, export, _more_btn,
 	], 6)
 	_topbar = bar
 	for c in bar.get_children():
@@ -494,7 +489,7 @@ func _queue_fit_topbar() -> void:
 
 ## Make the top bar fit the view width (minimum window 1100 × 680 with the sidebar open): step by
 ## step the labels of "Player view", "Export", "View", the scene buttons and "Map settings" become icons, the name field
-## narrows, then the save state, the new-scene button and the map settings move into the "⋯" menu.
+## narrows, then the new-scene button and the map settings move into the "⋯" menu.
 ## Public for tests. Returns the minimum width of the bar after fitting. Every control is optional (a subclass that
 ## builds its own bar may lack them).
 func fit_topbar(avail: float = -1.0) -> float:
@@ -517,7 +512,6 @@ func fit_topbar(avail: float = -1.0) -> float:
 		_name_edit.custom_minimum_size.x = UI.s(190)
 	_set_shown(_new_scene_btn, true)
 	_set_shown(_props_btn, true)
-	_set_shown(_save_lbl, true)
 	_set_shown(_more_btn, false)
 	var steps: Array[Callable] = [
 		func() -> void: _set_text(_preview_btn, ""),
@@ -530,9 +524,8 @@ func fit_topbar(avail: float = -1.0) -> float:
 				_name_edit.custom_minimum_size.x = UI.s(120),
 		func() -> void: _set_text(_props_btn, ""),
 		func() -> void:
-			_set_shown(_save_lbl, false)
+			_set_shown(_new_scene_btn, false)
 			_set_shown(_more_btn, true),
-		func() -> void: _set_shown(_new_scene_btn, false),
 		func() -> void: _set_text(_scenes_btn, str(_scene_count)),
 		func() -> void:
 			if _name_edit != null:
@@ -580,14 +573,11 @@ func _sync_topbar_seps() -> void:
 func _fill_more_menu() -> void:
 	var pm := _more_btn.get_popup()
 	pm.clear()
-	if _save_lbl != null and not _save_lbl.visible:
-		pm.add_item(_save_lbl.text, 0)
-		pm.set_item_disabled(pm.item_count - 1, true)
-	pm.add_separator()
 	pm.add_icon_item(UI.icon("zoom-in", 16), tr("Zoom in (+)"), 10)
 	pm.add_icon_item(UI.icon("zoom-out", 16), tr("Zoom out (−)"), 11)
 	pm.add_icon_item(UI.icon("maximize", 16), tr("Fit map (⇧1)"), 12)
 	pm.add_item(tr("Zoom to 100 % (⇧0)"), 13)
+	KeyMap.fit_menu(self, pm)
 	if _props_btn != null and (not _props_btn.visible or _props_btn.text.is_empty()):
 		pm.add_separator()
 		pm.add_icon_item(UI.icon("sliders-horizontal", 16), tr("Map settings …"), 30)
@@ -638,19 +628,29 @@ func tool_group(tid: String) -> String:
 	return ""
 
 
-## Shortcut hint of a tool ("" when it has no letter key).
+## Which keys count here (KeyMap.VIEWS).
+func keys_view() -> String:
+	return "map_editor"
+
+
+func _on_keys_changed(key: String) -> void:
+	if key == KeyMap.SETTING and _rail != null:
+		for tid: String in _rail.buttons:
+			_rail.set_key(tid, tool_key_text(tid))
+
+
+## The key of a tool as the user has assigned it ("" when it has none).
 func tool_key_text(tid: String) -> String:
-	var def := tool_def(tid)
-	return OS.get_keycode_string(int(def["key"])) if not def.is_empty() and int(def.get("key", KEY_NONE)) != KEY_NONE else ""
+	return "" if tool_def(tid).is_empty() else KeyMap.text("%s/tool_%s" % [keys_view(), tid])
 
 
 ## Rail row of a tool: {id, label, tooltip, key, icon} (translated).
 func rail_def(tid: String) -> Dictionary:
 	var def := tool_def(tid)
 	var title := I18n.t(str(def.get("title", tid)))
-	var key := tool_key_text(tid)
+	var key := KeyMap.label(int(def.get("key", KEY_NONE)))   # the tooltip gets the user's key when it opens (KeyMap.watch)
 	return {"id": tid, "label": I18n.t(str(def.get("label", def.get("title", tid)))), "icon": str(def.get("icon", "circle")),
-		"key": key, "tooltip": ("%s (%s)" % [title, key]) if not key.is_empty() else title}
+		"key": tool_key_text(tid), "tooltip": ("%s (%s)" % [title, key]) if not key.is_empty() else title}
 
 
 ## The tool rail (EdRail): the select tool, then one section per category. In the map editor only the section of the
@@ -762,6 +762,29 @@ func _dock_changed() -> void:
 	_queue_rail_layout()
 
 
+## Panels that are not part of an arrangement until the "Layout" menu shows them: what one needs from other views while
+## building a map or a scene.
+func _build_shared_panels() -> void:
+	var wiki := PlayWikiPanel.new()
+	wiki.name = "wiki"
+	wiki.place_of = wiki_place
+	_workspace.register("wiki", tr("Wiki"), "book", UI.margin(wiki, 10), {"extra": true, "join": "props",
+		"tip": tr("Pages of this scene and of the world: open them as cards over the map")})
+	_workspace.register("gen", tr("Generators"), "wand-sparkles", UI.margin(EdGenPanel.new(self), 10), {"extra": true, "join": "props",
+		"tip": tr("Names, NPCs, loot, rumours and taverns in two clicks")})
+	_cards = WikiCardHost.new()
+	_cards.name = "WikiCards"
+	_cards.campaign_of = func() -> String: return wiki_place().cid
+	map_host.add_child(UI.full_rect(_cards))
+
+
+## What the shared panels are about: {scene, cid, wid, scenes} – here the current world and the scenes with this map.
+func wiki_place() -> Dictionary:
+	var wid := WorldContext.world_id()
+	return {"scene": {}, "cid": WorldContext.campaign_id(wid), "wid": wid,
+		"scenes": scene_list.list().filter(func(s: Dictionary) -> bool: return str(Wiki.world_of(str(s.get("campaign_id", ""))).get("id", "")) == wid)}
+
+
 func _build_dock() -> void:
 	_workspace.register("props", tr("Properties"), "sliders-horizontal", _build_props_page())
 	_layers = EdLayers.new()
@@ -848,22 +871,24 @@ func _build_assets() -> Control:
 	return box
 
 
-func _build_statusbar() -> Control:
-	_status_pos = UI.label("", "Small")
-	_status_pos.custom_minimum_size.x = UI.s(250)
-	_status_sel = UI.label("", "Small")
-	_status_sel.clip_text = true
-	_status_sel.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_status_sel.custom_minimum_size.x = UI.s(150)
-	_status_job = UI.label("", "Small")
-	_status_job.add_theme_color_override("font_color", AppTheme.ACCENT)
-	_status_hint = UI.label("", "Small")
-	_status_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_status_hint.clip_text = true
-	_status_hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_status_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	var p := UI.panel(UI.hbox([_status_pos, UI.sep(true), _status_sel, _status_job, _status_hint], 10), "Toolbar")
-	return p
+func _build_statusbar() -> StatusBar:
+	return StatusBar.new().setup("map_editor", [
+		{"id": "sel", "title": tr("What is selected"), "icon": "mouse-pointer-2", "rank": 2, "tip": tr("Show its properties"), "action": focus_inspector},
+		{"id": "size", "title": tr("Size of the map"), "icon": "map", "rank": 5, "tip": tr("Map settings …"), "action": func() -> void: show_map_properties()},
+		{"id": "cell", "title": tr("Cell under the pointer"), "rank": 3, "sample": tr("Cell %d, %d") % [888, 888]},
+		{"id": "px", "title": tr("Pixel under the pointer"), "rank": 6, "sample": "8888, 8888 px"},
+		{"id": "zoom", "title": tr("Zoom"), "icon": "zoom-in", "rank": 1, "node": _zoom_box()},
+	])
+
+
+func _zoom_box() -> Control:
+	return StatusBar.zoom_box(func(factor: float) -> void: view.zoom_at(view.size * 0.5, factor),
+		func() -> void: view.fit(), tr("Fit map (⇧1)"))
+
+
+## The bar at the bottom (tests / drivers).
+func status() -> StatusBar:
+	return _status
 
 # ================================================================ open / close / save
 
@@ -1469,20 +1494,18 @@ func _on_paint_saved(ok: bool, key: String, level_id: String, d: Dictionary) -> 
 
 
 func _update_save_label() -> void:
-	if _save_lbl == null:
+	if _status == null:
 		return
 	if _orphaned:
-		_save_lbl.text = tr("Deleted from the library")
-		_save_lbl.add_theme_color_override("font_color", AppTheme.WARNING)
+		_status.set_state("warn", tr("Deleted from the library"))
 	elif dirty or fog_dirty:
-		_save_lbl.text = tr("● Unsaved")
-		_save_lbl.add_theme_color_override("font_color", AppTheme.ACCENT)
+		_status.set_state("dirty", tr("Unsaved"), tr("Saved automatically – save now (⌘S)"))
 	elif scene.active():
-		_save_lbl.text = tr("Saved in the scene")
-		_save_lbl.add_theme_color_override("font_color", AppTheme.FAINT)
+		_status.set_state("ok", tr("Saved in the scene"))
+	elif map_id.is_empty():
+		_status.set_state("dirty", tr("Not in the library"))
 	else:
-		_save_lbl.text = tr("Saved") if not map_id.is_empty() else tr("Not in the library")
-		_save_lbl.add_theme_color_override("font_color", AppTheme.FAINT)
+		_status.set_state("ok", tr("Saved"))
 
 
 func _commit_name() -> void:
@@ -1978,19 +2001,19 @@ func focus_inspector() -> void:
 
 
 func refresh_hint() -> void:
-	if _status_hint == null:
+	if _status == null:
 		return
 	var h := tool.hint() if tool != null else ""
 	if is_pan_mode():
 		h = tr("Pan: drag the map · choose a tool or Select (V) to work again")
 	elif not snap_on and not h.is_empty():
 		h += tr("  ·  snapping off")
-	_status_hint.text = h
+	_status.set_hint(h)
 
 
 func set_job_text(text: String) -> void:
-	if _status_job != null:
-		_status_job.text = text
+	if _status != null:
+		_status.set_job(text)
 
 # ================================================================ selection
 
@@ -2084,15 +2107,15 @@ func _sanitize_selection() -> bool:
 
 
 func _update_status_sel() -> void:
-	if _status_sel == null:
+	if _status == null:
 		return
 	if sel.is_empty():
-		_status_sel.text = tr("No selection")
+		_status.put("sel", "")
 	elif sel.size() == 1:
 		var it := find(str(sel[0]["kind"]), str(sel[0]["id"]))
 		var nm := str(it.get("name", it.get("title", "")))
 		var kl := EdOps.kind_label(str(sel[0]["kind"]))
-		_status_sel.text = (tr("%s “%s”") % [kl, nm]) if not nm.is_empty() else kl
+		_status.put("sel", (tr("%s “%s”") % [kl, nm]) if not nm.is_empty() else kl)
 	else:
 		var counts := {}
 		for s in sel:
@@ -2100,7 +2123,7 @@ func _update_status_sel() -> void:
 		var parts: PackedStringArray = []
 		for k: String in counts:
 			parts.append(EdOps.count_label(int(counts[k]), k))
-		_status_sel.text = tr("%d selected: %s") % [sel.size(), ", ".join(parts)]
+		_status.put("sel", tr("%d selected: %s") % [sel.size(), ", ".join(parts)])
 
 # ================================================================ document access / edits
 
@@ -2308,6 +2331,10 @@ func add_items(action: String, list: Array, do_select: bool = true) -> void:
 		hist.commit()
 	if do_select:
 		select(entries)
+	for e: Dictionary in list.slice(0, 3):       # the asset is one of those used last
+		var asset := str((e["item"] as Dictionary).get("asset_id", ""))
+		if Library.has_item(asset):
+			Library.organizer.remember(asset)
 
 
 func remove_items(action: String, entries: Array) -> void:
@@ -3282,12 +3309,17 @@ func _flush_motion() -> void:
 	_update_status_pos()
 
 
+## Cell and pixel under the pointer, zoom, size of the map.
 func _update_status_pos() -> void:
-	if _status_pos == null or doc.is_empty():
+	if _status == null or doc.is_empty():
 		return
 	var g: Dictionary = doc["grid"]
 	var c := MapGeo.cell_of(mouse_map, g)
-	_status_pos.text = tr("Cell %d, %d   ·   %d, %d px   ·   %d %%") % [c.x, c.y, roundi(mouse_map.x), roundi(mouse_map.y), roundi(view.get_zoom() * 100.0)]
+	_status.put("cell", tr("Cell %d, %d") % [c.x, c.y])
+	_status.put("px", "%d, %d px" % [roundi(mouse_map.x), roundi(mouse_map.y)])
+	_status.set_zoom(roundi(view.get_zoom() * 100.0))
+	var px := maxf(1.0, Store.f(g.get("size", 100.0), 100.0))
+	_status.put("size", tr("%d × %d cells") % [roundi(Store.f(doc["size"][0]) / px), roundi(Store.f(doc["size"][1]) / px)])
 
 
 ## Alt / Shift + wheel over the map goes to the tool (rotate / scale a stamp) instead of zooming.
@@ -3329,8 +3361,10 @@ func _unhandled_key_input(e: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
-## Keyboard shortcuts. Returns true if the key was used.
-func handle_key(k: InputEventKey) -> bool:
+## Keyboard shortcuts. Returns true if the key was used. A tool sees plain keys as they were pressed (its own letters are
+## fixed), everything else goes by the standard keys (KeyMap).
+func handle_key(pressed: InputEventKey) -> bool:
+	var k := KeyMap.read(keys_view(), pressed)
 	var m := mods_of(k)
 	var cmd: bool = m["cmd"]
 	var shift: bool = m["shift"]
@@ -3365,7 +3399,7 @@ func handle_key(k: InputEventKey) -> bool:
 	if view.is_player_preview() and code == KEY_P and shift:
 		set_player_preview(false)
 		return true
-	if tool.on_key(k, m):
+	if tool.on_key(k, m) if cmd or k == pressed else tool.on_key(pressed, mods_of(pressed)):
 		redraw()
 		return true
 	if cmd:
@@ -3402,7 +3436,7 @@ func handle_key(k: InputEventKey) -> bool:
 				return true
 		return false
 	# wave 6 integrate: "[ ]" reorder also on German Mac layouts (⌥5 / ⌥6), same rule as the brushes
-	var bdir := EdBrushTool.bracket_dir(k)
+	var bdir := EdBrushTool.bracket_dir(pressed)
 	if bdir != 0 and not sel.is_empty():
 		reorder_selection(bdir > 0, shift)
 		return true
@@ -3453,7 +3487,7 @@ func handle_key(k: InputEventKey) -> bool:
 	if k.echo:
 		return false
 	for def: Dictionary in tool_defs():
-		if int(def["key"]) == code and code != KEY_NONE:
+		if int(def["key"]) == code and code != KEY_NONE or str(k.get_meta("action", "")) == "%s/tool_%s" % [keys_view(), def["id"]]:
 			set_tool(str(def["id"]))
 			return true
 	return false
@@ -3859,11 +3893,32 @@ func use_asset(item: Dictionary, activate: bool = false) -> void:
 
 
 func _can_drop_on_map(_pos: Vector2, data: Variant) -> bool:
-	return not doc.is_empty() and data is Dictionary and (data as Dictionary).get("type") == "library_item" and not view.is_player_preview()
+	if doc.is_empty() or view.is_player_preview():
+		return false
+	if DragData.type_of(data) == "library_item":
+		DragCard.say(_says_of(data))
+		return true
+	if not tools.has("note") or tools["note"].content_of(data).is_empty():
+		return false
+	DragCard.say(I18n.t("Note pin with a link") if not str(tools["note"].content_of(data).get("note_id", "")).is_empty() else I18n.t("Note pin with this text"))
+	return true
+
+
+## What the card at the pointer says about things of the library.
+func _says_of(data: Dictionary) -> String:
+	var ids: Array = data.get("ids", [])
+	var it := Library.get_item(str(ids[0] if not ids.is_empty() else data.get("id", "")))
+	if EdAssets.is_picture(it) and MapAssets.kind(str(it.get("id", ""))) != "video":
+		return I18n.t("On the last layer") if Input.is_key_pressed(KEY_SHIFT) else I18n.t("You choose the layer next · ⇧ the last one")
+	return {"sound": I18n.t("Sounds here"), "light": I18n.t("Light here")}.get(str(it.get("kind", "")), I18n.t("Placed here"))
 
 
 func _drop_on_map(pos: Vector2, data: Variant) -> void:
 	var p := view.screen_to_map(pos)
+	if DragData.type_of(data) != "library_item":
+		tools["note"].place_content(p, tools["note"].content_of(data))
+		view.grab_focus()
+		return
 	var ids: Array = (data as Dictionary).get("ids", [(data as Dictionary).get("id", "")])
 	if ids.is_empty():
 		ids = [(data as Dictionary).get("id", "")]
@@ -4072,13 +4127,6 @@ func import_result() -> Dictionary:
 ## Imports started here whose callback has not run yet (tests).
 func pending_imports() -> int:
 	return _import_cbs.size()
-
-
-func _on_import_progress(done: int, total: int, label: String) -> void:
-	if _import_cbs.is_empty():
-		return
-	if total > 0 and done < total:
-		set_job_text(tr("Importing %d %%") % roundi(100.0 * done / total) + (("  ·  " + label) if not label.is_empty() else ""))
 
 
 func _on_import_finished(result: Dictionary) -> void:

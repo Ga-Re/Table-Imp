@@ -68,8 +68,7 @@ func _on_gui_input(e: InputEvent) -> void:
 
 
 func _get_drag_data(_at: Vector2) -> Variant:
-	var l := UI.label(text)
-	set_drag_preview(l)
+	DragCard.put(self, text, "volume-2")
 	return {"type": "audio_pad", "id": asset_id, "favourite": favourite}
 
 

@@ -44,6 +44,15 @@ func rebuild() -> void:
 	secs.tooltip_text = tr("Hide handouts automatically after this time (0 = until you hide them)")
 	status.add_child(UI.form_row(tr("Auto-hide after"), secs, 150))
 	_body.add_child(UI.panel(status, "Inset"))
+	var given: Dictionary = Play.given_handouts()
+	for ch_id: String in given:
+		var who := str(Campaigns.get_character(ch_id).get("name", "?"))
+		var only := PlayPanel.title_label(tr("Only %s: %s") % [who, str((given[ch_id] as Dictionary).get("title", tr("Handout")))])
+		only.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		only.tooltip_text = tr("Shown on this player's phone, not on the player display")
+		only.mouse_filter = Control.MOUSE_FILTER_PASS
+		_body.add_child(UI.hbox([UI.icon_rect("smartphone", 16, AppTheme.ACCENT), only,
+			UI.button(tr("Take back"), "", func() -> void: Play.take_handout(ch_id), "Flat")], 8))
 	# ---- scene handouts
 	var list: Array = sc.get("handouts", [])
 	_body.add_child(UI.label(tr("SCENE HANDOUTS (%d)") % list.size(), "Small"))
@@ -96,6 +105,11 @@ func _row(h: Dictionary, cur: Dictionary) -> Control:
 	var p := PanelContainer.new()
 	p.add_theme_stylebox_override("panel", AppTheme.frame(AppTheme.SURFACE2, 8.0, AppTheme.ACCENT if showing else AppTheme.BORDER, 1.5 if showing else 1.0, 8.0, 6.0))
 	p.add_child(row)
+	p.mouse_default_cursor_shape = Control.CURSOR_DRAG
+	p.tooltip_text = tr("Drag onto the map: a marker that opens it · onto a player's name: only on that phone")
+	p.set_drag_forwarding(func(_at: Vector2) -> Variant:
+		DragCard.put(p, str(h.get("title", tr("Handout"))), thumb.texture if not asset.is_empty() and thumb.texture != null else "file-text")
+		return DragData.handout(h), Callable(), Callable())
 	return p
 
 

@@ -2,7 +2,8 @@ class_name DiceTray
 extends Control
 ## The dice tray: a compact drawer at the right edge of the main window, above every view.
 ## Hosted by app/main.gd (OVERLAYS hook), toggled with ⌘⇧D (Ctrl+Shift+D) or DiceTray.toggle().
-## Pinned (setting "dice_tray_pinned") it is a panel beside the view: main.gd keeps its width free (reserve_right).
+## In Play it can be docked (pin, or drag its head to a side): its content then stands in a panel of the view
+## (dock_into); everywhere else, and after its ×, it is the drawer.
 ## Formula field + quick dice + history. Each roll is "GM only" (hidden) or "Public" (shown on the
 ## player display through DiceHub.tv_requested → DiceTvOverlay).
 ##
@@ -24,7 +25,6 @@ const QUICK := [4, 6, 8, 10, 12, 20, 100]
 const BTN_CHARS := 22      # longest damage-button caption (full formula in the tooltip)
 const ROOM_H := 470.0      # least height of an extension's dice panel; with HISTORY_H more the history stands below it
 const HISTORY_H := 190.0
-const VIEW_MIN_W := 1100.0 # a pinned tray needs at least this much beside it (smallest window), else it lies over the view
 const BD_CHARS := 600      # longest breakdown text in a card (the engine already shortens long dice lists)
 
 static var _instance: DiceTray
@@ -57,7 +57,13 @@ var _body: VBoxContainer
 var _formula_row: HBoxContainer
 var _in_front := true                 # the room (true) or the history in its place, while there is no space for both
 var _pin: Button
-var _away := false                    # the start screen has no panel beside it
+var _shut: Button
+var _head: Control
+var _slot: Control                    # the panel of the view it stands in, null = the drawer
+var _on_dock_wish := Callable()       # the view can dock it: the pin
+var _on_drag := Callable()            # …and it can be dragged there by its head (InputEvent)
+var _reveal := Callable()
+var _undock := Callable()
 
 
 static func hub() -> DiceHub:
@@ -417,7 +423,7 @@ static func is_shortcut(e: InputEventKey) -> bool:
 static func toggle() -> void:
 	var t := instance()
 	if t != null:
-		if t._open:
+		if t._open and not t.is_docked():
 			t.close_tray()
 		else:
 			t.open_tray(true)
@@ -466,13 +472,8 @@ func _ready() -> void:
 	_holder.add_child(_panel)
 	_panel.add_child(_build_content())
 	_body.resized.connect(_layout)
-	resized.connect(_dock)
-	_dock()
-	if pinned() and bool(App.get_setting("dice_tray_open", false)):
-		_open = true
-		_holder.visible = true
-		_holder.custom_minimum_size.x = UI.s(W + 4 + M)
-		_dock.call_deferred()
+	_dress()
+	StatusBar.follow(self, func(bar: float) -> void: _panel.offset_bottom = -UI.s(M) - bar)
 
 	var h := hub()
 	h.history_changed.connect(_sync)
@@ -496,10 +497,19 @@ func _build_content() -> Control:
 	var group := ButtonGroup.new()
 	_vis_gm = _vis_button(tr("GM only"), "eye-off", tr("Hidden roll: only you see it"), group, "gm")
 	_vis_public = _vis_button(tr("Public"), "tv", tr("Shown on the player display (when it is open) with a short dice animation"), group, "public")
-	var close := UI.icon_button("x", tr("Close (⌘⇧D)"), close_tray, 16)
-	_pin = UI.icon_button("panel-right", "", func() -> void: set_pinned(not pinned()), 16)
+	_shut = UI.icon_button("x", "", _on_shut, 16)
+	_shut.name = "Close"
+	_pin = UI.icon_button("panel-right", tr("Dock as a panel of the view (or drag the head of this window to a side)"), func() -> void:
+		if _on_dock_wish.is_valid():
+			_on_dock_wish.call(), 16)
 	_pin.name = "Pin"
-	var head := UI.hbox([title, UI.spacer(), _vis_gm, _vis_public, UI.hbox([_pin, close], 0)], 6)
+	var head := UI.hbox([title, UI.spacer(), _vis_gm, _vis_public, UI.hbox([_pin, _shut], 0)], 6)
+	head.gui_input.connect(func(e: InputEvent) -> void:
+		var mb := e as InputEventMouseButton
+		if mb != null and mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT and _slot == null and _on_drag.is_valid():
+			_holder.modulate.a = 0.4             # what lies below shows where it can go
+			_on_drag.call(e))
+	_head = head
 
 	_formula = UI.line_edit(tr("e.g. 2d6+3, d20 adv, 4d6kh3"))
 	_formula.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
@@ -685,9 +695,7 @@ func _room_host(m: Dictionary) -> Dictionary:
 			var st := DiceEngine.stats(t)
 			return stats_text(st) if bool(st["ok"]) else "",
 		"leave": func() -> void: _stage.go_now(),
-		"close": func() -> void:
-			if not pinned():
-				close_tray(),
+		"close": close_tray,
 	}
 
 
@@ -806,16 +814,23 @@ func _on_tv_changed() -> void:
 # ================================================================ open / close
 
 func is_open() -> bool:
-	return _open
+	return _slot.is_visible_in_tree() if _slot != null else _open
 
 
+func is_docked() -> bool:
+	return _slot != null
+
+
+## Shown where it is: the docked panel comes to the front, the drawer slides out.
 func open_tray(focus: bool = true) -> void:
-	if not _open:
+	if _slot != null:
+		_apply_visibility_buttons()
+		if not is_open() and _reveal.is_valid():
+			_reveal.call()
+	elif not _open:
 		_open = true
 		_apply_visibility_buttons()
-		_keep_open()
 		UI.slide(_holder, true, W + 4 + M)
-		_dock()
 	if focus and _room != null and _room.has_method("take_focus"):
 		_room.call("take_focus")
 	elif focus and _formula != null:
@@ -823,91 +838,76 @@ func open_tray(focus: bool = true) -> void:
 		_formula.select_all()
 
 
+## The drawer slides away; a docked panel stays (× undocks it).
 func close_tray() -> void:
-	if not _open:
-		return
-	_open = false
 	if _formula != null and _formula.has_focus():
 		_formula.release_focus()
-	_keep_open()
+	if not _open or _slot != null:
+		return
+	_open = false
 	UI.slide(_holder, false, W + 4 + M)
-	_dock()
 
 
-static func pinned() -> bool:
-	return bool(App.get_setting("dice_tray_pinned", false))
+func _on_shut() -> void:
+	if _slot != null and _undock.is_valid():
+		_undock.call()
+	else:
+		close_tray()
 
 
-## Beside the view (true) or over its right edge.
-func set_pinned(on: bool) -> void:
-	App.set_setting("dice_tray_pinned", on)
-	_keep_open()
-	_dock()
+## The view on screen can take the tray as a panel: `wish` docks it, `drag` starts moving it (InputEvent). Invalid
+## callables: it cannot.
+func dockable(wish: Callable, drag: Callable) -> void:
+	_on_dock_wish = wish
+	_on_drag = drag
+	_dress()
 
 
-## A pinned panel is there again after a restart.
-func _keep_open() -> void:
-	if pinned() and bool(App.get_setting("dice_tray_open", false)) != _open:
-		App.set_setting("dice_tray_open", _open)
+## Into a panel of the view (null: back into the drawer, closed). reveal: brings that panel to the front, undock: ends it.
+func dock_into(slot: Control, reveal := Callable(), undock := Callable()) -> void:
+	_reveal = reveal
+	_undock = undock
+	if slot == _slot or _body == null:
+		return
+	_slot = slot
+	_open = false
+	_holder.visible = false
+	_holder.custom_minimum_size.x = 0.0
+	if _body.get_parent() != null:
+		_body.get_parent().remove_child(_body)
+	(slot if slot != null else _panel).add_child(_body)
+	_dress()
+	_layout()
 
 
-## Pinned, open, and the view keeps enough room beside it.
-func is_beside() -> bool:
-	return pinned() and _open and not _away and size.x / maxf(0.01, UI.scale) - (W + 4 + M) >= VIEW_MIN_W
-
-
-## Width (px) the pinned tray takes from the views.
-static func reserved() -> float:
-	var t := instance()
-	return float(UI.s(W + 4 + M)) if t != null and t.is_beside() else 0.0
-
-
-## main.gd: another view is open. The start screen fills the window: a pinned tray waits behind it.
+## main.gd: another view is open.
 func view_changed(id: String) -> void:
 	if id != "play":
 		_stage.leave_map()
-	var away := id == "dashboard"
-	if away == _away:
-		return
-	_away = away
-	if pinned() and _open:
-		_holder.visible = not away
-	_dock()
 
 
-## Look and place of the drawer: a card over the view, or a panel that belongs to the window.
-func _dock() -> void:
+func _dress() -> void:
 	if _panel == null:
 		return
-	var on := pinned()
-	var beside := is_beside()
-	var sb := AppTheme.sb(AppTheme.SURFACE, 0 if beside else 10, AppTheme.BORDER, 0 if beside else 1, 14, 12)
-	if beside:
-		sb.border_width_left = maxi(1, roundi(UI.scale * 0.5))
-	else:
-		sb.shadow_color = Color(0, 0, 0, 0.45)
-		sb.shadow_size = UI.s(14)
+	var sb := AppTheme.sb(AppTheme.SURFACE, 10, AppTheme.BORDER, 1, 14, 12)
+	sb.shadow_color = Color(0, 0, 0, 0.45)
+	sb.shadow_size = UI.s(14)
 	_panel.add_theme_stylebox_override("panel", sb)
-	_panel.offset_left = 0 if beside else UI.s(4)
-	_panel.offset_right = UI.s(4 + W + (M if beside else 0.0))
-	_panel.offset_top = 0 if beside else UI.s(M)
-	_panel.offset_bottom = 0 if beside else -UI.s(M)
-	_pin.modulate.a = 1.0 if on else 0.6
-	for k: String in ["icon_normal_color", "icon_hover_color"]:
-		if on:
-			_pin.add_theme_color_override(k, AppTheme.ACCENT)
-		else:
-			_pin.remove_theme_color_override(k)
-	_pin.tooltip_text = tr("Unpin: the dice lie over the view again") if on else tr("Pin as a panel beside the view")
-	var host := get_parent()
-	if host != null and host.has_method("reserve_right"):
-		host.call("reserve_right", reserved())
+	_panel.offset_left = UI.s(4)
+	_panel.offset_right = UI.s(4 + W)
+	_panel.offset_top = UI.s(M)
+	_panel.offset_bottom = -UI.s(M) - StatusBar.height()
+	_pin.visible = _slot == null and _on_dock_wish.is_valid()
+	_shut.tooltip_text = tr("Undock: the dice slide out over the view again") if _slot != null else tr("Close (⌘⇧D)")
+	_head.mouse_default_cursor_shape = Control.CURSOR_MOVE if _slot == null and _on_drag.is_valid() else Control.CURSOR_ARROW
 
 
 ## _input runs before GUI dispatch and before every view's _unhandled_key_input, so the map editor, the asset
 ## editor and the campaign tree (⌘D = duplicate, also with ⇧) never see ⌘⇧D.
 func _input(event: InputEvent) -> void:
-	var e := event as InputEventKey
+	if event is InputEventMouseButton and not event.pressed and _holder != null and _holder.modulate.a < 1.0:
+		_holder.modulate.a = 1.0                 # dragged by its head and let go
+	var e := KeyMap.read("", event)
 	if e == null or not App.configured or not is_shortcut(e):
 		return
 	if not e.echo:
@@ -975,10 +975,7 @@ func _on_formula_key(e: InputEvent) -> void:
 		return
 	match k.keycode:
 		KEY_ESCAPE:
-			if pinned():
-				_formula.release_focus()
-			else:
-				close_tray()
+			close_tray()
 			_formula.accept_event()
 		KEY_UP, KEY_DOWN:
 			if _recall.is_empty():

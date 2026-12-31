@@ -54,10 +54,11 @@ static func candidates(use_selection: bool = true) -> Dictionary:
 	var enemies: Array[Dictionary] = []
 	var more: Array[Dictionary] = []
 	var sc := Play.active_scene()
+	var away := CampaignOps.absent_of(CampaignOps.session_now(str(sc.get("campaign_id", ""))))
 	for ch in Campaigns.characters_of_campaign(str(sc.get("campaign_id", ""))):
 		if str(ch.get("status", "active")) != "active":
 			continue
-		var r := _row("pc", str(ch.get("name", "")), Store.i(ch.get("init_bonus", 0)), true)
+		var r := _row("pc", str(ch.get("name", "")), Store.i(ch.get("init_bonus", 0)), not away.has(str(ch["id"])))
 		r["character_id"] = str(ch["id"])
 		# every fight the players roll anew: the field starts empty (review: an old value plus a typed digit made "714")
 		var c := ini.find_by_character(str(ch["id"]))

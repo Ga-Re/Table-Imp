@@ -211,9 +211,12 @@ map files only (`MapEditorView.scene_shell()` is false there; the EdScene plumbi
 view inherits it and SceneMapOps / Play / lib_align_update find editors as `MapEditorView`).
 
 - Shell: top bar (back to the scene page, "Scene editor", campaign › session › scene, map chip + "Edit the map ↗",
-  undo / redo, save state, "Test run" = `test_run_button` (a toggle: package P6, §7d), "Start in play ▶"), flat EdRail
-  (`SCENE_TOOLS` / `SCENE_GROUPS`, text footer "The map is fixed …"), hint chip top left of the canvas (`tool.chip()`),
-  quick bar (`scene_qb_*`), dockable properties (`SePanel`) and Assets, status bar (tool hint · "Cell x · y · zoom %").
+  undo / redo, "Test run" = `test_run_button` (a toggle: package P6, §7d), "Start in play ▶"), flat EdRail
+  (`SCENE_TOOLS` / `SCENE_GROUPS`, text footer "The map is fixed …"),
+  quick bar (`scene_qb_*`), dockable properties (`SePanel`) and Assets, status bar (`StatusBar`: save state · hint from
+  `tool.chip()`, its list also has `tool.hint()` · figures and areas · cell · zoom).
+  More panels in the Layout menu, hidden at first: **Scene** (`SeScenePanel`: description = record key `description`, notes of
+  the scene), **Handouts** (`SeHandoutsPanel`: the record's `handouts`; showing happens in Play), Wiki, Generators.
   The [editor workspace](../editor/README.md#editor-workspace) saves scene layouts separately from map layouts.
 - Tools: `scene_editor/tools/tool_<id>.gd` (select, lineup, enemy, npc, start, asset, flow, area, states, fog, music,
   weather, note, testfig). `SeTool` (se_tool.gd) is their base: `panel_info()`, `panel_head()`, `chip()`, `panel_follows_doc()`,
@@ -228,7 +231,7 @@ view inherits it and SceneMapOps / Play / lib_align_update find editors as `MapE
   (+ the migration's `setup_from` marker carried over). Autosave / ⌘S / hiding / quitting / freeing / workspace switch
   all write through it.
 - Record keys (`RECORD_KEYS`: groups, start_points, party_order, triggers, combat_music, music_autostart, weather, npc_ids,
-  encounter, playlist, ambience, handouts) are a working copy (`record()`, `record_value(k)`): change them only with
+  encounter, playlist, ambience, handouts, room_light, description) are a working copy (`record()`, `record_value(k)`): change them only with
   `edit_record(action, fn, merge_key)` / `edit_record_quiet` / `set_record_value(...)` or, for a figure operation that
   also changes tokens, `record_after_step(action, v0, fn)` (joins the document step). They share the map edits'
   history; signal `record_changed`. A record undo step stores ONLY the keys it changed (before / after per key), so undo

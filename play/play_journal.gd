@@ -50,7 +50,10 @@ func add(kind: String, text: String, data: Dictionary = {}) -> Dictionary:
 	if l == null or _loading():
 		return {}
 	var r: Variant = l.call("add", kind, text, data)
-	return r if r is Dictionary else {}
+	if not (r is Dictionary):
+		return {}
+	Play.history.log_added(r)
+	return r
 
 
 ## SessionLog.log_event() with the journal's suggested text (JournalKinds).
@@ -60,7 +63,7 @@ func event(kind: String, args: Variant = [], data: Dictionary = {}) -> Dictionar
 
 func _loading() -> bool:
 	var p := _play()
-	return p != null and bool(p.get("_loading"))
+	return p != null and (bool(p.get("_loading")) or Play.history.busy)
 
 # ================================================================ wiring (called by Play)
 
@@ -240,7 +243,11 @@ func on_initiative_changed() -> void:
 		else:
 			event("combat_start", [", ".join(names)])
 	elif _round > 0 and ini.round_no == 0:
-		event("combat_end", [str(_round)])
+		var sum := ini.record.summary(_round)
+		if (sum["rows"] as Array).is_empty():
+			event("combat_end", [str(_round)])
+		else:
+			add("combat_end", PlayFightRecord.log_text(sum), {"fight": sum})
 	_round = ini.round_no
 	var seen := {}
 	for c in ini.combatants:

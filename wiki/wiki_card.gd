@@ -27,29 +27,22 @@ var _wid := ""                           # world of what is shown ("" = none or 
 var _reader: WikiPage
 
 
-## Open a wiki page as a card in Play; outside Play (no card layer) the page opens in the wiki.
+## Open a wiki page as a card in Play and in the map and scene editor; elsewhere (no card layer) the page opens in the wiki.
 static func show_page(from: Node, pid: String) -> void:
-	var host := _host(from)
+	var host := WikiCardHost.of(from)
 	if host != null:
-		host.call("open_page", pid)
+		host.open_page(pid)
 	else:
 		App.navigate("wiki", {"page_id": pid})
 
 
-## Open an app link (cmp/<id> …) as a card in Play; outside Play its info window.
+## Open an app link (cmp/<id> …) as a card where there is a card layer; elsewhere its info window.
 static func show_link(from: Node, link: String) -> void:
-	var host := _host(from)
+	var host := WikiCardHost.of(from)
 	if host != null:
-		host.call("open_link", link)
+		host.open_link(link)
 	else:
 		AppLinks.show(from, link)
-
-
-static func _host(from: Node) -> Node:
-	if from == null or not from.is_inside_tree():
-		return null
-	var h := from.get_tree().get_first_node_in_group(WikiCardHost.GROUP)
-	return h if h != null and (h as Control).is_visible_in_tree() else null
 
 
 func _init() -> void:
@@ -57,6 +50,10 @@ func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	add_theme_stylebox_override("panel", AppTheme.frame(AppTheme.SURFACE, 10, AppTheme.BORDER, 1, 14, 12))
 	_icon = UI.icon_rect("book", 16, AppTheme.ACCENT)
+	_icon.mouse_filter = Control.MOUSE_FILTER_STOP
+	_icon.mouse_default_cursor_shape = Control.CURSOR_DRAG
+	_icon.tooltip_text = tr("Drag from here: onto the map, onto a figure or into a text")
+	_icon.set_drag_forwarding(_drag_out, Callable(), Callable())
 	_title = UI.label("", "Bold")
 	_title.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -96,6 +93,21 @@ func _ready() -> void:
 	Notes.changed.connect(func(id: String) -> void:
 		if id == page_id or not folder_id.is_empty():     # a folder: any page may come or go (a deleted one too)
 			_refresh_soon())
+
+
+## The entry of the card on its way: a spell onto the map, a thing onto a character …
+func _drag_out(_at: Vector2) -> Variant:
+	var d := {}
+	if not page_id.is_empty():
+		d = WikiDrop.page_data([page_id])
+	elif str(AppLinks.parse(href).get("kind", "")) == "cmp":
+		var row := Compendium.get_row(str(AppLinks.parse(href)["id"]))
+		if not row.is_empty():
+			d = WikiDrop.compendium_data(row)
+	if d.is_empty():
+		return null
+	DragCard.put(_icon, str(d.get("name", _title.text)), _icon.texture)
+	return d
 
 
 func close() -> void:
@@ -181,6 +193,9 @@ func _fit_height() -> void:
 
 
 func _cid() -> String:
+	var host := get_parent() as WikiCardHost
+	if host != null and host.campaign_of.is_valid():
+		return host.campaign_of.call()
 	return str(Play.active_scene().get("campaign_id", "")) if Play.is_running() else ""
 
 
@@ -204,7 +219,9 @@ func _fill_page() -> void:
 	if not npc_id.is_empty() and not NpcActions.of(NpcStore.get_npc(npc_id)).is_empty():
 		_body.add_child(UI.label(tr("Actions").to_upper(), "Small"))
 		_body.add_child(NpcActions.buttons(self, npc_id))
-	# TV and log
+	# TV and log: only while playing
+	if (get_parent() as WikiCardHost) != null and (get_parent() as WikiCardHost).campaign_of.is_valid():
+		return
 	var cid := _cid()
 	var tv := UI.button(tr("Show on the TV"), "tv", func() -> void: show_on_tv(), "",
 		tr("The page without the parts only for you, as a handout on the player display. The players know it then."))

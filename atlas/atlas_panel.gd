@@ -242,7 +242,7 @@ func _big_tip() -> void:
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	var e := event as InputEventKey
+	var e := KeyMap.read("", event)
 	if e == null or not e.pressed or not is_visible_in_tree() or Atlas.maps(cid).is_empty():
 		return
 	if UI.is_cmd_key(e, KEY_Z, true):

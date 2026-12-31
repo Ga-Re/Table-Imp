@@ -1417,7 +1417,7 @@ func _drag_of(it: TreeItem) -> Variant:
 		if not view_cid.is_empty() or bool(it.get_meta("locked", false)):
 			return null
 		var parts := _folder_parts(meta)
-		set_drag_preview(UI.panel(UI.margin(UI.label(str(parts[1]).get_file()), 6), "Card"))
+		DragCard.put(self, str(parts[1]).get_file(), "folder")
 		return {"type": DRAG_FOLDER, "world_id": wid, "cat": parts[0], "rel": parts[1], "locked": false}
 	if meta.is_empty() or _is_group(meta):
 		return null
@@ -1429,8 +1429,7 @@ func _drag_pages(meta: String, text: String) -> Variant:
 	var ids := selected_ids()
 	if not ids.has(meta):
 		ids = [meta]
-	var preview := UI.label(text + (" +%d" % (ids.size() - 1) if ids.size() > 1 else ""))
-	set_drag_preview(UI.panel(UI.margin(preview, 6), "Card"))
+	DragCard.put(self, text, "book", ids.size())
 	var d := WikiDrop.page_data(ids)
 	d["world_id"] = wid
 	return d

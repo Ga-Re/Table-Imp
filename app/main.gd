@@ -29,7 +29,6 @@ var _nav_sub_on: Dictionary = {}         # id -> bool: its entry is laid out wit
 var _current := ""
 var _nav_now := ""                       # the entry of the sidebar that belongs to it
 var _content: Control
-var _reserve: Control                    # room at the right edge for a pinned overlay (dice tray)
 var _overlays: Array[Control] = []
 var _toasts: VBoxContainer
 var _notices: VBoxContainer
@@ -37,6 +36,7 @@ var _sidebar: PanelContainer
 var _sidebar_line: ColorRect             # the line between sidebar and views (hidden with the sidebar on the start screen)
 var _title_label: Label
 var _collapse_btn: Button
+var _help_btn: Button
 var _brand: BoxContainer
 var _brand_margin: MarginContainer
 var _collapsed := false                  # user preference (persisted)
@@ -134,8 +134,10 @@ func _ready() -> void:
 	_build()
 	App.navigate_requested.connect(_on_navigate)
 	App.toast_requested.connect(_on_toast)
+	App.offer_requested.connect(_on_toast)
 	App.ask_requested.connect(_on_ask)
 	App.setting_changed.connect(_on_setting_changed)
+	KeyMap.watch(get_tree())                     # tooltips name the keys the user has assigned
 	SettingsWindow.after_rebuild()
 	WorldWindow.after_rebuild()
 	Extensions.after_rebuild()
@@ -154,6 +156,7 @@ func _ready() -> void:
 	if not App.is_headless():
 		Extensions.start_all.call_deferred()
 	StartChecks.run.call_deferred()          # once per app start: missing language/design, updates
+	Intro.offer(_current)
 
 
 ## The shell is about to be built anew (AppLooks.choose): nothing unsaved is lost, and the open view comes back with what
@@ -285,6 +288,12 @@ func _build() -> void:
 	_dl_badge.clip_text = true                  # like the title: never wider than the animated sidebar
 	_dl_badge.visible = false
 	side.add_child(_dl_badge)
+	_help_btn = UI.button(tr("Introduction"), "circle-help", func() -> void: Intro.toggle(_current), "Nav", tr("What this view can do, page by page (?)"))
+	_help_btn.name = "NavIntro"
+	_help_btn.icon = UI.icon("circle-help", 18)
+	_help_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_help_btn.clip_text = true
+	side.add_child(_help_btn)
 	for b in bottom:
 		side.add_child(b)
 	_collapse_btn = UI.icon_button("panel-left", tr("Collapse / expand sidebar"), _toggle_sidebar, 18)
@@ -305,9 +314,6 @@ func _build() -> void:
 	_content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_content.clip_contents = true
 	root.add_child(_content)
-	_reserve = Control.new()
-	_reserve.visible = false
-	root.add_child(_reserve)
 	_frame = AppDesign.window_frame()
 	if _frame != null:
 		_content.add_child(UI.full_rect(_frame))
@@ -319,6 +325,7 @@ func _build() -> void:
 			var ov: Variant = (load(path) as GDScript).new()
 			if ov is Control:
 				_overlays.append(ov)
+				ov.z_index = 120                 # above the panels that lie over a map (EdWorkspace)
 				add_child(UI.full_rect(ov))
 
 	# ---- toasts
@@ -330,6 +337,7 @@ func _build() -> void:
 	_toasts.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_toasts.offset_right = -UI.s(18)
 	_toasts.offset_bottom = -UI.s(18)
+	_toasts.z_index = 210                        # above everything, also the quick search (WikiQuick)
 	add_child(_toasts)
 	# notices that stay until they are dealt with (e.g. an index file that could not be read), top centre
 	_notices = UI.vbox([], 8)
@@ -337,6 +345,7 @@ func _build() -> void:
 	_notices.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_notices.offset_top = UI.s(14)
 	_notices.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_notices.z_index = 210
 	add_child(_notices)
 	_show_notices()
 	App.language_changed.connect(_show_notices)     # notices given as Callables read in the new language
@@ -345,15 +354,6 @@ func _build() -> void:
 	_sidebar.clip_contents = true
 	_build_nav_subtitles()
 	_apply_sidebar(false)
-
-
-## An overlay that is pinned takes this much (px) of the views' width, 0 = nothing.
-func reserve_right(px: float) -> void:
-	if _reserve == null or (_reserve.visible == (px > 0.0) and is_equal_approx(_reserve.custom_minimum_size.x, px)):
-		return
-	_reserve.custom_minimum_size.x = px
-	_reserve.visible = px > 0.0
-	_on_window_resized()
 
 
 func _toggle_sidebar() -> void:
@@ -378,7 +378,7 @@ func _on_window_resized(animate: bool = true) -> void:
 	_save_window_soon()
 	if _sidebar == null:
 		return
-	var logical_w := (float(get_viewport_rect().size.x) - (_reserve.custom_minimum_size.x if _reserve != null else 0.0)) / maxf(UI.scale, 0.01)
+	var logical_w := float(get_viewport_rect().size.x) / maxf(UI.scale, 0.01)
 	var narrow := logical_w < AUTO_COLLAPSE_W
 	if narrow == _narrow:
 		return
@@ -426,6 +426,7 @@ func _set_sidebar_width(w: float) -> void:
 		var text := str(b.get_meta("title")) if show else ""
 		if b.text != text:
 			b.text = text
+	_help_btn.text = tr("Introduction") if show else ""
 	_show_nav_subtitles(show)
 
 
@@ -449,6 +450,8 @@ func _sidebar_labels(show: bool) -> void:
 		b.clip_text = true
 		b.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT if show else HORIZONTAL_ALIGNMENT_CENTER
 	_show_nav_subtitles(show)
+	_help_btn.text = tr("Introduction") if show else ""
+	_help_btn.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT if show else HORIZONTAL_ALIGNMENT_CENTER
 	_collapse_btn.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT if show else HORIZONTAL_ALIGNMENT_CENTER
 	_brand.alignment = BoxContainer.ALIGNMENT_BEGIN if show else BoxContainer.ALIGNMENT_CENTER
 	_brand_margin.add_theme_constant_override("margin_left", UI.s(8) if show else 0)
@@ -749,6 +752,7 @@ func _on_navigate(view_id: String, args: Dictionary) -> void:
 	if is_node_ready():                             # not when the shell is built anew for a design picked there
 		SettingsWindow.step_back()
 		WorldWindow.step_back()
+		Intro.offer(view_id)                        # the first time: what this view can do
 	SlowLog.mark("view open")
 
 
@@ -830,7 +834,11 @@ func _create_view(def: Dictionary, shown: bool = true) -> Control:
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not App.configured:
 		return
-	var e := event as InputEventKey
+	var e := KeyMap.read("", event)
+	if e != null and e.pressed and not e.echo and e.unicode == 63 and not UI.cmd_pressed(e):      # "?": the introduction of this view
+		Intro.toggle(_current)
+		accept_event()
+		return
 	if e == null or not e.pressed or e.echo or not UI.cmd_pressed(e) or e.shift_pressed or e.alt_pressed:
 		return
 	if e.keycode == KEY_K:                      # wiki merge: ⌘K searches everything, in every view
@@ -864,10 +872,23 @@ func _on_ask(text: String, yes: String, no: String, answer: Callable) -> void:
 	var n := UI.button(no, "x", done.bind(false))
 	n.name = "AskNo"
 	box.add_child(UI.hbox([b, n], 8))
+	_add_card(p)
+
+
+## Cards stand above the status bar of the view.
+func _add_card(p: Control) -> void:
+	_toasts.offset_bottom = -UI.s(18) - StatusBar.height()
 	_toasts.add_child(p)
 
 
-func _on_toast(text: String, kind: String) -> void:
+## Short messages stand in the status bar of the view (StatusBar.take); errors, several lines and messages while a dialog
+## is open are cards at the bottom right.
+func _on_toast(text: String, kind: String, action_text := "", action := Callable()) -> void:
+	text = KeyMap.fit(_current, text)
+	StatusBar.note(text, kind)
+	var bar := StatusBar.front()
+	if bar != null and get_last_exclusive_window() == get_window() and bar.take(text, kind, action_text, action):
+		return
 	var colors := {"info": AppTheme.INFO, "success": AppTheme.SUCCESS, "warning": AppTheme.WARNING, "error": AppTheme.DANGER}
 	var icons := {"info": "info", "success": "circle-check", "warning": "triangle-alert", "error": "circle-alert"}
 	var l := UI.label(text)
@@ -877,7 +898,11 @@ func _on_toast(text: String, kind: String) -> void:
 	var p := UI.panel(row, "Toast")
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.size_flags_horizontal = Control.SIZE_SHRINK_END
-	_toasts.add_child(p)
+	if action.is_valid():
+		row.add_child(UI.button(action_text, "", func() -> void:
+			p.hide()
+			action.call()))
+	_add_card(p)
 	while _toasts.get_child_count() > 5:
 		var plain := _toasts.get_children().filter(func(c: Node) -> bool: return not c.has_meta("ask"))
 		if plain.size() < 2:
@@ -886,7 +911,7 @@ func _on_toast(text: String, kind: String) -> void:
 		_toasts.remove_child(old)
 		old.queue_free()
 	# a long message (a report of several lines) stays longer: one more second per 60 characters
-	var life := (6.0 if kind == "error" else 3.5) + floorf(maxf(text.length() - 120, 0) / 60.0)
+	var life := (6.0 if kind == "error" or action.is_valid() else 3.5) + floorf(maxf(text.length() - 120, 0) / 60.0)
 	var tw := p.create_tween()
 	p.modulate.a = 0.0
 	tw.tween_property(p, "modulate:a", 1.0, 0.15)

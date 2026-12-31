@@ -191,8 +191,7 @@ func _row(r: Dictionary) -> void:
 	var rr := r
 	b.pressed.connect(func() -> void: choose(str(rr["ref"])))
 	b.set_drag_forwarding(func(_at: Vector2) -> Variant:
-		var lbl := UI.label(str(rr["name"]), "")
-		b.set_drag_preview(UI.panel(UI.margin(lbl, 0, 8, 4), "Overlay"))
+		DragCard.put(b, str(rr["name"]), "skull")
 		return EnemyDB.drag_data(rr), Callable(), Callable())
 	var sub := UI.label(_sub(r), "Small")
 	sub.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED

@@ -3,6 +3,7 @@ extends Node
 
 signal navigate_requested(view_id: String, args: Dictionary)
 signal toast_requested(text: String, kind: String)
+signal offer_requested(text: String, kind: String, action_text: String, action: Callable)
 signal notice_requested(id: String, text: String, action_text: String, action: Callable)
 signal notice_cleared(id: String)
 signal workspace_leaving                   # before a switch: App.ws() still points to the old folder (save there now)
@@ -242,6 +243,11 @@ func toast(text: String, kind: String = "info") -> void:
 	if kind == "error":
 		push_warning("Toast(error): " + text)
 
+
+## A short message with a button, mostly "Undo". It goes away by itself like any other.
+func offer(text: String, action_text: String, action: Callable, kind: String = "success") -> void:
+	offer_requested.emit(text, kind, action_text, action)
+
 # ---------------------------------------------------------------- redraw policy
 
 ## The app runs in low-processor mode (redraw only on change) to stay cool while idle.
@@ -376,7 +382,9 @@ func _release_statics() -> void:
 				continue
 			var n := str(p["name"])
 			var v: Variant = s.get(n)
-			if v is Callable:
+			if typeof(v) == TYPE_OBJECT and not is_instance_valid(v):      # a window that was open when the app was closed
+				s.set(n, null)
+			elif v is Callable:
 				s.set(n, Callable())
 			elif v is Resource or v is RefCounted and (v as RefCounted).get_script() != null:      # e.g. a bus: its signals hold lambdas
 				s.set(n, null)

@@ -1,7 +1,6 @@
 class_name PlayOutlinerPanel
 extends PanelContainer
-## wave 9 (KEY layersplay): the GM's outliner in Play — a side pane left of the map (folds in / out, animated, in
-## the play view's layout, so it never covers the map or the TV frame). Top: the drop layer (where pictures dropped on
+## wave 9 (KEY layersplay): the GM's outliner in Play, a movable panel (O shows / hides it). Top: the drop layer (where pictures dropped on
 ## the map land); middle: MapOutliner with PlayOutlinerSource (fixed layers of the shown level, search); bottom: a
 ## foldable library palette to drag pictures from.
 
@@ -11,25 +10,14 @@ const LIB_FILTER := {"kind": ["image", "composite"]}
 var outliner: MapOutliner
 var source: PlayOutlinerSource
 var browser: AssetBrowser
-## Called by the close button (the play view folds the pane).
-var on_close := Callable()
-
 var _drop_opt: OptionButton
 var _lib: VBoxContainer
 
 
 func _init() -> void:
-	custom_minimum_size.x = UI.s(WIDTH)
+	custom_minimum_size.x = UI.s(240)
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_theme_stylebox_override("panel", AppTheme.sb(AppTheme.SURFACE, 0, Color.TRANSPARENT, 0, 10, 8))
-	var title := UI.label(tr("Outliner"), "H3")
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.clip_text = true
-	var close := UI.icon_button("x", tr("Close the outliner (O)"), func() -> void:
-		if on_close.is_valid():
-			on_close.call(), 14)
-	close.focus_mode = Control.FOCUS_NONE
-	var head := UI.hbox([UI.icon_rect("layers", 16, AppTheme.ACCENT), title, close], 6)
 	var items: Array = []
 	for f: String in PlayItems.FRAMES:
 		items.append([MapLayers.label(f), f])
@@ -60,7 +48,7 @@ func _init() -> void:
 	lib_hint.add_theme_color_override("font_color", AppTheme.MUTED)
 	_lib = UI.fold(tr("Library"), UI.vbox([browser, lib_hint], 4), bool(App.get_setting("play_outliner_library", false)),
 		func(on: bool) -> void: App.set_setting("play_outliner_library", on))
-	add_child(UI.vbox([head, drop_row, outliner, _lib], 8))
+	add_child(UI.vbox([drop_row, outliner, _lib], 8))
 	Play.items.changed.connect(_sync_drop)
 
 

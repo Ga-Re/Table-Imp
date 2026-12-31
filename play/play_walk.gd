@@ -634,6 +634,10 @@ func is_walking(id: String = "") -> bool:
 	return not _walks.is_empty() if id.is_empty() else _walks.has(id)
 
 
+func walking() -> Array:
+	return _walks.keys()
+
+
 func is_walking_any(ids: PackedStringArray) -> bool:
 	for id in ids:
 		if _walks.has(id):
@@ -1292,16 +1296,14 @@ static func parse_speed(v: Variant) -> float:
 	return n / 0.3 if not m.get_string(2).is_empty() else n
 
 
-## What the hint line says beyond the plain hint of the tool ("" = that one). short: for a small window.
-func hint(short: bool = false) -> String:
+## What the hint says beyond the plain hint of the tool ("" = that one).
+func hint() -> String:
 	if not _walks.is_empty():
 		return I18n.t("On the way  —  Click: walk somewhere else · Esc: stop")
 	var n := Play.selected_tokens.size()
 	if n == 0:
 		return ""
 	var who := str(Play.find_token(Play.selected_token).get("name", "")) if n == 1 else I18n.t("%d figures") % n
-	if short:
-		return I18n.t("%s  —  Click: walk there · stair / portal: change level · Esc: deselect") % who
 	return I18n.t("%s  —  Click: walk there · stair / portal: change level · ⇧click: add / remove · Esc: deselect") % who
 
 # ================================================================ drawing (GM only)

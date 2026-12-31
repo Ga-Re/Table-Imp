@@ -45,6 +45,27 @@ static func party_of(cid: String) -> Array:
 	return Campaigns.characters_of_campaign(cid).filter(func(ch: Dictionary) -> bool: return str(ch.get("status", "active")) == "active")
 
 
+## Ids of the characters that are away in this session (PlayAttendance).
+static func absent_of(session: Dictionary) -> Array:
+	return (session["absent"] as Array).map(func(id: Variant) -> String: return str(id)) if session.get("absent") is Array else []
+
+
+## The session being played: the one of Play's scene, else the one the log runs for. {} = none.
+static func session_now(cid: String) -> Dictionary:
+	var sc: Dictionary = Play.active_scene() if Play.is_running() else {}
+	var live := SessionLog.live()
+	for d: Dictionary in [sc, live]:
+		if not cid.is_empty() and str(d.get("campaign_id", "")) == cid:
+			return Campaigns.get_session(cid, str(d.get("session_id", "")))
+	return {}
+
+
+## The party without those who are away tonight.
+static func present_of(cid: String) -> Array:
+	var away := absent_of(session_now(cid))
+	return party_of(cid).filter(func(ch: Dictionary) -> bool: return not away.has(str(ch["id"])))
+
+
 ## "1 scene" / "3 scenes": formats the matching, already translated pattern with the count:
 ## plural(n, I18n.t("%d scene"), I18n.t("%d scenes")).
 static func plural(n: int, one: String, many: String) -> String:
@@ -331,6 +352,8 @@ static func _clone_session(session: Dictionary, campaign_id: String, number: int
 	copy["number"] = number
 	copy["title"] = title
 	copy["status"] = "planned"
+	copy.erase("absent")
+	copy.erase("attended")
 	copy["date"] = ""
 	copy["created"] = Store.now_iso()
 	for item in copy["prep_checklist"]:

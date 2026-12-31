@@ -1,13 +1,15 @@
 class_name AssetActionEditor
 extends RefCounted
-## Asset editor tool. Edits a private draft until Save. The preview has no
-## Play, campaign or sheet dependencies.
+## Asset editor tool: what an object can do. The preview has no Play, campaign
+## or sheet dependencies. As a dialog (library, start screen) it edits a
+## private draft until Save; as a panel of the asset editor it keeps by itself
+## whatever is complete, like everything else there.
 
 var aid: String
 var group: Dictionary
 var rules: Array
 var current := 0
-var win: AcceptDialog
+var win: Node                       # the owner of dialogs and menus: the dialog itself or the asset editor
 var nav := UI.vbox([], 4)
 var form := UI.vbox([], 10)
 var error := UI.muted("", true)
@@ -15,6 +17,9 @@ var preview: HBoxContainer
 var list_scroll := UI.scroll(nav)
 var detail_scroll := UI.scroll(form)
 var player := AudioStreamPlayer.new()
+var _panel := false
+var _kept := 0                      # hash of the rules as they were last looked at
+var _drafts := {}                   # asset -> rules that are not complete yet
 
 
 static func edit(host: Node, asset: String) -> void:
@@ -25,11 +30,7 @@ static func edit(host: Node, asset: String) -> void:
 
 
 func _open(host: Node, asset: String) -> void:
-	aid = asset
-	group = AssetActions.definition(aid)
-	rules = group.get("actions", []).duplicate(true)
-	for a: Dictionary in rules:
-		a.merge(AssetActions.rule())
+	_load(asset)
 	var title := UI.h2(group.name)
 	title.clip_text = true
 	var top := UI.hbox([CampaignUi.thumb(aid, 48, 48), UI.expand(title, true, false),
@@ -41,13 +42,91 @@ func _open(host: Node, asset: String) -> void:
 	detail_scroll.custom_minimum_size = UI.sv(456, 360)
 	var body := UI.hbox([left, UI.sep(true), UI.expand(detail_scroll)], 14)
 	var content := UI.vbox([top, UI.sep(), UI.expand(body), error], 10)
-	win = UI.dialog(host, I18n.t("Asset editor · Actions"), content, Callable(), I18n.t("Cancel"), 774, 568)
-	win.unresizable = false
-	win.add_child(player)
-	win.set_meta("action_editor", self)
-	win.add_button(I18n.t("Save"), true, "save")
-	win.custom_action.connect(_save)
-	App.workspace_leaving.connect(win.queue_free)
+	var dialog := UI.dialog(host, I18n.t("Asset editor · Actions"), content, Callable(), I18n.t("Cancel"), 774, 568)
+	win = dialog
+	dialog.unresizable = false
+	dialog.add_child(player)
+	dialog.set_meta("action_editor", self)
+	dialog.add_button(I18n.t("Save"), true, "save")
+	dialog.custom_action.connect(_save)
+	App.workspace_leaving.connect(dialog.queue_free)
+	_render()
+
+
+func _load(asset: String) -> void:
+	aid = asset
+	group = AssetActions.definition(aid)
+	rules = group.get("actions", []).duplicate(true)
+	for a: Dictionary in rules:
+		a.merge(AssetActions.rule())
+
+
+## The panel of the asset editor; `show_asset` fills it.
+func panel(host: Node) -> Control:
+	win = host
+	_panel = true
+	var add := UI.button(I18n.t("Add action"), "plus", _add)
+	add.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var top := UI.hbox([add, UI.icon_button("layers", I18n.t("Templates"), _templates),
+		UI.icon_button("save", I18n.t("Save as template"), _save_template)], 6)
+	list_scroll.size_flags_vertical = Control.SIZE_FILL
+	detail_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var box := UI.margin(UI.vbox([top, list_scroll, UI.sep(), detail_scroll, error], 8), 10)
+	box.name = "actions"
+	box.set_meta("action_editor", self)
+	box.add_child(player)
+	var clock := Timer.new()
+	clock.wait_time = 0.7
+	clock.autostart = true
+	clock.timeout.connect(keep)
+	box.add_child(clock)
+	Library.changed.connect(_on_library)
+	box.tree_exiting.connect(func() -> void: player.stop())
+	return box
+
+
+## Panel: the asset being edited ("" = none).
+func show_asset(asset: String) -> void:
+	keep()
+	if asset == aid:
+		return
+	current = 0
+	if asset.is_empty():
+		aid = ""
+		rules = []
+		return
+	_load(asset)
+	if _drafts.has(asset):
+		rules = _drafts[asset]
+	_kept = rules.hash()
+	_render()
+
+
+## Panel: writes the rules once they changed and are complete.
+func keep() -> void:
+	if not _panel or aid.is_empty() or rules.hash() == _kept:
+		return
+	_kept = rules.hash()
+	group = AssetActions.definition(aid)
+	var wrong := AssetActions.validate(group, rules)
+	if wrong.is_empty() and not AssetActions.save(aid, rules.duplicate(true)):
+		wrong = I18n.t("Could not save library organization.")
+	if wrong.is_empty():
+		_drafts.erase(aid)
+		group = AssetActions.definition(aid)
+		error.text = ""
+	else:
+		_drafts[aid] = rules
+		error.text = I18n.t("Not saved yet: %s") % wrong
+
+
+## Panel: variants, templates or the dialog of the library changed the rules.
+func _on_library() -> void:
+	if aid.is_empty() or _drafts.has(aid) or rules.hash() != _kept or AssetActions.definition(aid) == group:
+		return
+	_load(aid)
+	_kept = rules.hash()
+	current = clampi(current, 0, maxi(0, rules.size() - 1))
 	_render()
 
 
@@ -135,6 +214,9 @@ func _render() -> void:
 	UI.clear(form)
 	error.text = ""
 	detail_scroll.scroll_vertical = 0
+	if _panel:
+		list_scroll.visible = not rules.is_empty()
+		list_scroll.custom_minimum_size.y = UI.s(36) * clampi(rules.size(), 1, 4)
 	for i in rules.size():
 		var a: Dictionary = rules[i]
 		var b := UI.button(a.name, "zap" if a.enabled else "eye-off", _select.bind(i), "Flat", a.name)
@@ -221,7 +303,8 @@ func _build(a: Dictionary) -> void:
 		nav.get_child(current).icon = UI.icon("zap" if v else "eye-off")), UI.icon_button("trash-2", I18n.t("Delete action"), _remove)]))
 	var start := _variant(a, "from", I18n.t("Any variant"))
 	var target := _variant(a, "to", I18n.t("Unchanged"))
-	form.add_child(UI.hbox([UI.expand(UI.section(I18n.t("Available for"), start)), UI.expand(UI.section(I18n.t("On success"), target))]))
+	if not _panel or group.items.size() > 1:
+		form.add_child(UI.hbox([UI.expand(UI.section(I18n.t("Available for"), start)), UI.expand(UI.section(I18n.t("On success"), target))]))
 	preview = UI.hbox()
 	_preview(a)
 	form.add_child(preview)
@@ -230,7 +313,7 @@ func _build(a: Dictionary) -> void:
 		a.dc = 14 if v else 0
 		a.fail = ""
 		_render())
-	form.add_child(UI.hbox([check, UI.check(I18n.t("Once per object"), a.once, func(v: bool) -> void: a.once = v)]))
+	form.add_child(UI.flow([check, UI.check(I18n.t("Once per object"), a.once, func(v: bool) -> void: a.once = v)], 10))
 	if int(a.dc) > 0:
 		form.add_child(UI.hbox([UI.label(I18n.t("DC")), UI.spin(1, 99, 1, a.dc, func(v: float) -> void: a.dc = int(v)),
 			UI.label(I18n.t("Bonus")), UI.spin(-50, 50, 1, a.bonus, func(v: float) -> void: a.bonus = int(v))]))

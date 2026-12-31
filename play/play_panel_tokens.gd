@@ -12,6 +12,7 @@ var _rows: Dictionary = {}               # token id -> {row: PanelContainer, nam
 var _order := PackedStringArray()        # token ids as listed (⇧click ranges)
 var _anchor := ""                        # the row a ⇧click range starts at
 var _hover := ""
+var _collapse := ""                      # a pressed row of a multi-selection: a click selects only it, a drag takes all
 
 
 func setup() -> void:
@@ -22,6 +23,7 @@ func setup() -> void:
 	_body = UI.vbox([], 6)
 	_scroll = UI.scroll(_body)
 	add_child(_scroll)
+	DropVeil.over(_scroll, {"takes": func(data: Variant) -> bool: return PlayDrop.takes_figure(data), "plan": _drop_plan, "scroll": _scroll})
 
 
 func rebuild() -> void:
@@ -48,6 +50,9 @@ func rebuild() -> void:
 	_show_selection("")
 	_body.add_child(UI.sep())
 	_body.add_child(UI.label(tr("ADD"), "Small"))
+	var recent := PlayRecentFigures.row()
+	if recent != null:
+		_body.add_child(recent)
 	var entries: Array = Play.active_scene().get("encounter", [])
 	for e in entries:
 		if e is Dictionary:
@@ -55,7 +60,22 @@ func rebuild() -> void:
 			var add := UI.button(tr("Place"), "plus", func() -> void:
 				Play.spawn_entry(e, true, not Play.initiative.is_empty())
 				App.toast(tr("%s placed hidden at the center of the map.") % str(e.get("name", tr("Enemy"))), "success"), "", tr("Place hidden at the center of the GM view (H reveals them)"))
-			_body.add_child(UI.hbox([PlayPanel.dot(PlayPanel.kind_color("monster")), label, add], 6))
+			var line := UI.hbox([UI.icon_rect("grip-vertical", 13, AppTheme.FAINT), PlayPanel.dot(PlayPanel.kind_color("monster")), label, add], 6)
+			line.mouse_filter = Control.MOUSE_FILTER_STOP
+			line.mouse_default_cursor_shape = Control.CURSOR_DRAG
+			line.tooltip_text = tr("Drag onto the map or into the fight tab · ⌥ visible at once · ⇧ only one")
+			line.set_drag_forwarding(_drag_entry.bind(line, e), Callable(), Callable())
+			_body.add_child(line)
+	for ch in _absent():
+		var who := PlayPanel.title_label(str(ch["name"]))
+		var row := UI.hbox([UI.icon_rect("grip-vertical", 13, AppTheme.FAINT), PlayPanel.dot(PlayPanel.kind_color("pc")), who], 6)
+		row.mouse_filter = Control.MOUSE_FILTER_STOP
+		row.mouse_default_cursor_shape = Control.CURSOR_DRAG
+		row.tooltip_text = tr("Not on the map yet: drag the figure there")
+		row.set_drag_forwarding(func(_at: Vector2) -> Variant:
+			DragCard.put(row, str(ch["name"]), "user")
+			return {"type": "dmc_pc", "character_id": str(ch["id"]), "name": str(ch["name"])}, Callable(), Callable())
+		_body.add_child(row)
 	_body.add_child(UI.flow([
 		UI.button(tr("NPC"), "user-plus", func() -> void: _add_simple("npc"), "", tr("Add a single NPC token")),
 		UI.button(tr("Enemy"), "ghost", func() -> void: _add_simple("monster"), "", tr("Add a single enemy token")),
@@ -84,6 +104,7 @@ func _row(t: Dictionary) -> Control:
 	panel.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	panel.tooltip_text = tr("Click: select · ⌘click: add / remove · ⇧click: select up to here · double click: center the map · right click: actions")
 	panel.gui_input.connect(_on_row_input.bind(id))
+	panel.set_drag_forwarding(_drag_row.bind(panel, id), Callable(), Callable())
 	panel.mouse_entered.connect(_set_hover.bind(id))
 	panel.mouse_exited.connect(func() -> void:
 		if _hover == id:
@@ -91,6 +112,41 @@ func _row(t: Dictionary) -> Control:
 	_rows[id] = {"row": panel, "name": name}
 	_order.append(id)
 	return panel
+
+
+## Characters of the campaign that have no figure on this map.
+func _absent() -> Array:
+	return CampaignOps.present_of(str(Play.active_scene().get("campaign_id", ""))).filter(func(ch: Dictionary) -> bool:
+		return Play.token_of_character(str(ch["id"])).is_empty())
+
+
+func _drag_entry(_at: Vector2, line: Control, e: Dictionary) -> Variant:
+	var n := maxi(1, Store.i(e.get("count", 1), 1))
+	DragCard.put(line, ("%d× %s" % [n, e.get("name", "")]) if n > 1 else str(e.get("name", "")), "skull")
+	return DragData.entry(e)
+
+
+## A row is dragged with everything that is selected with it.
+func _drag_row(_at: Vector2, panel: Control, id: String) -> Variant:
+	_collapse = ""
+	var ids := Array(PlayDrop.group_of(id))
+	var name := str(Play.find_token(id).get("name", "Token"))
+	DragCard.put(panel, name, "user" if str(Play.find_token(id).get("kind", "")) == "pc" else "skull", ids.size())
+	return DragData.tokens(ids, name)
+
+
+## Conditions, things and handouts dropped on a row do what they do on the figure (PlayDrop).
+func _drop_plan(at: Vector2, data: Variant) -> Dictionary:
+	for id: String in _rows:
+		var panel: Control = _rows[id]["row"]
+		var r := Rect2(panel.global_position - _scroll.global_position, panel.size)
+		if r.has_point(at):
+			var t := Play.find_token(id)
+			var p := PlayDrop.on_figure(data, {"name": str(t.get("name", "")), "token_id": id, "character_id": str(t.get("character_id", ""))})
+			if not p.is_empty():
+				p["rect"] = r
+			return p
+	return {}
 
 
 func _set_hover(id: String) -> void:
@@ -128,8 +184,14 @@ func _show_selection(reveal: String) -> void:
 
 func _on_row_input(event: InputEvent, id: String) -> void:
 	var mb := event as InputEventMouseButton
-	if mb == null or not mb.pressed or not mb.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+	if mb == null or not mb.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
 		return
+	if not mb.pressed:
+		if _collapse == id:              # a click, no drag: now only this one
+			Play.set_selected(id)
+		_collapse = ""
+		return
+	_collapse = ""
 	accept_event()
 	if mb.button_index == MOUSE_BUTTON_RIGHT:
 		if not Play.is_token_selected(id):
@@ -144,7 +206,10 @@ func _on_row_input(event: InputEvent, id: String) -> void:
 		Play.toggle_token_selected(id)
 		_anchor = id
 	else:
-		Play.set_selected(id)
+		if Play.is_token_selected(id) and Play.selected_tokens.size() > 1:
+			_collapse = id               # the group may be dragged from here: it stays selected until the release
+		else:
+			Play.set_selected(id)
 		_anchor = id
 		if mb.double_click:
 			Play.get_view().center_on(Store.v2(Play.find_token(id).get("pos")))

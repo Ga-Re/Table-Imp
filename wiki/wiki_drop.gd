@@ -37,7 +37,8 @@ static func page_data(ids: Array) -> Dictionary:
 
 static func compendium_data(row: Dictionary) -> Dictionary:
 	if str(row.get("type", "")) != "monster":
-		return {"type": "dmc_cmp", "id": str(row.get("id", "")), "name": str(row.get("name", ""))}
+		return {"type": "dmc_cmp", "id": str(row.get("id", "")), "name": str(row.get("name", "")), "cmp_type": str(row.get("type", "")),
+			"cond_key": str(row.get("cond_key", ""))}
 	var id := str(row.get("id", ""))
 	return {"type": "dmc_enemy", "ref": "cmp:" + id, "src": "compendium", "id": id, "name": str(row.get("name", "")),
 		"compendium_id": id, "creature_id": ""}
@@ -72,26 +73,34 @@ static func play_drop(data: Dictionary, map_pos: Vector2) -> bool:
 			return true
 		"dmc_npc":
 			var npc := NpcStore.get_npc(str(data.get("id", "")))
-			if npc.is_empty():
+			var t := npc_token(npc)
+			if t.is_empty():
 				return false
-			var ref := str((npc.get("statblock", {}) as Dictionary).get("ref", ""))
-			var t := Model.token(str(npc["name"]))
-			t["kind"] = "npc"
-			t["npc_id"] = str(npc["id"])
-			var hostile := str(npc.get("attitude", "")) == "hostile"
-			t["disposition"] = "hostile" if hostile else "neutral"
-			t["color"] = "#b3423a" if hostile else "#9a9a9a"
-			t["vision"] = {"enabled": false, "range": 0.0, "darkvision": 0.0}
-			t["hidden"] = true
-			TokenArt.apply(t, TokenArt.of_npc(npc))
-			if not ref.is_empty():
-				var doc := EnemyDB.creature_doc(ref)
-				if not doc.is_empty():
-					t["hp"] = Store.i(doc.get("hp", 0))
-					t["hp_max"] = Store.i(doc.get("hp", 0))
-					t["ac"] = Store.i(doc.get("ac", 10))
 			t["pos"] = Store.arr(map_pos)
 			Play.add_token(t)
+			PlayRecentFigures.note_npc(npc)
 			Play.set_selected(str(t["id"]))
 			return true
 	return false
+
+
+## The figure of an NPC, hidden, not on the map yet. {} = no such NPC.
+static func npc_token(npc: Dictionary) -> Dictionary:
+	if npc.is_empty():
+		return {}
+	var ref := str((npc.get("statblock", {}) as Dictionary).get("ref", ""))
+	var t := Model.token(str(npc["name"]))
+	t["kind"] = "npc"
+	t["npc_id"] = str(npc["id"])
+	var hostile := str(npc.get("attitude", "")) == "hostile"
+	t["disposition"] = "hostile" if hostile else "neutral"
+	t["color"] = "#b3423a" if hostile else "#9a9a9a"
+	t["vision"] = {"enabled": false, "range": 0.0, "darkvision": 0.0}
+	t["hidden"] = true
+	TokenArt.apply(t, TokenArt.of_npc(npc))
+	var doc := EnemyDB.creature_doc(ref) if not ref.is_empty() else {}
+	if not doc.is_empty():
+		t["hp"] = Store.i(doc.get("hp", 0))
+		t["hp_max"] = Store.i(doc.get("hp", 0))
+		t["ac"] = Store.i(doc.get("ac", 10))
+	return t

@@ -213,7 +213,8 @@ Fits a 340 px dock. Header: state dot + "Live / Paused until you play on / Pause
 ended", "End session …" button (while live or paused), summary button, menu (export, copy, Pause / Resume logging /
 Log live now, End session …, HP events …, Clear log …). Signal `summary_requested(cid, sid)`: when connected (the
 session page unfolds its summary), "End session" emits it instead of opening the summary dialog. Double-click edits an entry, right-click: edit / GM only / re-tag / delete, eye button =
-GM-only toggle, Backspace/Delete deletes (with confirmation).
+GM-only toggle, Backspace/Delete deletes (with confirmation). "Combat ended" with an evaluation (`data` of the entry, see
+`PlayFightRecord`) has a button that opens it again. `SessionLog.put_back(…)` returns an entry that undo in Play had removed.
 
 ## Storage
 

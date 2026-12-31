@@ -262,7 +262,7 @@ func _fill_items() -> void:
 	if list.is_empty():
 		_items_box.add_child(UI.muted(I18n.t("No items in this loot."), true))
 		return
-	var party: Array = CampaignOps.party_of(_campaign()) if not _campaign().is_empty() else []
+	var party: Array = CampaignOps.present_of(_campaign()) if not _campaign().is_empty() else []
 	for i in list.size():
 		var row: Dictionary = list[i]
 		var show := UI.check("", not _hidden.has(i), func(on: bool) -> void:

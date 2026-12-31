@@ -5,7 +5,7 @@ extends EdTool
 ##
 ##   panel_info() -> String        the muted line under the panel title ("" = none)
 ##   panel_head() -> Dictionary    {icon, title, info, badge, badge_color} to replace the default header ({} = default)
-##   chip() -> Dictionary          the hint chip on the canvas {title, text, color} ({} = title + hint())
+##   chip() -> Dictionary          the hint in the status bar {title, text, color} ({} = title + hint())
 ##   panel_follows_selection()     true: the panel is rebuilt when the selection changes (Select)
 ##   refresh_panel()               the document changed: update the panel's values in place
 ##   panel_follows_doc()           true (default here): the panel is rebuilt after document / record edits (lists);
@@ -70,7 +70,7 @@ func section(box: Control, title: String, extra: String = "", actions: Array = [
 
 ## A muted explanation (small, wrapping).
 func note(box: Control, text: String) -> Label:
-	var l := UI.muted(text, true)
+	var l := UI.muted(KeyMap.fit("scene_editor", text), true)
 	l.theme_type_variation = "Small"
 	l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	box.add_child(l)

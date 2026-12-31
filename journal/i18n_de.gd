@@ -195,4 +195,6 @@ const DATA := {
 	"What happened? / puts in a link": "Was ist passiert? / fügt einen Link ein",
 	"Type / to link a character, a spell, a creature …": "Tippe /, um einen Charakter, einen Zauber, eine Kreatur … zu verlinken",
 	"{actor} deals {n} damage to {target}": "{actor} fügt {target} {n} Schaden zu",
+	"Into the log": "Ins Protokoll",
+	"Written into the log.": "Ins Protokoll geschrieben.",
 }

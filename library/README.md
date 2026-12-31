@@ -293,6 +293,9 @@ name, kind, category and size — drawn on the same virtual `LibGrid`, so select
 thumbnails behave the same; columns are dropped from the right when the widget is narrow). The toolbar has a toggle
 (`show_view_toggle`); the library view remembers the choice (setting `library_view_mode`).
 
+Used last: `LibRecentStrip` shows the newest entries (`LibOrganizer.recent`) as small pictures above the grid, only what
+fits the browser's filter and only while the list is long and nothing is searched.
+
 Icon fit: the grid never uses icons larger than its own viewport. `icon_size` is the wish, `effective_icon_px()` what
 is used (limited so that one icon plus a caption line fits the list width and height; re-fitted on resize; the slider's
 maximum follows). Without this, short palettes (asset editor) and narrow docks showed only a clipped sliver of each

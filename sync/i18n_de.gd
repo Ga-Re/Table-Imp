@@ -509,7 +509,7 @@ const DATA := {
 	"“%s” already syncs with this folder.": "„%s“ gleicht schon mit diesem Ordner ab.",
 	"The whole vault is used for Table Imp.": "Der ganze Vault wird für Table Imp benutzt.",
 	"Notes folder in the vault: %s": "Notizordner im Vault: %s",
-	"Your notes as Markdown files, sorted by campaign, session and scene; the wiki of each world in its folder.": "Deine Notizen als Markdown-Dateien, sortiert nach Kampagne, Sitzung und Szene; das Wiki jeder Welt in ihrem Ordner.",
+	"Your notes as Markdown files, sorted by campaign, session and scene; the wiki of each world in its folder.": "Deine Notizen als Markdown-Dateien, sortiert nach Kampagne, Session und Szene; das Wiki jeder Welt in ihrem Ordner.",
 	"Portraits and page pictures the info boxes show.": "Porträts und Seitenbilder, die die Infoboxen zeigen.",
 	"Settings files of the vault are copied to .obsidian/%s before they are changed. Nothing else in the vault is touched.": "Einstellungsdateien des Vaults werden vor jeder Änderung nach .obsidian/%s kopiert. Sonst wird im Vault nichts angefasst.",
 	"Obsidian is running: close it before you set this up, or reload the vault afterwards (Command palette → “Reload app without saving”) – otherwise it may write its old settings back.": "Obsidian läuft gerade: Schließe es vor dem Einrichten oder lade den Vault danach neu (Befehlspalette → „App ohne Speichern neu laden“) – sonst schreibt es womöglich seine alten Einstellungen zurück.",

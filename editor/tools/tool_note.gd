@@ -32,6 +32,30 @@ func place_at(p: Vector2) -> String:
 	return str(n["id"])
 
 
+## What was dragged onto the map as a pin: a page of the wiki is linked, the result of a generator is written down.
+## {} = nothing for a pin.
+static func content_of(data: Variant) -> Dictionary:
+	var page := Notes.get_note(DragData.wiki_id(data))
+	if not page.is_empty():
+		return {"title": str(page.get("title", "")), "note_id": str(page["id"])}
+	match DragData.type_of(data):
+		"dmc_gen":
+			return {"title": str(data["result"].get("title", "")), "text": GenEngine.to_markdown(data["result"], false)}
+		"dmc_handout":
+			var h: Dictionary = data["handout"]
+			return {"title": str(h.get("title", "")), "note_id": str(h.get("note_id", "")), "text": str(h.get("caption", ""))}
+	return {}
+
+
+func place_content(p: Vector2, content: Dictionary) -> void:
+	var n := Model.map_note(str(content["title"]))
+	n.merge(content, true)
+	n["icon"] = str(template.get("icon", n["icon"]))
+	n["pos"] = Store.arr(p)
+	ed.set_tool("note")
+	ed.add_items(I18n.t("Place note pin"), [{"kind": "note", "item": n}])
+
+
 func on_press(p: Vector2, m: Dictionary) -> void:
 	var hit := view.pick_first(p, ["note"])
 	if not hit.is_empty():

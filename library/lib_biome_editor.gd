@@ -155,7 +155,7 @@ func _refresh() -> void:
 	var names := LibBiomes.role_names()
 	for i in [0, 1, 7, 2, 3, 4, 5, 6]:
 		if i == 0 or i == 4:
-			_rows.add_child(UI.muted(I18n.t("Quick maps") if i == 0 else I18n.t("Dungeon textures")))
+			_rows.add_child(UI.muted(I18n.t("Battle maps") if i == 0 else I18n.t("Dungeon textures")))
 		var role: String = LibBiomes.ROLES[i]
 		var src := LibBiomes.source(draft, role)
 		var label := I18n.t("Original artwork") if role == "water" and not draft.sources.has(role) else EdTexturePalette.source_name(src)

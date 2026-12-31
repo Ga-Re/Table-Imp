@@ -9,6 +9,7 @@ extends VBoxContainer
 ##   q.result_ready.connect(func(r: Dictionary) -> void: …)
 ##   GenQuickPopup.open(owner)             # or as a native dialog window (returns the AcceptDialog)
 ## opts: campaign_id (notes target; default GenActions.default_campaign()), tier ("t1".."t4", loot + hooks),
+##       scene (Callable -> the scene "Add to scene" means, {} = ask; default: the running one),
 ##       culture (names), kind (generate this immediately: "name" | "npc" | "loot" | "rumour" | "tavern").
 
 signal result_ready(result: Dictionary)
@@ -89,7 +90,7 @@ func _ready() -> void:
 	var copy := UI.icon_button("copy", I18n.t("Copy as Markdown"), func() -> void: GenActions.copy(result))
 	_save = UI.icon_button("notebook-pen", I18n.t("Save as note"), func() -> void:
 		GenActions.save_note(result, str(opts.get("campaign_id", GenActions.default_campaign()))))
-	var scene := UI.icon_button("drama", I18n.t("Add to scene"), func() -> void: GenActions.add_to_scene(self, result))
+	var scene := UI.icon_button("drama", I18n.t("Add to scene"), func() -> void: GenActions.add_to_scene(self, result, opts.get("scene", Callable())))
 	var actions := UI.hbox([reroll, copy, _save, scene], 4)
 	add_child(row)
 	add_child(opts_row)

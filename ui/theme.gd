@@ -317,6 +317,7 @@ static func build(ornament: String = "") -> Theme:
 	t.set_color("parent_hl_line_color", "Tree", BORDER)
 	t.set_color("drop_position_color", "Tree", ACCENT)
 	t.set_constant("v_separation", "Tree", int(6 * k))
+	t.set_constant("icon_h_separation", "Tree", int(6 * k))
 	t.set_constant("inner_item_margin_left", "Tree", int(4 * k))
 	t.set_constant("item_margin", "Tree", int(16 * k))
 	t.set_constant("draw_relationship_lines", "Tree", 0)
@@ -353,6 +354,8 @@ static func build(ornament: String = "") -> Theme:
 	t.set_stylebox("panel", "TabContainer", sb(SURFACE, 0, Color.TRANSPARENT, 0, 0, 0))
 	t.set_stylebox("tabbar_background", "TabContainer", sb(SURFACE, 0, Color.TRANSPARENT, 0, 0, 0))
 	t.set_constant("side_margin", "TabContainer", 0)
+	t.set_constant("icon_separation", "TabContainer", int(6 * k))
+	t.set_constant("h_separation", "TabBar", int(6 * k))
 
 	# ---- scrollbars / sliders / progress / separators / split
 	for cls in ["VScrollBar", "HScrollBar"]:

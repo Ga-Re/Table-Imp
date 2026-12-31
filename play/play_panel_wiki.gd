@@ -1,6 +1,6 @@
 class_name PlayWikiPanel
 extends PlayPanel
-## Dock tab "Wiki" (wiki stage 4): the pages of the running scene – its place (and the place that lies around it), NPCs with
+## Dock tab "Wiki" (wiki stage 4; also a panel of the map and scene editor, see `place_of`): the pages of the running scene – its place (and the place that lies around it), NPCs with
 ## a token on the map, pages the scene text and its handouts name – and the open quests, plus a search over all pages of
 ## the world. A row opens the page as a floating card; the eye sets what the players of the campaign know.
 ## "Smart folders": the world's smart folders (WikiSmart) that have entries in the running campaign, folded (name and
@@ -9,6 +9,9 @@ extends PlayPanel
 
 const FOLDER_ROWS := 60                  # entries an unfolded smart folder lists
 
+## The editors: Callable -> {scene, cid, wid, scenes} – the scene that is open ({} in the map editor), campaign, world,
+## the scenes that use the open map. Without it: what runs in Play.
+var place_of := Callable()
 var _search: LineEdit
 var _body: VBoxContainer
 var _phones: CheckButton                 # wiki stage 5: "What we know" on the players' phones (running campaign)
@@ -17,8 +20,12 @@ var _tokens_sig := "-"                   # the NPC tokens on the map when last l
 
 
 func setup() -> void:
-	Play.scene_changed.connect(invalidate)
-	Play.tokens_changed.connect(_on_tokens)
+	if place_of.is_valid():
+		WorldContext.bus().changed.connect(invalidate)
+		Campaigns.changed.connect(func(_k: String, _i: String) -> void: invalidate())
+	else:
+		Play.scene_changed.connect(invalidate)
+		Play.tokens_changed.connect(_on_tokens)
 	Wiki.bus().changed.connect(func(_w: String) -> void: invalidate())
 	Notes.changed.connect(func(_id: String) -> void: invalidate())
 	_search = UI.search_box(tr("Search pages …"), func(_t: String) -> void: invalidate())
@@ -26,18 +33,49 @@ func setup() -> void:
 	_phones = UI.toggle(tr("“What we know” on the phones"), false, func(on: bool) -> void:
 		Wiki.set_phones(str(Play.active_scene().get("campaign_id", "")), on))
 	_phones.tooltip_text = tr("The players' phones show the pages this campaign knows (rumours by title only), never the parts only for you")
-	add_child(UI.vbox([_phones, _search, UI.scroll(_body)], 8))
+	_phones.visible = not place_of.is_valid()
+	var list := UI.scroll(_body)
+	add_child(UI.vbox([_phones, _search, list], 8))
+	DropVeil.over(list, {"takes": func(data: Variant) -> bool: return not tab_drop(data).is_empty(), "plan": func(_at: Vector2, data: Variant) -> Dictionary:
+		var p := tab_drop(data)
+		p["rect"] = Rect2(Vector2.ZERO, list.size)
+		return p})
 	(get_child(0) as Control).size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+
+## A generator result dropped here (or on the tab) becomes an entry of the wiki.
+func tab_drop(data: Variant) -> Dictionary:
+	if DragData.type_of(data) != "dmc_gen":
+		return {}
+	var r: Dictionary = data["result"]
+	var text := I18n.t("New NPC: %s") if str(r.get("kind", "")) == "npc" else I18n.t("New entry: %s")
+	return {"ok": true, "text": text % str(r.get("title", "")), "run": func() -> void:
+		var where: String = str(place_of.call().cid) if place_of.is_valid() else str(Play.active_scene().get("campaign_id", ""))
+		GenActions.save_note(r, where if not where.is_empty() else GenActions.default_campaign())}
 
 
 func rebuild() -> void:
 	UI.clear(_body)
-	var sc := Play.active_scene()
-	var cid := str(sc.get("campaign_id", ""))
-	if sc.is_empty() or cid.is_empty():
-		_body.add_child(UI.muted(tr("No scene running."), true))
-		return
-	var wid := str(Wiki.world_of(cid).get("id", ""))
+	var sc := {}
+	var cid := ""
+	var wid := ""
+	var scenes := []
+	if place_of.is_valid():
+		var at: Dictionary = place_of.call()
+		sc = at.scene
+		cid = at.cid
+		wid = at.wid
+		scenes = at.get("scenes", [])
+		if wid.is_empty():
+			_body.add_child(UI.muted(tr("There is no world yet."), true))
+			return
+	else:
+		sc = Play.active_scene()
+		cid = str(sc.get("campaign_id", ""))
+		if sc.is_empty() or cid.is_empty():
+			_body.add_child(UI.muted(tr("No scene running."), true))
+			return
+		wid = str(Wiki.world_of(cid).get("id", ""))
 	_phones.set_pressed_no_signal(Wiki.phones_on(cid))
 	var q := _search.text.strip_edges().to_lower()
 	if not q.is_empty():
@@ -47,7 +85,18 @@ func rebuild() -> void:
 				hits.append(p)
 		_section(tr("Found"), hits.slice(0, 40), cid, wid, tr("No page found."))
 		return
-	_section(tr("This scene"), scene_pages(cid, sc), cid, wid, tr("This scene has no place on a world map, no NPC tokens and names no page."))
+	if not sc.is_empty():
+		_section(tr("This scene"), scene_pages(cid, sc), cid, wid, tr("This scene has no place on a world map, no NPC tokens and names no page."))
+	else:
+		var used := []
+		var ids := []
+		for s: Dictionary in scenes.slice(0, 8):
+			for p: Dictionary in scene_pages(str(s.get("campaign_id", "")), s):
+				if not ids.has(p.id):
+					ids.append(p.id)
+					used.append(p)
+		_section(tr("Scenes with this map"), used, cid, wid, tr("No scene with this map names a page yet."))
+		_section(tr("Places"), Wiki.pages(wid).filter(func(p: Dictionary) -> bool: return Wiki.kind_of(p) in ["location", "region"] and not ids.has(p.id)).slice(0, 40), cid, wid, tr("No places yet."))
 	var quests: Array = Wiki.pages(wid).filter(func(p: Dictionary) -> bool:
 		var st := str(Wiki.field(p, "status"))
 		return Wiki.kind_of(p) in ["quest", "questline"] and (st.is_empty() or st == "open" or st == "active"))
@@ -142,6 +191,9 @@ static func scene_pages(cid: String, sc: Dictionary) -> Array:
 		for t: Variant in Play.tokens():
 			if t is Dictionary and str((t as Dictionary).get("kind", "")) in ["npc", "monster"]:
 				add.call(str(NpcActions.npc_of_token(t).get("page_id", "")))
+	else:
+		for nid: Variant in sc.get("npc_ids", []):
+			add.call(str(NpcStore.get_npc(str(nid)).get("page_id", "")))
 	var text := str(sc.get("description", ""))
 	for h: Variant in sc.get("handouts", []):
 		if h is Dictionary:
@@ -174,14 +226,21 @@ func _section(title: String, pages: Array, cid: String, wid: String, empty_text:
 func _row(p: Dictionary, cid: String, wid: String) -> Control:
 	var id := str(p["id"])
 	var b := UI.button(str(p["title"]), str(Wiki.kind(wid, Wiki.kind_of(p))[2]), func() -> void: WikiCard.show_page(self, id), "Flat",
-		tr("Open as a card over the map"))
+		tr("Open as a card over the map · drag it onto the map, a figure or into a text"))
 	b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.custom_minimum_size.x = UI.s(60)
+	b.set_drag_forwarding(func(_at: Vector2) -> Variant:
+		DragCard.put(b, str(p["title"]), str(Wiki.kind(wid, Wiki.kind_of(p))[2]))
+		var d := WikiDrop.page_data([id])
+		d["world_id"] = wid
+		return d, Callable(), Callable())
 	var sub := UI.muted(str(Wiki.badge(p)[0]))
 	sub.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	if cid.is_empty():
+		return UI.hbox([b, sub], 6)
 	var state := Wiki.known(cid, id)
 	var eye := UI.icon_button(WikiPagePanel.STATE_ICONS[state], "%s – %s" % [I18n.t(WikiPagePanel.STATE_LABELS[state]), tr("Click: unknown → rumour → known")], func() -> void:
 		var i := Wiki.STATES.find(state)

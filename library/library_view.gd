@@ -257,7 +257,7 @@ func handle_files_dropped(files: PackedStringArray) -> bool:
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not is_visible_in_tree() or not (event is InputEventKey) or not event.pressed:
 		return
-	var e := event as InputEventKey
+	var e := KeyMap.read("", event)
 	if ((e.meta_pressed or e.ctrl_pressed) and e.keycode == KEY_F) or (e.keycode == KEY_SLASH and not get_viewport().gui_get_focus_owner() is LineEdit):
 		_browser.focus_search()
 		accept_event()
@@ -865,7 +865,7 @@ func _open_item(id: String) -> void:
 
 func _on_list_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
-		var e := event as InputEventKey
+		var e := KeyMap.read("", event)
 		if e.keycode == KEY_DELETE or (e.keycode == KEY_BACKSPACE and (e.meta_pressed or e.ctrl_pressed)):
 			var ids := _browser.selected_ids()
 			if not ids.is_empty():

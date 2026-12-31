@@ -612,9 +612,8 @@ func _drag_data(at_position: Vector2) -> Variant:
 			nodes = [um]
 	else:
 		nodes = [um]
-	var lbl := UI.label(str((nodes[0] as Dictionary).get("raw_name", (nodes[0] as Dictionary).get("label", ""))) + ("  +%d" % (nodes.size() - 1) if nodes.size() > 1 else ""), "Small")
-	lbl.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	tree.set_drag_preview(UI.panel(UI.margin(lbl, 6), "Card"))
+	var first: Dictionary = nodes[0]
+	DragCard.put(tree, str(first.get("raw_name", first.get("label", ""))), str(first.get("icon", "box")), nodes.size())
 	tree.drop_mode_flags = Tree.DROP_MODE_INBETWEEN | Tree.DROP_MODE_ON_ITEM
 	return {"outliner": get_instance_id(), "nodes": nodes}
 

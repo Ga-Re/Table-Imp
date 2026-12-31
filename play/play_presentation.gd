@@ -14,6 +14,7 @@ var _on_air := false                       # the presented scene runs without th
 var picture: Dictionary = {}
 var pending := false
 var edited := false
+var outlives := false                      # the running scene ends unseen: the picture of another one stays (Play.stop)
 var _ticket := 0
 var _sounds := {}
 
@@ -119,7 +120,7 @@ func scene_changed() -> void:
 	_sounds.clear()
 	if pending:
 		_cancel()
-	if not Play.is_running():
+	if not Play.is_running() and not outlives:
 		clear()
 
 

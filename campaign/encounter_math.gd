@@ -195,10 +195,10 @@ static func rate(entries: Array, levels: Array, system: String) -> Dictionary:
 	return out
 
 
-## Levels of the active characters attached to a campaign.
+## Levels of the active characters attached to a campaign (in a running session: of those who are here).
 static func party_levels(campaign_id: String) -> Array:
 	var out: Array = []
-	for ch: Dictionary in CampaignOps.party_of(campaign_id):
+	for ch: Dictionary in CampaignOps.present_of(campaign_id):
 		out.append(clampi(Store.i(ch.get("level", 1), 1), 1, 20))
 	return out
 

@@ -21,7 +21,8 @@ var _campaign_selection := ""
 var _live: Control
 var tools: PlayTools
 var _prep_editor: SceneEditorView
-var _blackout := bool(Play.tv.blackout)
+var _closed: Array[String] = []          # scenes whose tabs were closed, the last one at the end
+var _left := ""                          # the running scene whose tab was closed: it ends as soon as nobody sees it
 
 
 func setup(live: Control) -> void:
@@ -35,17 +36,13 @@ func setup(live: Control) -> void:
 	ArtPacks.hub().changed.connect(_refresh)
 	Library.loaded.connect(_refresh)
 	App.workspace_changed.connect(_reset)
-	Play.tv_changed.connect(_update_blackout)
-
-
-func _update_blackout() -> void:
-	if _blackout != bool(Play.tv.blackout):
-		_blackout = bool(Play.tv.blackout)
-		_redraw_bars()
+	Play.tv_changed.connect(func() -> void: _end_left.call_deferred())     # deferred: the window may only be opened anew
+	Play.presentation.changed.connect(func() -> void: _end_left.call_deferred())
 
 
 func _reset() -> void:
 	tabs.clear()
+	_closed.clear()
 	_last.clear()
 	cid = ""
 	sid = ""
@@ -124,7 +121,7 @@ func show_home() -> void:
 	if not cid.is_empty():
 		col.add_child(_quick_row())
 	col.add_child(UI.vbox([UI.h3(tr("Free play")), UI.hbox([
-		_action(tr("Quick map"), "zap", _create.bind(false, "", "")),
+		_action(tr("Battle map"), "zap", _create.bind(false, "", "")),
 		_action(I18n.t("Dungeon##play"), "castle", _create.bind(true, "", "")),
 		_action(tr("Map library"), "library", _pick_map.bind("", ""))], 12)], 10))
 
@@ -324,6 +321,8 @@ func _remember(sc: Dictionary) -> void:
 	sid = sc.session_id
 	selected = sc.id
 	_last[sid] = selected
+	if _left == selected:
+		_left = ""
 	if not tabs.has(selected):
 		tabs.append(selected)
 
@@ -412,11 +411,13 @@ func _tabs(playing: bool) -> Control:
 	overview.toggle_mode = true
 	overview.set_pressed_no_signal(selected.is_empty())
 	var row := UI.hbox([], 3)
+	row.size_flags_vertical = SIZE_EXPAND_FILL
 	var strip := UI.scroll(row, true)
 	strip.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	strip.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	strip.custom_minimum_size.y = UI.s(36)
 	var more: Array = []
+	var front: Button = null
 	for id in tabs:
 		var sc := Campaigns.find_scene(id)
 		if sc.is_empty() or (not selected.is_empty() and sc.session_id != sid):
@@ -438,97 +439,149 @@ func _tabs(playing: bool) -> Control:
 		if b.get_combined_minimum_size().x > UI.s(166):
 			b.clip_text = true
 			b.custom_minimum_size.x = UI.s(166)
+		b.set_meta("scene", id)
+		b.set_drag_forwarding(func(_at: Vector2) -> Variant:
+			DragCard.put(b, str(sc.title), b.icon)
+			return {"type": "dmc_scene_tab", "scene": id, "name": str(sc.title)}, Callable(), Callable())
 		row.add_child(b)
 		row.add_child(UI.icon_button("x", tr("Close tab"), _close.bind(id), 14))
 		row.add_child(UI.sep(true))
 		if id == selected:
-			strip.ensure_control_visible.call_deferred(b)
+			front = b
 		more.append([str(sc.title), "map", open_scene.bind(sc)])
+	DropVeil.over(row, {"takes": func(data: Variant) -> bool: return DragData.type_of(data) == "dmc_scene_tab",
+		"plan": _tab_plan.bind(row)})
 	var plus := UI.icon_button("plus", tr("New tab"), _new_tab)
-	var bar := UI.hbox([overview, UI.sep(true), strip, plus], 5)
-	if not more.is_empty():
-		var overflow := UI.icon_button("chevron-down", tr("Open tabs"), func() -> void: UI.context_menu(self, more))
-		bar.add_child(overflow)
-		var fit := func() -> void:
-			if is_instance_valid(strip):
-				overflow.visible = row.get_combined_minimum_size().x > strip.size.x + (overflow.size.x + UI.s(5) if overflow.visible else 0.0)
-		strip.resized.connect(fit)
-		row.minimum_size_changed.connect(fit)
+	plus.name = "NewTab"
+	var overflow := UI.icon_button("chevron-down", tr("Open tabs"), func() -> void: UI.context_menu(self, more))
+	var bar := UI.hbox([overview, UI.sep(true), TabRoom.new().setup(strip, row, plus, overflow, front)], 5)
 	if not cid.is_empty():
 		bar.add_child(UI.icon_button("key", I18n.t("Campaign keys"), PlayKeys.edit.bind(self, cid)))
-	var pub := Play.presentation
-	if not pub.picture.is_empty():
-		var status := UI.button(str(pub.picture.title), "cast", _show_picture, "Flat", tr("Last presentation"))
-		status.clip_text = true
-		status.custom_minimum_size.x = UI.s(145)
-		bar.add_child(status)
-	if playing:
-		var update: bool = pub.picture.get("id") == selected
-		if update and pub.edited:
-			bar.add_child(UI.muted(tr("Private changes")))
-		if update:
-			var live := UI.chip(I18n.t("Live##display"), PlayPresentation.wants_live())
-			live.name = "Live"
-			live.icon = UI.icon("cast", 14)
-			live.tooltip_text = tr("On: the players see every change at once. Off: they keep the picture until you update it.")
-			live.toggled.connect(pub.set_live)
-			bar.add_child(live)
-		if not pub.is_live():
-			var go := UI.primary(tr("Update display") if update else tr("Present"), "cast", pub.publish)
-			go.disabled = pub.pending
-			bar.add_child(go)
-	else:
-		if not pub.picture.is_empty() or _blackout:
-			var black := UI.icon_button("eclipse", I18n.t("Black (B)##display"), func() -> void:
-				Play.set_blackout(not bool(Play.tv.blackout), str(Play.tv.blackout_text)))
-			black.toggle_mode = true
-			black.set_pressed_no_signal(_blackout)
-			bar.add_child(black)
-		var tv := UI.icon_button("tv", tr("Player display"))
-		tv.pressed.connect(func() -> void: PlayTvMenu.open(tv))
-		bar.add_child(tv)
+	var all_settings := func() -> void: App.navigate("play", {"tab": "tv"})
+	bar.add_child(PlayTvButton.new().setup(playing, selected, all_settings if playing else Callable()))
 	return UI.panel(UI.margin(bar, 0, 8, 3), "Toolbar")
 
 
-func _show_picture() -> void:
-	var pub := Play.presentation.picture
-	if pub.is_empty():
-		return
-	if not pub.has("texture"):
-		UI.alert(self, tr("Last presentation"), str(pub.title))
-		return
-	var img := TextureRect.new()
-	img.texture = pub.get("texture")
-	img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	UI.dialog(self, str(pub.title), img, Callable(), tr("Close"), 740, 460)
+## Where a dragged scene tab lands in the row (the tabs of other sessions keep their place in the list).
+func _tab_plan(at: Vector2, data: Variant, row: Control) -> Dictionary:
+	var id := str(data["scene"])
+	var shown: Array = row.get_children().filter(func(c: Node) -> bool: return c.has_meta("scene"))
+	var before := ""                     # scene id the tab goes in front of ("" = behind the last)
+	var x := 0.0
+	var end := 0.0
+	for i in shown.size():
+		var b: Control = shown[i]
+		var close: Control = row.get_child(b.get_index() + 1)
+		end = close.position.x + close.size.x
+		if before.is_empty() and at.x < b.position.x + (end - b.position.x) * 0.5:
+			before = str(b.get_meta("scene"))
+			x = b.position.x
+			break
+	if before.is_empty():
+		x = end
+	var ids := shown.map(func(b: Node) -> String: return str(b.get_meta("scene")))
+	var from := ids.find(id)
+	var to := ids.find(before) if not before.is_empty() else ids.size()
+	if from >= 0 and (to == from or to == from + 1):
+		return {"ok": false, "text": I18n.t("Stays where it is"), "run": Callable()}
+	return {"ok": true, "text": I18n.t("Before “%s”") % str(Campaigns.find_scene(before).get("title", "")) if not before.is_empty() else I18n.t("Behind the last tab"),
+		"line": [Vector2(x, 0), Vector2(x, row.size.y)], "run": func() -> void: move_tab(id, before)}
+
+
+## Puts a scene tab in front of another one ("" = behind the last).
+func move_tab(id: String, before: String) -> void:
+	tabs.erase(id)
+	var i := tabs.find(before) if not before.is_empty() else -1
+	if i < 0:
+		tabs.append(id)
+	else:
+		tabs.insert(i, id)
+	_redraw_bars.call_deferred()
+
+
+## ⌘⇧T: the tab closed last comes back.
+func reopen() -> bool:
+	while not _closed.is_empty():
+		var sc := Campaigns.find_scene(_closed.pop_back())
+		if not sc.is_empty() and not tabs.has(str(sc.id)):
+			open_scene(sc)
+			return true
+	return false
+
+
+func _closed_title() -> String:
+	for i in range(_closed.size() - 1, -1, -1):
+		var sc := Campaigns.find_scene(_closed[i])
+		if not sc.is_empty() and not tabs.has(str(sc.id)):
+			return str(sc.title)
+	return ""
+
+
+func _unhandled_key_input(e: InputEvent) -> void:
+	var k := KeyMap.read("play", e)
+	if k != null and k.pressed and not k.echo and k.keycode == KEY_T and k.shift_pressed and k.is_command_or_control_pressed() \
+			and (is_visible_in_tree() or (is_instance_valid(_prep_bar) and _prep_bar.is_visible_in_tree())):
+		get_viewport().set_input_as_handled()
+		if not reopen():
+			App.toast(tr("No closed tab to bring back."), "info")
 
 
 func _close(id: String) -> void:
 	tabs.erase(id)
+	_closed.erase(id)
+	_closed.append(id)
+	if id == Play.active_scene().get("id"):
+		_left = id
 	if selected == id:
 		App.navigate("play", {"overview": true})
 	else:
 		_redraw_bars()
+	_end_left()
 
 
+## A running scene without a tab goes on (with its music and sounds) only as long as the players see it.
+func _end_left() -> void:
+	if _left.is_empty():
+		return
+	var running: bool = Play.active_scene().get("id") == _left
+	if running and Play.is_player_window_open() and (not Play.presentation.enabled or Play.presentation.pending
+			or Play.presentation.picture.get("id") == _left):
+		return
+	_left = ""
+	if running:
+		var title := str(Play.active_scene().get("title", ""))
+		Play.stop(Play.is_player_window_open())
+		App.toast(tr("“%s” has ended, its state is saved.") % title, "info")
+
+
+## "+": what the new tab shows. Scenes are chosen right in the menu.
 func _new_tab() -> void:
+	UI.context_menu(self, new_tab_items())
+
+
+func new_tab_items() -> Array:
 	var session := Campaigns.get_session(cid, sid)
 	var where := tr("Free play") if cid.is_empty() else str(Campaigns.get_campaign(cid).get("name", ""))
 	if not session.is_empty():
 		where += " · " + str(session.title)
-	var box := UI.vbox([UI.muted(where, true)], 8)
-	var d := UI.dialog(self, tr("New tab"), box, Callable(), tr("Cancel"), 430)
-	var options := [[tr("Open scene"), "film", _scenes.bind(cid, sid)], [tr("Open map"), "library", _pick_map.bind(cid, sid)],
-		[tr("Create battle map"), "zap", _create.bind(false, cid, sid)], [tr("Create dungeon"), "castle", _create.bind(true, cid, sid)],
-		[I18n.t("Session tray"), "list-plus", func() -> void: App.navigate("library", {"tray_session": sid, "tray_campaign": cid})]]
-	for opt: Array in options:
-		var button := _action(opt[0], opt[1], func() -> void:
-			d.hide()
-			d.queue_free()
-			(opt[2] as Callable).call_deferred())
-		button.disabled = opt[1] == "film" and session.is_empty()
-		box.add_child(button)
+	var items: Array = [where]
+	var scenes: Array = []
+	if not session.is_empty():
+		for sc in Campaigns.list_scenes(cid, sid):
+			scenes.append([str(sc.title), "check" if tabs.has(sc.id) else ("map" if not str(sc.map_id).is_empty() else "film"), open_scene.bind(sc)])
+	if not scenes.is_empty():
+		items.append([tr("Open scene"), "film", scenes])
+	items.append_array([
+		[tr("Open map") + " …", "library", _pick_map.bind(cid, sid)],
+		null,
+		[tr("Create battle map") + " …", "zap", _create.bind(false, cid, sid)],
+		[tr("Create dungeon") + " …", "castle", _create.bind(true, cid, sid)]])
+	var back := _closed_title()
+	if not back.is_empty():
+		items.append_array([null, [tr("Bring back “%s” (⇧⌘T)") % back, "undo-2", reopen]])
+	if not session.is_empty():
+		items.append_array([null, [I18n.t("Session tray"), "list-plus", func() -> void: App.navigate("library", {"tray_session": sid, "tray_campaign": cid})]])
+	return items
 
 
 func _scenes(c: String, s: String) -> void:
@@ -687,3 +740,54 @@ func _stamp(data: Dictionary, mixed: bool, scene_id: String) -> void:
 		Play.items.end_batch()
 		if mixed:
 			_stamp(data, true, scene_id), data.name)
+
+
+## The tabs with "+" right behind the last one. More tabs than room: they scroll, "+" and the list of all tabs stay in sight.
+class TabRoom:
+	extends Container
+
+	var _strip: ScrollContainer
+	var _row: Control
+	var _plus: Button
+	var _more: Button
+	var _front: Button
+
+	func setup(strip: ScrollContainer, row: Control, plus: Button, more: Button, front: Button) -> TabRoom:
+		_front = front
+		_strip = strip
+		_row = row
+		_plus = plus
+		_more = more
+		for c: Control in [strip, plus, more]:
+			add_child(c)
+		size_flags_horizontal = SIZE_EXPAND_FILL
+		row.minimum_size_changed.connect(queue_sort)
+		return self
+
+	func _get_minimum_size() -> Vector2:
+		var m := Vector2.ZERO
+		if _strip != null:
+			for c: Control in [_strip, _plus, _more]:
+				m.y = maxf(m.y, c.get_combined_minimum_size().y)
+			m.x = _plus.get_combined_minimum_size().x + _more.get_combined_minimum_size().x + UI.s(10)
+		return m
+
+	func _notification(what: int) -> void:
+		if what != NOTIFICATION_SORT_CHILDREN or _strip == null:
+			return
+		var gap := UI.s(5)
+		var want := _row.get_combined_minimum_size().x
+		var plus := _plus.get_combined_minimum_size().x
+		var more := _more.get_combined_minimum_size().x
+		var tight := want + gap + plus > size.x
+		_more.visible = tight
+		var tabs := maxf(0.0, size.x - plus - more - gap * 2.0) if tight else want
+		fit_child_in_rect(_strip, Rect2(0, 0, tabs, size.y))
+		fit_child_in_rect(_plus, Rect2(tabs + gap, 0, plus, size.y))
+		fit_child_in_rect(_more, Rect2(tabs + gap * 2.0 + plus, 0, more, size.y))
+		_show_front.call_deferred()
+
+	## The open tab stays in sight when the room changes.
+	func _show_front() -> void:
+		if is_instance_valid(_front) and _front.is_inside_tree():
+			_strip.ensure_control_visible(_front)

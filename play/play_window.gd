@@ -97,6 +97,7 @@ var _init_round := 0
 var _init_visible := false
 var _ready_title := ""
 var _ready_sub := ""
+var _break := [0.0, 0.0, ""]           # a break with a clock: end (unix time, 0 = none), length (s), end as text
 var _ready_image := ""                   # Library picture behind the pause screen's titles
 var _ready_tex: Texture2D
 var _ready_side := 0                     # long side in px that was asked for
@@ -922,6 +923,13 @@ func set_ready_screen(on: bool, title_text: String = "", subtitle: String = "", 
 	_update_cover()   # playgap
 
 
+## A break with a clock on the pause screen (PlayBreak). ends_at 0 = none.
+func set_break(ends_at: float, length: float, until: String) -> void:
+	_break = [ends_at, length, until]
+	if _ready_layer.visible:
+		_ready_layer.queue_redraw()
+
+
 ## The pause picture is loaded ahead (the pause screen appears with it), but not larger than this display shows it.
 func _load_ready_image() -> void:
 	if _ready_image.is_empty() or not Library.has_item(_ready_image):
@@ -1219,11 +1227,35 @@ func _draw_ready(ci: Control) -> void:
 		for i in 6:
 			ci.draw_circle(c, ci.size.y * (0.8 - i * 0.11), Color(AppTheme.ACCENT, 0.014 + i * 0.005))
 	AppDesign.draw_window(ci, Rect2(Vector2.ZERO, ci.size), _design_k(1.8))
+	if float(_break[0]) > 0.0:
+		_draw_break(ci, c, kk)
+		return
 	if not _ready_sub.is_empty():
 		_text_center(ci, _ready_sub.to_upper(), c.y - 110 * kk, 34 * kk, AppTheme.ACCENT)
 	_text_center(ci, _ready_title if not _ready_title.is_empty() else tr("Ready"), c.y, 96 * kk, Color("#f1efe9"), -1.0, _title_font())
 	_draw_rule(ci, Vector2(c.x, c.y + 87 * kk), 220 * kk, kk)
 	_text_center(ci, tr("We'll begin shortly …"), c.y + 150 * kk, 30 * kk, Color(0.6, 0.63, 0.69))
+
+
+## A ring that empties around the time that is left, below it when the game goes on.
+func _draw_break(ci: Control, c: Vector2, kk: float) -> void:
+	var left := maxi(0, ceili(float(_break[0]) - Time.get_unix_time_from_system()))
+	var r := 250.0 * kk
+	var line := maxf(2.0, 10.0 * kk)
+	var white := Color("#f1efe9")
+	var mid := c - Vector2(0, 20 * kk)
+	if not _ready_sub.is_empty():
+		_text_center(ci, _ready_sub.to_upper(), mid.y - r - 70 * kk, 34 * kk, AppTheme.ACCENT)
+	ci.draw_circle(mid, r, Color(0, 0, 0, 0.25), true, -1.0, true)
+	ci.draw_arc(mid, r, 0.0, TAU, 128, Color(white, 0.14), line, true)
+	if left > 0:
+		ci.draw_arc(mid, r, -PI * 0.5, -PI * 0.5 + TAU * clampf(left / maxf(1.0, float(_break[1])), 0.0, 1.0), 128, AppTheme.ACCENT, line, true)
+		_text_center(ci, tr("Break"), mid.y - 105 * kk, 40 * kk, Color(white, 0.75), -1.0, _title_font())
+		_text_center(ci, PlayBreak.clock(left), mid.y + 10 * kk, 150 * kk, white, r * 1.7)
+		_text_center(ci, tr("On at %s") % _break[2], mid.y + 135 * kk, 32 * kk, Color(white, 0.75))
+	else:
+		_text_center(ci, tr("We'll go on"), mid.y - 30 * kk, 62 * kk, white, r * 1.7, _title_font())
+		_text_center(ci, tr("in a moment"), mid.y + 45 * kk, 40 * kk, Color(white, 0.75), r * 1.7)
 
 
 ## The pairing codes: the party code large on the left (alone: in the middle), the characters' codes in a grid right of

@@ -575,6 +575,19 @@ static func to_markdown(result: Dictionary, with_title: bool = true) -> String:
 	return "\n\n".join(blocks).strip_edges()
 
 
+## The result in one line (session log): "Title: text · text".
+static func one_line(result: Dictionary) -> String:
+	var parts := PackedStringArray()
+	for f: Dictionary in result.get("fields", []):
+		var text := str(f.get("text", "")).replace("\n", " ").strip_edges()
+		var items: Array = f.get("items", [])
+		if not items.is_empty():
+			text = (text + " " if not text.is_empty() else "") + ", ".join(items.map(func(i: Variant) -> String: return str(i).replace("\n", " ")))
+		if not text.is_empty() and text != str(result.get("title", "")):
+			parts.append(text)
+	return ("%s: %s" % [result.get("title", ""), " · ".join(parts)]) if not str(result.get("title", "")).is_empty() else " · ".join(parts)
+
+
 ## Notes type used when saving: npc → "npc", tavern / shop → "location", others → "note".
 static func note_type(result: Dictionary) -> String:
 	match str(result.get("kind", "")):

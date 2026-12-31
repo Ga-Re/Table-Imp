@@ -201,7 +201,7 @@ func handle_files_dropped(files: PackedStringArray) -> bool:
 ## Shortcuts: Cmd/Ctrl+F search, Cmd/Ctrl+R refresh, Cmd/Ctrl+D downloads tab, Esc closes the
 ## detail pane (or clears the search), ←/→ step through the previews of the selected package.
 func _unhandled_key_input(event: InputEvent) -> void:
-	var e := event as InputEventKey
+	var e := KeyMap.read("", event)
 	if e == null or not e.pressed or e.echo or not is_visible_in_tree():
 		return
 	var cmd := e.meta_pressed or e.ctrl_pressed

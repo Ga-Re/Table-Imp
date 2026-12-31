@@ -243,12 +243,14 @@ func _build() -> void:
 	_search.size_flags_horizontal = Control.SIZE_SHRINK_END
 	var to_app := UI.button(tr("To the app"), "arrow-right", _to_app, "", tr("The app with its sidebar, where you left it"))
 	to_app.mouse_entered.connect(func() -> void: ViewWarmup.raise(str(App.get_setting("last_app_view", "campaigns"))))
+	var help := UI.icon_button("circle-help", tr("What this view can do, page by page (?)"), Intro.toggle.bind("dashboard"))
+	help.name = "StartIntro"
 	col.add_child(UI.hbox([AppIcon.rect(28), name_l, UI.spacer(), _search,
 		_nav_button("book-open", tr("Compendium"), "compendium"),
 		_nav_button("library", tr("Library"), "library"),
 		_nav_button("store", tr("Marketplace"), "market"),
 		_nav_button("settings", tr("Settings"), "settings"),
-		to_app], 10))
+		help, to_app], 10))
 
 	# ---- greeting and title area. It takes the room the tabs and the tiles leave; in a window too low for it, it
 	# scrolls by itself, so the tiles below always stay in view (and never move while the pointer is on them).

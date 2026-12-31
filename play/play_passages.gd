@@ -28,14 +28,6 @@ var view: MapView
 var hovered := ""
 ## The walk tool is on: the tooltip says that a click walks there.
 var walk_tool := false
-## A panel that lies on the map (the hint line): no pill under it.
-var avoid: Control:
-	set(c):
-		avoid = c
-		if c != null:
-			c.item_rect_changed.connect(touch)
-			c.visibility_changed.connect(touch)
-			touch()
 ## Layout passes / pulse redraws so far (tests: nothing runs without passages).
 var layouts := 0
 var pulses := 0
@@ -114,22 +106,13 @@ func free_area() -> Rect2:
 	return out
 
 
-## What a text on the map must not cover (screen px): the pills with their halo, the hint line.
+## What a text on the map must not cover (screen px): the pills with their halo.
 func blocks() -> Array[Rect2]:
 	var out: Array[Rect2] = []
 	for id: String in _p:
 		var e: Dictionary = _p[id]           # where it is going to stand
 		out.append(_box_at((e["p"] as Vector2) + (e["to"] as Vector2), e["to_side"], e["w"]).grow(UI.s(HALO)))
-	var a := _avoided()
-	if a.has_area():
-		out.append(a)
 	return out
-
-
-func _avoided() -> Rect2:
-	if avoid == null or not is_instance_valid(avoid) or not avoid.is_visible_in_tree() or avoid.modulate.a < 0.05:
-		return Rect2()
-	return get_global_transform().affine_inverse() * avoid.get_global_rect()
 
 
 func hit(screen: Vector2) -> String:
@@ -230,7 +213,6 @@ func _layout() -> void:
 	layouts += 1
 	var area := Rect2(Vector2.ZERO, size)
 	var inner := free_area()
-	var under := _avoided()
 	var zoom := view.get_zoom()
 	var name_h := view.get_cell_px() * 0.36 * zoom     # the token's name under it, its bar above it
 	var bar_h := view.get_cell_px() * 0.2 * zoom
@@ -281,7 +263,7 @@ func _layout() -> void:
 		return pa.y < pb.y if not is_equal_approx(pa.y, pb.y) else (pa.x < pb.x if not is_equal_approx(pa.x, pb.x) else a < b))
 	var placed: Array[Rect2] = []
 	for id: String in order:
-		_place(keep[id], figures, spots, placed, inner, under)
+		_place(keep[id], figures, spots, placed, inner)
 	if not hovered.is_empty() and not _p.has(hovered):
 		hovered = ""
 		view.tooltip_text = ""
@@ -289,7 +271,7 @@ func _layout() -> void:
 
 # Where the pill goes: the first place without an overlap (its own place, the other side, above the figure, below it), else
 # the one with the least. The place it has now needs no margin, so it does not flicker between two.
-func _place(e: Dictionary, figures: Array[Dictionary], spots: Array[Vector2], placed: Array[Rect2], inner: Rect2, under: Rect2) -> void:
+func _place(e: Dictionary, figures: Array[Dictionary], spots: Array[Vector2], placed: Array[Rect2], inner: Rect2) -> void:
 	var p: Vector2 = e["p"]
 	var w: float = e["w"]
 	var r := float(UI.s(R))
@@ -333,8 +315,6 @@ func _place(e: Dictionary, figures: Array[Dictionary], spots: Array[Vector2], pl
 		var hits := 0.0
 		if not inner.encloses(box):
 			hits += 400.0
-		if under.has_area() and under.intersects(box.grow(UI.s(4))):
-			hits += 300.0
 		for q in placed:
 			if q.intersects(box.grow(m + UI.s(2))):
 				hits += 200.0

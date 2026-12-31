@@ -21,6 +21,7 @@ var _found: Control
 func _init() -> void:
 	browser = AssetBrowser.new()
 	browser.show_kind_badges = false           # every entry is an asset
+	browser.show_recent = false                # the list is sorted by the last change
 	browser.recall(SETTINGS_KEY, {"size": 112.0, "sort": "updated"})
 	browser.context_requested.connect(_menu)
 	list = browser.list

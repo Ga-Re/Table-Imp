@@ -79,8 +79,11 @@ var sky: PlaySky
 var tv_level: PlayTvLevel
 ## layersplay (wave 9): pictures placed during play (scene items), scene-only layer switches, attachments + undo.
 var items: PlayItems
+var pins := PlayPins.new()                 # sounds and link markers dropped on the running map
 ## scene editor (package P7): the scene's triggers at runtime (SceneFlowRunner host), first-start setup, combat music
 var flow: PlayFlow
+var recess: PlayBreak            # a break with a clock
+var history: PlayHistory         # undo for everything that happens on the map
 var weather: PlayWeather         # map weather: one clock for every view
 
 ## Player display state. mode/center/zoom are saved per scene, the rest globally.
@@ -128,6 +131,7 @@ var _fog_dirty := false
 var _dirty_chars: Dictionary = {}
 var _handout: Dictionary = {}    # {handout, seconds} currently shown ({} = none)
 var _handout_queue: Array[Dictionary] = []
+var _given: Dictionary = {}              # character id -> {handout, after}: handouts for one player only
 var _handout_token := 0
 var _los_backup: Dictionary = {} # level id -> {wall id -> original sight level} (LOS off; every level)
 var _gm_view: Dictionary = {}    # pending GM camera restore {center, zoom}
@@ -148,6 +152,9 @@ var interaction_busy: Callable = Callable()
 ## The play view sets this next to interaction_busy: true while something moves on the live map that tells nobody (a drag
 ## or a stroke with a held button, a figure that walks) — the player display renders every frame meanwhile (_wire_window).
 var picture_moves: Callable = Callable()
+## The play view sets these too: the ids of the figures that walk right now, and "stop where you are" (PlayHistory).
+var walkers := Callable()
+var stop_walkers := Callable()
 ## playgap-fix: Callable -> PackedStringArray, the tokens the next save link in Play rolls for (PlaySaves.target_tokens;
 ## the play view sets the bound method PlayTools.save_targets). A member of the autoload, never a static var (see
 ## play_saves.gd: a lambda in a static var aborted the process at exit).
@@ -204,6 +211,15 @@ func _ready() -> void:
 	add_child(flow)
 	weather = PlayWeather.new()
 	add_child(weather)
+	history = PlayHistory.new()
+	history.name = "History"
+	add_child(history)
+	recess = PlayBreak.new()
+	recess.name = "Break"
+	add_child(recess)
+	recess.changed.connect(func() -> void:
+		if window != null:
+			window.set_break(recess.ends_at, recess.length, recess.until()))
 	scene_changed.connect(presentation.scene_changed)
 	scene_changed.connect(journal.on_scene_changed)
 	WikiDiscover.watch.call_deferred()       # wiki stage 4: questions of the automatic discovery (also before Play is opened)
@@ -327,9 +343,11 @@ func start_scene(scene: Dictionary) -> void:
 	App.navigate("play", {"scene_id": scene["id"]})
 
 
-func stop() -> void:
+## keep_picture: the players keep the picture of another scene they are looking at.
+func stop(keep_picture := false) -> void:
 	if not _running:
 		return
+	presentation.outlives = keep_picture and presentation.picture.get("id", "") != str(_scene.get("id", ""))
 	_close_scene()
 	_running = false
 	Library.prepare_maps(PackedStringArray())
@@ -356,6 +374,7 @@ func stop() -> void:
 	_push_overlays()
 	state_changed.emit()
 	scene_changed.emit()
+	presentation.outlives = false
 
 
 ## playgap (wave 8): the explicit end of the running SESSION from Play ("End session …"). Play stops (the scene
@@ -452,6 +471,7 @@ func _ensure_view() -> void:
 	view.view_changed.connect(_on_gm_view_changed)
 	# levels (wave 7): level switches + tokens taking stairs (PlayLevels: follow the party, TV peek freeze)
 	view.level_changed.connect(PlayLevels.on_level_changed)
+	view.level_changed.connect(history.on_level_changed)
 	view.token_level_changed.connect(PlayLevels.on_token_level_changed)
 	view.token_level_changed.connect(flow.on_token_level_changed)   # P8: a figure taking stairs enters the areas under it
 	# playint (wave 7): doors / levels → session log; level → time of day + TV weather of that level
@@ -696,6 +716,7 @@ func _load_scene(use_saved: bool) -> void:
 	_gm_view = {}
 	_follow_hold = {}
 	items.unload()   # layersplay: nothing of the previous scene stays on the live map
+	pins.clear()
 	flow.begin_load()   # scene editor P7: no trigger fires while the scene loads
 	# scene editor F1: a map FILE that still holds scene content (tokens / free areas: an imported map …) hands it to the
 	# scenes that use it first — their start setup (SceneMigration; backup first; a start point lands in _scene)
@@ -747,6 +768,9 @@ func _load_scene(use_saved: bool) -> void:
 					fresh_by_level.append({"level": lid, "token": (t as Dictionary).duplicate(true)})
 		_map_token_ids = fresh_ids.duplicate()
 		view.wrap_item = shown_it   # fitplay-fix: a held picture scene keeps the grid crossing of its held wrap
+		if not first_start:
+			pins.load_state(st.get("pins"))
+			pins.inject(_map)
 		view.set_map(_map)
 		view.audio_active = bool(App.get_setting("play_map_sounds", true))
 		tv["center"] = Store.arr(view.get_map_rect().get_center())
@@ -803,6 +827,7 @@ func _load_scene(use_saved: bool) -> void:
 	# audio: mixer bound to the scene (ambience layers + pads from the scene doc, live state from state.json)
 	sky.prepare_scene(_scene)   # playint-fix: weather sounds follow the weather across scenes (before the mixer binds)
 	audio.load_scene(_scene, st.get("audio", {}) if st.get("audio") is Dictionary else {})
+	PlayAttendance.clear_away()   # who is away tonight has no figure in a scene that goes on either
 	refresh_token_art()   # token art (A3): figures without a hand-picked picture show their source's art as it is now
 	_sync_pc_tokens()
 	if window != null:
@@ -940,9 +965,11 @@ func export_state() -> Dictionary:
 		if not picture_hold.is_empty():
 			st["picture_hold"] = picture_hold.duplicate(true)   # fitlibrary-fix
 		st["items"] = items.export_state()   # layersplay (wave 9); interact: + map_over (map objects' visibility …)
+		if not pins.is_empty():
+			st["pins"] = pins.export_state()
 	elif not _map_id.is_empty() and str(_saved_st.get("map_id", "")) == _map_id:
 		# the map cannot be resolved right now (deleted, library still loading): keep what was saved
-		for key in ["map", "environment", "gm_view", "fog_size", "map_token_ids", "object_gm", "tv", "fx", "los", "items", "picture_hold", "weather"]:
+		for key in ["map", "environment", "gm_view", "fog_size", "map_token_ids", "object_gm", "tv", "fx", "los", "items", "pins", "picture_hold", "weather"]:
 			if _saved_st.has(key):
 				st[key] = _saved_st[key]
 	return st
@@ -1022,6 +1049,8 @@ func mark_dirty() -> void:
 	if not _running:
 		return
 	presentation.mark_edit()
+	if not _loading:
+		history.touch()
 	var now := Time.get_ticks_msec()
 	if not _dirty:
 		_dirty = true
@@ -1080,6 +1109,7 @@ func _on_campaigns_changed(kind: String, id: String) -> void:
 	elif kind == "character":
 		_sync_pc_combatants()
 		_sync_pc_tokens()
+		history.touch()
 
 
 ## A2 (conditions): a character sheet changed while its character fights — the sheet's conditions go into the
@@ -1244,6 +1274,7 @@ func reload_map_live(force: bool = false) -> bool:
 	var tv_lid := PlayLevels.before_reload()
 	if not tv_lid.is_empty():
 		prefer = tv_lid
+	history.settle()
 	var st := export_state()
 	merge_library_edits(st, old_lib, fresh.duplicate(true), prefer)
 	var shown := MapLevels.active_id(_map)
@@ -1282,6 +1313,7 @@ func reload_map_live(force: bool = false) -> bool:
 				fresh_by_level.append({"level": lid, "token": (t as Dictionary).duplicate(true)})
 	_map_token_ids = fresh_ids.duplicate()
 	view.wrap_item = shown_it   # fitplay-fix: see _load_scene
+	pins.inject(_map)
 	view.set_map(_map, true)
 	view.audio_active = bool(App.get_setting("play_map_sounds", true))
 	if st.get("environment") is Dictionary:
@@ -1721,8 +1753,8 @@ func _missing_party() -> Array[Dictionary]:
 		for e in MapLevels.all_tokens(_map):
 			have[str((e["token"] as Dictionary).get("character_id", ""))] = true
 	var out: Array[Dictionary] = []
-	for ch in Campaigns.characters_of_campaign(str(_scene.get("campaign_id", ""))):
-		if str(ch.get("status", "active")) == "active" and not have.has(str(ch["id"])):
+	for ch: Dictionary in CampaignOps.present_of(str(_scene.get("campaign_id", ""))):
+		if not have.has(str(ch["id"])):
 			out.append(ch)
 	return out
 
@@ -1990,6 +2022,8 @@ func token_add_hp(id: String, delta: int) -> void:
 	var t := find_token(id)
 	if t.is_empty() or delta == 0:
 		return
+	if delta < 0 and PlayDeathRow.hit_while_down(str(t.get("character_id", "")), str(t.get("name", ""))):
+		return
 	var c := initiative.find_by_token(id)
 	if not c.is_empty():
 		if delta < 0:
@@ -2004,6 +2038,9 @@ func token_add_hp(id: String, delta: int) -> void:
 	t["hp"] = hp
 	initiative.log_token_hp(id, str(t.get("name", "")), hp - before)
 	if hp != before and not _undoing_hp:
+		initiative.note_blow({"id": id, "name": str(t.get("name", "")), "hidden": bool(t.get("hidden", false)),
+			"kind": "pc" if not str(t.get("character_id", "")).is_empty() else "monster"}, absi(delta) if delta < 0 else hp - before, delta > 0, hp == 0)
+	if hp != before and not _undoing_hp:
 		initiative.struck.emit({"id": "", "token_id": id, "name": str(t.get("name", "")), "kind": "pc" if not str(t.get("character_id", "")).is_empty() else "monster",
 			"hidden": bool(t.get("hidden", false)), "change": hp - before, "down": hp == 0, "dead": hp == 0 and str(t.get("character_id", "")).is_empty()})
 	if hp == 0 and before > 0:
@@ -2011,6 +2048,8 @@ func token_add_hp(id: String, delta: int) -> void:
 	var ch: Dictionary = Campaigns.get_character(str(t.get("character_id", "")))
 	if not ch.is_empty():
 		ch["hp"] = hp
+		if hp > 0:
+			ch.erase(RemoteApi.DEATH_KEY)
 		_dirty_chars[str(ch["id"])] = true
 	token_updated(id)
 
@@ -2026,6 +2065,7 @@ func undo_hp(i: int = 0) -> bool:
 	if not e.has("token"):
 		return initiative.undo_hp(i)
 	initiative.hp_log.remove_at(i)
+	initiative.record.drop(int(e.get("blow", 0)))
 	var id := str(e["token"])
 	if find_token(id).is_empty():
 		return false
@@ -2225,6 +2265,7 @@ func spawn_entry(entry: Dictionary, with_tokens: bool, with_initiative: bool, po
 			t["compendium_id"] = str(entry.get("compendium_id", ""))   # playgap: save bonus of compendium monsters
 			view.add_token(t)
 			new_tokens.append(t)
+		PlayRecentFigures.note_entry(entry)
 	if with_initiative:
 		# link to tokens of this entry that have no combatant yet (new ones or placed earlier)
 		var free_tokens: Array[Dictionary] = []
@@ -2325,9 +2366,7 @@ func token_of_character(character_id: String) -> String:
 
 ## Add the campaign's active characters to the initiative (linked to their tokens).
 func add_party_to_initiative(roll: bool = true) -> void:
-	for ch in Campaigns.characters_of_campaign(str(_scene.get("campaign_id", ""))):
-		if str(ch.get("status", "active")) != "active":
-			continue
+	for ch: Dictionary in CampaignOps.present_of(str(_scene.get("campaign_id", ""))):
 		var c := initiative.add_character(ch, -100.0 if roll else 0.0)
 		if not roll:
 			c["rolled"] = false
@@ -2367,8 +2406,10 @@ func refresh_token_art(kind: String = "", id: String = "") -> Array:
 func _on_token_art_source(kind: String, id: String) -> void:
 	if not _running or _loading:
 		return
+	history.settle()
 	if not refresh_token_art(kind, id).is_empty():
 		mark_dirty()
+		history.rebase()
 
 
 ## PC tokens mirror hp / conditions of their character sheets.
@@ -2432,6 +2473,8 @@ func _on_initiative_changed() -> void:
 					ch["hp"] = Store.i(c["hp"])
 					ch["hp_temp"] = Store.i(c["hp_temp"])
 					ch["conditions"] = conds.duplicate()
+					if Store.i(ch["hp"]) > 0:
+						ch.erase(RemoteApi.DEATH_KEY)      # back on its feet: the death saves are over
 					_dirty_chars[chid] = true
 	mark_dirty()
 	_push_overlays()
@@ -3274,6 +3317,7 @@ func _push_overlays() -> void:
 	window.set_backdrop_title(title)
 	window.set_banner(title if bool(tv["show_banner"]) and _running else "")
 	window.set_initiative(initiative.public_order(), initiative.round_no, bool(tv["show_initiative"]) and _running)
+	window.set_break(recess.ends_at, recess.length, recess.until())
 	window.set_ready_screen(bool(tv["ready"]), title, camp, str(tv["ready_image"]))
 	window.set_qr_screen(tv_qr, player_codes() if tv_qr else [])
 	window.set_blackout(bool(tv["blackout"]), str(tv["blackout_text"]) if bool(tv["blackout"]) else "")
@@ -3374,6 +3418,37 @@ func clear_all_handouts() -> void:
 ## Handout currently on the player display ({} if none).
 func current_handout() -> Dictionary:
 	return _handout.get("handout", {})
+
+
+## A handout only for the player of one character: it is shown on that phone, not on the player display. It stays until the
+## GM takes it back or gives another one; a handout shown to everybody later covers it meanwhile.
+func give_handout(character_id: String, handout: Dictionary) -> void:
+	if character_id.is_empty() or handout.is_empty():
+		return
+	_given[character_id] = {"handout": handout.duplicate(true), "after": _handout_token}
+	state_changed.emit()
+
+
+func take_handout(character_id: String) -> void:
+	if _given.erase(character_id):
+		state_changed.emit()
+
+
+## character id -> handout, for everybody who was given one.
+func given_handouts() -> Dictionary:
+	var out := {}
+	for id: String in _given:
+		out[id] = _given[id]["handout"]
+	return out
+
+
+## What was given to this player and is not covered by a handout for everybody ({} = nothing).
+func handout_for(character_id: String) -> Dictionary:
+	if not _given.has(character_id):
+		return {}
+	if not _handout.is_empty() and _handout_token > int(_given[character_id]["after"]):
+		return {}
+	return _given[character_id]["handout"]
 
 
 ## Move a world map that is being shown to another section (0..1 of its picture, empty = the whole picture).

@@ -30,6 +30,7 @@ enemies/                 enemy data (EnemyDB), enemy form, random encounter gene
 dice/  journal/  gen/    dice roller · session log (SessionLog autoload) · random generators view (wave 7)
 weather/                 map weather: core, mask, layer, sounds; `Play.weather` decides, a scene starts with `scene.weather` (see weather/README)
 calendar/  remote/       campaign calendar + weather · tablet remote / player phones (Remote autoload) (wave 7)
+intro/                   introduction to every view ("?"): pages, moving pictures, "Show me" – see intro/README
 gfx/                     `GfxSettings`: the values of Settings → Graphics & performance, profiles, applying (see §6q, gfx/README)
 rules/                   rules engine of the character sheet (RuleSet, RuleSets, CharCalc, CharBuild, …) – see §6o
 sheets/                  character sheets: templates, doc model, migration, session, views, widgets, assistants – see §6o
@@ -432,7 +433,7 @@ Every TV overlay (dice, weather, PlayFx, handouts, banner) lies under blackout /
 there. `PlaySaves`: save links roll for the template's tokens with real bonuses (`SaveBonus`), one log entry per save plus
 the shared damage roll, "Apply damage" once. "End session …" (`Play.end_session`), `Play.stop()` only pauses the log.
 `PlaySky` owns the calendar's live signals (heard weather re-checked on level / weather / reload), optional
-`WeatherFx` on the GM map (setting `play_weather_gm`). Grid note "estimated / please check" for picture maps.
+`WeatherFx` on the GM map (setting `play_weather_gm`). Grid note "estimated / please check" for picture maps (status bar).
 
 **Dice** (`dice/`): `SaveBonus` / `SaveTargets` / `SavePicker` (character saves incl. SRD 5.2 class features, conditions,
 Exhaustion N), `crit_text()` words cs/cf crits from the face (tray, TV, session log), exact averages for divisions
@@ -1110,8 +1111,9 @@ Plan and decisions: `docs/PLAN-campaigns-market.md`; reports: `docs/reports/camp
   tokens, pages the scene text / handouts name; open quests; search), floating cards over the map (`WikiCardHost` in the
   Play view, `WikiCard`: compact `WikiPage` with the running campaign, NPC actions, note to the log, "Show on the TV" =
   `WikiCard.handout_of()` without GM parts and held back sections + known), ⌘K (`WikiQuick`, in Play entries open as cards;
-  the older `PlayWikiQuick` stays for the dock's search), "Wiki card" in the token menu. `WikiCard.show_page/show_link` fall back to the wiki view /
-  link window outside Play. Automatic discovery `WikiDiscover` (watched from Play's `_ready`): scene at a place, handout shown,
+  the older `PlayWikiQuick` stays for the dock's search), "Wiki card" in the token menu. The map and scene editor have the
+  same card layer and tab ("Wiki" in their Layout menu, without TV and log: `WikiCardHost.campaign_of`); elsewhere
+  `WikiCard.show_page/show_link` fall back to the wiki view / link window. Automatic discovery `WikiDiscover` (watched from Play's `_ready`): scene at a place, handout shown,
   NPC action (`NpcActions.run`), NPC token seen (`MapView.token_seen_by_players`, checked every second by `PlayDiscoveryBar`
   while the TV is open) only PROPOSE; the GM answers Yes / No in `PlayDiscoveryBar`; "No" is not asked again during the scene.
   **Graph and phones (stage 5):** `WikiGraphData.build(wid, opts)` (nodes = pages, edges = typed relations + [[links]];
@@ -1425,3 +1427,40 @@ if it names wiki pages (package import).
 
 **Quitting.** `App._release_statics()` empties static variables that hold objects, Callables or script RefCounteds before the engine
 tears down GDScript. A lambda still kept in a static then aborts the process ("recursive_mutex lock failed").
+
+**Status bar.** `StatusBar` (`ui/status_bar.gd`) is the last row of Play (`PlayStatus`), the map, scene and asset editor: state · hint
+or message · values. A view makes it with its values (`setup(view, items)`), binds it to its workspace (`EdWorkspace.bind_status`: the
+two entries in the "Layout" menu) and only tells it what is new: `set_state`, `set_job`, `set_hint`, `put(id, text)`. What is shown and
+in which order belongs to the GM (setting `status_<view>`); a new value needs a `rank` (the highest goes first when it gets narrow) and
+`off` when it is not shown at first. `App.toast` goes into the bar in sight; errors, texts of several lines, what has no room and
+messages during a dialog are cards above it. What lies over the views (the dice tray) follows its height with `StatusBar.follow`.
+
+## 6t. Dragging, undo, keys, introduction (31 December 2026)
+
+**What is dragged.** Sources build their dictionary with `DragData` (`links/drag_data.gd`), `WikiDrop`, `EnemyDB` or the library and show
+it with `DragCard.put(control, name, icon)` instead of `set_drag_preview`; targets read it with the readers of `DragData`, never with
+their own keys. In `_can_drop_data` a target says what a drop would do – or why it does nothing – with `DragCard.say`. A whole area
+(panel, list, tab strip) takes drops through `DropVeil.over(area, {takes, plan})`: a sheet that lies over it only while something fitting
+is on its way, so its buttons need no code of their own. Both work with *plans* `{ok, text, run}`: nothing changes before `run`.
+In Play `PlayDrop` is the one place that knows what content does with a figure or a place; the map (`PlayMapDrop`), the rows of "Tokens"
+and the fight tab only ask it. What a drop puts on the running map belongs to the scene's saved state (`PlayPins`), never to the map file.
+Tabs open a side that is folded, and other tabs, when the pointer waits on them with something in hand (`EdDockDrag`).
+
+**Taking back.** A small change that is easily made by mistake gets no question but `App.offer(text, tr("Undo"), fn)`: a message with a
+button. On the running map `PlayHistory` (`Play.history`) watches the state and makes the steps by itself; a new thing that is
+saved in the scene's state is part of it without a word, one that lives elsewhere needs an entry there. Sound, weather, calendar and the
+player display have switches of their own and are left out on purpose.
+
+**The player display** is controlled in one place, `PlayTvButton` with its menu, in Play and in the scene editor. The dock tab "Display"
+(`tv`) holds the picture and all settings of it. A panel that was merged into another one is named in `merged` of
+`EdWorkspace.setup`: saved arrangements follow.
+
+**Keys.** Code is written with the *standard* key of an action. `KeyMap.read(view, event)` turns the key that was pressed into it, so a
+`match e.keycode` stays as it is; actions without a standard key arrive as meta `action`. A view with keys of its own carries the meta
+`keys_view`. Tooltips, menus, hints and toasts are written with standard keys too: `KeyMap.fit` puts in the user's keys centrally
+(double replacing would be wrong, so never `KeyMap.text` in a tooltip). Labels that show a key call `KeyMap.text(id)` and follow the
+setting `keys`. A new key: a row in `KeyMap.ACTIONS` (or a tool with a key in one of `TOOL_TABLES`), German title, done: settings page,
+warning about double use and the list in the introduction read the same table. A control whose text names a key that cannot be changed
+carries the meta `own_keys`.
+
+**Introduction.** A new view or a new feature that does not explain itself gets a page in `intro/` (see intro/README).

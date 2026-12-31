@@ -362,12 +362,12 @@ static func exchange_campaign(campaign: Dictionary, old: Array, list: Array) -> 
 	Campaigns.save_campaign(campaign)
 
 
-## Every active character gets the same share; what cannot be shared stays in the party purse. Returns the share in
+## Every active character that is here tonight gets the same share; what cannot be shared stays in the party purse. Returns the share in
 ## copper (0 = nothing to share).
 static func share_out(cid: String) -> float:
 	var list := coins(cid)
 	var purse := party_purse(cid)
-	var who := CampaignOps.party_of(cid)
+	var who := CampaignOps.present_of(cid)
 	if who.is_empty():
 		return 0.0
 	var small := Store.f(list[list.size() - 1]["value"], 1.0)

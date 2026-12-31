@@ -154,7 +154,8 @@ Any other `[[…]]` stays as it is, for example an Obsidian note link.
   `GenActions.default_campaign()`.
 - `GenCard` (PanelContainer) displays a result: `show_result(r)`, signals `reroll_field(key)` and
   `lock_changed(key, on)`, `compact`. A field's re-roll button is disabled while a field that depends on it is locked
-  (tooltip names it); `result.warning` (e.g. the reference budget) is shown under the title.
+  (tooltip names it); `result.warning` (e.g. the reference budget) is shown under the title. Its head drags the whole
+  result, a line only that line (`DragData.gen`): onto the map, a player, a text; `GenEngine.one_line(r)` is its text.
 - `GenTablesPanel` (the Roll tables tab): `set_campaign(id)` / `campaign()` — the Generators view passes its
   "Notes go to" choice, so table results are saved where the other tabs save.
 - `GenActions` provides `copy(r)`, `save_note(r, cid)`, `add_to_scene(owner, r)` (uses the scene running in Play,

@@ -96,7 +96,10 @@ func refresh() -> void:
 	_scope.text = I18n.t("Session tray") + (" · " + str(session.title) if editable and not session.is_empty() else "")
 	_scope.tooltip_text = str(Campaigns.get_campaign(cid).get("name", "")) + " · " + str(session.get("title", ""))
 	if refs.is_empty():
-		_items.add_child(UI.muted(I18n.t("Drag entries here") if not session.is_empty() else I18n.t("Choose a session first.")))
+		var hint := UI.muted(I18n.t("Drag entries here") if not session.is_empty() else I18n.t("Choose a session first."))
+		hint.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_items.add_child(hint)
 	for ref: Dictionary in refs:
 		var id: String = ref.id
 		var it: Dictionary = sets.get(id, Library.get_item(id))

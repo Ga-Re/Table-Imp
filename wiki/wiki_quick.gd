@@ -303,7 +303,7 @@ func _fill_rows() -> void:
 		if not drag.is_empty():
 			var title := str(r["title"])
 			b.set_drag_forwarding(func(_at: Vector2) -> Variant:
-				b.set_drag_preview(UI.panel(UI.margin(UI.label(title), 6), "Card"))
+				DragCard.put(b, title, str(r["icon"]))
 				_step_aside()
 				return drag, Callable(), Callable())
 		var sub := UI.muted(str(r["sub"]))

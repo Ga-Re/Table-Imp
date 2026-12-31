@@ -32,7 +32,7 @@ const DATA := {
 	"The web app files are missing in this build – devices cannot open the remote.": "In diesem Build fehlen die Dateien der Web-App – Geräte können die Fernbedienung nicht öffnen.",
 	# ---- RemoteQrView
 	"The remote is off": "Die Fernbedienung ist aus",
-	"Switch on “Tablet remote & player phones” in the TV tab first.": "Schalte zuerst „Tablet-Fernbedienung & Spielerhandys“ im Reiter „TV“ ein.",
+	"Switch on “Tablet remote & player phones” in the panel “Display” first.": "Schalte zuerst im Panel „Anzeige“ die „Tablet-Fernbedienung & Spielerhandys“ ein.",
 	"Show GM code": "SL-Code zeigen",
 	"Only for your own tablet – it gives full control": "Nur für dein eigenes Tablet – er gibt volle Kontrolle",
 	"Hide GM code": "SL-Code verbergen",
@@ -213,4 +213,7 @@ const DATA := {
 	"Cancel": "Abbrechen",
 	"Notice board": "Aushang",
 	"Reward: %s": "Belohnung: %s",
+	"%s rolls %d: a successful death save.": "%s würfelt %d: ein Erfolg gegen den Tod.",
+	"%s rolls a 1: two failed death saves.": "%s würfelt eine 1: zwei Fehlschläge gegen den Tod.",
+	"%s rolls %d: a failed death save.": "%s würfelt %d: ein Fehlschlag gegen den Tod.",
 }

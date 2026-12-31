@@ -130,6 +130,11 @@ Crit words: use `DiceEngine.crit_text(r, true)` ("critical, natural 19" for a cs
 `dice_text` does, `DiceHub.record` rewords the crit / fumble note of the entry SessionLog just logged for the roll
 (through `SessionLog.update_entry`; a no-op when the words are already right).
 
+### As a panel
+The tray is a drawer over the view (⌘⇧D). A view can take its body as a panel – only Play does:
+`tray.dockable(wish, drag)` shows the pin and lets the window be dragged by its head, `tray.dock_into(slot, reveal, undock)`
+puts the body into `slot` (null: back into the drawer, closed); `is_docked()`, `is_open()` (docked: the panel is to be seen).
+
 ## Stat-block rolls (DiceText)
 
 ```gdscript

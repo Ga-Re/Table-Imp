@@ -302,7 +302,7 @@ const DATA := {
 	"As in the rules": "Wie in den Regeln",
 	"Own measures": "Eigene Maße",
 	"Lengths": "Längen",
-	"Speeds, ranges and measuring on the battle map.": "Bewegung, Reichweiten und das Messen auf der Kampfkarte.",
+	"Speeds, ranges and measuring on the battle map.": "Bewegung, Reichweiten und das Messen auf der Battlemap.",
 	"Weight and volume": "Gewicht und Volumen",
 	"Equipment, carrying capacity and the texts of the compendium. As in the metric rules texts 1 lb is 0.5 kg and 1 gallon 4 l. The sheets still calculate in pounds.": "Ausrüstung, Traglast und die Texte des Kompendiums. Wie in den metrischen Regeltexten ist 1 lb = 0,5 kg.",
 	"In the weather.": "Beim Wetter.",

@@ -209,7 +209,7 @@ func cell_text() -> String:
 
 ## A muted explanation line.
 static func note(box: Control, text: String) -> Label:
-	var l := UI.muted(text, true)
+	var l := UI.muted(KeyMap.fit("scene_editor", text), true)
 	l.theme_type_variation = "Small"
 	l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	box.add_child(l)

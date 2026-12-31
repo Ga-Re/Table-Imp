@@ -64,7 +64,9 @@ everywhere. Plain HTTP (no TLS — browsers trust no certificate for a home-netw
 Role scope: the party = active characters of the RUNNING campaign (nothing runs → nobody); handout / turn order /
 scene title reach phones only while the player display is open (or the GM switched on **"Phones also without the
 player display"**, setting `remote_phones_without_tv`, default off), not blacked out and not covered by the Ready / calibration screen (remotegap-fix; `RemoteApi.tv_shows_content()`),
-and only for characters of the running campaign. During a GM level peek the phones follow the TV's level (the party's;
+and only for characters of the running campaign. A handout the GM gave to ONE player (dropped on the character or its menu)
+goes to that phone only, also without the player display, until it is taken back or the app closes. Death saves are written
+in one place for phone, sheet and fight (`RemoteApi.death_save`, `set_death_saves`). During a GM level peek the phones follow the TV's level (the party's;
 playgap) — nothing of the peek level reaches them; the GM tablet marks the TV's level (`levels[].tv`, `map.tv_level`). The QR dialog lists one
 campaign's character codes (running campaign, else a campaign picker).
 

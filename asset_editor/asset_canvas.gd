@@ -20,6 +20,8 @@ signal block_dropped(type: String, cells: Vector2)
 ## The preview state of a composite switch changed (toolbar toggles listen).
 signal preview_switches_changed
 signal readout_changed
+## What the chosen part can do ("" = nothing chosen).
+signal hint_changed(text: String)
 
 const CELL := 100.0
 const MAP_CELLS := Vector2(32, 22)
@@ -68,7 +70,6 @@ var _readout_fold: Collapsible
 var _readout_box: VBoxContainer
 var _readout_rows: Dictionary = {}       # sound component id -> {dist: Label, vol: Label, bar: ProgressBar}
 var _readout_key := ""
-var _hint: Label
 
 
 func _init() -> void:
@@ -122,17 +123,6 @@ func _init() -> void:
 	_readout_fold.minimum_size_changed.connect(_readout_fold.reset_size)
 	add_child(_readout_fold)
 
-	_hint = UI.label("", "Small")
-	_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hint.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	_hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_hint.clip_text = true
-	_hint.offset_right = -UI.s(12)
-	_hint.offset_left = UI.s(12)
-	_hint.offset_bottom = -UI.s(8)
-	_hint.offset_top = -UI.s(28)
-	_hint.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	add_child(_hint)
 	visibility_changed.connect(_apply_audio)
 
 
@@ -1168,7 +1158,7 @@ func _update_hint() -> void:
 					t = tr("%d components selected · drag: move together") % session.selection.size()
 				elif test_figure:
 					t = tr("Drag the test figure to test proximity")
-	_hint.text = t
+	hint_changed.emit(t)
 
 # ================================================================ gizmos
 

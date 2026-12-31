@@ -3,6 +3,7 @@ taken as they are; a built-in icon without a Phosphor counterpart stays the buil
 MAP = {
     "activity": "pulse", "at-sign": "at", "audio-lines": "waveform", "blocks": "squares-four", "bold": "text-b", "box": "cube",
     "boxes": "stack", "brick-wall": "wall", "brush": "paint-brush", "cast": "screencast", "castle": "castle-turret",
+    "chart-column": "chart-bar",
     "check-check": "checks", "chevron-down": "caret-down", "chevron-left": "caret-left", "chevron-right": "caret-right",
     "chevron-up": "caret-up", "circle-alert": "warning-circle", "circle-check": "check-circle", "circle-dot": "radio-button",
     "circle-help": "question", "circle-pause": "pause-circle", "circle-play": "play-circle", "circle-stop": "stop-circle",

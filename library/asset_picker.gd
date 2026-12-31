@@ -56,6 +56,7 @@ static func pick(owner: Node, filter: Dictionary, cb: Callable, title: String = 
 	var choose := func() -> void:
 		var it := browser.selected_item()
 		if not it.is_empty() and cb.is_valid():
+			Library.organizer.remember(str(it["id"]))
 			cb.call(it)
 	# Not UI.dialog(): the picker is also opened from inside other dialogs, so it must become a
 	# child of the owner's window (an exclusive dialog cannot get an exclusive sibling).

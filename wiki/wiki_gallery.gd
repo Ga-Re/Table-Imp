@@ -187,6 +187,6 @@ func _card(p: Dictionary, t: Dictionary, cover: Dictionary) -> Control:
 	b.pressed.connect(func() -> void: open_page.emit(id))
 	b.set_drag_forwarding(func(_pos: Vector2) -> Variant:
 		var d := WikiDrop.page_data([id])
-		b.set_drag_preview(UI.label(str(p["title"])))
+		DragCard.put(b, str(p["title"]), "book")
 		return d, Callable(), Callable())
 	return b

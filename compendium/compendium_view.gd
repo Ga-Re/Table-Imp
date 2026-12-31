@@ -236,7 +236,7 @@ func open(args: Dictionary) -> void:
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not is_visible_in_tree() or not (event is InputEventKey) or not event.pressed:
 		return
-	var e := event as InputEventKey
+	var e := KeyMap.read("", event)
 	if (e.meta_pressed or e.ctrl_pressed) and e.keycode == KEY_F and _browse.visible:
 		_search.grab_focus()
 		_search.select_all()
@@ -2031,7 +2031,8 @@ func add_to_scene(ref: String) -> void:
 
 
 ## Drag data of a list row: a monster or an own enemy drags as {type: "dmc_enemy", ref, …} (EnemyDB.drag_data) onto a
-## scene's encounter, Play's map or the scene editor; other entries do not drag. null = none.
+## scene's encounter, Play's map or the scene editor; other entries as {type: "dmc_cmp", id, cmp_type} (WikiDrop): a spell
+## onto the map, a condition or a thing onto a figure, anything into a text. null = none.
 func drag_data_for(id: String) -> Variant:
 	var ref := ""
 	if CompEnemies.is_ref(id):
@@ -2039,7 +2040,16 @@ func drag_data_for(id: String) -> Variant:
 	elif str(Compendium.get_row(id).get("type", "")) == "monster":
 		ref = CompEnemies.ref_of(id)
 	var rec := EnemyDB.record(ref) if not ref.is_empty() else {}
-	return EnemyDB.drag_data(rec) if not rec.is_empty() else null
+	if not rec.is_empty():
+		return EnemyDB.drag_data(rec)
+	if CompConditions.is_pseudo(id):
+		var key := id.trim_prefix(CompConditions.PREFIX)
+		return {"type": "dmc_cmp", "id": id, "name": Conditions.label(key), "cmp_type": "condition", "cond_key": key}
+	var row := Compendium.get_row(id)
+	return WikiDrop.compendium_data(row) if not row.is_empty() else null
+
+
+const DRAG_ICONS := {"monster": "skull", "spell": "wand-sparkles", "condition": "heart-pulse", "item": "package", "magic_item": "sparkles"}
 
 
 func _get_drag(at: Vector2) -> Variant:
@@ -2048,7 +2058,7 @@ func _get_drag(at: Vector2) -> Variant:
 		return null
 	var data: Variant = drag_data_for(str(it.get_metadata(0)))
 	if data != null:
-		_tree.set_drag_preview(UI.panel(UI.hbox([UI.icon_rect("skull", 16, AppTheme.ACCENT), UI.label(str((data as Dictionary)["name"]))], 6), "Toast"))
+		DragCard.put(_tree, str((data as Dictionary)["name"]), DRAG_ICONS.get(str((data as Dictionary).get("cmp_type", "monster")), "book-open"))
 	return data
 
 

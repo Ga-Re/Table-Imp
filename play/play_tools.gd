@@ -72,6 +72,7 @@ var _rect_a := Vector2.ZERO
 var _poly := PackedVector2Array()
 # measure
 var _m_on := false
+var _m_size := ""                         # the size in words, when a spell gave it
 var _m_drag := false
 var _m_a := Vector2.ZERO
 var _m_b := Vector2.ZERO
@@ -405,6 +406,17 @@ func is_busy() -> bool:
 		or (item_tools != null and item_tools.is_busy()) or fit_running() or _box_on or (walk != null and walk.is_walking())   # fitplay: an alignment session waits too
 
 
+## The figures that walk right now (Play.walkers).
+func walkers() -> Array:
+	return walk.walking() if walk != null else []
+
+
+func stop_walkers() -> void:
+	if walk != null:
+		for id: String in walk.walking():
+			walk.drop(id)
+
+
 ## wave 11 (fitplay): an "Align map …" session is running.
 func fit_running() -> bool:
 	return fit != null and fit.running()
@@ -655,6 +667,7 @@ func _press(mb: InputEventMouseButton, pos: Vector2) -> void:
 			Play.pointer_move(pos)
 		"measure":
 			_m_on = true
+			_m_size = ""
 			_m_drag = true
 			_m_a = pos if mb.shift_pressed else view.snap(pos, "half")
 			_m_b = _m_a
@@ -1347,6 +1360,8 @@ func _draw_measure(ci: MapDrawNode, px: float, cell: float, players: bool = fals
 	var d := _m_a.distance_to(_m_b)
 	var dir := (_m_b - _m_a).normalized() if d > 0.01 else Vector2.RIGHT
 	var label := CampaignUnits.text(str(Play.active_scene().get("campaign_id", "")), float(m.get("cells", 0.0)), str(m.get("text", "")), "map", players)
+	if not _m_size.is_empty():
+		label = _m_size
 	match measure_shape:
 		"circle":
 			if MapGeo.grid_type(view.get_grid()) == "iso":
@@ -1401,17 +1416,24 @@ func _draw_measure(ci: MapDrawNode, px: float, cell: float, players: bool = fals
 ## circle is a 2:1 ellipse (returned as a polygon there), a cube a diamond-aligned square, a cone opens on the floor.
 ## Square / hex maps: ground = map space, unchanged.
 func template_polygon() -> PackedVector2Array:
-	var d := _m_a.distance_to(_m_b)
-	if not _m_on or d <= 0.01:
+	if not _m_on or _m_a.distance_to(_m_b) <= 0.01 or measure_shape == "line":
 		return PackedVector2Array()
 	var grid: Dictionary = view.get_grid() if view != null else {}
-	var a := MapGeo.to_ground(_m_a, grid)
-	var b := MapGeo.to_ground(_m_b, grid)
+	if measure_shape == "circle" and MapGeo.grid_type(grid) != "iso":
+		return PackedVector2Array()
+	return shape_polygon(measure_shape, _m_a, _m_b, grid)
+
+
+## Outline of a template from a to b (map px). A line is one cell wide.
+static func shape_polygon(shape: String, from: Vector2, to: Vector2, grid: Dictionary, cell: float = 0.0) -> PackedVector2Array:
+	var a := MapGeo.to_ground(from, grid)
+	var b := MapGeo.to_ground(to, grid)
 	var gd := a.distance_to(b)
 	if gd <= 0.01:
 		return PackedVector2Array()
 	var dir := (b - a) / gd
-	match measure_shape:
+	var n := dir.orthogonal()
+	match shape:
 		"cone":
 			var pts := PackedVector2Array([a])
 			var half := atan(0.5)          # 5e cone: width = length
@@ -1419,11 +1441,12 @@ func template_polygon() -> PackedVector2Array:
 				pts.append(a + dir.rotated(-half + 2.0 * half * i / 12.0) * gd)
 			return MapGeo.from_ground_poly(pts, grid)
 		"cube":
-			var n := dir.orthogonal()
 			return MapGeo.from_ground_poly(PackedVector2Array([a + n * gd * 0.5, a - n * gd * 0.5, b - n * gd * 0.5, b + n * gd * 0.5]), grid)
 		"circle":
-			if MapGeo.grid_type(grid) == "iso":
-				return MapGeo.ground_circle(_m_a, gd, grid, 64)
+			return MapGeo.ground_circle(from, gd, grid, 64)
+		"line":
+			var w := maxf(2.0, cell) * 0.5
+			return MapGeo.from_ground_poly(PackedVector2Array([a + n * w, a - n * w, b - n * w, b + n * w]), grid)
 	return PackedVector2Array()
 
 
@@ -1459,10 +1482,12 @@ func save_targets() -> PackedStringArray:
 	return out
 
 
-## Draw a measuring template from code (tests / drivers): shape "line" | "circle" | "cone" | "cube", a → b.
-func set_template(shape: String, a: Vector2, b: Vector2) -> void:
+## Lay a measuring template (a spell dropped on the map, tests): shape "line" | "circle" | "cone" | "cube", a → b.
+## size: the size as the rules name it ("20 ft"; "" = as measured on the grid).
+func set_template(shape: String, a: Vector2, b: Vector2, size: String = "") -> void:
 	measure_shape = shape
 	_m_on = true
+	_m_size = size
 	_m_drag = false
 	_m_a = a
 	_m_b = b

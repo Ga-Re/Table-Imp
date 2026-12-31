@@ -1,6 +1,6 @@
 class_name RemotePanel
 extends VBoxContainer
-## "Remote & player devices" section (Play view → TV tab): switch the LAN remote on / off, status + address,
+## "Remote & player devices" section (Play view → panel “Display”): switch the LAN remote on / off, status + address,
 ## QR codes (RemoteQrView in a dialog), connected devices, player permissions, port, lock-out buttons and
 ## the macOS firewall note. Everything below the switch folds in / out (animated) with the running state.
 

@@ -292,7 +292,14 @@ static func button(text: String, icon_name: String = "", on_press: Callable = Ca
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	if on_press.is_valid():
 		b.pressed.connect(on_press)
+	b.tree_entered.connect(_ellipsis.bind(b), CONNECT_ONE_SHOT)
 	return b
+
+
+## A button that may be narrower than its text ends in "…" instead of in the middle of a letter.
+static func _ellipsis(b: Button) -> void:
+	if b.clip_text and b.text_overrun_behavior == TextServer.OVERRUN_NO_TRIMMING:
+		b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 
 
 static func primary(text: String, icon_name: String = "", on_press: Callable = Callable()) -> Button:
@@ -423,6 +430,7 @@ static func toggle(text: String, value: bool = false, on_toggle: Callable = Call
 static func option(items: Array, selected: Variant = null, on_select: Callable = Callable()) -> OptionButton:
 	var o := OptionButton.new()
 	o.focus_mode = Control.FOCUS_NONE
+	o.tree_entered.connect(_ellipsis.bind(o), CONNECT_ONE_SHOT)
 	_option_fill(o, items)
 	var idx := (o.get_meta("values") as Array).find(selected)
 	if idx >= 0:
@@ -969,13 +977,14 @@ static func pick_file(owner: Node, cb: Callable, mode: String = "open", filters:
 	d.popup_centered(Vector2i(s(800), s(560)))
 
 
-## Popup context menu at the mouse position. items: Array of [label, icon_name, Callable] or null (separator); an Array of
-## items in place of the Callable is a submenu.
+## Popup context menu at the mouse position. items: Array of [label, icon_name, Callable], null (separator) or a String
+## (heading); an Array of items in place of the Callable is a submenu.
 ## checkbox-fix (wave 12, N9): an optional 4th element makes a TOGGLE row that shows the theme's full box —
 ## `true` / `false` (checked state) or a Dictionary {checked: bool, radio: bool (circle instead of box),
 ## disabled: bool}. Never fake a toggle with "check" / "square" icons.
 static func context_menu(owner: Node, items: Array) -> PopupMenu:
 	var m := context_menu_build(items)
+	KeyMap.fit_menu(owner, m)
 	m.popup_hide.connect(m.queue_free)
 	_host(owner).add_child(m)
 	m.position = Vector2i(DisplayServer.mouse_get_position())
@@ -990,6 +999,10 @@ static func context_menu_build(items: Array) -> PopupMenu:
 	for it in items:
 		if it == null:
 			m.add_separator()
+			callbacks.append(Callable())
+			continue
+		if it is String:
+			m.add_separator(it)
 			callbacks.append(Callable())
 			continue
 		var a: Array = it

@@ -155,9 +155,17 @@ static func _entry_of(row: Dictionary, campaign_id: String) -> String:
 	return id if not id.is_empty() else WorldEntries.item_page(WorldPrefs.world_for(campaign_id), str(row["name"]))
 
 
-## Adds to the scene that is running in Play; otherwise asks for a scene (campaign → session → scene).
-static func add_to_scene(owner: Node, result: Dictionary) -> void:
+## Adds to the scene that is running in Play; otherwise asks for a scene (campaign → session → scene). `scene_of`: the
+## scene of an editor instead ({} = ask).
+static func add_to_scene(owner: Node, result: Dictionary, scene_of := Callable()) -> void:
 	if result.is_empty():
+		return
+	if scene_of.is_valid():
+		var own: Dictionary = scene_of.call()
+		if own.is_empty():
+			pick_scene(owner, func(sc3: Dictionary) -> void: _add(result, sc3))
+		else:
+			_add(result, own)
 		return
 	var play := GenEngine._autoload("Play")
 	if play != null and play.has_method("active_scene"):

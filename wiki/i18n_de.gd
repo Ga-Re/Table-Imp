@@ -361,8 +361,8 @@ const DATA := {
 	"Special items of the world.": "Besondere Gegenstände der Welt.",
 	"–": "–",
 	"Found at": "Fundort",
-	"Session note": "Sitzungsnotiz",
-	"Preparation and notes of a session.": "Vorbereitung und Notizen einer Sitzung.",
+	"Session note": "Session-Notiz",
+	"Preparation and notes of a session.": "Vorbereitung und Notizen einer Session.",
 	"In-game date": "Datum im Spiel",
 	"Open threads": "Offene Fäden",
 	"Notes of a scene.": "Notizen einer Szene.",
@@ -899,4 +899,5 @@ const DATA := {
 	"Palace": "Palast",
 	"House##place": "Haus",
 	"Graveyard": "Friedhof",
+	"Drag from here: onto the map, onto a figure or into a text": "Von hier ziehen: auf die Karte, auf eine Figur oder in einen Text",
 }

@@ -108,7 +108,7 @@ func _apply_modules() -> void:
 
 ## Cmd/Ctrl+Z on the Encounter tab (outside text fields) undoes the last list change.
 func _unhandled_key_input(event: InputEvent) -> void:
-	var e := event as InputEventKey
+	var e := KeyMap.read("", event)
 	if e == null or not e.pressed or e.echo or e.keycode != KEY_Z or not (e.meta_pressed or e.ctrl_pressed) or e.shift_pressed:
 		return
 	if not is_visible_in_tree() or _tabs.current_key() != TAB_KEYS[TAB_ENCOUNTER]:
@@ -588,7 +588,7 @@ func _handout_row(h: Dictionary, index: int, count: int) -> Control:
 	var tools := UI.hbox([info, shown], 4)
 	if is_text:
 		tools.add_child(UI.icon_button("pencil", tr("Edit text"), _edit_text_handout.bind(h), 15))
-	tools.add_child(UI.icon_button("eye", tr("Preview"), _preview_handout.bind(h), 15))
+	tools.add_child(UI.icon_button("eye", tr("Preview"), HandoutDialogs.preview.bind(self, h), 15))
 	tools.add_child(CampaignUi.shift_buttons(index, count, _shift_list.bind("handouts", index, _fill_handouts)))
 	tools.add_child(UI.icon_button("trash-2", tr("Remove handout"), _remove_handout.bind(h), 15))
 	var show := UI.button(I18n.t("Show##handout"), "cast", _show_handout.bind(h), "", tr("Show to the players on the player display"))
@@ -676,73 +676,10 @@ func _add_text_handout() -> void:
 
 
 func _edit_text_handout(h: Dictionary) -> void:
-	var note := Notes.get_note(str(h.get("note_id", "")))
-	if note.is_empty():
-		App.toast(tr("The note for this handout could not be found."), "error")
-		return
-	var ed := MarkdownEditor.new()
-	ed.text = str(note.get("body", ""))
-	ed.custom_minimum_size = UI.sv(760, 440)
-	ed.text_changed.connect(func(t: String) -> void:
-		note["body"] = t
+	HandoutDialogs.edit_text(self, h, func(note: Dictionary) -> void:
 		view.begin_own()
 		Notes.save_note(note)
 		view.end_own())
-	var content := UI.vbox([UI.muted(tr("This text is shown to the players as a handout. It is stored as a note of the campaign and is synced along."), true), ed], 8)
-	var dlg := UI.dialog(self, tr("Text handout: %s") % h.get("title", ""), content, Callable(), I18n.t("Done##button"), 800, 540)
-	dlg.confirmed.connect(ed.flush)
-	dlg.canceled.connect(ed.flush)
-	dlg.close_requested.connect(ed.flush)
-	ed.focus_editor.call_deferred()
-
-
-func _preview_handout(h: Dictionary) -> void:
-	var title := tr("Preview: %s") % h.get("title", tr("Handout"))
-	if not str(h.get("note_id", "")).is_empty():
-		var note := Notes.get_note(str(h["note_id"]))
-		if note.is_empty():
-			App.toast(tr("The note for this handout could not be found."), "error")
-			return
-		var rt := RichTextLabel.new()
-		rt.bbcode_enabled = true
-		rt.text = TermLinker.markdown_bb(str(note.get("body", "")), {"place": "notes"})
-		rt.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-		AppLinks.wire(rt, self)
-		rt.custom_minimum_size = UI.sv(600, 420)
-		rt.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		UI.dialog(self, title, UI.panel(rt, "Inset"), Callable(), tr("Close"), 640, 480)
-		return
-	var asset := str(h.get("asset_id", ""))
-	if asset.is_empty():
-		App.toast(tr("This handout has no content yet."), "warning")
-		return
-	var rect := TextureRect.new()
-	rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	rect.custom_minimum_size = UI.sv(720, 480)
-	rect.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var status := UI.muted(tr("Loading …"))
-	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UI.dialog(self, title, UI.vbox([rect, status], 6), Callable(), tr("Close"), 760, 540)
-	# weak references: the dialog may be closed (freed) before the picture arrives
-	var rect_ref: WeakRef = weakref(rect)
-	var status_ref: WeakRef = weakref(status)
-	var on_loaded := func(tex: Variant) -> void:
-		var target := rect_ref.get_ref() as TextureRect
-		var status_label := status_ref.get_ref() as Label
-		if target == null or status_label == null:
-			return
-		if tex is Texture2D:
-			target.texture = tex
-			# the viewer gets a reduced picture: its real size is in the library
-			var meta: Dictionary = Library.get_item(asset).get("meta", {})
-			var px := Vector2i(Store.i(meta.get("w", 0)), Store.i(meta.get("h", 0)))
-			if px.x <= 0 or px.y <= 0:
-				px = Vector2i((tex as Texture2D).get_size())
-			status_label.text = "%d × %d px" % [px.x, px.y]
-		else:
-			status_label.text = tr("The image could not be loaded from the library.")
-	Library.request_texture(asset, on_loaded, 2048)
 
 
 func _show_handout(h: Dictionary) -> void:

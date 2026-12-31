@@ -299,4 +299,5 @@ const DATA := {
 	"%s: prices %d %%": "%s: Preise %d %%",
 	"%d valuables": "%d Wertsachen",
 	"The items of this world’s wiki. Double-click one.": "Die Gegenstände aus dem Wiki dieser Welt. Doppelklicke einen.",
+	"Drag the result: an NPC onto the map, loot onto a character, anything into a text, the wiki or the log": "Ergebnis ziehen: ein NSC auf die Karte, Beute auf einen Charakter, alles andere in einen Text, ins Wiki oder ins Protokoll",
 }

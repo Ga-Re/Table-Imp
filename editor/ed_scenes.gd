@@ -200,6 +200,7 @@ func sync_hint(banner_busy: bool) -> void:
 	_hint_lbl.text = I18n.t("This map still holds tokens or areas. They belong in a scene now – a scene keeps them as its start setup.")
 	hint.visible = true
 	hint.reset_size()
+	_place_hint()
 
 
 func _build_hint() -> void:
@@ -221,3 +222,13 @@ func _build_hint() -> void:
 	hint.position = UI.sv(12, 12)
 	hint.custom_minimum_size.x = UI.s(320)
 	ed.map_host.add_child(hint)
+	for c: Control in [ed.map_host, hint, ed.map_host.get_node_or_null("LevelBar")]:
+		if c != null:
+			c.resized.connect(_place_hint)
+
+
+## On a narrow canvas the hint goes below the level bar, never over it.
+func _place_hint() -> void:
+	var bar := ed.map_host.get_node_or_null("LevelBar") as Control
+	var meets := bar != null and bar.visible and UI.s(12) + hint.size.x + UI.s(8) > bar.position.x
+	hint.position = Vector2(UI.s(12), bar.position.y + bar.size.y + UI.s(8) if meets else UI.s(12))

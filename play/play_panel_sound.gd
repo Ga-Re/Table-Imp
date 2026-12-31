@@ -448,7 +448,7 @@ func _lib_drag(at: Vector2) -> Variant:
 		return null
 	var id := _lib_ids[i]
 	var it: Dictionary = Library.get_item(id)
-	_lib.set_drag_preview(UI.label(str(it.get("name", ""))))
+	DragCard.put(_lib, str(it.get("name", "")), "volume-2")
 	return {"type": "library_item", "id": id, "ids": [id], "kind": "sound", "category": str(it.get("category", ""))}
 
 # ================================================================ helpers
@@ -531,7 +531,10 @@ func _update_now() -> void:
 
 
 func _start_meters() -> void:
-	if _meter_timer != null and is_visible_in_tree() and _meter_timer.is_stopped() and not App.is_headless():
+	if _meter_timer != null and not _meter_timer.is_inside_tree():
+		if is_inside_tree():
+			_start_meters.call_deferred()      # the panel is just being moved: its children come into the tree after it
+	elif _meter_timer != null and is_visible_in_tree() and _meter_timer.is_stopped() and not App.is_headless():
 		_meter_timer.start()
 
 

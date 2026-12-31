@@ -587,7 +587,7 @@ func _on_tree_add(meta: Dictionary) -> void:
 
 
 func _on_tree_input(event: InputEvent) -> void:
-	var e := event as InputEventKey
+	var e := KeyMap.read("", event)
 	if e == null or not e.pressed or e.echo:
 		return
 	var meta := _tree.selected_meta()
@@ -949,7 +949,7 @@ func start_scene(scene: Dictionary) -> void:
 
 ## Cmd/Ctrl+F jumps into the tree filter.
 func _unhandled_key_input(event: InputEvent) -> void:
-	var e := event as InputEventKey
+	var e := KeyMap.read("", event)
 	if e == null or not e.pressed or e.echo or not is_visible_in_tree():
 		return
 	if e.keycode == KEY_F and (e.meta_pressed or e.ctrl_pressed) and is_instance_valid(_search) and _search.is_visible_in_tree():

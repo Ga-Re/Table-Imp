@@ -308,7 +308,7 @@ func _npc_row(box: VBoxContainer, n: Dictionary) -> void:
 	b.pressed.connect(func() -> void: pick(id))
 	var nm := str(n.get("name", ""))
 	b.set_drag_forwarding(func(_at: Vector2) -> Variant:
-		b.set_drag_preview(UI.panel(UI.margin(UI.label(nm, ""), 0, 8, 4), "Overlay"))
+		DragCard.put(b, nm, "user")
 		return {"type": "dmc_npc", "id": id, "title": nm}, Callable(), Callable())
 	var att := str(n.get("attitude", ""))
 	var sub := UI.hbox([], 6)

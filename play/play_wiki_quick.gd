@@ -99,8 +99,8 @@ func _take(i: int) -> void:
 	if str(m[0]) == "page":
 		WikiCard.show_page(owner, str(m[1]))
 	elif str(m[0]) == "smart":
-		var host: Node = owner.get_tree().get_first_node_in_group(WikiCardHost.GROUP) if owner != null and owner.is_inside_tree() else null
+		var host := WikiCardHost.of(owner)
 		if host != null:
-			host.call("open_folder", str(m[2]), str(m[1]))
+			host.open_folder(str(m[2]), str(m[1]))
 	else:
 		WikiCard.show_link(owner, AppLinks.href("cmp", str(m[1])))

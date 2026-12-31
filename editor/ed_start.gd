@@ -21,6 +21,7 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	browser = AssetBrowser.new()
 	browser.show_kind_badges = false           # every entry is a map
+	browser.show_recent = false                # the list is sorted by the last change
 	browser.recall(SETTINGS_KEY, {"size": 168.0, "sort": "updated"})
 	browser.item_activated.connect(func(it: Dictionary) -> void: ed.open_map(str(it["id"])))
 	browser.context_requested.connect(_menu)

@@ -129,6 +129,29 @@ static func toggle() -> void:
 	else:
 		open()
 
+## The switches pause, black and freeze ("ready" / "blackout" / "freeze" in `into`), here and in Play's panel.
+static func switches(into: Dictionary) -> Array[Button]:
+	var out: Array[Button] = []
+	for def: Array in [["ready", "hourglass", "Pause##display", func(on: bool) -> void: Play.set_ready_screen(on)],
+			["blackout", "eclipse", "Black##display", func(on: bool) -> void: Play.set_blackout(on, str(Play.tv["blackout_text"]))],
+			["freeze", "snowflake", "Freeze##display", func(on: bool) -> void: Play.set_freeze(on)]]:
+		var b := UI.button(I18n.t(str(def[2])), str(def[1]), Callable(), "Tool")
+		b.name = str(def[0]).capitalize()
+		b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		b.toggle_mode = true
+		b.focus_mode = Control.FOCUS_NONE
+		b.toggled.connect(def[3])
+		into[def[0]] = b
+		out.append(b)
+	return out
+
+
+static func sync_switches(buttons: Dictionary) -> void:
+	for key: String in buttons:
+		var b: Button = buttons[key]
+		b.set_pressed_no_signal(bool(Play.tv[key]))
+		b.disabled = key == "freeze" and not Play.is_player_window_open()
+
 # ================================================================ the window
 
 func _init() -> void:
@@ -155,16 +178,7 @@ func _init() -> void:
 	_hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	var bar := UI.hbox([_dot, _state, _hint], 8)
 	bar.name = "Bar"
-	for def: Array in [["ready", "hourglass", "Pause##display", func(on: bool) -> void: Play.set_ready_screen(on)],
-			["blackout", "eclipse", "Black##display", func(on: bool) -> void: Play.set_blackout(on, str(Play.tv["blackout_text"]))],
-			["freeze", "snowflake", "Freeze##display", func(on: bool) -> void: Play.set_freeze(on)]]:
-		var b := UI.button(I18n.t(str(def[2])), str(def[1]), Callable(), "Tool")
-		b.name = str(def[0]).capitalize()
-		b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-		b.toggle_mode = true
-		b.focus_mode = Control.FOCUS_NONE
-		b.toggled.connect(def[3])
-		_buttons[def[0]] = b
+	for b in switches(_buttons):
 		bar.add_child(b)
 	var shut := UI.icon_button("x", I18n.t("Close the control picture"), func() -> void: PlayMonitor.close(), 16)
 	shut.name = "Close"
@@ -243,10 +257,7 @@ func _refresh() -> void:
 	_dot.color = st["color"]
 	_state.text = str(st["text"])
 	_hint.text = PlayTvMenu.HINTS_T(st["key"])
-	for key: String in _buttons:
-		var b: Button = _buttons[key]
-		b.set_pressed_no_signal(bool(Play.tv[key]))
-		b.disabled = key == "freeze" and not Play.is_player_window_open()
+	sync_switches(_buttons)
 	_picture.queue_redraw()
 
 

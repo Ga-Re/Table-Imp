@@ -89,7 +89,7 @@ static func normalize_entry(e: Dictionary) -> Dictionary:
 		for k: Variant in refs:
 			clean_refs[str(k)] = str(refs[k])
 	var game: Variant = e.get("game", {})
-	return {
+	var out := {
 		"id": str(e.get("id", "")) if not str(e.get("id", "")).is_empty() else Store.new_id(),
 		"time": str(e.get("time", "")),
 		"unix": Store.f(e.get("unix", 0.0)),
@@ -101,6 +101,9 @@ static func normalize_entry(e: Dictionary) -> Dictionary:
 		"gm_only": bool(e.get("gm_only", false)),
 		"auto": bool(e.get("auto", false)),
 	}
+	if e.get("fight") is Dictionary:
+		out["fight"] = e["fight"]
+	return out
 
 
 ## New entry stamped with the current real time. data: gm_only, auto, refs {…}, flat ref keys
@@ -116,7 +119,7 @@ static func make_entry(kind: String, text: String, data: Dictionary = {}) -> Dic
 		if data.has(k) and str(data[k]) != "" and not refs.has(k):
 			refs[k] = str(data[k])
 	var game: Variant = data.get("game", {})
-	return {
+	var out := {
 		"id": Store.new_id(),
 		"time": Store.now_iso(),
 		"unix": Time.get_unix_time_from_system(),
@@ -128,6 +131,9 @@ static func make_entry(kind: String, text: String, data: Dictionary = {}) -> Dic
 		"gm_only": bool(data.get("gm_only", false)),
 		"auto": bool(data.get("auto", true)),
 	}
+	if data.get("fight") is Dictionary:
+		out["fight"] = data["fight"]             # the evaluation of a fight (PlayFightRecord.summary)
+	return out
 
 
 static func find_entry(journal: Dictionary, entry_id: String) -> Dictionary:

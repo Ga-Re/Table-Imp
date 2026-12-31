@@ -528,6 +528,17 @@ func update_entry(campaign_id: String, session_id: String, entry_id: String, cha
 	return true
 
 
+## An entry that was removed comes back to its place in time (redo in Play).
+func put_back(campaign_id: String, session_id: String, entry: Dictionary) -> void:
+	var list: Array = get_log(campaign_id, session_id)["entries"]
+	if JournalStore.find_entry({"entries": list}, str(entry["id"])).is_empty():
+		var at := list.size()
+		while at > 0 and float((list[at - 1] as Dictionary).get("unix", 0.0)) > float(entry.get("unix", 0.0)):
+			at -= 1
+		list.insert(at, entry)
+		_mark(session_id)
+
+
 func remove_entry(campaign_id: String, session_id: String, entry_id: String) -> bool:
 	var entries_arr: Array = get_log(campaign_id, session_id)["entries"]
 	for i in entries_arr.size():

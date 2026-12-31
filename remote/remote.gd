@@ -313,6 +313,12 @@ func clients() -> Array[Dictionary]:
 	return out
 
 
+## Is a phone connected that shows this character?
+func has_phone(character_id: String) -> bool:
+	return server.connections().any(func(c: RemoteServer.Conn) -> bool:
+		return c.mode == "ws" and not c.role.is_empty() and not c.closed and c.character_id == character_id)
+
+
 func kick(conn_id: int) -> void:
 	server.kick(conn_id, 4002)
 

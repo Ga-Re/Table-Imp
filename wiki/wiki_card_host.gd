@@ -7,12 +7,24 @@ const GROUP := "wiki_card_host"
 const MAX := 6
 const STEP := 28.0
 
+## Set by the editors: the campaign whose knowledge the cards show. Without it the campaign that runs in Play – only
+## then the cards offer the TV and the session log.
+var campaign_of := Callable()
 var _next := 0
 
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_to_group(GROUP)
+
+
+## The layer of the view that is to be seen (Play, map editor, scene editor), null outside of them.
+static func of(from: Node) -> WikiCardHost:
+	if from != null and from.is_inside_tree():
+		for h: WikiCardHost in from.get_tree().get_nodes_in_group(GROUP):
+			if h.is_visible_in_tree():
+				return h
+	return null
 
 
 func cards() -> Array:

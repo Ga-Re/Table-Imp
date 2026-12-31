@@ -99,6 +99,7 @@ var last_copy_map: Dictionary = {}
 
 var _undo: Array = []
 var _redo: Array = []
+var _dropped := 0               # steps that fell out of _undo at its old end (undo_depth)
 var _pending_fit: Dictionary = {}   # item id -> frame: natural size unknown at the drop, fitted once the art is loaded
 var _bound: MapView
 var _quiet := false
@@ -2665,8 +2666,7 @@ func checkpoint(token_fields: Dictionary = {}) -> void:
 				f.append("pos")
 			token_fields[id] = f
 	_undo.append(snapshot(token_fields))
-	if _undo.size() > UNDO_MAX:
-		_undo.pop_front()
+	_trim()
 	_redo.clear()
 
 
@@ -2692,6 +2692,17 @@ func _merge_batch_fields(token_fields: Dictionary) -> void:
 ## linking: an aborted gesture's step was undone — it must not be redone.
 func clear_redo() -> void:
 	_redo.clear()
+
+
+func _trim() -> void:
+	if _undo.size() > UNDO_MAX:
+		_undo.pop_front()
+		_dropped += 1
+
+
+## How many steps were ever made and not taken back (PlayHistory notes which of them belong to a step of its own).
+func undo_depth() -> int:
+	return _dropped + _undo.size()
 
 
 func can_undo() -> bool:
@@ -2745,8 +2756,7 @@ func redo() -> bool:
 ## state before) — undo / redo hand it back to PlaySceneKeep.
 func push_keep_step(entry: Dictionary) -> void:
 	_undo.append(entry)
-	if _undo.size() > UNDO_MAX:
-		_undo.pop_front()
+	_trim()
 	_redo.clear()
 
 

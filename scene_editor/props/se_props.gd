@@ -1,11 +1,11 @@
 class_name SeProps
 extends RefCounted
 ## The properties of the selection in the scene editor (Select tool, approved previews SeAuswahlNsc / SeAuswahlAsset):
-## which panel a selection gets, its header and hint chip. Pure dispatch + texts; the panels are SeProps* classes.
+## which panel a selection gets, its header and hint. Pure dispatch + texts; the panels are SeProps* classes.
 ##
 ##   SeProps.what(ed) -> String        none | multi | npc | enemy | pc | state | asset | area | note | token
 ##   SeProps.head(ed) -> Dictionary    {icon, title, info, badge, badge_color} of the panel header
-##   SeProps.chip(ed) -> Dictionary    {title, text, color} of the hint chip on the canvas
+##   SeProps.chip(ed) -> Dictionary    {title, text, color} of the hint in the status bar
 ##   SeProps.build(ed, box) -> Control the panel (SePropsBase subclass or the "nothing selected" box) added to box
 
 const ICONS := {"npc": "user", "enemy": "swords", "pc": "person-standing", "asset": "box", "area": "pentagon", "note": "map-pin",

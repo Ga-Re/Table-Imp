@@ -82,6 +82,8 @@ var _vis_tris: Array = []                # parallel to _vis_polys: cached {point
 var explore_stamps := 0
 ## Number of the present content of the explored mask: every change gives it a new one, never used before by any MapFog.
 var state := 0
+## The state after the GM's last own stroke (reveal, cover, reset); what figures discover does not count.
+var manual_state := 0
 static var _states := 0
 var _stamp_all := true                   # next vision update stamps ALL polygons (after clear / load / reset)
 var _queue: Array[Dictionary] = []
@@ -395,6 +397,7 @@ func reset() -> void:
 	if _exp_vp == null:
 		return
 	_touch()
+	manual_state = state
 	_queue.clear()
 	_queue.append({"blend": "mix", "color": Color.BLACK, "polys": [MapGeo.rect_polygon(Rect2(Vector2.ZERO, map_size))]})
 	_grid.fill(0)
@@ -407,6 +410,7 @@ func _manual(poly: PackedVector2Array, reveal: bool) -> void:
 	if poly.size() < 3 or _exp_vp == null:
 		return
 	_touch()
+	manual_state = state
 	if reveal:
 		_queue.append({"blend": "add", "color": Color(0, 1, 0, 1), "polys": [poly]})
 	else:
@@ -531,6 +535,20 @@ func get_explored_image() -> Image:
 	return img
 
 
+## The explored mask without waiting for the graphics card (get_explored_image() stops everything for about a frame):
+## done(image) follows two or three drawn frames later. false: not possible here, nothing will follow.
+func read_explored(done: Callable) -> bool:
+	var rd := RenderingServer.get_rendering_device()
+	if rd == null or _exp_vp == null or DisplayServer.get_name() == "headless":
+		return false
+	var tex := RenderingServer.texture_get_rd_texture(_exp_vp.get_texture().get_rid())
+	if not tex.is_valid() or rd.texture_get_format(tex).format != RenderingDevice.DATA_FORMAT_R8G8B8A8_UNORM:
+		return false
+	var size := _exp_vp.size
+	return rd.texture_get_data_async(tex, 0, func(data: PackedByteArray) -> void:
+		done.call(Image.create_from_data(size.x, size.y, false, Image.FORMAT_RGBA8, data) if data.size() == size.x * size.y * 4 else null)) == OK
+
+
 ## Map size an explored image was saved for. saved_size wins if given; otherwise it is derived
 ## from the image: same size as the current mask -> the current map; else (masks are map * 0.25
 ## unless capped at MAX_MASK) image size / MASK_SCALE; capped images are assumed to cover the map.
@@ -620,13 +638,14 @@ func load_png(path: String, saved_size: Vector2 = Vector2.ZERO) -> bool:
 ## Everything needed to bring this fog back later (multi-level maps: MapView keeps one snapshot per inactive
 ## level). {img: Image or null (headless), ops: stamps not yet in the image, grid, gw, gh, gcell, size}.
 ## Synchronous: the explored texture is read back now; stamps still queued / in flight are carried along.
-func snapshot() -> Dictionary:
+## with_image false: without "img" (read_explored() brings it later).
+func snapshot(with_image := true) -> Dictionary:
 	if _exp_vp == null:
 		return {}
 	var ops: Array[Dictionary] = []
 	ops.append_array(_inflight)
 	ops.append_array(_queue)
-	return {"img": get_explored_image(), "state": saved_state(), "ops": ops, "grid": _grid.duplicate(), "gw": _gw, "gh": _gh, "gcell": _gcell, "size": map_size}
+	return {"img": get_explored_image() if with_image else null, "state": saved_state(), "ops": ops, "grid": _grid.duplicate(), "gw": _gw, "gh": _gh, "gcell": _gcell, "size": map_size}
 
 
 ## Restore a snapshot() taken for the same map size (after configure()). Vision is re-stamped by the next

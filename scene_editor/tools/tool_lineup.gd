@@ -384,7 +384,7 @@ func _build_not_placed(box: VBoxContainer) -> void:
 		b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		var payload := {"type": "dmc_enemy", "entry_id": eid, "ref": SceneFigures.entry_ref(en), "name": nm}
 		b.set_drag_forwarding(func(_at: Vector2) -> Variant:
-			b.set_drag_preview(UI.panel(UI.margin(UI.label(nm, ""), 0, 8, 4), "Overlay"))
+			DragCard.put(b, nm, "skull")
 			return payload, Callable(), Callable())
 		flow.add_child(b)
 	np.add_child(flow)

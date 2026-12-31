@@ -107,6 +107,10 @@ func _build() -> void:
 	_body = UI.vbox([], 8)
 	_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(_body)
+	DropVeil.over(_body, {"takes": func(data: Variant) -> bool: return not tab_drop(data).is_empty(), "plan": func(_at: Vector2, data: Variant) -> Dictionary:
+		var p := tab_drop(data)
+		p["rect"] = Rect2(Vector2.ZERO, _body.size)
+		return p})
 
 	_recap_holder = UI.vbox([], 0)
 	_body.add_child(_recap_holder)
@@ -331,6 +335,8 @@ func _add_rows(all: Array, from: int) -> void:
 		it.set_tooltip_text(1, tip[0] + "\n" + " · ".join(tip.slice(1)))
 		it.set_tooltip_text(0, str(e["time"]).replace("T", " "))
 		var gm := bool(e.get("gm_only", false))
+		if e.has("fight"):
+			it.add_button(1, UI.icon("chart-column", 15, AppTheme.TEXT), 1, false, tr("Evaluation of the fight"))
 		it.add_button(1, UI.icon("eye-off" if gm else "eye", 15, AppTheme.WARNING if gm else AppTheme.FAINT), 0, false,
 			tr("GM only – click to show it in player recaps") if gm else tr("Visible in player recaps – click to make it GM only"))
 	_listed.append_array(all.slice(from).map(func(e: Dictionary) -> Dictionary: return e.duplicate(true)))
@@ -392,6 +398,20 @@ func _toggle_gm() -> void:
 	_gm_only = _gm_btn.button_pressed
 	_gm_btn.icon = UI.icon("eye-off" if _gm_only else "eye", 18, AppTheme.WARNING if _gm_only else Color.WHITE)
 	_gm_btn.tooltip_text = tr("GM only – hidden from player recaps") if _gm_only else tr("Visible in player recaps — click to make the entry GM only")
+
+
+## Dropped on the log or on its tab: a generator result, an entry or a creature becomes a line of the log.
+func tab_drop(data: Variant) -> Dictionary:
+	var md := DragData.markdown(data)
+	if md.is_empty():
+		return {}
+	if not _has_session():
+		return {"ok": false, "text": I18n.t("No session is running"), "run": Callable()}
+	if DragData.type_of(data) == "dmc_gen":
+		md = GenEngine.one_line(data["result"])
+	return {"ok": true, "text": I18n.t("Into the log"), "run": func() -> void:
+		add_manual(md, "loot" if DragData.type_of(data) == "dmc_gen" and str(data["result"].get("kind", "")) == "treasure" else "note")
+		App.toast(I18n.t("Written into the log."), "success")}
 
 
 ## Add the typed entry (public for scripted use / tests). Returns the entry ({} if nothing added).
@@ -458,9 +478,12 @@ func _on_item_edited() -> void:
 		it.set_text(1, _row_text(str(_entry(id).get("text", ""))))
 
 
-func _on_tree_button(item: TreeItem, _column: int, _id: int, _button: int) -> void:
+func _on_tree_button(item: TreeItem, _column: int, button: int, _mouse: int) -> void:
 	var id := str(item.get_metadata(0))
 	var e := _entry(id)
+	if button == 1:
+		PlayFightReport.open(self, e.get("fight", {}))
+		return
 	if not e.is_empty():
 		SessionLog.update_entry(campaign_id, session_id, id, {"gm_only": not bool(e.get("gm_only", false))})
 
@@ -487,6 +510,8 @@ func _entry_menu(id: String) -> void:
 		return
 	var gm := bool(e.get("gm_only", false))
 	var items: Array = []
+	if e.has("fight"):
+		items.append([tr("Evaluation of the fight"), "chart-column", func() -> void: PlayFightReport.open(self, e["fight"])])
 	for l: Array in links_in(str(e["text"])):           # what the entry links to: its window
 		items.append([str(l[0]), AppLinks.kind_icon(str(AppLinks.parse(str(l[1])).get("kind", ""))), AppLinks.show.bind(self, str(l[1]))])
 	if not items.is_empty():

@@ -30,8 +30,6 @@ const DATA := {
 	"Public roll": "Öffentlicher Wurf",
 	"Critical damage": "Kritischer Schaden",
 	"Back to the dice": "Zurück zu den Würfeln",
-	"Pin as a panel beside the view": "Als Panel neben der Ansicht anheften",
-	"Unpin: the dice lie over the view again": "Lösen: Die Würfel liegen wieder über der Ansicht",
 	"Roll %s (critical hit: dice doubled)": "%s würfeln (kritischer Treffer: doppelte Würfel)",
 	"Roll %s": "%s würfeln",
 	"Recharged!": "Wieder aufgeladen!",
@@ -192,4 +190,7 @@ const DATA := {
 	"Range %s – %s": "Bereich %s – %s",
 	"Exhaustion %d: %d on the save (included)": "Erschöpfung %d: %d auf den Rettungswurf (eingerechnet)",
 	"level 1 assumed – change the bonus for higher levels": "Stufe 1 angenommen – bei höheren Stufen den Bonus ändern",
+	# the dice as a panel in Play
+	"Dock as a panel of the view (or drag the head of this window to a side)": "Als Panel andocken (oder dieses Fenster am Kopf an eine Seite ziehen)",
+	"Undock: the dice slide out over the view again": "Abdocken: Die Würfel fahren wieder über der Ansicht aus",
 }

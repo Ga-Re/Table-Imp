@@ -103,8 +103,13 @@ static func public_hud() -> Dictionary:
 		"initiative": bool(Play.tv.get("show_initiative", false)) and not Play.initiative.is_empty()}
 
 
-## The handout a device may see right now ({} = none): exactly the one on the TV, only while sees_tv().
+## The handout a device may see right now ({} = none): the one the GM gave to this very player, else exactly the one on
+## the TV, only while sees_tv().
 static func public_handout(character_id: String, role: String) -> Dictionary:
+	if role != "gm" and in_running_campaign(character_id):
+		var own: Dictionary = Play.handout_for(character_id)
+		if not own.is_empty():
+			return own
 	if not sees_tv(character_id, role):
 		return {}
 	return Play.current_handout()
@@ -972,7 +977,8 @@ static func death_view(ch: Dictionary) -> Dictionary:
 
 ## One death-save step for a character at 0 HP. op: roll (d20 through the dice module, GM-visible, logged) | success |
 ## fail | reset. Returns the new death_view() plus {roll} for a roll and {revived} after a natural 20.
-static func death_save(character_id: String, op: String) -> Dictionary:
+## by_gm: made in the app, not on a phone.
+static func death_save(character_id: String, op: String, by_gm := false) -> Dictionary:
 	var ch: Dictionary = Campaigns.get_character(character_id)
 	if ch.is_empty():
 		return {}
@@ -1012,6 +1018,25 @@ static func death_save(character_id: String, op: String) -> Dictionary:
 				d["success"] = mini(3, int(d["success"]) + 1)
 			else:
 				d["fail"] = mini(3, int(d["fail"]) + 1)
+	out.merge(_write_deaths(ch, d, was))
+	if by_gm and op == "roll":
+		var n := Store.i(out["roll"]["total"])
+		App.toast(I18n.t("%s rolls %d: a successful death save.") % [name, n] if n >= 10
+			else (I18n.t("%s rolls a 1: two failed death saves.") % name if n == 1 else I18n.t("%s rolls %d: a failed death save.") % [name, n]), "info")
+	elif not by_gm and (op != "roll" or str(out.get("state", "")) == was):
+		_death_toast(I18n.t("%s: death saves %d successes, %d failures (from the phone)") % [name, int(d["success"]), int(d["fail"])])
+	return out
+
+
+## The GM sets the circles by hand.
+static func set_death_saves(character_id: String, success: int, fail: int) -> void:
+	var ch: Dictionary = Campaigns.get_character(character_id)
+	if is_dying(ch):
+		_write_deaths(ch, {"success": clampi(success, 0, 3), "fail": clampi(fail, 0, 3)}, str(death_view(ch).get("state", "")))
+
+
+static func _write_deaths(ch: Dictionary, d: Dictionary, was: String) -> Dictionary:
+	var name := str(ch.get("name", ""))
 	ch[DEATH_KEY] = d
 	Campaigns.save_character(ch)
 	var view := death_view(ch)
@@ -1021,10 +1046,7 @@ static func death_save(character_id: String, op: String) -> Dictionary:
 			_death_notice(name, I18n.t("%s failed three death saves.") % name, true)
 		elif state == "stable":
 			_death_notice(name, I18n.t("%s is stable (three successful death saves).") % name, true)
-	if op != "roll" or state == was:
-		_death_toast(I18n.t("%s: death saves %d successes, %d failures (from the phone)") % [name, int(d["success"]), int(d["fail"])])
-	out.merge(view)
-	return out
+	return view
 
 
 ## Healing (or the GM) gave the character HP again: its death saves are over.

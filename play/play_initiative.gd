@@ -4,6 +4,8 @@ extends RefCounted
 ## JSON-safe through to_dict() / from_dict(); persisted per scene by Play.
 
 signal changed
+
+const NO_RANK := 1000
 ## Hit points went down or up in the game (damage, healing, a figure marked dead; not typed corrections, not undo), for
 ## GameEvents: {id, token_id, name, kind, hidden, change, down, dead}.
 signal struck(info: Dictionary)
@@ -19,6 +21,7 @@ const HP_LOG_MAX := 20
 ## Turns that counted conditions down, oldest first: prev_turn() gives the rounds back. {id, round, rounds}
 var _ticks: Array[Dictionary] = []
 const TICKS_MAX := 60
+var record := PlayFightRecord.new()  # what happened in this fight, for the evaluation at its end
 
 
 func _init() -> void:
@@ -190,6 +193,8 @@ func remove(id: String) -> void:
 
 
 func clear() -> void:
+	if in_combat():
+		record.end(round_no)
 	combatants.clear()
 	_forget()
 	round_no = 0
@@ -242,6 +247,7 @@ func set_init(id: String, value: float) -> void:
 	c["init"] = value
 	c["rolled"] = true
 	c.erase("init_roll")
+	c.erase("rank")
 	if in_combat():
 		_sort_keep(cur)
 	changed.emit()
@@ -269,6 +275,10 @@ static func order_less(a: Dictionary, b: Dictionary) -> bool:
 	var ib := Store.f(b.get("init", 0.0))
 	if not is_equal_approx(ia, ib):
 		return ia > ib
+	var ra := Store.i(a.get("rank", NO_RANK), NO_RANK)          # the GM put them in this order (place_at)
+	var rb := Store.i(b.get("rank", NO_RANK), NO_RANK)
+	if ra != rb:
+		return ra < rb
 	var ba := Store.i(a.get("init_bonus", 0))
 	var bb := Store.i(b.get("init_bonus", 0))
 	if ba != bb:
@@ -278,6 +288,35 @@ static func order_less(a: Dictionary, b: Dictionary) -> bool:
 	if pa != pb:
 		return pa < pb
 	return str(a.get("name", "")).naturalnocasecmp_to(str(b.get("name", ""))) < 0
+
+
+## The GM drags a line of the order to place `index` (counted without itself). It keeps its value where that fits
+## between its new neighbours, else it takes the one of the nearer neighbour; equal values stay in the order shown.
+func place_at(id: String, index: int) -> void:
+	var c := find(id)
+	if c.is_empty():
+		return
+	var cur := current_id()
+	var rest := combatants.filter(func(o: Dictionary) -> bool: return str(o["id"]) != id)
+	index = clampi(index, 0, rest.size())
+	var v := Store.f(c.get("init", 0.0)) if bool(c.get("rolled", true)) else -INF
+	if index > 0:
+		v = minf(v, Store.f(rest[index - 1].get("init", 0.0)))
+	if index < rest.size():
+		v = maxf(v, Store.f(rest[index].get("init", 0.0)))
+	if v == -INF:
+		v = 0.0
+	if not is_equal_approx(v, Store.f(c.get("init", 0.0))):
+		c.erase("init_roll")
+	c["init"] = v
+	c["rolled"] = true
+	rest.insert(index, c)
+	for i in rest.size():
+		if is_equal_approx(Store.f(rest[i].get("init", 0.0)), v):
+			rest[i]["rank"] = i
+	combatants.assign(rest)
+	_sort_keep(cur)
+	changed.emit()
 
 
 ## Sort by initiative (stable). The combatant whose turn it is stays the current one.
@@ -327,12 +366,15 @@ func start() -> void:
 	if _alive_count() > 0 and bool(combatants[0]["dead"]):
 		_step(1, false)
 	_forget()
+	record.begin()
 	_begin_turn()
 	changed.emit()
 
 
 ## End combat: round counter back to 0, order kept.
 func stop() -> void:
+	if in_combat():
+		record.end(round_no)
 	round_no = 0
 	turn = -1
 	_forget()
@@ -455,7 +497,8 @@ func damage(id: String, amount: int) -> Dictionary:
 			_add_cond(c, "Unconscious")
 		else:
 			c["dead"] = true
-	_log_hp(c, was)
+	if _log_hp(c, was):
+		note_blow(c, amount, false, down)
 	changed.emit()
 	_tell_struck(c, -amount, down)
 	return {"hp": c["hp"], "hp_temp": c["hp_temp"], "dealt": amount, "down": down, "concentration_dc": dc}
@@ -475,7 +518,8 @@ func heal(id: String, amount: int) -> Dictionary:
 	if hp > 0:
 		c["dead"] = false
 		(c["conditions"] as Array).erase("Unconscious")
-	_log_hp(c, was)
+	if _log_hp(c, was) and hp > Store.i(was["hp"]):
+		note_blow(c, hp - Store.i(was["hp"]), true, false)
 	changed.emit()
 	_tell_struck(c, hp - int(was["hp"]), false)
 	return {"hp": hp, "hp_temp": c["hp_temp"]}
@@ -517,18 +561,30 @@ static func _flags(c: Dictionary) -> Dictionary:
 	return {"dead": bool(c["dead"]), "concentration": bool(c["concentration"]), "Unconscious": (c["conditions"] as Array).has("Unconscious")}
 
 
-func _log_hp(c: Dictionary, was: Dictionary) -> void:
+## false: nothing changed.
+func _log_hp(c: Dictionary, was: Dictionary) -> bool:
 	var now := _hp_state(c)
 	if now == was:
-		return
+		return false
 	_push_log({"id": str(c["id"]), "name": str(c["name"]), "dhp": now["hp"] - was["hp"], "dmax": now["hp_max"] - was["hp_max"],
 		"dtemp": now["hp_temp"] - was["hp_temp"], "before": was["flags"], "after": now["flags"]})
+	return true
 
 
 ## Play.token_add_hp: a figure that is not in the list.
 func log_token_hp(token_id: String, name: String, dhp: int) -> void:
 	if dhp != 0:
 		_push_log({"token": token_id, "name": name, "dhp": dhp, "dmax": 0, "dtemp": 0, "before": {}, "after": {}})
+
+
+## Damage or healing for the evaluation. to: a combatant, or {id, name, kind, hidden} of a figure that is not in the list.
+## Belongs to the newest entry of hp_log, which takes it back.
+func note_blow(to: Dictionary, n: int, heal: bool, down: bool) -> void:
+	if not in_combat() or n <= 0:
+		return
+	var no := record.add(current(), {"id": str(to["id"]), "name": str(to["name"]), "pc": str(to["kind"]) == "pc", "hidden": bool(to["hidden"])}, n, heal, down, round_no)
+	if not hp_log.is_empty():
+		hp_log[0]["blow"] = no
 
 
 func _push_log(e: Dictionary) -> void:
@@ -546,6 +602,7 @@ func undo_hp(i: int = 0) -> bool:
 	var e := hp_log[i]
 	var c := find(str(e.get("id", "")))
 	hp_log.remove_at(i)
+	record.drop(int(e.get("blow", 0)))
 	if c.is_empty():
 		return false
 	c["hp_max"] = maxi(0, Store.i(c["hp_max"]) - int(e["dmax"]))
@@ -668,7 +725,33 @@ func to_dict() -> Dictionary:
 	var list: Array = []
 	for c in combatants:
 		list.append(c.duplicate(true))
-	return {"round": round_no, "turn": turn, "combatants": list}
+	return {"round": round_no, "turn": turn, "combatants": list, "record": record.to_dict()}
+
+
+## Everything a step back needs (PlayHistory): the list, whose turn it is, what was counted down, the last changes of hit points.
+func snapshot() -> Dictionary:
+	var d := to_dict()
+	d["record"] = record.snapshot()
+	d["ticks"] = _ticks.duplicate(true)
+	d["hp_log"] = hp_log.duplicate(true)
+	return d
+
+
+## Back to a snapshot(). Combatants that are still there keep their dictionaries: open windows hold on to them.
+func restore(d: Dictionary) -> void:
+	var list: Array[Dictionary] = []
+	for want: Dictionary in d["combatants"]:
+		var c := find(str(want["id"]))
+		c.clear()
+		c.merge(want.duplicate(true))
+		list.append(c)
+	combatants = list
+	round_no = int(d["round"])
+	turn = int(d["turn"])
+	record.restore(d["record"], round_no > 0)
+	_ticks.assign((d["ticks"] as Array).duplicate(true))
+	hp_log.assign((d["hp_log"] as Array).duplicate(true))
+	changed.emit()
 
 
 func from_dict(d: Dictionary) -> void:
@@ -693,4 +776,5 @@ func from_dict(d: Dictionary) -> void:
 	if combatants.is_empty():
 		round_no = 0
 		turn = -1
+	record.from_dict(d.get("record"), round_no > 0)
 	changed.emit()

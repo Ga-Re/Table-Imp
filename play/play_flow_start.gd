@@ -75,9 +75,9 @@ static func _map_rect(doc: Dictionary, data: Dictionary, shown: bool) -> Rect2:
 	return Rect2(Vector2.ZERO, Vector2(maxf(16.0, s.x), maxf(16.0, s.y)))
 
 
-## The campaign's active characters: first in `order` (character ids = start point order), then the rest.
+## The campaign's active characters that are here tonight: first in `order` (character ids = start point order), then the rest.
 static func party_in_order(campaign_id: String, order: Array) -> Array[Dictionary]:
-	var chars := CampaignOps.party_of(campaign_id) if not campaign_id.is_empty() else []
+	var chars := CampaignOps.present_of(campaign_id) if not campaign_id.is_empty() else []
 	var by_id := {}
 	for c: Variant in chars:
 		if c is Dictionary:

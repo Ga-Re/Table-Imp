@@ -296,6 +296,29 @@ static func draw_start(c: Control, r: Rect2, place: String, lit: bool) -> void:
 
 ## A drawing for the head of a page that fades into the ground (see Banner). about: icon and texture of a page without a
 ## picture of its own.
+## A few rows of keys, those with an action in Play lit up.
+static func draw_keys(c: Control, r: Rect2) -> void:
+	var used := {}
+	for a: Dictionary in KeyMap.actions("play"):
+		var key := KeyMap.assigned(a["id"])
+		if key & (KeyMap.CMD | KeyMap.SHIFT | KeyMap.ALT) == 0:
+			used[KeyMap.label(key)] = true
+	var side := minf(r.size.y * 0.235, r.size.x * 0.066)
+	var gap := side * 0.12
+	var font := c.get_theme_default_font()
+	for i in 3:
+		var row: String = ["QWERTZUIOP", "ASDFGHJKL", "YXCVBNM"][i]
+		var x: float = r.position.x + r.size.x * 0.97 - (side + gap) * 10.0 + side * [0.0, 0.3, 0.8][i]
+		var y := r.position.y + r.size.y * 0.09 + i * (side + gap)
+		for letter in row:
+			var box := Rect2(x, y, side, side)
+			var lit := used.has(letter)
+			c.draw_style_box(SettingsKit.box(Color(AppTheme.ACCENT, 0.92) if lit else Color(AppTheme.SURFACE2, 0.86), 7, Color(1, 1, 1, 0.16), 1), box)
+			var px := roundi(side * 0.36)
+			c.draw_string(font, Vector2(x, y + side * 0.63), letter, HORIZONTAL_ALIGNMENT_CENTER, side, px, AppTheme.ON_ACCENT if lit else AppTheme.MUTED)
+			x += side + gap
+
+
 static func head(key: String, icon_name: String) -> Callable:
 	return func(c: Control, r: Rect2) -> void:
 		match key:
@@ -324,6 +347,10 @@ static func head(key: String, icon_name: String) -> Callable:
 				if tex != null:
 					var k := maxf(r.size.x / tex.get_width(), r.size.y / tex.get_height())
 					c.draw_texture_rect_region(tex, r, Rect2((tex.get_size() - r.size / k) * Vector2(1.0, 0.5), r.size / k))
+			"keys":
+				c.draw_texture_rect(surface("pattern/wood_planks"), r, true)
+				c.draw_rect(r, Color(AppTheme.BG, 0.45))
+				draw_keys(c, r)
 			"graphics":
 				var w := r.size.x / 4.0
 				for i in 4:

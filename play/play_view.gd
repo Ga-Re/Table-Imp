@@ -4,9 +4,22 @@ extends Control
 ## Top bar: scene switcher + player display controls. Left: map tool strip. Centre: the live MapView
 ## owned by Play (GM sees everything, fog as a translucent tint) with the fog / light option bar.
 ## Globe / W: the world map takes the place of the battle map (PlayWorldMap).
-## Right dock (folds in / out): Initiative · Scene · Handouts · Sound · Tokens · TV.
+## Everything around the map is a movable panel (EdWorkspace, editor/ed_workspace.gd; PLANS = the four arrangements):
+## the tabs of TABS, the tools, the fog and light bar, the turn strip, the outliner, the players' picture and – only
+## while it is docked – the dice tray.
 
-const DOCK_W := 400.0
+const Workspace = preload("res://editor/ed_workspace.gd")
+const DOCK_W := 430.0                   # every tab as an icon plus the title of the open one, next to the fold button
+const FIGHT_TABS := ["initiative", "scene", "tokens"]
+const OTHER_TABS := ["sound", "handouts", "weather", "light", "tv", "wiki", "log", "gen"]
+const PLANS := {
+	"studio": {"name": "1 · One side panel", "roots": {"right": ["initiative", "scene", "handouts", "sound", "tokens", "tv", "weather", "log", "gen", "wiki", "light"]}},
+	"adaptive": {"name": "2 · Side panel in two parts", "roots": {"right": ["y", 0.56, FIGHT_TABS, OTHER_TABS]}, "sizes": {"right": 420}},
+	"assets": {"name": "3 · Panels on both sides", "roots": {"left": ["y", 0.6, ["scene", "wiki", "log", "gen"], ["tv"]],
+		"right": ["y", 0.58, ["initiative", "tokens"], ["sound", "handouts", "weather", "light"]]}, "sizes": {"left": 340, "right": 400}},
+	"free": {"name": "4 · Much map", "roots": {"right": ["y", 0.5, FIGHT_TABS, OTHER_TABS]}, "folded": ["right"], "sizes": {"right": 420}},
+}
+const MIN_MAP_W := 360.0                # narrower than this the map never gets: one side folds itself
 ## [stable key (node name), icon, English title, English tooltip] — title + tooltip are translated
 ## where they are displayed (_build / _on_tab_changed).
 const TABS: Array = [
@@ -15,7 +28,7 @@ const TABS: Array = [
 	["handouts", "image", "Handouts", "Show handouts on the player display"],
 	["sound", "music", "Sound", "Music, ambience and map sounds"],
 	["tokens", "users", "Tokens", "Tokens on the map"],
-	["tv", "tv", "TV", "Player display: screen, calibration, view, mood"],
+	["tv", "cast", "Display##tab", "What the players see: picture, pause, black, screen, view, phones"],
 	["weather", "cloud-rain", "Weather", "Weather on the map: kind, wind, snow, fronts, openings, sound"],
 	# playint (wave 7): session log (journal/) + quick generators (gen/)
 	["log", "notebook-pen", "Log##tab", "Running session log: events, your notes, summary for next time"],
@@ -32,13 +45,12 @@ var _built := false
 var desk: PlayDesk
 var _main: Control
 # top bar
-var _title: Label
 var _kind: Label
+var _scenes: HBoxContainer
 var _scene_opt: OptionButton
 var _prev: Button
 var _next: Button
-var _tv_open: Button
-var _tv_states: HBoxContainer                # pause / blackout / freeze, while they are on (click: off)
+var _scene_count := [1, 1]                   # number of the running scene in its session, how many there are
 # option bar
 var _bar: Control
 var _fog_on: Button
@@ -46,7 +58,7 @@ var _fog_mode: OptionButton
 var _los: Button
 var _dark: HSlider
 var _env: OptionButton
-var _tool_opts: HBoxContainer
+var _tool_opts: Control
 var _brush: HSlider
 var _brush_label: Label
 var _hide: Button
@@ -65,6 +77,7 @@ var _menu: PlayActionMenu
 var _ask_ids := PackedStringArray()     # whom the walk tool's open question is about
 var _asks: Array = []                   # questions that wait for another menu to close: [[stair id, token ids]]
 var _ask_timer := false
+var _map_drop: PlayMapDrop                   # what is dragged onto the map, with its preview
 var _cards: WikiCardHost                     # wiki stage 4: floating wiki cards over the map
 var _discovery: PlayDiscoveryBar             # wiki stage 4: "Should the players know …?"
 var _top_row: HBoxContainer
@@ -77,34 +90,27 @@ var _light_quick: HBoxContainer              # the button of the lights in the r
 var _menu_btn: Button
 var _daylight: Button
 var _sky_label: Label
-var _bar_flow: HFlowContainer
-var _bar_right: Control
-var _grid_note: Button   # playgap: "Grid estimated" for picture maps
+var _bar_flow: FlowGroups
+var _bar_form := "strip:top"
 # map area
 var _map_host: Control
 var _nomap: Control
 var _nomap_title: Label
 var _nomap_text: RichTextLabel
 var _nomap_sub: Label
-var _hint: Label
-var _hint_close: Button
-var _hint_off := false             # the current tool hint was closed for good (play_hints_off)
+var _status: PlayStatus            # the bar at the very bottom: hint of the tool, messages, values
 var _tool_buttons: Dictionary = {}
-var _strip: Control
-var _dock: AppTabPages
-var _dock_grip: DockResizer
-var _dock_fold: Collapsible
-var _dock_toggle: Button
+var _strip: PlayToolStrip
+var _workspace: Workspace
+var _dice_slot: MarginContainer        # the docked dice tray
 var _space_down := false
 var _space_panned := false
 var _view_sized := false
 const SETTLE_MS := 1500
-var _dock_auto_folded := false           # the outliner folded the side panel away (small window): give it back on close
 var _settle_until := 0                   # ticks (ms) until the start view follows the map's final size
 var _settle_view := {}                   # {center, zoom} of a restored view; empty = whole map
 # layersplay (wave 9): the GM's outliner (left of the map) + picture drops onto the map
 var _outline: PlayOutlinerPanel
-var _outline_fold: Collapsible
 var _outline_btn: Button
 var _world: PlayWorldMap               # world map over the middle (W)
 var _world_btn: Button
@@ -119,16 +125,14 @@ var _turns: PlayTurnStrip              # round, current figure, next ones, "Next
 ## the fight once it starts).
 var _combat_dlg: ConfirmationDialog
 var _combat_extra := PackedStringArray()
-var _tv_sync_queued := false
 var _sync_queued := false
 
 
 func _ready() -> void:
+	set_meta("keys_view", "play")
 	_build()
 	Play.state_changed.connect(_sync)
 	Play.scene_changed.connect(_on_scene_changed)
-	Play.tv_changed.connect(_queue_sync_tv)
-	Play.presentation.changed.connect(_queue_sync_tv)
 	Play.selection_changed.connect(func(_id: String) -> void: _update_hint())
 	Play.selection_set_changed.connect(_update_hint)   # multiselect
 	Play.tokens_changed.connect(_update_hint)
@@ -153,31 +157,18 @@ func _queue_sync() -> void:
 			_sync()).call_deferred()
 
 
-## "Start a fight" (not during a fight): the side panel's fight tab with who takes part; `preselect` = figures that are
+## "Start a fight" (not during a fight): the fight panel with who takes part; `preselect` = figures that are
 ## ticked (a trigger let them appear). A campaign without the combat module has no such tab: the window of package 4
 ## opens instead (and is returned).
 func open_combat_start(preselect: PackedStringArray = PackedStringArray()) -> ConfirmationDialog:
 	if not Play.is_running() or Play.initiative.in_combat():
 		return null
-	if _dock.is_page_hidden("initiative"):
+	if _workspace.is_page_hidden("initiative"):
 		return _open_combat_window(preselect)
-	_show_dock()
-	open({"tab": "initiative"})
-	(_dock.page("initiative").get_child(0) as PlayInitiativePanel).prepare(preselect)
+	desk.show_table()
+	_workspace.reveal("initiative", true)
+	(_workspace.page("initiative").get_child(0) as PlayInitiativePanel).prepare(preselect)
 	return null
-
-
-## The side panel folds out (a fight is prepared there).
-func _show_dock() -> void:
-	if _dock_fold.is_expanded():
-		return
-	_dock_auto_folded = false
-	_dock_fold.expanded = true
-	App.set_setting("play_dock_hidden", false)
-	if outliner_open() and narrow_window():
-		_outline_fold.expanded = false
-		_outline_btn.set_pressed_no_signal(false)
-	_apply_compact()
 
 
 ## package 4: the window "Start a fight". P8: one window at a time (an open one is brought to the front).
@@ -250,15 +241,8 @@ func open(args: Dictionary) -> void:
 		return
 	if Play.is_running():
 		desk.show_table()
-	# {tab = "<TABS id>"} (e.g. the settings link to the TV tab) selects that dock tab
-	var tab := str(args.get("tab", ""))
-	for ti in TABS.size():
-		if str(TABS[ti][0]) == tab:
-			if _dock != null and _dock.is_page_hidden(tab):
-				break                 # its module is switched off for this campaign
-			App.set_setting("play_dock_tab", tab)
-			if _dock != null:
-				_dock.select(tab)
+	# {tab = "<TABS id>"} (e.g. the settings link to the TV tab) shows that panel (not when its module is switched off)
+	_workspace.reveal(str(args.get("tab", "")))
 	if bool(args.get("world", false)):
 		set_world(true)
 	var id := str(args.get("scene_id", ""))
@@ -283,6 +267,7 @@ func _exit_tree() -> void:
 	Play.set_view_visible(false)
 	_wire_play_callables(false)
 	_wire_map_drop(false)
+	_give_back_dice()
 
 
 ## playgap-fix: Play's hooks into this view's tools (live reload waits for a drag; save targets) — bound methods of
@@ -297,6 +282,8 @@ func _wire_play_callables(on: bool) -> void:
 	if on:
 		Play.interaction_busy = busy
 		Play.picture_moves = moves
+		Play.walkers = Callable(tools, "walkers")
+		Play.stop_walkers = Callable(tools, "stop_walkers")
 		Play.save_target_source = targets
 		Play.align_starter = align
 		return
@@ -304,6 +291,9 @@ func _wire_play_callables(on: bool) -> void:
 		Play.interaction_busy = Callable()
 	if Play.picture_moves == moves:
 		Play.picture_moves = Callable()
+	if Play.walkers.get_object() == tools:
+		Play.walkers = Callable()
+		Play.stop_walkers = Callable()
 	if Play.save_target_source == targets:
 		Play.save_target_source = Callable()
 	if Play.align_starter == align:
@@ -328,9 +318,7 @@ func _build() -> void:
 		return
 	_built = true
 	# ---- running
-	_dock = AppTabPages.new()
-	_dock.fixed_width = true              # one width for every tab: the map never shifts sideways
-	_dock.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_workspace = Workspace.new()
 	var log_panel := SessionLogPanel.new()   # playint: follows the live session
 	log_panel.setup({"list_height": 140})
 	var panels: Array = [PlayInitiativePanel.new(), PlayScenePanel.new(), PlayHandoutsPanel.new(), PlaySoundPanel.new(), PlayTokensPanel.new(), PlayTvPanel.new(), PlayWeatherPanel.new(), log_panel, PlayGenPanel.new(), PlayWikiPanel.new(), Control.new()]
@@ -338,10 +326,8 @@ func _build() -> void:
 		var m := UI.margin(panels[i], 12)
 		m.name = str(TABS[i][0])
 		var title := I18n.t(str(TABS[i][2]))
-		_dock.add_page(str(TABS[i][0]), title, str(TABS[i][1]), m, "%s – %s" % [title, tr(str(TABS[i][3]))])
-	_dock.set_page_hidden("light", true)
-	_dock.select(saved_dock_tab())
-	_dock.page_changed.connect(_on_tab_changed)
+		_workspace.register(str(TABS[i][0]), title, str(TABS[i][1]), m, {"tip": tr(str(TABS[i][3]))})
+	_workspace.set_page_hidden("light", true)
 
 	_map_host = Control.new()
 	_map_host.clip_contents = true
@@ -349,55 +335,15 @@ func _build() -> void:
 	_map_host.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_map_host.resized.connect(_on_map_resized)
 	_map_host.resized.connect(_apply_compact)
-	_map_host.resized.connect(_on_hint_room)
 	_build_nomap()
-	# package 2: one calm line in the design's colours; the full text is the tooltip; a tool hint can be closed for good
-	_hint = UI.label("", "Small")
-	_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE      # clicks go through to the map (the full text is the tool's tooltip)
-	_hint.autowrap_mode = TextServer.AUTOWRAP_OFF
-	_hint.clip_text = true
-	_hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var cols := hint_colors()
-	_hint.add_theme_color_override("font_color", cols[0])
-	_hint_close = UI.icon_button("x", tr("Hide this hint for good"), _close_hint, 14)
-	var hint_panel := PanelContainer.new()
-	hint_panel.add_theme_stylebox_override("panel", AppTheme.sb(cols[1], 6, Color.TRANSPARENT, 0, 10, 4))
-	hint_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hint_close.mouse_filter = Control.MOUSE_FILTER_STOP   # only × takes a click
-	var hint_row := UI.hbox([_hint, _hint_close], 6)
-	hint_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hint_panel.add_child(hint_row)
-	hint_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	hint_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	hint_panel.offset_left = UI.s(10)
-	hint_panel.offset_bottom = -UI.s(10)
-	hint_panel.offset_top = -UI.s(10)
-	hint_panel.z_index = 5
-	_map_host.add_child(hint_panel)
-	_hint.set_meta("panel", hint_panel)
-
 	_strip = _build_strip()
 	_bar = _build_option_bar()
-	var center := UI.vbox([_bar, _line(false), _map_host], 0)
-	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	# the dock (with its separator line) folds in / out horizontally
-	_dock_grip = DockResizer.new().setup(_dock, "play_dock_w", DOCK_W)
-	var dock_box := UI.hbox([_dock_grip, _dock], 0)
-	dock_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_dock_fold = UI.collapsible(dock_box, not bool(App.get_setting("play_dock_hidden", false)), false)
-	_dock_fold.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	# layersplay (wave 9): the outliner pane between the tool strip and the map (part of the layout: it narrows the map
-	# instead of covering it, so the TV frame stays visible)
-	_outline = PlayOutlinerPanel.new()
-	_outline.on_close = func() -> void: set_outliner_open(false)
-	var outline_box := UI.hbox([_outline, _line(true)], 0)
-	outline_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_outline_fold = UI.collapsible(outline_box, bool(App.get_setting("play_outliner_open", false)), false)
-	_outline_fold.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var body := UI.hbox([_strip, _line(true), _outline_fold, center, _dock_fold], 0)
-	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_main = UI.vbox([_build_top_bar(), _line(false), body], 0)
+	_turns = PlayTurnStrip.new().setup(_map_host)
+	_outline = PlayOutlinerPanel.new()       # layersplay (wave 9)
+	_status = PlayStatus.new().setup_play(self)
+	_workspace.bind_status(_status)
+	_main = UI.vbox([_build_top_bar(), _line(false), _workspace, _status], 0)
+	_build_workspace()
 	ExtDocks.bus().changed.connect(_on_dock_changed)
 	_fill_light()
 	desk = PlayDesk.new()
@@ -427,7 +373,6 @@ func _build() -> void:
 	App.setting_changed.connect(_on_steps_setting)
 	_on_steps_setting(PlaySteps.SET_ON)
 	tools.walk.asked.connect(_ask_stairs)
-	tools.walk.passages.avoid = _hint.get_meta("panel") as Control
 	Play.get_view().token_moved.connect(_on_ask_moved)
 	Play.tokens_changed.connect(_on_ask_changed)
 	tools.hint_changed.connect(func(_t: String) -> void: _update_hint())
@@ -464,29 +409,29 @@ func _build() -> void:
 	_build_gm_weather()
 	_build_save_card()
 	_build_quickbar()
-	_turns = PlayTurnStrip.new().setup(_map_host)
+	_workspace.bind_toolbars(_quickbar, null)
+	_quickbar.avoid(_turns)
+	_quickbar.moved.connect(_turns.refresh)
+	_quickbar.visibility_changed.connect(_turns.refresh)
+	_turns.floor_of = func() -> float: return _quickbar.own_reserve() if _quickbar.visible else 0.0
 	_turns.placed.connect(_place_top)
 	_turns.next_pressed.connect(func() -> void:
-		Play.initiative.next_turn()
-		_focus_current())
+		Play.initiative.next_turn())
 	_turns.prev_pressed.connect(func() -> void:
-		Play.initiative.prev_turn()
-		_focus_current())
+		Play.initiative.prev_turn())
 	_turns.figure_pressed.connect(func(id: String) -> void:
 		var c := Play.initiative.find(id)
 		if not c.is_empty():
 			PlayInitiativePanel.focus_token(c, true))
+	add_child(PlayTurnFollow.new().setup(self))
 	DiceStage.map_area = dice_area
 	_flow_overlay = PlayFlowOverlay.new().setup(_map_host)
-	# P8: the banner stack stands above the tool hint (bottom left) instead of covering it
-	var hint_box := _hint.get_meta("panel") as Control
-	_flow_overlay.avoid = hint_box
-	hint_box.visibility_changed.connect(_flow_overlay.relayout)
-	Play.flow.combat_requested.connect(_on_combat_requested)
 	_world = PlayWorldMap.new()            # last: over everything that belongs to the battle map
 	_world.z_index = 16
 	_map_host.add_child(UI.full_rect(_world))
 	# wiki stage 4: floating cards and the discovery questions – over the battle map and the world map
+	_map_drop = PlayMapDrop.new().setup(self)
+	_map_host.add_child(UI.full_rect(_map_drop))
 	_cards = WikiCardHost.new()
 	_cards.name = "WikiCards"
 	_cards.z_index = 17
@@ -506,9 +451,109 @@ func _build() -> void:
 	Play.sky.changed.connect(_sync_weather_dot)
 	Play.weather.slow_changed.connect(func(slow: bool) -> void:      # the tab offers the economy mode
 		if slow and not Play.weather.economy():
-			_dock.tabs.set_badge("weather", "", "dot")
+			_workspace.set_badge("weather", "", "dot")
 		else:
-			_dock.tabs.set_badge("weather"))
+			_workspace.set_badge("weather"))
+	_workspace.layout_changed.connect(_on_layout)
+	_on_layout()
+
+
+## The panels around the map. The tools and the fog and light bar are strips, the turn strip stands over the map until
+## it is docked, the dice tray slides out as a drawer until it is.
+func _build_workspace() -> void:
+	var ws := _workspace
+	ws.register("tools", tr("Tools"), "wrench", _strip, {"strip": Workspace.Layout.EDGES, "form": _strip.set_form})
+	ws.register("options", tr("Fog and light"), "cloud-fog", _bar, {"strip": ["top", "bottom"], "form": func(form: String) -> void:
+		_bar_form = form
+		_apply_compact.call_deferred()})
+	ws.register("turns", tr("Turn strip"), "list-ordered", _turns, {"extra": true, "strip": ["top", "bottom"], "form": _turns.set_form,
+		"home": _turns.float_over, "places": [["top", tr("Over the map, at the top")], ["bottom", tr("Over the map, at the bottom")]]})
+	ws.register("outline", tr("Outliner"), "layers", _outline, {"extra": true, "wide": PlayOutlinerPanel.WIDTH,
+		"tip": tr("Layers and everything on them: show / hide for the players, lock, attach, search")})
+	_dice_slot = UI.margin(null, 12)
+	_dice_slot.name = "dice"
+	ws.register("dice", tr("Dice"), "dices", _dice_slot, {"extra": true, "wide": DiceTray.W, "form": func(_form: String) -> void: _sync_dice.call_deferred()})
+	var plans := PLANS.duplicate(true)
+	for mode: String in plans:
+		plans[mode].name = tr(plans[mode].name)
+		plans[mode].strips = {"left": ["tools"], "top": ["options"]}
+	var fresh: bool = App.get_setting("play_dock_w_layout_v1", null) == null
+	_turns.wanted.connect(func(on: bool) -> void: ws.set_page_hidden("turns", not on))
+	_turns.grabbed.connect(func(e: InputEvent) -> void: ws._begin_drag(e, {"key": "turns", "window": false}))
+	ws.editing_changed.connect(func(on: bool) -> void: _turns.editing = on)
+	ws.covered.connect(func(r: Rect2) -> void: _turns.cover = r)
+	ws.setup(_map_host, "play_dock_w", DOCK_W, {"plans": plans, "min_center": MIN_MAP_W, "over": 110, "merged": {"display": "tv"},
+		"order": ["strip:left", "strip:right", "left", "right", "bottom", "top", "strip:top", "strip:bottom"],
+		"occasion": tr("Another arrangement during a fight")})
+	_turns.editing = ws.editing
+	if fresh:
+		_take_over_settings()
+
+
+## What was set before the panels could be moved (December 2026): the tab in front, a folded side panel, an open
+## outliner, a pinned dice tray.
+func _take_over_settings() -> void:
+	var v: Variant = App.get_setting("play_dock_tab", "")
+	var key := str(v)
+	if v is int or v is float or key.is_valid_int():
+		var old := TABS.filter(func(t: Array) -> bool: return t[0] != "weather")     # younger than the saved indices
+		key = str(old[clampi(int(v), 0, old.size() - 1)][0])
+	if _workspace.layout.leaf_for(key).has("active"):
+		_workspace.layout.leaf_for(key).active = key
+	if bool(App.get_setting("play_dock_hidden", false)):
+		_workspace.layout.folded = ["right"]
+	_workspace._commit()
+	if bool(App.get_setting("play_outliner_open", false)):
+		_workspace.reveal("outline", false, "left", true)
+	if bool(App.get_setting("dice_tray_pinned", false)):
+		dock_dice()
+
+
+func _on_layout() -> void:
+	if _outline_btn != null:
+		_outline_btn.set_pressed_no_signal(outliner_open())
+	_apply_compact.call_deferred()
+	_place_top()
+
+
+## The panels around the map (tests / drivers).
+func workspace() -> Workspace:
+	return _workspace
+
+# ================================================================ the dice tray as a panel
+
+## The dice window stands in its panel while this view is to be seen; elsewhere it stays a drawer.
+func _sync_dice() -> void:
+	var tray := DiceTray.instance()
+	if tray == null or not is_inside_tree():
+		return
+	if not is_visible_in_tree() or not _main.visible:
+		_give_back_dice()
+		return
+	tray.dockable(dock_dice, func(e: InputEvent) -> void: _workspace._begin_drag(e, {"key": "dice", "window": false, "free": true}))
+	if _workspace.has_panel("dice"):
+		tray.dock_into(_dice_slot, func() -> void: _workspace.reveal("dice"), func() -> void: _workspace.hide_panel("dice"))
+	else:
+		tray.dock_into(null)
+
+
+func _give_back_dice() -> void:
+	var tray := DiceTray.instance()
+	if tray != null:
+		tray.dock_into(null)
+		tray.dockable(Callable(), Callable())
+
+
+## The pin of the dice window: a column of its own at the right, a tab of the side panel when the window is too small
+## for that; afterwards always where it was last.
+func dock_dice() -> void:
+	var roomy := _workspace.size.x <= 1.0 or _workspace.size.x / UI.scale >= 1300.0
+	if roomy or not _workspace.layout.locate("dice").is_empty() or not _workspace.layout.leaf_for("initiative").has("tabs"):
+		_workspace.reveal("dice", true, "right", true)
+		return
+	_workspace.layout.move("dice", "initiative", "center")
+	_workspace._commit()
+	_workspace.reveal("dice", true)
 
 
 func _line(vertical: bool) -> ColorRect:
@@ -530,19 +575,16 @@ func _toggle_btn(text: String, icon: String, tip: String, fn: Callable) -> Butto
 	return b
 
 
+## The row under the scene tabs. The tab carries the scene's name and the player display (PlayTvButton) stands beside
+## it, so here is only: which scene of the session, time and weather, the dice, the arrangement of the panels.
 func _build_top_bar() -> Control:
-	_kind = UI.label("", "Small")
+	_kind = UI.muted("")
+	_kind.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	_kind.mouse_filter = Control.MOUSE_FILTER_PASS
 	_kind.clip_text = true
 	_kind.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_title = UI.label("", "H3")
-	_title.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED   # the GM's own name
-	_title.clip_text = true
-	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_title.custom_minimum_size.x = UI.s(120)
-	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var titles := UI.vbox([_title, _kind], 0)
-	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	titles.size_flags_stretch_ratio = 1.0
+	_kind.custom_minimum_size.x = UI.s(60)
+	_kind.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_prev = UI.icon_button("chevron-left", tr("Previous scene of the session"), func() -> void: _switch(-1))
 	_next = UI.icon_button("chevron-right", tr("Next scene of the session"), func() -> void: _switch(1))
 	_scene_opt = OptionButton.new()
@@ -550,16 +592,11 @@ func _build_top_bar() -> Control:
 	_scene_opt.clip_text = true
 	_scene_opt.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_scene_opt.fit_to_longest_item = false
-	_scene_opt.custom_minimum_size.x = UI.s(150)
+	_scene_opt.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	_scene_opt.custom_minimum_size.x = UI.s(152)
 	_scene_opt.tooltip_text = tr("Switch to another scene of the session (the current scene's state is saved)")
 	_scene_opt.item_selected.connect(_on_scene_selected)
-
-	# the player display: ONE button that opens its window (PlayTvMenu) and tells the state (the icon's colour + a word);
-	# what covers the players' picture also shows as a small icon beside it (a click ends it)
-	_tv_open = UI.button(tr("Player display"), "cast", func() -> void: PlayTvMenu.open(_tv_open), "", tr("Player display: open / close, pause, black, freeze, codes for the phones, screen, view, rotation, calibration"))
-	_tv_open.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	_tv_states = UI.hbox([], 2)
-	var tv_split := UI.hbox([_tv_open], 1)
+	_scenes = UI.hbox([_prev, _scene_opt, _next], 2)
 	var menu := UI.icon_button("ellipsis-vertical", tr("Scene: reset, end …"), _scene_menu)
 	_menu_btn = menu
 	# playint (wave 7): in-game date / time / weather of the campaign (click: calendar dialog) + dice tray
@@ -569,24 +606,14 @@ func _build_top_bar() -> Control:
 	_world_btn = UI.icon_button("globe", "", func() -> void: set_world(not world_open()))
 	_world_btn.theme_type_variation = "Tool"
 	_world_btn.toggle_mode = true
-	_dock_toggle = UI.icon_button("panel-right", tr("Show / hide the side panel"), func() -> void:
-		_dock_auto_folded = false
-		_dock_fold.expanded = not _dock_fold.is_expanded()
-		App.set_setting("play_dock_hidden", not _dock_fold.is_expanded())
-		if _dock_fold.is_expanded() and outliner_open() and narrow_window():   # layersplay: one side pane on small windows
-			_outline_fold.expanded = false
-			_outline_btn.set_pressed_no_signal(false)
-		_apply_compact())
 	_light_quick = UI.hbox([], 0)
 	_light_quick.name = "RoomLight"
 	var row := UI.hbox([
-		UI.icon_rect("circle-play", 20, AppTheme.ACCENT), titles,
-		_prev, _scene_opt, _next, _world_btn, _calendar, UI.sep(true),
-		tv_split, _tv_states, UI.sep(true), _light_quick, _dice_btn, menu, _dock_toggle,
+		_scenes, _kind, _world_btn, _calendar, UI.sep(true), PlayHistoryButton.new().setup(step_back), _light_quick, _dice_btn, menu, UI.sep(true),
+		_workspace.menu_button(false), _workspace.edit_button(),
 	], 6)
 	for c in row.get_children():
 		(c as Control).size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	titles.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_top_row = row
 	var p := UI.panel(UI.margin(row, 0, 12, 7), "")
 	p.add_theme_stylebox_override("panel", AppTheme.sb(AppTheme.SURFACE, 0, Color.TRANSPARENT, 0, 0, 0))
@@ -651,7 +678,7 @@ func _build_option_bar() -> Control:
 		Play.check_walls = on
 		App.set_setting("play_check_walls", on))
 	_walls.set_pressed_no_signal(Play.check_walls)
-	_tv_rect = _toggle_btn(tr("TV frame"), "tv", tr("Show the players' view as a frame on the map (drag its edge to move the players' view)"), func(on: bool) -> void:
+	_tv_rect = _toggle_btn(tr("TV frame"), "scan", tr("Show the players' view as a frame on the map (drag its edge to move the players' view)"), func(on: bool) -> void:
 		tools.show_tv_rect = on
 		App.set_setting("play_show_tv_rect", on)
 		tools.redraw())
@@ -674,67 +701,46 @@ func _build_option_bar() -> Control:
 	_sync_walk_speed()
 	_walk_steps = UI.icon_button("volume-2", tr("Sound of the footsteps"), func() -> void: PlayStepsMenu.open(_walk_steps, tools.walk.steps))
 	_walk_steps.name = "WalkSteps"
-	_tool_opts = UI.hbox([_brush, _brush_label, _hide, _shape, _walls, _walk_form, _walk_speed, _walk_label, _walk_steps], 6)
+	_tool_opts = FlowGroups.group([_brush, _brush_label, _hide, _shape, _walls, _walk_form, _walk_speed, _walk_label, _walk_steps])
 	# left: groups wrap into a second row instead of hiding behind an invisible scroll (review
-	# finding 1); right: TV frame / centre / fit stay pinned and always visible
+	# finding 1); right: TV frame / centre / fit stay pinned and always visible (in a side panel: the last group)
 	var groups: Array[Control] = [
 		PlayLevels.build_bar(),   # levels (wave 7): level picker + follow the party (multi-level maps only)
-		UI.hbox([_fog_on, _fog_mode, _fog_help, _los, _reveal_all, _reset_fog], 6),
-		UI.hbox([UI.icon_rect("moon", 16, AppTheme.MUTED), _dark, _env, _daylight, _sky_label], 6),
+		FlowGroups.group([_fog_on, _fog_mode, _fog_help, _los, _reveal_all, _reset_fog]),
+		FlowGroups.group([UI.icon_rect("moon", 16, AppTheme.MUTED), _dark, _env, _daylight, _sky_label]),
 		_tool_opts,
 	]
-	# playgap (wave 8, mapgap request): a picture map whose grid is only estimated says so (the TV scale uses it).
-	# It is a group of the wrapping flow (not of the pinned right part): its text never widens the bar past the window.
-	_grid_note = UI.button("", "triangle-alert", func() -> void: _explain_grid(), "", "")
-	_grid_note.flat = true
-	_grid_note.add_theme_color_override("font_color", AppTheme.WARNING)
-	_grid_note.add_theme_color_override("icon_normal_color", AppTheme.WARNING)
-	_grid_note.visible = false
-	groups.append(_grid_note)
-	var flow := HFlowContainer.new()
-	flow.add_theme_constant_override("h_separation", UI.s(14))
-	flow.add_theme_constant_override("v_separation", UI.s(4))
-	flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for g in groups:
-		for c in g.get_children():
-			if c is Control:
-				(c as Control).size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		flow.add_child(g)
-	_bar_flow = flow
-	var right := UI.hbox([_tv_rect, party, fit], 6)
-	_bar_right = right
-	right.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	var row := UI.hbox([flow, right], 10)
-	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for c in groups[0].get_children():
+		if c is Control:
+			(c as Control).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_bar_flow = FlowGroups.of(groups, FlowGroups.group([_tv_rect, party, fit]))
 	var p := PanelContainer.new()
+	p.name = "options"
 	p.add_theme_stylebox_override("panel", AppTheme.sb(AppTheme.SURFACE, 0, Color.TRANSPARENT, 0, 0, 0))
-	p.add_child(UI.margin(row, 0, 10, 5))
+	p.add_child(UI.margin(_bar_flow, 0, 10, 5))
+	p.resized.connect(_apply_compact)
 	return p
 
 
-func _build_strip() -> Control:
+func _build_strip() -> PlayToolStrip:
 	var group := ButtonGroup.new()
-	var v := UI.vbox([], 3)                  # all tools fit the smallest window (MIN_H in app/main.gd)
+	var v := PlayToolStrip.new()             # all tools fit the smallest window (MIN_H in app/main.gd)
 	for id: String in PlayTools.ORDER:
 		var def: Array = PlayTools.TOOLS[id]
 		var b := UI.tool_button(str(def[1]), "%s (%s)\n%s" % [PlayTools.tool_label(id), def[2], PlayTools.tool_hint(id)], group)
 		b.pressed.connect(func() -> void: tools.set_tool(id))
 		_tool_buttons[id] = b
-		v.add_child(b)
+		v.add(b)
 		if id in ["door", "room", "measure"]:
-			v.add_child(UI.sep())
+			v.add_line()
 	# layersplay (wave 9): outliner pane toggle
-	v.add_child(UI.sep())
+	v.add_line()
 	_outline_btn = UI.tool_button("layers", "%s (O)\n%s" % [tr("Outliner"), tr("Layers and everything on them: show / hide for the players, lock, attach, search")])
-	_outline_btn.button_pressed = bool(App.get_setting("play_outliner_open", false))
 	_outline_btn.toggled.connect(func(on: bool) -> void: set_outliner_open(on))
-	v.add_child(_outline_btn)
-	var keys := UI.icon_button("circle-help", "%s (?)" % tr("Keyboard shortcuts"), func() -> void: PlayShortcuts.open(self), 20)
-	v.add_child(keys)
-	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", AppTheme.sb(AppTheme.SURFACE, 0, Color.TRANSPARENT, 0, 6, 6))
-	p.add_child(v)
-	return p
+	v.add(_outline_btn)
+	var keys := UI.icon_button("circle-help", tr("Introduction and all keys (?)"), func() -> void: Intro.toggle("play"), 20)
+	v.add(keys)
+	return v
 
 
 func _build_nomap() -> void:
@@ -781,8 +787,12 @@ func _on_visibility() -> void:
 		_apply_initial_view.call_deferred()
 	if on and _built and not Play.flow.pending_combat.is_empty():
 		_on_combat_requested.call_deferred(Play.flow.pending_combat)   # scene editor P7: a fight a trigger asked for meanwhile
+	if on and _built and Play.is_running():
+		_ask_attendance.call_deferred()
 	if not on and tools != null:
 		tools.cancel()
+	if _built:
+		_sync_dice()
 
 
 func _claim() -> void:
@@ -847,6 +857,7 @@ func _on_scene_changed() -> void:
 	else:
 		_world.close()
 	_apply_world()
+	_ask_attendance.call_deferred()
 	if has_map:
 		if is_visible_in_tree():
 			_claim()
@@ -860,6 +871,11 @@ func _on_scene_changed() -> void:
 		_nomap_text.text = TermLinker.markdown_bb(md, {"place": "scenes"}) if not md.is_empty() else "[color=#9aa1b0][i]%s[/i][/color]" % tr("No description yet.")
 	Play.set_view_visible(is_visible_in_tree() and has_map)
 	_sync()
+
+
+func _ask_attendance() -> void:
+	if is_visible_in_tree():
+		PlayAttendance.ask(self)
 
 
 ## The world map instead of the battle map (globe, W).
@@ -887,12 +903,11 @@ func world_map() -> PlayWorldMap:
 ## Tools of the battle map make no sense over the world map.
 func _apply_world() -> void:
 	var battle := Play.has_map() and not world_open()
-	_strip.visible = battle
-	_bar.visible = battle
+	for key: String in ["tools", "options", "outline"]:
+		_workspace.set_page_hidden(key, not battle)
 	if _quickbar != null:
 		_quickbar.visible = battle
-	_outline_fold.set_expanded(battle and bool(App.get_setting("play_outliner_open", false)), false)   # layersplay
-	(_hint.get_meta("panel") as Control).visible = battle and not _hint_off
+	_update_hint()
 	_sync_world()
 
 
@@ -911,13 +926,9 @@ func _sync() -> void:
 	if not _built or not Play.is_running():
 		return
 	var sc := Play.active_scene()
-	_title.text = str(sc.get("title", tr("Scene")))
-	_title.tooltip_text = _title.text
 	var camp := str(Play.active_campaign().get("name", ""))
 	var session: Dictionary = Campaigns.get_session(str(sc.get("campaign_id", "")), str(sc.get("session_id", "")))
 	var bits := PackedStringArray()
-	if not camp.is_empty():
-		bits.append(camp)
 	if not session.is_empty():
 		var st := str(session.get("title", ""))
 		bits.append(st if not st.is_empty() else tr("Session %d") % Store.i(session.get("number", 1), 1))
@@ -925,6 +936,7 @@ func _sync() -> void:
 	var kind := str(sc.get("kind", ""))
 	bits.append(tr("Scene") if kind == "other" else PlayPanel.scene_kind_label(kind))
 	_kind.text = " · ".join(bits)
+	_kind.tooltip_text = "%s\n%s" % [str(sc.get("title", tr("Scene"))), " · ".join(([camp] if not camp.is_empty() else []) + Array(bits))]
 	# scene switcher
 	var list := Play.session_scenes()
 	var current := -1
@@ -937,7 +949,8 @@ func _sync() -> void:
 			current = i
 			_scene_opt.select(i)
 	_scene_opt.set_meta("ids", ids)
-	_scene_opt.disabled = list.size() < 2
+	_scenes.visible = list.size() > 1
+	_scene_count = [current + 1, list.size()]
 	_prev.disabled = current <= 0
 	_next.disabled = current < 0 or current + 1 >= list.size()
 	var neighbours := PackedStringArray()
@@ -954,12 +967,13 @@ func _sync() -> void:
 		_fog_mode.disabled = not bool(fog.get("enabled", true))
 		_los.set_pressed_no_signal(Play.los)
 		_dark.set_value_no_signal(Play.darkness())
+	_workspace.set_busy(Play.initiative.in_combat())
 	_sync_grid_note()
 	_sync_quickbar()
 	_calendar.set_campaign(str(sc.get("campaign_id", "")))
 	_apply_modules(str(sc.get("campaign_id", "")))
 	_sync_sky()
-	_sync_tv()
+	_apply_compact()
 	_sync_world()
 	_update_hint()
 
@@ -975,49 +989,40 @@ func _apply_compact() -> void:
 		return
 	compact_runs += 1
 	var avail := size.x - UI.s(24)
-	var open := Play.is_player_window_open()
-	# levels: 0 all texts · 1 calendar without date · 2 "+10 min" / "+1 h" into the calendar menu · 3–4 narrower
-	# scene picker · 5 (last) no text on the player display button
-	_tv_open.text = "%s · %s" % [tr("Player display"), str(PlayTvMenu.state().get("text", ""))]
-	_scene_opt.custom_minimum_size.x = UI.s(150)
+	# levels: 0 all texts · 1 calendar without date · 2 "+10 min" / "+1 h" into the calendar menu · 3 short scene picker
+	_scene_opt.text = tr("Scene %d of %d") % _scene_count
+	_scene_opt.custom_minimum_size.x = UI.s(152)
 	_calendar.compact = false
 	_calendar.quick = true
 	_calendar_fit()
 	var level := 0
-	while _top_row.get_combined_minimum_size().x > avail and level < 5:
+	while _top_row.get_combined_minimum_size().x > avail and level < 3:
 		level += 1
 		match level:
 			1:
 				_calendar.compact = true
 				_calendar_fit()
 			2: _calendar.quick = false
-			3: _scene_opt.custom_minimum_size.x = UI.s(100)
-			4: _scene_opt.custom_minimum_size.x = UI.s(84)
-			5: _tv_open.text = ""
+			3:
+				_scene_opt.text = "%d / %d" % _scene_count
+				_scene_opt.custom_minimum_size.x = UI.s(76)
 	if _nomap_sub != null:
 		_nomap_sub.text = nomap_hint()
-	# layersplay: on a narrow window the outliner pane and the dock share the room — only one of them stays open
-	if outliner_open() and _dock_fold.is_expanded() and narrow_window():
-		_outline_fold.set_expanded(false, false)
-		_outline_btn.set_pressed_no_signal(false)
 	# option bar: text buttons become icons when the groups would not fit in one row next to the
 	# pinned right group (otherwise the flow wraps into a second row — never clipped)
 	var texts := {_los: tr("Line of sight"), _reveal_all: tr("Reveal all"), _reset_fog: tr("Reset fog"), _tv_rect: tr("TV frame"), _walls: tr("Walls block"), _hide: I18n.t("Hide##fog"), _daylight: tr("Time of day")}
 	for b: Button in texts:
 		b.text = texts[b]
 	# walk tool: in a small window its options stay in the row of the light (the slider's value is in its tooltip too)
-	var tight := narrow_window()
+	var as_strip := _bar_form.begins_with("strip")
+	var tight := as_strip and narrow_window()
 	_walk_label.visible = _walk_speed.visible and not tight
 	_walk_speed.custom_minimum_size.x = UI.s(50 if tight else 90)
 	_walk_form.clip_text = tight
 	_walk_form.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS if tight else TextServer.OVERRUN_NO_TRIMMING
 	_walk_form.custom_minimum_size.x = UI.s(114) if tight else 0.0
-	var host_w := _map_host.size.x if _map_host != null and _map_host.size.x > 0.0 else size.x - UI.s(_dock_grip.current_width() + 60)
-	var need := _bar_right.get_combined_minimum_size().x + UI.s(40)
-	for g in _bar_flow.get_children():
-		if (g as Control).visible:
-			need += (g as Control).get_combined_minimum_size().x + UI.s(14)
-	if need > host_w:
+	var host_w := _bar.size.x if _bar.size.x > 1.0 else size.x - UI.s(DOCK_W + 60)
+	if as_strip and _bar_flow.natural() + UI.s(20) > host_w:
 		for b: Button in texts:
 			b.text = ""
 
@@ -1031,34 +1036,6 @@ func _on_steps_setting(key: String) -> void:
 func _sync_walk_speed() -> void:
 	_walk_label.text = tr("%s cells/s") % PlayCalibration.fmt(_walk_speed.value, 1)
 	_walk_speed.tooltip_text = tr("How fast the figures move over the map (only the look, not the rules)") + "\n" + _walk_label.text
-
-
-## Several changes of the player display in one frame (opening it tells more than once): the bar follows once.
-func _queue_sync_tv() -> void:
-	if _tv_sync_queued:
-		return
-	_tv_sync_queued = true
-	(func() -> void:
-		_tv_sync_queued = false
-		_sync_tv()).call_deferred()
-
-
-func _sync_tv() -> void:
-	if not _built:
-		return
-	var state_col: Color = PlayTvMenu.state().get("color", AppTheme.MUTED)
-	for c: String in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_hover_pressed_color", "icon_focus_color"]:
-		_tv_open.add_theme_color_override(c, state_col)
-	UI.clear(_tv_states)
-	for st: Array in [["ready", "hourglass", tr("Pause screen is on – click to start"), func() -> void: Play.set_ready_screen(false)],
-			["blackout", "eclipse", tr("The player display is black – click to show the picture (B)"), func() -> void: Play.set_blackout(false, str(Play.tv["blackout_text"]))],
-			["freeze", "snowflake", tr("The players' picture is frozen – click to go live (F)"), func() -> void: Play.set_freeze(false)],
-			["qr", "scan", tr("The players see the codes for their phones – click to hide them"), func() -> void: Play.set_qr_screen(false)]]:
-		if Play.tv_qr if st[0] == "qr" else bool(Play.tv[st[0]]):
-			var b := UI.icon_button(str(st[1]), str(st[2]), st[3], 16)
-			b.modulate = Color(1.0, 0.75, 0.45) if st[0] != "freeze" else Color(0.6, 0.85, 1.0)
-			_tv_states.add_child(b)
-	_apply_compact()
 
 
 func _on_tool_changed(id: String) -> void:
@@ -1081,147 +1058,50 @@ func _on_tool_changed(id: String) -> void:
 	_update_hint()
 
 
+## What the current tool does, or what to do next (placing, aligning, a selection). The status bar shows it.
 func _update_hint() -> void:
-	if tools == null or _hint == null:
+	if tools == null or _status == null:
 		return
-	var text := PlayTools.tool_hint(tools.tool)
-	var hp := _hint.get_meta("panel") as Control
-	if hp != null:
-		hp.modulate.a = 1.0
-	_set_hint_off(false)
-	_hint_close.visible = false         # state hints (placing, aligning, a selection) stay while the state lasts
+	if not Play.has_map() or world_open():
+		_status.set_hint("")
+		return
 	if tools.is_placing():
-		_hint.text = tools.placement_hint()
-		_fit_hint()
+		_status.set_hint(tools.placement_hint(), {"urgent": true})
 		return
 	if tools.fit_running():
-		# fitplay (wave 11): the step hint is in the bar — here only a short note that the TV is frozen meanwhile (M7);
-		# without a player display the panel steps aside (the loupe may need the space)
-		_hint.text = tr("The player display stays frozen until you finish aligning.")
-		if hp != null and not Play.is_player_window_open():
-			hp.modulate.a = 0.0
-		_fit_hint()
+		# fitplay (wave 11): the step hint is in the bar of the alignment, here only that the TV is frozen meanwhile (M7)
+		_status.set_hint(tr("The player display stays frozen until you finish aligning.") if Play.is_player_window_open() else "")
 		return
+	var opts := {"bare": _status.wants("selection")}      # the value on the right says what is selected
 	if tools.tool == "walk" and not tools.walk.hint().is_empty():
-		_hint.text = tools.walk.hint()
-		if not _hint_fits(_hint.text):
-			_hint.text = tools.walk.hint(true)
-		_fit_hint()
+		_status.set_hint(tools.walk.hint(), opts)
 		return
-	if tools.tool == "select" and Play.selection_size() >= 2 and not Play.selected_tokens.is_empty():
-		# wave 12 (multiselect, N8): several tokens / a mixed selection
-		var nt := Play.selected_tokens.size()
-		var np := Play.items.selected.size()
-		var what := (tr("%d tokens") % nt if nt != 1 else tr("1 token")) + ((" + " + (tr("%d pictures") % np if np != 1 else tr("1 picture"))) if np > 0 else "")
-		_hint.text = tr("%s selected  —  Drag: move all · click: group menu · ⇧click: add / remove · Arrow keys: 1 cell · H: hide / show · ⌫: remove · ⌘D: duplicate · Esc: deselect") % what
-		_fit_hint()
-		return
-	if tools.tool == "select" and Play.items.selected.size() >= 1:   # layersplay: scene items
-		var names := PackedStringArray()
-		for rid in Play.items.selected:
-			names.append(PlayItems.title(Play.items.find(rid)))
-		text = tr("%s  —  Drag: move · round handle: rotate · corner handles: resize (past the middle: mirror) · ⇧click: add · Arrow keys: 1 cell · H: hide / show · ⌫: delete · ⌘Z: undo") % ", ".join(names)
-		if Array(Play.items.selected).all(func(rid: String) -> bool: return Play.items.is_item_locked("runtime", rid)):
-			text = tr("%s  —  locked: it does not move · unlock it in its menu or in the outliner · H: hide / show · ⌫: delete") % ", ".join(names)
-		_hint.text = text
-		_fit_hint()
-		return
-	if tools.tool == "select" and not Play.selected_token.is_empty():
-		var t := Play.find_token(Play.selected_token)
-		if not t.is_empty():
-			var bits := PackedStringArray([str(t.get("name", "Token"))])
-			if Store.i(t.get("hp_max", 0)) > 0:
-				bits.append(tr("HP %d/%d") % [Store.i(t.get("hp", 0)), Store.i(t.get("hp_max", 0))])
-			if bool(t.get("hidden", false)):
-				bits.append(tr("hidden"))
-			text = tr("%s  —  Click: actions · Arrow keys: move 1 cell · corner handles: size · Shift+wheel: rotate · H: hide / show · Esc: deselect") % " · ".join(bits)
-			_hint.text = text
-			_fit_hint()
+	if tools.tool == "select":
+		var who := PlayStatus.selection_text()
+		var pictures := Play.items.selected.size()
+		var tokens := Play.selected_tokens.size()
+		if tokens > 0 and tokens + pictures >= 2:
+			# wave 12 (multiselect, N8): several tokens / a mixed selection
+			_status.set_hint(tr("%s selected  —  Drag: move all · click: group menu · ⇧click: add / remove · Arrow keys: 1 cell · H: hide / show · ⌫: remove · ⌘D: duplicate · Esc: deselect") % who, opts)
 			return
-	# the plain hint of the tool: can be closed for good
-	_hint_close.visible = true
-	_set_hint_off(hint_dismissed(tools.tool))
-	_hint.text = text
-	_fit_hint()
+		if pictures > 0:   # layersplay: scene items
+			if Array(Play.items.selected).all(func(rid: String) -> bool: return Play.items.is_item_locked("runtime", rid)):
+				_status.set_hint(tr("%s  —  locked: it does not move · unlock it in its menu or in the outliner · H: hide / show · ⌫: delete") % who, opts)
+			else:
+				_status.set_hint(tr("%s  —  Drag: move · round handle: rotate · corner handles: resize (past the middle: mirror) · ⇧click: add · Arrow keys: 1 cell · H: hide / show · ⌫: delete · ⌘Z: undo") % who, opts)
+			return
+		if not who.is_empty():
+			_status.set_hint(tr("%s  —  Click: actions · Arrow keys: move 1 cell · corner handles: size · Shift+wheel: rotate · H: hide / show · Esc: deselect") % who, opts)
+			return
+	_status.set_hint(PlayTools.tool_hint(tools.tool))
 
 
-## Colours of the hint line: [text, ground] from the design (readable on the map).
-static func hint_colors() -> Array:
-	var ground := Color(AppTheme.SURFACE, 0.94)
-	return [AppTheme.readable_on(AppTheme.SURFACE), ground]
+## The bar at the bottom (tests / drivers).
+func status() -> PlayStatus:
+	return _status
 
 
-func hint_dismissed(tool_id: String) -> bool:
-	return (App.get_setting("play_hints_off", []) as Array).has(tool_id)
-
-
-func _close_hint() -> void:
-	if tools == null:
-		return
-	var off: Array = (App.get_setting("play_hints_off", []) as Array).duplicate()
-	if not off.has(tools.tool):
-		off.append(tools.tool)
-		App.set_setting("play_hints_off", off)
-	_set_hint_off(true)
-
-
-func _set_hint_off(on: bool) -> void:
-	_hint_off = on
-	var hp := _hint.get_meta("panel") as Control
-	if hp != null:
-		hp.visible = not on and Play.has_map() and not world_open()
-
-
-# another width of the map: some hints have a short form
-func _on_hint_room() -> void:
-	if tools != null and tools.tool == "walk":
-		_update_hint()
-	else:
-		_fit_hint()
-
-
-func _hint_width(text: String) -> float:
-	var font := _hint.get_theme_font("font")
-	return font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, _hint.get_theme_font_size("font_size")).x + 2.0 if font != null else 0.0
-
-
-func _hint_room() -> float:
-	return maxf(UI.s(120), _map_host.size.x - UI.s(40)) - UI.s(30) if _map_host != null and _map_host.size.x > 0.0 else INF
-
-
-func _hint_fits(text: String) -> bool:
-	return _hint_width(text) <= _hint_room()
-
-
-## The hint wraps inside the map area instead of running out of it (narrow windows, German).
-func _fit_hint() -> void:
-	if _hint == null or _map_host == null:
-		return
-	_hint.custom_minimum_size.x = minf(_hint_width(_hint.text), _hint_room())
-	_hint.tooltip_text = _hint.text
-	var panel := _hint.get_meta("panel") as Control
-	if panel != null:
-		_place_hint_panel.call_deferred(panel)
-
-
-func _place_hint_panel(panel: Control) -> void:
-	# anchored bottom-left, grows upwards with the wrapped text
-	var m := panel.get_combined_minimum_size()
-	# scene editor P7: a hint that would reach under the quick bar stands above it
-	var lift := 0.0
-	if _quickbar != null and _quickbar.visible and _map_host != null:
-		var qb_left := (_map_host.size.x - _quickbar.get_combined_minimum_size().x) * 0.5
-		if UI.s(10) + m.x > qb_left - UI.s(6):
-			lift = Store.f(_map_host.get_meta(LibActionBanner.RESERVE_META, 0.0))
-	panel.offset_left = UI.s(10)
-	panel.offset_right = UI.s(10) + m.x
-	panel.offset_bottom = -UI.s(10) - lift
-	panel.offset_top = -UI.s(10) - lift - m.y
-	if _flow_overlay != null:
-		_flow_overlay.relayout()   # P8: the banner stack stays above the hint
-
-
-## The part of the map without the turn strip, the quick bar and the hint (window coordinates): dice of an extension roll
+## The part of the map without the turn strip and the quick bar (window coordinates): dice of an extension roll
 ## here (DiceStage). Empty when the battle map is not to be seen.
 func dice_area() -> Rect2:
 	if not is_inside_tree() or not is_visible_in_tree() or not _built or not Play.has_map() or world_open():
@@ -1229,22 +1109,23 @@ func dice_area() -> Rect2:
 	var r := _map_host.get_global_rect()
 	var top := _turns.reserved()
 	var bottom := Store.f(_map_host.get_meta(LibActionBanner.RESERVE_META, 0.0))
-	var hint := _hint.get_meta("panel") as Control
-	if hint != null and hint.visible:
-		bottom = maxf(bottom, r.size.y - hint.position.y)
 	r.position.y += top
 	r.size.y -= top + bottom
 	return r
 
 
-## What stands at the top of the map keeps below the turn strip.
+## What stands at the top (bottom) of the map keeps clear of the turn strip.
 func _place_top() -> void:
+	if _quickbar == null:
+		return
+	_quickbar.extra = _turns.reserved_bottom()
 	var top := UI.s(10) + _turns.reserved()
 	for p: Control in [_spawn_bar, _save_card]:
 		var h := p.offset_bottom - p.offset_top
 		p.offset_top = top
 		p.offset_bottom = top + h
 	_nomap.offset_top = _turns.reserved()
+	_nomap.offset_bottom = -_turns.reserved_bottom()
 
 
 ## The strip with round and turns over the map (tests / drivers).
@@ -1253,6 +1134,8 @@ func turn_strip() -> PlayTurnStrip:
 
 
 func _on_initiative_changed() -> void:
+	if _built:
+		_workspace.set_busy(Play.is_running() and Play.initiative.in_combat())
 	# follow the current turn: select its token so the GM sees who is up
 	_update_hint()
 
@@ -1269,21 +1152,7 @@ func _apply_modules(cid: String) -> void:
 		var key := str(TABS[i][0])
 		if MODULE_TABS.has(key):
 			# a hidden current tab gives way to the first visible one
-			_dock.set_page_hidden(key, not CampaignSettings.module_on(cid, str(MODULE_TABS[key])))
-
-
-## The saved side panel tab (a key; an old saved index is read as the tab at that place).
-func saved_dock_tab() -> String:
-	var v: Variant = App.get_setting("play_dock_tab", "")
-	var key := str(v)
-	if v is int or v is float or key.is_valid_int():
-		var old := TABS.filter(func(t: Array) -> bool: return t[0] != "weather")     # younger than the saved indices
-		key = str(old[clampi(int(v), 0, old.size() - 1)][0])
-		App.set_setting("play_dock_tab", key)
-	for t: Array in TABS:
-		if str(t[0]) == key:
-			return key
-	return str(TABS[0][0])
+			_workspace.set_page_hidden(key, not CampaignSettings.module_on(cid, str(MODULE_TABS[key])))
 
 
 func _on_dock_changed(dock: String) -> void:
@@ -1298,16 +1167,10 @@ func _fill_light() -> void:
 	_light_quick.visible = o != null
 	var m := UI.margin(o.call("panel") as Control if o != null else Control.new(), 12)
 	m.name = "light"
-	_dock.replace_page("light", m)
-	_dock.set_page_hidden("light", o == null)
+	_workspace.replace_page("light", m)
+	_workspace.set_page_hidden("light", o == null)
 	if o != null:
 		_light_quick.add_child(o.call("quick") as Control)
-		if saved_dock_tab() == "light":
-			_dock.select("light")
-
-
-func _on_tab_changed(key: String) -> void:
-	App.set_setting("play_dock_tab", key)
 
 
 func _on_scene_selected(i: int) -> void:
@@ -1327,7 +1190,7 @@ func _switch(delta: int) -> void:
 
 func _scene_menu() -> void:
 	var sc := Play.active_scene()
-	UI.context_menu(self, _overflow_items() + [
+	UI.context_menu(self, [
 		[tr("Open scene in campaign"), "scroll", func() -> void: App.navigate("campaigns", {"campaign_id": sc.get("campaign_id", ""), "session_id": sc.get("session_id", ""), "scene_id": sc.get("id", "")})],
 		# scene editor (package P3): play keeps running; the TV holds its picture while the scene is edited
 		[tr("Edit scene"), "film", func() -> void: edit_scene()],
@@ -1340,6 +1203,7 @@ func _scene_menu() -> void:
 			Play.save_now()
 			App.toast(tr("Scene state saved."), "success")],
 		null,
+		[tr("Who is here today? …"), "users", func() -> void: PlayAttendance.open(self)],
 		[tr("Random encounter …"), "dices", func() -> void: open_random_encounter()],
 		[tr("Hide trace images") if Play.show_traces() else tr("Show trace images"), "image", func() -> void:
 			Play.set_show_traces(not Play.show_traces())
@@ -1430,7 +1294,7 @@ func wiki_cards() -> WikiCardHost:
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not is_visible_in_tree():
 		return
-	var e := event as InputEventKey
+	var e := KeyMap.read("play", event)
 	if not _main.visible or not Play.is_running():
 		if e != null and e.pressed and not e.echo and e.keycode == KEY_B and not _typing() and not e.get_modifiers_mask():
 			Play.set_blackout(not bool(Play.tv.blackout), str(Play.tv.blackout_text))
@@ -1461,9 +1325,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	if _typing() or e.meta_pressed or e.ctrl_pressed or e.alt_pressed:
 		return
-	if e.pressed and e.unicode == 63:          # "?": every shortcut of Play
-		PlayShortcuts.open(self)
-		accept_event()
+	if e.pressed and (event as InputEventKey).unicode == 63:          # "?" is the introduction's (app/main.gd)
 		return
 	if e.keycode == KEY_SPACE:
 		# Space + drag pans the map → the turn only advances on a clean tap
@@ -1474,7 +1336,6 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			_space_down = false
 			if not _space_panned and not Play.initiative.is_empty():
 				Play.initiative.next_turn()
-				_focus_current()
 		accept_event()
 		return
 	if not e.pressed:
@@ -1582,12 +1443,17 @@ func _tool_key(e: InputEventKey) -> void:
 			return
 
 
-## After a turn change: select the token of the combatant whose turn it is.
-func _focus_current() -> void:
-	var cur: Dictionary = Play.initiative.current()
-	if cur.is_empty() or str(cur["token_id"]).is_empty():
-		return
-	Play.set_selected(str(cur["token_id"]))
+## The part of the map (in its own pixels) that no strip at its top or bottom stands in front of.
+func free_map() -> Rect2:
+	var r := Rect2(Vector2.ZERO, Play.get_view().size)
+	var top := _turns.reserved()
+	var bottom := maxf(_turns.reserved_bottom(), _quickbar.own_reserve() if _quickbar.visible else 0.0)
+	return Rect2(0, top, r.size.x, maxf(1.0, r.size.y - top - bottom))
+
+
+## Does a floating window or an open drawer stand in front of this point of the map?
+func is_covered(at: Vector2) -> bool:
+	return _workspace.covers(Play.get_view().get_global_transform() * at)
 
 # ================================================================ action menu, rotation, random encounters
 
@@ -1611,6 +1477,15 @@ func _on_ui_action(kind: String, id: String, _action: String) -> void:
 	if kind != "note":
 		return
 	var n := Play.get_view().find_item("note", id)
+	if n.get("handout") is Dictionary:               # markers dropped on the map (PlayPins)
+		HandoutDialogs.preview(self, n["handout"])
+		return
+	if not str(n.get("note_id", "")).is_empty() and PlayPins.is_added(n):
+		_cards.open_page(str(n["note_id"]))
+		return
+	if not str(n.get("link", "")).is_empty():
+		_cards.open_link(str(n["link"]))
+		return
 	var md := str(n.get("text", ""))
 	var linked := str(n.get("note_id", ""))
 	if not linked.is_empty():
@@ -1733,7 +1608,7 @@ func _fit_key(e: InputEventKey) -> bool:
 		return true
 	if not e.pressed:
 		return e.keycode != KEY_SPACE   # Space release: no initiative turn (a pan with Space + drag still works)
-	if not (e.meta_pressed or e.ctrl_pressed or e.alt_pressed or e.shift_pressed) and e.keycode in [KEY_B, KEY_F]:
+	if not (e.meta_pressed or e.ctrl_pressed or e.alt_pressed or e.shift_pressed) and KeyMap.read("play", e).keycode in [KEY_B, KEY_F]:
 		return false
 	return true
 
@@ -1886,12 +1761,6 @@ func _calendar_fit() -> void:
 		(info as Control).custom_minimum_size = ((info as Control).get_child(0) as Control).get_combined_minimum_size()
 
 
-## Top bar buttons that did not fit (narrow window): entries at the top of the ⋮ menu.
-## Former overflow of the top bar: the player display has its own menu now (PlayTvMenu).
-func _overflow_items() -> Array:
-	return []
-
-
 ## The campaign calendar (CalendarPanel) in a window — without leaving the running game.
 func open_calendar(campaign_id: String = "") -> AcceptDialog:
 	var cid := campaign_id if not campaign_id.is_empty() else str(Play.active_scene().get("campaign_id", ""))
@@ -1965,26 +1834,26 @@ func _sync_gm_weather() -> void:
 ## A weather offer (matching sounds for the calendar weather) waits in the Sound tab: a dot marks the tab (package 2:
 ## nothing covers the map).
 func _sync_weather_dot() -> void:
-	if _dock == null:
+	if _workspace == null:
 		return
 	var on := Play.is_running() and not Play.sky.current_offer.is_empty()
-	_dock.tabs.set_badge("sound", "", "dot") if on else _dock.tabs.set_badge("sound")
+	_workspace.set_badge("sound", "", "dot") if on else _workspace.set_badge("sound")
 
 
 ## playgap (wave 8): picture / video maps whose grid is only estimated or unsure show a warning in the option bar.
+## playgap (wave 8): a picture map whose grid is only estimated says so (the scale of the player display uses it).
 func _sync_grid_note() -> void:
-	if _grid_note == null:
+	if _status == null:
 		return
 	var st := Play.map_grid_status()
 	var state := str(st.get("state", ""))
 	# fitplay-fix: once this scene fitted the picture onto its grid ("Align map …", an override of the picture), the
 	# estimate no longer matters — the note goes (it comes back with an undo)
-	var show := state in ["check", "estimated", "unknown"] and not PlayFit.scene_aligned_picture()
-	_grid_note.visible = show
-	if not show:
+	if not state in ["check", "estimated", "unknown"] or PlayFit.scene_aligned_picture():
+		_status.put("grid", "")
 		return
-	_grid_note.text = tr("Grid: %s") % I18n.t(MapProps.grid_source_label(state))
-	_grid_note.tooltip_text = "%s\n\n%s" % [_grid_note.text, grid_note_text()]
+	var text := tr("Grid: %s") % I18n.t(MapProps.grid_source_label(state))
+	_status.put("grid", text, {"color": AppTheme.WARNING, "tip": "%s\n\n%s" % [text, grid_note_text()]})
 
 
 ## Explanation of the picture map's grid state (tooltip / dialog).
@@ -2005,7 +1874,7 @@ func grid_note_text() -> String:
 
 
 ## The grid note's dialog: what is unsure + "Align map …" (this scene; the picture background) and "Open in the library".
-func _explain_grid() -> AcceptDialog:
+func explain_grid() -> AcceptDialog:
 	var sc := Play.active_scene()
 	var item_id := str(sc.get("map_id", ""))
 	var text := UI.muted(grid_note_text(), true)
@@ -2161,40 +2030,28 @@ func _hide_save_card() -> void:
 # ================================================================ layersplay (wave 9): outliner + pictures on the map
 
 func outliner_open() -> bool:
-	return _outline_fold != null and _outline_fold.is_expanded()
+	return _workspace != null and _workspace.has_panel("outline")
 
 
-## Fold the outliner pane in / out (animated; remembered in the setting play_outliner_open).
+## Show / hide the outliner (O): the first time beside the tools, then where it was last.
 func set_outliner_open(on: bool) -> void:
-	if _outline_fold == null:
-		return
-	App.set_setting("play_outliner_open", on)
-	if _outline_btn != null:
-		_outline_btn.set_pressed_no_signal(on)
-	if on and Play.has_map() and _dock_fold.is_expanded() and narrow_window():
-		_dock_fold.expanded = false   # small window: the outliner takes the dock's room (the dock setting stays)
-		_dock_auto_folded = true
-	elif not on and _dock_auto_folded:
-		_dock_auto_folded = false     # closing the outliner gives the side panel its room back
-		if not _dock_fold.is_expanded() and not bool(App.get_setting("play_dock_hidden", false)):
-			_dock_fold.expanded = true
-	_outline_fold.expanded = on and Play.has_map()
-	_apply_compact.call_deferred()
+	if on and Play.has_map():
+		_workspace.reveal("outline", true, "left", true)
+	elif not on:
+		_workspace.hide_panel("outline")
+	_outline_btn.set_pressed_no_signal(outliner_open())
 
 
-## Text of a scene without a map: where initiative, handouts and sound are — the side panel if it shows, else how
-## to show it.
+## Text of a scene without a map.
 func nomap_hint() -> String:
-	if _dock_fold == null or _dock_fold.is_expanded():
-		return tr("Scene without a map. Initiative, handouts and sound are ready in the side panel on the right; the player display shows the scene title and handouts.")
-	return tr("Scene without a map. Initiative, handouts and sound are in the side panel – show it with the button at the top right; the player display shows the scene title and handouts.")
+	return tr("Scene without a map. Initiative, handouts and sound are ready in their panels; the player display shows the scene title and handouts.")
 
 
 ## Too narrow for the map between the outliner pane and the dock (logical px of the window).
 func narrow_window() -> bool:
 	if not is_inside_tree():
-		return false        # integrate (wave 9): _sync_tv can run while the view leaves the tree (app exit)
-	return (get_viewport_rect().size.x - DiceTray.reserved()) / maxf(0.01, UI.scale) < 1360.0
+		return false        # integrate (wave 9): _apply_compact can run while the view leaves the tree (app exit)
+	return get_viewport_rect().size.x / maxf(0.01, UI.scale) < 1360.0
 
 
 ## The outliner pane (tests / drivers).
@@ -2213,32 +2070,22 @@ func _wire_map_drop(on: bool) -> void:
 		v.set_drag_forwarding(Callable(), Callable(), Callable())
 
 
-func _can_drop_on_map(_pos: Vector2, data: Variant) -> bool:
-	if WikiDrop.play_accepts(data):          # wiki merge: entries and creatures from the wiki list / ⌘K
-		return true
-	if not Play.has_map() or not (data is Dictionary) or str((data as Dictionary).get("type", "")) != "library_item":
-		return false
-	for id: Variant in (data as Dictionary).get("ids", [(data as Dictionary).get("id", "")]):
-		if MapAssets.kind(str(id)) in ["image", "composite"]:
-			return true
-	return false
+func _can_drop_on_map(pos: Vector2, data: Variant) -> bool:
+	return _map_drop.can_drop(DragCard.inside(Play.get_view(), pos), data)
 
 
 func _drop_on_map(pos: Vector2, data: Variant) -> void:
-	var v := Play.get_view()
-	var p := v.screen_to_map(pos)
-	if WikiDrop.play_accepts(data):
-		WikiDrop.play_drop(data, p)
-		tools.redraw()
-		v.grab_focus()
-		return
-	var ids: Array = (data as Dictionary).get("ids", [])
-	if ids.is_empty():
-		ids = [(data as Dictionary).get("id", "")]
-	# wave 10 (assets, D5): every drop asks for the layer on the wheel (⇧ = the remembered layer, no wheel); an image
-	# on Characters asks "Token / Picture" (D1). The wave-9 ⌥ chooser is gone (⌥ is the duplicate modifier now).
-	ask_drop_layer(ids, p, v.get_global_transform_with_canvas() * pos, Input.is_key_pressed(KEY_SHIFT))
-	v.grab_focus()
+	_map_drop.drop(DragCard.inside(Play.get_view(), pos), data)
+
+
+## The choice in the bar follows a template that was laid by a drop.
+func show_shape(shape: String) -> void:
+	UI.option_select(_shape, shape)
+
+
+## Shows what a drop on the map would do, and does it (tests / drivers).
+func map_drop() -> PlayMapDrop:
+	return _map_drop
 
 
 ## Open the layer wheel for library ids dropped at map_pos (window_pos = where the wheel appears) and place them on the
@@ -2380,19 +2227,27 @@ func place_import_rows(result: Dictionary, rows: Array, at: Vector2, char_mode: 
 	return all
 
 
-## ⌘Z / ⌘⇧Z (undo / redo of scene-item edits) and ⌘D (duplicate the selected scene items). Returns true if handled.
+## Takes the last step back (or does it again) and says which one.
+func step_back(back: bool) -> void:
+	var what := Play.history.undo() if back else Play.history.redo()
+	if not what.is_empty():
+		App.toast((tr("Taken back: %s") if back else tr("Done again: %s")) % what, "info")
+	elif back:
+		App.toast(tr("Nothing to take back."), "info")
+	else:
+		App.toast(tr("Nothing to redo."), "info")
+	tools.redraw()
+
+
+## ⌘Z / ⌘⇧Z (Play.history) and ⌘D (duplicate the selected scene items). Returns true if handled.
 func _item_shortcut(e: InputEventKey) -> bool:
 	if not Play.has_map():
 		return false
 	if UI.is_cmd_key(e, KEY_Z, true):
-		if not Play.items.redo():
-			App.toast(tr("Nothing to redo."), "info")
-		tools.redraw()
+		step_back(false)
 		return true
 	if UI.is_cmd_key(e, KEY_Z):
-		if not Play.items.undo():
-			App.toast(tr("Nothing to undo on the map (pictures placed during play)."), "info")
-		tools.redraw()
+		step_back(true)
 		return true
 	# linking (spec 5): ⌘D duplicates, ⌘C / ⌘X / ⌘V copy, cut and paste — scene pictures AND tokens (PCs excepted)
 	if UI.is_duplicate_key(e) and not selection_entries().is_empty():

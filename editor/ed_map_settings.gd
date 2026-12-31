@@ -166,6 +166,7 @@ func _on_window_input(e: InputEvent) -> void:
 		hide()
 		set_input_as_handled()
 		return
+	k = KeyMap.read("map_editor", k)
 	var m := MapEditorView.mods_of(k)
 	if ed == null or ed.doc.is_empty() or not bool(m["cmd"]) or bool(m["alt"]):
 		return

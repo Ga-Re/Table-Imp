@@ -32,6 +32,7 @@ const SETTING := "md_editor_mode"
 ## A longer source text (characters) shows in the preview a moment after the last key, not with every key.
 const LIVE_PREVIEW := 4000
 const PREVIEW_DELAY := 0.2
+const COMPACT_BUTTONS := ["bold", "italic", "h2", "bullet", "number", "quote", "link"]
 
 var text: String:
 	get:
@@ -70,6 +71,18 @@ var term_place := "":
 	set(value):
 		term_place = value
 		_refresh_preview()
+
+## For a narrow panel: only the usual buttons, no switch between the views (the last choice counts, source without
+## preview). The keys work as always.
+var compact := false:
+	set(value):
+		compact = value
+		_toolbar.get_child(1).visible = not compact
+		for key: String in _format_buttons:
+			_format_buttons[key].visible = not compact or key in COMPACT_BUTTONS
+		if compact:
+			_mode = "edit"
+			_apply_view()
 
 ## Hint shown in the rich view while the document is empty.
 var placeholder := "":
@@ -243,6 +256,8 @@ func _init() -> void:
 	_apply_view()
 	App.setting_changed.connect(_on_setting_changed)
 	add_to_group(RichImage.GROUP)
+	for c: Control in [_rich, _edit]:
+		DropVeil.over(c, {"takes": _takes_drop, "plan": _drop_plan.bind(c)})
 
 ## Links of the app and notes open their window here (AppLinks); other links go to the host (link_clicked).
 func _on_link(meta: String) -> void:
@@ -532,6 +547,38 @@ func _insert(t: String) -> void:
 
 
 # ---------------------------------------------------------------- pictures (notesimg, wave 9)
+
+# ---------------------------------------------------------------- things of the app dropped into the text
+
+func _takes_drop(data: Variant) -> bool:
+	return (_rich.editable if _view == "rich" else _edit.editable) and (not DragData.markdown(data).is_empty() or _drop_picture(data))
+
+
+func _drop_picture(data: Variant) -> bool:
+	return can_add_images() and not str(DragData.handout_of(data, true).get("asset_id", "")).is_empty()
+
+
+## An entry becomes a link where it is dropped, a picture a picture, a generator result its text.
+func _drop_plan(at: Vector2, data: Variant, c: Control) -> Dictionary:
+	if c == _rich:
+		_rich.caret_to(at)
+	else:
+		var lc := _edit.get_line_column_at_pos(Vector2i(at))
+		_edit.set_caret_line(lc.y)
+		_edit.set_caret_column(lc.x)
+	if _drop_picture(data):
+		var asset := str(DragData.handout_of(data, true)["asset_id"])
+		return {"ok": true, "text": I18n.t("Picture here"), "run": func() -> void:
+			insert_library_item(Library.get_item(asset), _rich.insert_index_at(at) if c == _rich else -1)}
+	var md := DragData.markdown(data)
+	var text := I18n.t("The text goes here") if DragData.type_of(data) == "dmc_gen" else I18n.t("Link here")
+	return {"ok": true, "text": text, "run": func() -> void:
+		if c == _rich:
+			_rich.grab_focus()
+			_rich.insert_markdown(md)
+		else:
+			_insert(md)}
+
 
 ## The note this editor edits ({} = none): pictures are stored in its attachment folder and resolved like
 ## Notes.resolve_attachment (relative links, Obsidian embeds). Also sets base_dir. Call again after the note

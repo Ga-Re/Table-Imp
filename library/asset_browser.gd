@@ -50,6 +50,8 @@ var icon_size := 96.0: set = set_icon_size
 var group_variants := false
 var expanded_groups := {}
 var recent_order := false
+## The strip of the entries used last above a long list (LibRecentStrip).
+var show_recent := true
 var view_mode := "grid": set = set_view_mode
 ## Small kind badge (asset, light, sound, map, creature, video, handout; wave 12: map picture) on grid tiles and — wave 12,
 ## KEY library — as a smaller corner badge on the icons of the compact list.
@@ -87,6 +89,8 @@ var _bucket := 0                       # thumbnail bucket the visible rows were 
 var _fit_pending := false
 var _import_btn: Button
 var _toolbar: HBoxContainer
+var _recent: LibRecentStrip
+var _dragged := ""                     # entry being dragged out of the list
 var _status: Label
 var _overlay: Label
 var _search_timer: Timer
@@ -183,6 +187,8 @@ func _init() -> void:
 		l.clip_text = true
 		head.add_child(l)
 		_head_labels.append(l)
+	_recent = LibRecentStrip.new().setup(self)
+	add_child(_recent)
 	_list_head = UI.collapsible(UI.margin(head, 0, 8, 0), false)
 	add_child(_list_head)
 
@@ -416,6 +422,20 @@ func select_id(id: String) -> bool:
 	list.ensure_current_is_visible()
 	_queue_selection()
 	return true
+
+
+## Selects an entry of the strip "recently used"; one that is folded away in the list (a variant) is reported all the same.
+func show_entry(id: String) -> void:
+	if not select_id(id):
+		_select_after_fill = ""
+		var it := Library.get_item(id)
+		if not it.is_empty():
+			item_selected.emit(it)
+
+
+## Is something searched or filtered by the user?
+func is_narrowed() -> bool:
+	return not _text.is_empty() or not _tags.is_empty() or _fav_only
 
 
 func clear_selection() -> void:
@@ -1061,7 +1081,7 @@ func _fill() -> void:
 	list.set_count(_ids.size())
 	_overlay.visible = _ids.is_empty()
 	if _ids.is_empty():
-		var narrowed := not _text.is_empty() or not _tags.is_empty() or _fav_only
+		var narrowed := is_narrowed()
 		_overlay.text = tr("Nothing matches this search.") if narrowed else tr("No entries yet.\nDrop files here or import them.")
 		if not narrowed and not _folder.is_empty():
 			_overlay.text = tr("Every entry lies in a folder.") if _folder == LibFolders.NONE else tr("This folder is empty.\nDrag entries onto it or drop files here.")
@@ -1080,6 +1100,7 @@ func _fill() -> void:
 		if same_filter:
 			_restore_scroll.call_deferred(scroll)
 	_update_status()
+	_recent.refresh()
 	_queue_selection()
 	_queue_visible()
 
@@ -1161,6 +1182,7 @@ func _on_activated(idx: int) -> void:
 	if idx >= 0 and idx < _ids.size():
 		var it := Library.get_item(_ids[idx])
 		if not it.is_empty():
+			Library.organizer.remember(str(it["id"]))
 			item_activated.emit(it)
 
 
@@ -1173,6 +1195,13 @@ func _on_item_clicked(idx: int, _pos: Vector2, button: int) -> void:
 			context_requested.emit(it)
 
 # ---- drag & drop
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_DRAG_END and not _dragged.is_empty():      # dropped somewhere it is good for: it was used
+		if is_inside_tree() and get_viewport().gui_is_drag_successful():
+			Library.organizer.remember(_dragged)
+		_dragged = ""
+
 
 func _get_drag_data(_at_position: Vector2) -> Variant:
 	return _drag_from_list(list.get_local_mouse_position())
@@ -1190,21 +1219,9 @@ func _drag_from_list(at: Vector2) -> Variant:
 	if not ids.has(id):
 		ids = [id]
 	if get_viewport().gui_is_dragging():
-		var ghost := TextureRect.new()
-		ghost.texture = list.get_item_icon(idx)
-		ghost.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		ghost.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		ghost.custom_minimum_size = UI.sv(64, 64)
-		ghost.size = UI.sv(64, 64)
-		ghost.modulate.a = 0.85
-		var holder := Control.new()
-		holder.add_child(ghost)
-		ghost.position = -UI.sv(32, 32)
-		if ids.size() > 1:
-			var badge := UI.label("%d" % ids.size(), "Accent")
-			badge.position = UI.sv(20, 16)
-			holder.add_child(badge)
-		set_drag_preview(holder)
+		var pic := list.get_item_icon(idx)
+		DragCard.put(self, str(it["name"]), pic if pic != null else "file", ids.size())
+		_dragged = id
 	return {"type": "library_item", "id": id, "ids": ids, "kind": str(it["kind"]), "category": str(it["category"])}
 
 # ---- lazy thumbnails

@@ -355,6 +355,15 @@ func remove_image(bi: int) -> void:
 	_after_action()
 
 
+## Puts the caret where something is dropped (control coordinates).
+func caret_to(local: Vector2) -> void:
+	if document.blocks.is_empty():
+		return
+	document.set_caret(_pos_at(_to_content(local)))
+	_reset_blink()
+	queue_redraw()
+
+
 ## Insert Markdown at the caret (what paste does).
 func insert_markdown(md: String) -> void:
 	if md.is_empty() or not editable:

@@ -16,6 +16,10 @@ extends PanelContainer
 ## Styling comes from the theme variations only ("Overlay" panel, "Flat" / "Tool" buttons), so every design dresses it.
 
 signal bottom_reserve_changed
+## A right click somewhere on the bar: where it stands is chosen there.
+signal menu_asked
+## Placed anew (another edge, another size).
+signal moved
 
 const MARGIN := 16.0      # gap to the edge of the host (logical px)
 
@@ -37,6 +41,12 @@ var _across := HSeparator.new()
 var _grip: Button
 var _edge := "bottom"
 var _obstacles: Array[Control] = []
+## Something else stands above the bar at the bottom (Play: the turn strip): banners keep clear of it, too (px).
+var extra := 0.0:
+	set(v):
+		if not is_equal_approx(v, extra):
+			extra = v
+			_reserve()
 
 
 ## Builds the bar. opts: callables grid(on) / snap(on) / anim(on) / select() / pan() / fit().
@@ -108,19 +118,29 @@ func attach(host: Control) -> void:
 	_fit_host.call_deferred()
 
 
-## Editors opt into a movable bar. Play keeps its bottom-centre anchors.
+## The bar can be moved to any edge of the canvas (EdWorkspace.bind_toolbars).
 func enable_docking(on_input: Callable) -> void:
-	_grip = UI.icon_button("grip-vertical", I18n.t("Drag to a canvas edge or click to rotate"), Callable(), 14)
+	_grip = UI.icon_button("grip-vertical", I18n.t("Drag to another edge of the map · Right-click: choose the edge"), Callable(), 14)
 	_grip.name = "QuickBarGrip"
 	_grip.mouse_default_cursor_shape = CURSOR_MOVE
 	_grip.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_grip.gui_input.connect(on_input)
 	_row.add_child(_grip)
 	_row.move_child(_grip, 0)
+	gui_input.connect(_ask_menu)
+	for b in find_children("*", "Button", true, false):
+		b.gui_input.connect(_ask_menu)
 	set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 	grow_horizontal = Control.GROW_DIRECTION_END
 	grow_vertical = Control.GROW_DIRECTION_END
 	minimum_size_changed.connect(_place_on_edge, CONNECT_DEFERRED)
+
+
+func _ask_menu(event: InputEvent) -> void:
+	var mb := event as InputEventMouseButton
+	if mb != null and mb.pressed and mb.button_index == MOUSE_BUTTON_RIGHT:
+		menu_asked.emit()
+		accept_event()
 
 
 func avoid(other: Control) -> void:
@@ -138,6 +158,7 @@ func place_on(edge: String, editing: bool) -> void:
 func _place_on_edge() -> void:
 	if not is_inside_tree() or _grip == null:
 		return
+	var was := get_rect()
 	reset_size()
 	var room := (_host.size - size).max(Vector2.ZERO)
 	var pos := room * 0.5
@@ -150,10 +171,15 @@ func _place_on_edge() -> void:
 	# Keep the level switch and the scene hint reachable on narrow canvases.
 	if _edge != "bottom":
 		for other in _obstacles:
-			if is_instance_valid(other) and other.visible and other.get_rect().grow(UI.s(6)).intersects(Rect2(pos, size)):
-				pos.y = other.get_rect().end.y + UI.s(8)
+			if not is_instance_valid(other) or not other.visible or not other.is_inside_tree():
+				continue
+			var there := Rect2(other.global_position - _host.global_position, other.size)
+			if there.grow(UI.s(6)).intersects(Rect2(pos, size)):
+				pos.y = there.end.y + UI.s(8)
 	position = pos.clamp(Vector2.ZERO, room).round()
 	_reserve()
+	if get_rect() != was:
+		moved.emit()
 
 
 ## Shows the state without calling anything: {grid?, snap?, anim?, mode?} (missing keys keep their value).
@@ -278,9 +304,18 @@ func _call(key: String) -> void:
 		cb.call()
 
 
+## What the bar itself takes at the bottom of the canvas (px).
+func own_reserve() -> float:
+	return get_combined_minimum_size().y + UI.s(MARGIN) + UI.s(8) if _edge == "bottom" else 0.0
+
+
+func edge() -> String:
+	return _edge
+
+
 func _reserve() -> void:
 	if _host != null and is_instance_valid(_host):
-		var reserve := get_combined_minimum_size().y + UI.s(MARGIN) + UI.s(8) if _edge == "bottom" else 0.0
+		var reserve := own_reserve() + extra
 		if _host.get_meta(LibActionBanner.RESERVE_META, -1.0) == reserve:
 			return
 		_host.set_meta(LibActionBanner.RESERVE_META, reserve)

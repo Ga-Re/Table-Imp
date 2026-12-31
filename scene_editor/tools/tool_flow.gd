@@ -152,18 +152,7 @@ func edit_handout_text(handout_id: String) -> void:
 	if note.is_empty():
 		App.toast(I18n.t("The note for this handout could not be found."), "error")
 		return
-	var mde := MarkdownEditor.new()
-	mde.text = str(note.get("body", ""))
-	mde.custom_minimum_size = UI.sv(760, 440)
-	mde.text_changed.connect(func(t: String) -> void:
-		note["body"] = t
-		Notes.save_note(note))
-	var content := UI.vbox([UI.muted(I18n.t("This text is shown to the players as a handout. It is stored as a note of the campaign and is synced along."), true), mde], 8)
-	var dlg := UI.dialog(ed, I18n.tf("Text handout: %s", [str(note.get("title", ""))]), content, Callable(), I18n.t("Done##button"), 800, 540)
-	dlg.confirmed.connect(mde.flush)
-	dlg.canceled.connect(mde.flush)
-	dlg.close_requested.connect(mde.flush)
-	mde.focus_editor.call_deferred()
+	HandoutDialogs.edit_text(ed, {"note_id": note["id"], "title": note.get("title", "")})
 
 
 ## After a quiet edit (typed text): the card's title and WHEN / THEN lines in place (the field keeps its focus).

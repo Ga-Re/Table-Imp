@@ -1,6 +1,6 @@
 class_name PlayQuickMap
 extends RefCounted
-## Quick maps are ordinary library documents. The editor, Play, fog and the
+## Quickly drawn battle maps are ordinary library documents. The editor, Play, fog and the
 ## campaign exporter need no knowledge of the generator or the source sheets (assets/play: 2 x 2 templates per biome).
 const CELL := 64
 const SIZE := Vector2i(24, 16)
@@ -600,7 +600,7 @@ func _palette() -> Array:
 func create() -> Dictionary:
 	var title := _name.text.strip_edges() if is_instance_valid(_name) else ""
 	if title.is_empty():
-		title = _name.placeholder_text if is_instance_valid(_name) else I18n.t("Quick map")
+		title = _name.placeholder_text if is_instance_valid(_name) else I18n.t("Battle map")
 	var doc: Dictionary
 	if dungeon:
 		doc = dungeon_doc()

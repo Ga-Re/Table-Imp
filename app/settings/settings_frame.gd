@@ -256,7 +256,7 @@ func _go(key: String, node: Variant) -> void:
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if UI.is_cmd_key(event, KEY_F):
+	if UI.is_cmd_key(KeyMap.read("", event), KEY_F):
 		_search.grab_focus()
 		_search.select_all()
 		accept_event()

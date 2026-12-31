@@ -6,7 +6,7 @@
 | `play_desk.gd` | Campaign/session selection, map shortcuts, open tabs, private preparation via the scene editor |
 | `play_quick_map.gd` | Outdoor presets, biomes, dungeon plans and import into the workspace library |
 | `play_presentation.gd` | Last approved player picture, public initiative and banner, retained across tabs and display restarts |
-| `play_view.gd` | View `play`: GM control surface (top bar, tool strip, option bar, dock tabs, keyboard) |
+| `play_view.gd` | View `play`: GM control surface (top bar, map, keyboard); everything around the map is a movable panel (see "Movable panels") |
 | `play_window.gd` | `PlayWindow`: native player window (rotation stage, freeze, blackout, "Bereit", banner, initiative strip, handouts, calibration screen) |
 | `play_render_scale.gd` | `PlayRenderScale`: inner resolution of the players' map picture — choices, the panel's own pixels, sizes (see "Resolution of the players' map") |
 | `play_motion_scale.gd` | `PlayMotionScale` (= `PlayWindow.moving`): "Coarser while moving" for the player display (see "Resolution of the players' map") |
@@ -26,13 +26,39 @@
 | `play_fog_legend.gd` | `PlayFogLegend`: "?" legend of the 3 fog states for the players |
 | `play_fx.gd`, `play_ping.gd` | weather shader overlay (rain, snow, fog, embers, lightning), ping ring |
 | `play_panel_initiative.gd` | `PlayInitiativePanel` = the tab "Kampf" (key `initiative`): who takes part (players' initiative in fields), order / all figures, target + number bar, ending with loot; see "Fight tab and turn strip" |
-| `play_turn_strip.gd` | `PlayTurnStrip`: round, current figure, who comes next, "Next" over the GM's map while a fight runs; foldable (`play_strip_small`) |
+| `play_tool_strip.gd` | `PlayToolStrip`: the tools, slim at any edge |
+| `play_tv_button.gd`, `play_tv_menu.gd` | `PlayTvButton`: the one button for the player display at the right of the scene tabs, `PlayTvMenu`: what it opens |
+| `play_history.gd`, `play_history_names.gd`, `play_history_button.gd` | `PlayHistory` (= `Play.history`): undo / redo on the running map, names of the steps, arrow with list (see "Evening helpers") |
+| `play_drop.gd`, `play_map_drop.gd`, `play_pins.gd` | `PlayDrop`: what dragged content does with a figure or a place; `PlayMapDrop`: the map as its target; `PlayPins`: sounds and markers put on the running map |
+| `play_turn_follow.gd`, `play_death_row.gd`, `play_fight_record.gd`, `play_fight_report.gd` | the turn that begins (map follows, reminders), death saves, evaluation of a fight |
+| `play_attendance.gd`, `play_break.gd`, `play_recent.gd` | "Who is here today?", break with a clock (`Play.recess`), figures used last |
+| `play_turn_strip.gd` | `PlayTurnStrip`: over the map (top / bottom), as a bar or as a list at the side; round, current figure, who comes next, "Next" over the GM's map while a fight runs; foldable (`play_strip_small`) |
 | `play_fight_attacks.gd`, `figure_face.gd` | `PlayFightAttacks`: attack / damage rolls of the current enemy from its stat block; `FigureFace`: round portrait or initials, HP bar |
 | `play_panel*.gd` | dock tabs: Kampf, Szene, Handouts, Sound, Tokens (its rows show and change the map's selection), TV, Weather (`play_panel_weather.gd`) |
 
+## Movable panels
+
+`PlayView` hosts the `EdWorkspace` of the editors (`editor/README.md`, "Editor workspace"); `workspace()` returns it, settings
+`play_dock_w*`. `PLANS` are the four arrangements, "1 · One side panel" is the first. Panels: the tabs of `TABS`, `tools`
+(strip at any edge), `options` (fog and light: strip above / below the map or a panel), `turns` (home over the map: top,
+bottom; strip or panel), `outline`, `dice`. The panel `display` of 30 December is part of the tab `tv` now (`merged`). The bar with fog and light is built from `FlowGroups`.
+
+* The Layout menu has the switch "Another arrangement during a fight" (off at first): `set_busy()` follows the fight, what is
+  chosen meanwhile is the arrangement for fights.
+* **Status bar** (`PlayStatus`, `status()`; base class `StatusBar`, see docs/ARCHITECTURE.md): hint of the tool
+  (`_update_hint`), warning about an estimated grid, round (off at first), selection with hit points, music, last roll,
+  phones, length of the session, time of day, cell, zoom. Nothing of it floats over the map any more.
+* **Dice**: `dock_dice()` (the pin of the dice window, or its head dragged to a side) shows the panel `dice`; `_sync_dice()`
+  puts the body of the `DiceTray` into it while Play is to be seen and gives it back for every other view.
+* A drawer that slides out over the map reports its rectangle (`covered`); the turn strip moves its "Next" out of the way.
+* `_take_over_settings()` turns the settings of before (`play_dock_tab`, `play_dock_hidden`, `play_outliner_open`,
+  `dice_tray_pinned`) into the first arrangement, once.
+
 ## Play overview and preparation
 
-Opening Play from the sidebar shows the overview. The campaign and session come from the campaign view, with a running or planned session as fallback. Quick access lists scene maps in session order. The campaign scope puts the chosen session first. Open tabs are keyed by scene ID and last for the lifetime of the view. Closing one leaves its scene, map and saved state intact.
+Opening Play from the sidebar shows the overview. The campaign and session come from the campaign view, with a running or planned session as fallback. Quick access lists scene maps in session order. The campaign scope puts the chosen session first. Open tabs are keyed by scene ID and last for the lifetime of the view. Closing one leaves its scene, map and saved state intact. The "+" behind the tabs opens a menu (`new_tab_items()`): every scene of the session, a map, a new battlemap or dungeon, the session tray.
+
+A running scene ends with its tab, with its state saved and its sounds stopped, unless the players still see it: then it goes on until the player window closes or another picture replaces it (`_left`, `_end_left()`).
 
 The plus menu adds maps to the selected session. The three free-play shortcuts use a separate campaign created on first use. A quick map is a regular library map with an imported background, transparent terrain base, brush slots and a small asset palette. The tree button in private preparation changes the template and biome of a single-scene map. The dungeon generator converts the plan to textured floors, blocking walls, regions and an optional initial fog mask. The source sheets are in `assets/play/`.
 
@@ -182,8 +208,8 @@ API: `follow()`, `set_follow(on)`, `is_multi()`, `active()`, `party_level()`, `s
   "weather" + offer bar above the map with matching library sounds (`CampaignCalendar.suggest_ambience`); one click adds
   them as ambience layers marked `weather: true`; setting `play_auto_weather_sounds` (default off) does it automatically
   (outdoor levels / scenes without a map only) and fades out stale weather layers. Operated in the dock tab "Weather"; the TV tab only links to it.
-* **Top bar compaction**: 8 levels; at level 6 Ready / Freeze / rotation / calibration and at level 8 the TV mode picker
-  move into the ⋮ menu (`_overflow_items()`). Dock tabs: tight padding, no scroll arrows; titles only when all fit.
+* **Header**: two rows – scene tabs with the player display at the right, below them the scene, world map, weather, time,
+  undo and the ⋮ menu. In a narrow window labels become symbols first, then the rarer ones move into ⋮.
 * Tests: `tests/playint_test.gd`, visual driver `tests/playint_shot.gd`.
 
 ### playint-fix (review findings)
@@ -279,7 +305,7 @@ API: `follow()`, `set_follow(on)`, `is_multi()`, `active()`, `party_level()`, `s
   `rollable(payload)`, `roll(payload, ids, mods, opts)`, `apply_damage(res, only := [])`, `handle_meta(meta) -> bool`,
   targets from `Play.save_target_source: Callable` (playgap-fix: a member of the autoload — the former static
   `PlaySaves.target_source` held a lambda that aborted the process at exit); signal `Play.saves_rolled(result)`.
-* **Requests**: grid note "Grid: estimated – calibrate" / "check" / "unknown" for picture / video maps in the option bar
+* **Requests**: grid note "Grid: estimated – calibrate" / "check" / "unknown" for picture / video maps in the status bar
   (`Play.map_grid_status()`, click = explanation); exhaustion chips read "Exhaustion N" (`PlayPanel.condition_on`,
   `condition_label(cond, list)`, `toggle_condition_in`); `place_party` links a waiting initiative combatant to its new
   token; initiative crit words from `DiceEngine.crit_text`. Tests: `tests/playgap_test.gd`, pixel test
@@ -331,10 +357,10 @@ API: `follow()`, `set_follow(on)`, `is_multi()`, `active()`, `party_level()`, `s
 * **Map interaction** (`PlayItemTools` inside PlayTools): click = select + action popover (`PlayActionMenu` kind
   `runtime`), drag = move (snapped, ⌘ free), round handle = rotate (15°, ⇧ free), square handle = resize (½ cell, ⇧
   free); nodes move visually, the document changes once on release.
-* **Outliner pane** (`PlayOutlinerPanel` = drop layer picker + `PlayOutliner` + foldable library palette; strip button /
-  key O; setting `play_outliner_open`, `play_drop_frame`): `PlayOutlinerSource` lists the fixed layers of the GM's level
-  (scene items, tokens, the map's sub-layers + items read-only, notes, fog, rulers, pointers). On windows narrower than
-  1360 logical px the pane and the dock share the room (opening one folds the other). Drops (wave 10): every library /
+* **Outliner pane** (`PlayOutlinerPanel` = drop layer picker + `PlayOutliner` + foldable library palette; a movable
+  panel, strip button / key O; setting `play_drop_frame`): `PlayOutlinerSource` lists the fixed layers of the GM's level
+  (scene items, tokens, the map's sub-layers + items read-only, notes, fog, rulers, pointers). In a narrow window
+  the workspace folds the side that was used longer ago. Drops (wave 10): every library /
   Finder drop of pictures opens the layer wheel (`LayerWheel`, last layer preselected; ⇧ = no wheel, the pane's
   "⇧ drop onto" layer); an image on Characters asks "Token / Picture"; a folder or several Finder files open the import
   preview (`LibImportPanel`); double click in the palette places on the remembered layer.
@@ -384,7 +410,7 @@ User decisions M3, M5, M7, M8, M10, M12 (report: docs/reports/wave11-fitplay.md)
   reason; "save on the picture" only for library map pictures on the Maps layer — fitplay-fix). ONE entry "Align map …" (icon crosshair) everywhere: map item / scene item menus
   (popover + outliner, `PlayOutlinerSource.align_entry`), the MAP menu (right-click on the map: the map picture under the
   pointer — map image, map object or scene item on the Maps layer, locked included —, else the level background —
-  `PlayFit.target_at`), the grid note's dialog (`_explain_grid` → "Align map …" +
+  `PlayFit.target_at`), the grid note's dialog (`explain_grid` → "Align map …" +
   "Open in the library"), the D10 path (⌘click / double-click on the locked background → its menu).
   * `begin(kind, id)` (refusals with the reason: layer / group / sub-layer / parent lock, other level, gridless map, the
     picture's own grid type ≠ the map grid — Play never changes the map grid; the M8 question when walls / tokens /
@@ -579,7 +605,7 @@ the way. Snapping as for a drag (⇧ / ⌘ = the very point). The select tool is
   (`PlayStepsMenu`) or in "Grounds & footsteps" (library/README) and heard at once. The menu says which ground the picked
   figure stands on and why nothing is heard (snow cover without snow sounds: the ground below is heard, `GroundMap.sounding`); where no ground is set, its main button leads to the picture under the figure (step 4 of
   "Prepare map") or to the map settings. A mount counts as a player character while it carries one. Drags and arrow keys make no steps.
-* **Texts:** pills and the length keep off each other, the hint line (`PlayPassages.avoid`) and the quick bar.
+* **Texts:** pills and the length keep off each other and the quick bar.
 
 Tests: `tests/play_walk_test.gd` (real input events), `tests/play_walk_shot.gd` (`"s"`: gm pictures, tv pixel comparison, perf).
 
@@ -681,7 +707,7 @@ resting picture is ever stale, compared with a forced fresh one).
 * **Three states.** No fight: "Who takes part?" (rows of `CombatStart.candidates()`, difficulty, "Start a fight").
   Fight: "Order" or "All figures", the bar with target, number, damage / heal / condition below. Ending: loot, take
   defeated enemies off the map; the fight runs until "End the fight" is pressed there.
-* `PlayView.open_combat_start(ids)` (key I, menu, triggers) unfolds the dock and prepares the tab. Only a campaign
+* `PlayView.open_combat_start(ids)` (key I, menu, triggers) brings the panel "Kampf" to the front (folded side: its drawer) and prepares it. Only a campaign
   without the combat module, which has no such tab, still gets the window `CombatStartDialog`.
 * **Target** = the figure clicked last (row or map), also one outside the fight; at the start of a turn it is the
   current figure. Damage rolled with an attack button never goes to the attacker: first click on the target.
@@ -690,3 +716,23 @@ resting picture is ever stale, compared with a forced fresh one).
 * **Undo of hit points**: `PlayInitiative.hp_log` (newest first, 20 entries, this session only), `Play.undo_hp(i)`.
 * **The strip** reports its height (`reserved()`, signal `placed`); the view moves what stands at the top of the map
   below it. The players' display does not use it.
+
+## Evening helpers (31 December 2026)
+
+* **Undo** (`PlayHistory`): watches `Play.mark_dirty()` instead of being told; SETTLE seconds after a change, never while a
+  mouse button is held, the difference to the state before becomes one step with a name. Covers figures, fight, fog,
+  doors, lights, areas, sounds and markers on the map, placed pictures, light. Not: sound, weather, calendar, player
+  display, handouts, dice. ⌘Z / ⇧⌘Z, the arrow in the header lists the steps.
+* **Dropping** (`PlayDrop`): figures from the compendium, NPCs, spells (template), sounds, handouts, wiki pages onto the map; conditions,
+  items and loot onto a figure (map, "Tokens", fight). New figures are hidden: ⌥ = the players see them at once, ⇧ = one
+  instead of all of an entry.
+* **The next turn** (`PlayTurnFollow`): selects the figure, brings the map there when it is not in sight
+  (`play_follow_turn`), says once what has to be thought of (`play_turn_notes`): a condition that ends, a death save.
+* **Death saves** (`PlayDeathRow`) are the sheet's own numbers. A blow against a character at 0 counts as a failure.
+* **Evaluation** (`PlayFightRecord` → `PlayFightReport`): damage counts for the figure whose turn it is; hidden figures stay
+  hidden in what the players may read. Kept with the log entry "Combat ended".
+* **Who is here today?** (`PlayAttendance`): once an evening, later in the ⋮ menu. Who is away has no figure, no turn, no share
+  (`CampaignOps.present_of`).
+* **Break** (`PlayBreak`): pause screen with the time left. **Used last**: `PlayRecentFigures` in "Tokens", `LibRecentStrip`
+  in every asset browser. ⇧⌘T opens the tab closed last.
+* "?" opens the introduction (`intro/`); its last page lists all keys (this was `PlayShortcuts`).

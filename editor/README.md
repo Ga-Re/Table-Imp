@@ -5,11 +5,11 @@
 
 ```
 top bar      All maps · name · undo/redo · View ▾ · Player view · Map settings … · Scenes with this map (N) ▾ ·
-             + New scene with this map · Layout ▾ · save · Export ▾ · ⋯ · save state
+             + New scene with this map · Layout ▾ · save · Export ▾ · ⋯
 rail (left)  EdRail — labelled tool rail, five sections + Select, footer "Set up a scene …"
 canvas       MapView · level bar · hint for maps that still hold tokens / areas · quick bar (bottom centre)
 dock (right) Properties · Layers · Assets   (AppTabPages, width setting "editor_dock_w")
-status bar   tool hint · cursor position · selection · background jobs
+status bar   save state or background job · tool hint or message · selection · size · cell · pixel · zoom (`StatusBar`)
 ```
 
 All changes go through ONE `EdHistory` (undo / redo, `UndoRedo` freed with the history), all tools derive from
@@ -25,6 +25,9 @@ App.navigate("map_editor", {scene_id})    redirected to the scene editor (scenes
 ```
 
 ## Rail (EdRail) and shortcuts
+
+Every tool key can be changed (Settings → Keys, `KeyMap`, docs/ARCHITECTURE.md §6t): code and tooltips name the standard
+key, the rail asks `tool_key_text(id)`. The last page of the introduction ("?") lists the keys in force.
 
 `EdRail` (`ed_rail.gd`) is the labelled rail of the map editor and the scene editor: Select on top, then the sections of
 `MapEditorView.TOOL_GROUPS` (accordion in the map editor: only the section of the active tool is open, a section head
@@ -97,7 +100,31 @@ Turn editing on to move tabs, reposition toolbars or use **Reset this layout**.
 * Select previews the first visible hit before a click. Image objects use a translucent silhouette
   (`hover.gdshader`) on the GM overlay. Figures and other foreground items use their map outlines.
 
-`ed_dock_layout.gd` holds the split trees and validates saved settings. `ed_workspace.gd` builds an
+Two panels more wait in the Layout menu and are not part of an arrangement until they are shown: **Wiki**
+(`PlayWikiPanel` with `place_of = wiki_place`) and **Generators** (`EdGenPanel`), registered in
+`_build_shared_panels()`; the scene editor adds **Scene** and **Handouts**. `wiki_place()` says what they are about:
+`{scene, cid, wid, scenes}` – the current world and the scenes with this map here, the open scene in the scene editor.
+Wiki pages open as cards over the map (`WikiCardHost` in `map_host`), without the TV and the session log.
+
+### The workspace in every view with a canvas
+
+Play and the asset editor use the same `EdWorkspace` (`ed_workspace.gd`, loaded by path). What a view adds:
+
+* `register(key, title, icon, content, opts)`, options: `extra` (hidden until shown), `join` (the panel it becomes a tab
+  of the first time), `strip` (the edges where it is a slim bar without a header, a normal panel elsewhere), `home` +
+  `places` (a place of its own over the canvas, the turn strip in Play), `form` (told what it is: `"strip:<edge>"`,
+  `"panel"`, `""`), `wide`, `tip`.
+* `setup(center, setting, width, opts)`, options: `plans` (four arrangements of its own:
+  `{mode: {name, roots, strips, folded, sizes, windows}}`, a tree is an Array of tabs or `[axis, ratio, tree, tree]`),
+  `first`, `order` (who gets the whole length of an edge), `min_center` (the side used longer ago folds itself before the
+  canvas gets narrower; not saved), `over` (z index of drawers and windows), `occasion` + `busy` ("another arrangement
+  during a fight", `set_busy(on)`).
+* From outside: `reveal`, `hide_panel` (keeps its place), `has_panel`, `is_front`, `select`, `page`, `put(key, place)`,
+  `place_of`, `set_page_hidden` (switched off by the view: module, world map), `replace_page`, `set_badge`; signals
+  `layout_changed`, `page_changed`, `editing_changed`, `covered(rect)` (an open drawer lies there).
+* Option bars that become a block at the side are built with `FlowGroups` (`ui/flow_groups.gd`).
+
+`ed_dock_layout.gd` holds the split trees, strips and homes and validates saved settings. `ed_workspace.gd` builds an
 `AppTabPages` for each group and reuses the panel contents across layout changes. The editor stores
 layouts under `dock_setting() + "_layout_v1"` in app settings, outside the document and its undo history.
 
@@ -314,7 +341,7 @@ frames: built-in textures are generated asynchronously.
 | Linking (wave 10) | `ed_links.gd` (`EdLinks`, `ed.links`), select tool, inspector, outliner | ⌥drag duplicates the selection (D11, one undo step; ⌥click without drag = single group part); moving a squad member moves its squad (D14; `begin_move` adds `links.squad_followers`, `MapAttach.move_roots` avoids double moves); the drop rule (D15, `MapLinkDrop`): character onto a mount = ride, attachment onto a character = attach, away from the parent = detach — live outline + hint while dragging, part of the move's undo step. Inspector section "Attachment & squad" (constraint chips D13, squad name / select / leave / dissolve), multi-selection "Form a squad", right-click + outliner rows. Duplicate / copy take "copy" children along, delete takes "delete" children (tokens are only detached). ⌘C / ⌘X / ⌘V use the shared `MapClipboard` (exact modifiers; Play's copies paste here as objects / tokens; a clipboard picture goes through the layer wheel, ⌘⇧V = remembered layer); "Paste here" also on locked items. API: `set_inherit`, `toggle_inherit`, `make_squad`, `set_squad`, `dissolve`, `rename`, `select_squad`, `squad_followers`, `update_plan`, `apply_drop`, `context_entries`, `inspector_section`; `MapEditorView.duplicate_selection(offset)`, `paste(at, shift)`, `paste_image`, `begin_move(p, dup)`. linking-fix: arrow keys move squads (same step); "Duplicate group" makes a new squad of the copies (`_remap_copies`); the token tool drags through `begin_move / update_move / end_move` (squads, drop rule, lock by parent, ⌥drag duplicates, hint "⌥drag duplicates"); refused auto-attaches show a warning outline + text and toast on release; copies of items on a GM-only sub-layer stay GM-only when they land on another layer. |
 | Token size handles | `ed_token_size.gd` (`EdTokenSize`), select + token tool | wave 10 interact-fix (D4, as in Play): the single selected, unlocked token has four corner handles; dragging one changes the size in half cells (⇧ or snapping off: 0.05), past the centre flips the art (`flip_h` / `flip_v`; name and bars stay readable, live through `MapToken.show_pose`), label "1.5 cells ⇄", one undo step ("Resize token"), ESC cancels. Hidden when the token is drawn smaller than ~24 screen px (a press must still move it). |
 | Action menu | `map_editor_view.gd` | right click on an item: title "<name> · start state", the engine actions (`MapView.get_actions`) as undoable START-state edits (torch extinguished, door open / locked, light off, token turned / hidden, sound off, region revealed at the start), then Edit …, Align to grid (doors), Duplicate, Copy, z-order, Lock, Group, Prefab, Delete. `context_entries(map_pos) -> Array[Dictionary]`, `map_actions(kind, id)`, `run_map_action(kind, id, action_id, args := {}) -> bool`. |
-| Top bar | `map_editor_view.gd` | `fit_topbar(avail) -> float`: labels become icons, the name field narrows, then save state / zoom / snapping / map properties move into the "⋯" menu — fits the minimum window. Layers tab scrolls. |
+| Top bar | `map_editor_view.gd` | `fit_topbar(avail) -> float`: labels become icons, the name field narrows, then the new-scene button and the map settings move into the "⋯" menu — fits the minimum window. Layers tab scrolls. |
 | Outline | `ed_outline.gd` | folding a section animates its rows (`animate_fold(item, opening)`, `is_folding()`). |
 
 Tests: `tests/editor_w5_test.gd`; screenshots: `DMC_ED_SHOT=merge|subtract|bmerge|door|rotate|menu|min tools/shot.sh map_editor /tmp/dmc-shots-w5-editor/<s>.png 40 '{}' res://tests/editor_w5_shot.gd`.

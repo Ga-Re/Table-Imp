@@ -655,6 +655,7 @@ func flush() -> void:
 	for col: String in cols:
 		_save_now(col)
 	folders.flush()
+	organizer.flush()
 
 
 func _index_path(col: String) -> String:

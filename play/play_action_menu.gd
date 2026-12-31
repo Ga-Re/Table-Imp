@@ -887,7 +887,7 @@ func _item_title() -> Array:
 			return ["lightbulb", str(d.get("name", "")) if not str(d.get("name", "")).is_empty() else tr("Light")]
 		"sound":
 			var it2: Dictionary = Library.get_item(str(d.get("asset_id", "")))
-			return ["volume-2", str(it2.get("name", tr("Sound")))]
+			return ["volume-2", str(it2.get("name", tr("Sound"))), tr("Only in this scene") if PlayPins.is_added(d) else ""]
 		"wall":
 			var names := {Model.DOOR_SECRET: tr("Secret door")}
 			var st := int(d.get("door_state", 0))
@@ -898,6 +898,36 @@ func _item_title() -> Array:
 		"note":
 			return ["map-pin", str(d.get("title", tr("Note")))]
 	return ["circle", kind]
+
+
+## Sounds and markers the GM dropped on the running map (PlayPins): how loud, how far, show, away.
+func _pin_rows() -> void:
+	var d := view.find_item(kind, item_id)
+	if not kind in ["sound", "note"] or not PlayPins.is_added(d):
+		return
+	var id := item_id
+	var k := kind
+	if k == "sound":
+		var line := func(text: String, sl: HSlider) -> void:
+			var l := UI.label(text)
+			l.custom_minimum_size.x = UI.s(82)
+			_box.add_child(UI.margin(UI.hbox([l, sl], 8), 0, 10, 3))
+		line.call(tr("Volume"), UI.slider(0.0, 1.0, 0.05, Store.f(d.get("volume", 1.0), 1.0), func(v: float) -> void:
+			d["volume"] = v
+			Play.pins.update("sound", id)))
+		if bool(d.get("loop", true)):
+			line.call(tr("Reach"), UI.slider(1.0, 30.0, 1.0, Store.f(d.get("radius", 6.0), 6.0), func(v: float) -> void:
+				d["radius"] = v
+				Play.pins.update("sound", id)))
+	elif d.get("handout") is Dictionary:
+		_action(tr("Show to the players"), "cast", func() -> void:
+			close()
+			Play.show_handout(d["handout"]))
+	_action(tr("Remove"), "trash-2", func() -> void:
+		close()
+		var gone := Play.pins.remove(k, id)
+		if not gone.is_empty():
+			App.offer(tr("Removed from the map."), tr("Undo"), func() -> void: Play.pins.add(k, gone)), "", true)
 
 
 func _build_item() -> void:
@@ -914,6 +944,7 @@ func _build_item() -> void:
 				kept.append(a)
 		actions = kept
 	_engine_actions(actions, ["state", "secret", "note", "rotate", "", "visibility"])
+	_pin_rows()
 	if kind in ["object", "image"]:   # interact (wave 10, D2): this scene only — eye, lock, layer, replace, align
 		_sep()
 		for e: Variant in PlayOutlinerSource.map_item_menu(kind, item_id, false):

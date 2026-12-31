@@ -1274,7 +1274,7 @@ func _build_tv() -> Control:
 	expl.theme_type_variation = "Small"
 	v.add_child(expl)
 	v.add_child(_tv_note)
-	_tv_btn = UI.button(tr("TV tab"), "tv", func() -> void: App.navigate("play", {"tab": "tv"}), "", tr("Open the Play view's TV tab (needs a running scene)"))
+	_tv_btn = UI.button(tr("Player display"), "cast", func() -> void: App.navigate("play", {"tab": "tv"}), "", tr("Open the panel “Display” in Play (needs a running scene)"))
 	v.add_child(UI.flow([
 		UI.button(tr("Calibrate TV …"), "ruler", func() -> void: PlayCalibrationDialog.open(ed), "", tr("TV size and cell size, so that one cell measures e.g. exactly 1 inch")),
 		_tv_btn,
@@ -1300,7 +1300,7 @@ func _update_tv() -> void:
 	if Play.is_running() and str(Play.active_scene().get("map_id", "")) == ed.edited_map_id() and not ed.edited_map_id().is_empty():
 		var mode := str(Play.tv.get("mode", "physical"))
 		if mode != "physical":
-			notes.append(tr("The running scene shows this map in “%s” – switch the TV tab to “Physical 1:1” for the calibrated size.") % _tv_mode_label(mode))
+			notes.append(tr("The running scene shows this map in “%s” – switch the panel “Display” to “Physical 1:1” for the calibrated size.") % _tv_mode_label(mode))
 		notes.append(tr("Changes in the editor reach the running scene when it is started again."))
 	_tv_note.text = "\n".join(notes)
 	_tv_btn.disabled = not Play.is_running()

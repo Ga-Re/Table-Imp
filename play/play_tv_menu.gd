@@ -1,12 +1,13 @@
 class_name PlayTvMenu
 extends RefCounted
-## Everything about the player display behind one button of the Play view. content() builds the window's content
+## Everything about the player display behind its one button (PlayTvButton). content() builds the window's content
 ## (tests use it without a popup):
-##   status card   what the players see right now, screen + size, the big Open / Close button
-##   during play   three large switches (pause, black, freeze), the players' pairing codes, the pause picture
-##   setup         screen, view, rotation (small screens that show which way is up), the GM's control picture
-##                 (PlayMonitor: where, turned or upright), calibration, preview window
-## state() is the one-word state the Play view's button shows too.
+##   status card   what the players see right now, present / update, open / close
+##   during play   three large switches (pause, black, freeze), changes at once, the players' pairing codes
+##   in Play       the way to the panel "Player display" (PlayTvPanel), where everything else is set
+##   elsewhere     (scene editor, start of Play) the settings themselves: pause picture, control picture, screen, view,
+##                 rotation, calibration, preview window
+## state() is the one-word state the button and the panel show too. The parts are shared with the panel.
 
 const WIDTH_PX := 380
 const BIG_H_PX := 66
@@ -28,12 +29,13 @@ const HINTS := {
 }
 
 
-## The window as a popup below `anchor`, only as high as its content.
-static func open(anchor: Control) -> PopupPanel:
+## The window as a popup below `anchor`, only as high as its content. o: {playing, panel} of PlayTvButton.
+static func open(anchor: Control, o: Dictionary = {}) -> PopupPanel:
 	var pop := PopupPanel.new()
 	pop.add_theme_stylebox_override("panel", AppTheme.frame(AppTheme.SURFACE2, 12.0, AppTheme.BORDER, 1.0, 14.0, 14.0))
 	var box := VBoxContainer.new()
 	pop.add_child(box)
+	var host := UI._host(anchor)    # the button may be built anew while the window is open
 	var queued := [false]       # one rebuild per frame, however many changes are told
 	var fill := func() -> void:
 		queued[0] = false
@@ -41,7 +43,12 @@ static func open(anchor: Control) -> PopupPanel:
 			return
 		UI.clear(box)
 		# dialogs (picture picker, calibration) belong to the Play view's window: this popup closes when they open
-		box.add_child(content(anchor))
+		var part := o.duplicate()
+		if part.get("panel", Callable()).is_valid():
+			part["panel"] = func() -> void:
+				pop.hide()
+				(o["panel"] as Callable).call()
+		box.add_child(content(host, part))
 		pop.reset_size()
 	fill.call()
 	var refill := func() -> void:
@@ -50,11 +57,13 @@ static func open(anchor: Control) -> PopupPanel:
 			fill.call_deferred()
 	Play.tv_changed.connect(refill)
 	Play.state_changed.connect(refill)
+	Play.presentation.changed.connect(refill)
 	pop.popup_hide.connect(func() -> void:
 		Play.tv_changed.disconnect(refill)
 		Play.state_changed.disconnect(refill)
+		Play.presentation.changed.disconnect(refill)
 		pop.queue_free())
-	UI._host(anchor).add_child(pop)
+	host.add_child(pop)
 	var at := Vector2i(anchor.get_screen_position() + Vector2(0, anchor.size.y + UI.s(4)))
 	# Wrapped texts know their height only once they have their width: measured too early the window would be many
 	# screens high and the system would push it off the screen. So it is never higher than the room below the button,
@@ -101,21 +110,38 @@ static func state() -> Dictionary:
 	return {}
 
 
-static func content(owner: Node) -> Control:
-	var box := UI.vbox([
-		_status_card(),
-		_heading(I18n.t("During play")),
-		_play_row(),
-		_extras(owner),
-		_heading(I18n.t("Setup##display")),
-		_setup(owner),
-	], 10)
+## o: {playing: a running scene is in front, panel: opens the panel with the settings}. Without a panel they follow here.
+static func content(owner: Node, o: Dictionary = {}) -> Control:
+	var playing := bool(o.get("playing", false))
+	var box := UI.vbox([_status_card(playing), _heading(I18n.t("During play")), play_row(), PlayBreak.Row.new()], 10)
+	if playing:
+		box.add_child(live_row())
+	box.add_child(codes_row())
+	var panel: Callable = o.get("panel", Callable())
+	if panel.is_valid():
+		var all := UI.button(I18n.t("All settings of the display"), "sliders-horizontal", panel)
+		all.name = "AllSettings"
+		all.tooltip_text = I18n.t("Opens the panel “Display”: picture of the players, screen, view, overlays, phones")
+		box.add_child(all)
+	else:
+		box.add_child(pause_picture_row(owner))
+		box.add_child(monitor_row())
+		box.add_child(_heading(I18n.t("Setup##display")))
+		box.add_child(_setup(owner))
 	box.custom_minimum_size.x = UI.s(WIDTH_PX)
 	return box
 
+
+## What the GM can do next for the players: "Present", "Update display" or "" (they see the scene already).
+static func next_step(playing: bool) -> String:
+	if not playing or not Play.is_running() or Play.presentation.is_live():
+		return ""
+	var same: bool = Play.presentation.picture.get("id") == Play.active_scene().get("id")
+	return I18n.t("Update display") if same else I18n.t("Present")
+
 # ================================================================ status card
 
-static func _status_card() -> Control:
+static func _status_card(playing: bool) -> Control:
 	var open := Play.is_player_window_open()
 	var st := state()
 	var dot := Dot.new()
@@ -123,7 +149,7 @@ static func _status_card() -> Control:
 	dot.color = st["color"]
 	dot.custom_minimum_size = UI.sv(12, 12)
 	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var title := UI.h3(str(st["text"]))
+	var title := UI.h3(PlayTvButton.seen(str(Play.active_scene().get("id", ""))) if playing else str(st["text"]))
 	title.name = "State"
 	title.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	var l := Play.tv_logical_size()
@@ -135,10 +161,18 @@ static func _status_card() -> Control:
 	sub.name = "StateHint"
 	sub.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	var toggle := UI.button(I18n.t("Close player display") if open else I18n.t("Open player display"), "x" if open else "cast",
-		func() -> void: toggle_window(), "" if open else "Primary")
+		func() -> void: toggle_window(), "" if open or not next_step(playing).is_empty() else "Primary")
 	toggle.name = "Toggle"
 	toggle.custom_minimum_size.y = UI.s(36)
-	var card := UI.panel(UI.vbox([UI.hbox([dot, title], 8), sub, toggle], 8), "Inset")
+	var rows: Array = [UI.hbox([dot, title], 8), sub]
+	if not next_step(playing).is_empty():
+		var go := UI.primary(next_step(playing), "cast", Play.presentation.publish)
+		go.name = "Present"
+		go.custom_minimum_size.y = UI.s(36)
+		go.disabled = Play.presentation.pending
+		rows.append(go)
+	rows.append(toggle)
+	var card := UI.panel(UI.vbox(rows, 8), "Inset")
 	card.name = "Status"
 	return card
 
@@ -149,7 +183,7 @@ static func HINTS_T(key: Variant) -> String:
 
 # ================================================================ during play
 
-static func _play_row() -> Control:
+static func play_row() -> Control:
 	var open := Play.is_player_window_open()
 	var row := UI.hbox([], 8)
 	row.name = "PlayRow"
@@ -186,21 +220,34 @@ static func _big(node_name: String, icon_name: String, text: String, on: bool, c
 	return b
 
 
-## The players' codes and the pause picture: each a row with its explanation in plain sight.
-static func _extras(owner: Node) -> Control:
+## Changes of the presented scene at once, or only when the GM updates the display.
+static func live_row() -> Control:
+	var live := UI.toggle("", PlayPresentation.wants_live(), func(on: bool) -> void: Play.presentation.set_live(on))
+	live.name = "Live"
+	var row := _row("cast", I18n.t("Show changes at once"), I18n.t("Off: the players keep the picture until you update it."), live)
+	row.name = "LiveRow"
+	return row
+
+
+## The players' codes: a row with its explanation in plain sight.
+static func codes_row() -> Control:
 	var open := Play.is_player_window_open()
 	var codes: Array = Play.player_codes()
 	var qr := UI.toggle("", Play.tv_qr, func(on: bool) -> void: Play.set_qr_screen(on))
 	qr.name = "Codes"
 	qr.disabled = not open or codes.is_empty()
-	var qr_hint := I18n.t("The party code and one code per character, in a band over the picture.")
+	var hint := I18n.t("The party code and one code per character, in a band over the picture.")
 	if codes.is_empty():
-		qr_hint = I18n.t("Switch on “Tablet remote & player phones” in the TV tab first.")
+		hint = I18n.t("Switch on “Tablet remote & player phones” in the panel “Display” first.")
 	elif not open:
-		qr_hint = I18n.t("Open the player display first.")
-	var qr_row := _row("scan", I18n.t("Show the players' codes"), qr_hint, qr)
-	qr_row.name = "CodesRow"
-	# the picture is its own button: click it to choose or change it
+		hint = I18n.t("Open the player display first.")
+	var row := _row("scan", I18n.t("Show the players' codes"), hint, qr)
+	row.name = "CodesRow"
+	return row
+
+
+## The pause picture is its own button: click it to choose or change it.
+static func pause_picture_row(owner: Node) -> Control:
 	var pic_id := str(Play.tv["ready_image"])
 	if not pic_id.is_empty() and not Library.has_item(pic_id):
 		pic_id = ""
@@ -220,13 +267,17 @@ static func _extras(owner: Node) -> Control:
 		UI.muted(I18n.t("Fills the display behind the titles while you pause.") if not pic_id.is_empty() else I18n.t("Click the field to choose a picture for the pause screen."), true)], 1)
 	pic_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pic_text.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var pic_row := UI.hbox([well, pic_text, remove], 10)
-	pic_row.name = "PausePictureRow"
+	var row := UI.hbox([well, pic_text, remove], 10)
+	row.name = "PausePictureRow"
+	return row
+
+
+static func monitor_row() -> Control:
 	var mon := UI.toggle("", PlayMonitor.is_open(), func(_on: bool) -> void: PlayMonitor.toggle())
 	mon.name = "Monitor"
-	var mon_row := _row("monitor", I18n.t("Control picture for you"), I18n.t("What the players see, on one of your own screens."), mon)
-	mon_row.name = "MonitorRow"
-	return UI.vbox([qr_row, pic_row, mon_row], 10)
+	var row := _row("monitor", I18n.t("Control picture for you"), I18n.t("What the players see, on one of your own screens."), mon)
+	row.name = "MonitorRow"
+	return row
 
 
 static func _row(icon_name: String, text: String, hint: String, control: Control) -> HBoxContainer:
@@ -252,17 +303,6 @@ static func _setup(owner: Node) -> Control:
 	mode.name = "View"
 	mode.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mode.clip_text = true
-	var rot := UI.hbox([], 6)
-	rot.name = "Rotation"
-	var group := ButtonGroup.new()
-	for deg: int in [0, 90, 180, 270]:
-		var b := RotTile.new()
-		b.name = "Rot_%d" % deg
-		b.deg = deg
-		b.button_group = group
-		b.button_pressed = deg == Store.i(Play.tv["rotation"])
-		b.pressed.connect(func() -> void: Play.set_tv_rotation(deg))
-		rot.add_child(b)
 	var res := resolution_option()
 	res.name = "Resolution"
 	var res_hint := UI.muted(resolution_hint(), true)
@@ -277,6 +317,36 @@ static func _setup(owner: Node) -> Control:
 		Play.open_player_preview(Vector2i(UI.s(800), UI.s(450))))
 	preview.name = "Preview"
 	preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var w := 84
+	return UI.vbox([
+		UI.form_row(I18n.t("Screen##display"), screen, w),
+		UI.form_row(I18n.t("View##tv"), mode, w),
+		UI.form_row(I18n.t("Rotation##display"), rotation_row(), w),
+		UI.form_row(I18n.t("Resolution##display"), UI.vbox([res, res_hint], 4), w),
+		UI.form_row(I18n.t("Control picture"), monitor_place(), w),
+		UI.hbox([calib, preview], 8),
+		UI.muted(I18n.t("Calibrate: one map cell gets its real size. Preview window: the display on this screen, for testing or a single monitor."), true),
+	], 8)
+
+
+## Which way is up for the players, as small screens.
+static func rotation_row() -> HBoxContainer:
+	var rot := UI.hbox([], 6)
+	rot.name = "Rotation"
+	var group := ButtonGroup.new()
+	for deg: int in [0, 90, 180, 270]:
+		var b := RotTile.new()
+		b.name = "Rot_%d" % deg
+		b.deg = deg
+		b.button_group = group
+		b.button_pressed = deg == Store.i(Play.tv["rotation"])
+		b.pressed.connect(func() -> void: Play.set_tv_rotation(deg))
+		rot.add_child(b)
+	return rot
+
+
+## Where the GM's control picture opens and which way up.
+static func monitor_place() -> Control:
 	var place := UI.option(PlayMonitor.places(), PlayMonitor.where(), func(v: Variant) -> void: PlayMonitor.set_where(v))
 	place.name = "MonitorPlace"
 	place.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
@@ -285,19 +355,10 @@ static func _setup(owner: Node) -> Control:
 	var as_tv := UI.check(I18n.t("Turned as on the display"), not PlayMonitor.upright(), func(on: bool) -> void: PlayMonitor.set_upright(not on))
 	as_tv.name = "MonitorAsDisplay"
 	as_tv.tooltip_text = I18n.t("Off: a turned display is shown the right way up for you.")
-	var w := 84
-	return UI.vbox([
-		UI.form_row(I18n.t("Screen##display"), screen, w),
-		UI.form_row(I18n.t("View##tv"), mode, w),
-		UI.form_row(I18n.t("Rotation##display"), rot, w),
-		UI.form_row(I18n.t("Resolution##display"), UI.vbox([res, res_hint], 4), w),
-		UI.form_row(I18n.t("Control picture"), UI.vbox([place, as_tv], 4), w),
-		UI.hbox([calib, preview], 8),
-		UI.muted(I18n.t("Calibrate: one map cell gets its real size. Preview window: the display on this screen, for testing or a single monitor."), true),
-	], 8)
+	return UI.vbox([place, as_tv], 4)
 
 
-## The choice of the map's inner resolution for the chosen display (PlayRenderScale; also in the dock's TV tab).
+## The choice of the map's inner resolution for the chosen display (PlayRenderScale; also in the panel).
 static func resolution_option() -> OptionButton:
 	var o := UI.option(PlayPanel.localized(PlayRenderScale.CHOICES), resolution_value(), func(v: Variant) -> void: Play.set_tv_render_choice(float(v)))
 	o.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED

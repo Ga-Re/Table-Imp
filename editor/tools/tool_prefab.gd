@@ -235,10 +235,12 @@ func build_options(box: VBoxContainer) -> void:
 	_fill_list()
 	if _entries.is_empty():
 		opt_note(box, I18n.t("No prefabs yet. Select a furnished room (⇧click or a frame with the select tool) and save it here."))
+	var turn := UI.button("90°", "rotate-cw", func() -> void:
+		rotation = fposmod(rotation + 90.0, 360.0)
+		redraw(), "", I18n.t("Rotate the stamp (R)"))
+	turn.set_meta("own_keys", true)
 	box.add_child(UI.flow([
-		UI.button("90°", "rotate-cw", func() -> void:
-			rotation = fposmod(rotation + 90.0, 360.0)
-			redraw(), "", I18n.t("Rotate the stamp (R)")),
+		turn,
 		UI.button(I18n.t("Rename"), "pencil", func() -> void:
 			var pid := _selected_id()
 			if not pid.is_empty() and not _name.text.strip_edges().is_empty():

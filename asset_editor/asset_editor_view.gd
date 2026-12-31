@@ -15,6 +15,14 @@ extends Control
 const AUTOSAVE_SEC := 1.5
 const AUTOSAVE_RETRY_SEC := 10.0   # after a failed save
 const SETTINGS_KEY := "asset_editor"
+const Workspace = preload("res://editor/ed_workspace.gd")
+## The arrangements of the panels around the canvas (EdWorkspace).
+const PLANS := {
+	"studio": {"name": "1 · Library below", "roots": {"left": ["parts"], "right": ["props"], "bottom": ["assets"]}, "sizes": {"left": 280, "bottom": 230}},
+	"adaptive": {"name": "2 · Tall canvas", "roots": {"left": ["y", 0.55, ["parts"], ["assets"]], "right": ["props"]}, "sizes": {"left": 330}},
+	"assets": {"name": "3 · Everything on the right", "roots": {"right": ["y", 0.5, ["props"], ["parts", "assets"]]}, "sizes": {"right": 380}},
+	"free": {"name": "4 · Much canvas", "roots": {"left": ["parts", "assets"], "right": ["props"]}, "folded": ["left", "right"], "sizes": {"left": 330}},
+}
 ## [English source label, library filter, English source hint] — label and hint are translated at display.
 const PALETTES := [
 	["Images", {"kind": "image"}, "Drag images onto the canvas – they become image components."],
@@ -27,20 +35,22 @@ var canvas: AssetCanvas
 var components: AssetComponentList
 var inspector: AssetInspector
 var palette: AssetBrowser
+var actions: AssetActionEditor
 var start: AssetStartScreen
 
 var _item_id := ""
+var _workspace := Workspace.new()
+var _actions_btn: Button
 var _editor: Control
 var _name: LineEdit
 var _undo: Button
 var _redo: Button
-var _save_btn: Button
-var _zoom: Button
+var _status: StatusBar
 var _dark_slider: HSlider
 var _toggles: Dictionary = {}
 var _palette_hint: Label
 var _palette_chips: Array[Button] = []
-var _switch_bar: HBoxContainer
+var _switch_bar: FlowGroups.Group
 var _switch_sig := "-"
 var _autosave: Timer
 var _opts := {"grid": true, "dark": true, "darkness": 0.85, "animate": true, "sound": true}
@@ -49,6 +59,7 @@ var _waiting := false
 
 
 func _ready() -> void:
+	set_meta("keys_view", "asset_editor")
 	var saved: Variant = App.get_setting(SETTINGS_KEY, {})
 	if saved is Dictionary:
 		for k: String in _opts:
@@ -89,9 +100,10 @@ func open(args: Dictionary) -> void:
 		var aid := str(args.action_asset)
 		if Library.get_item(aid).get("kind") == "composite":
 			open_asset(aid)
+			_workspace.reveal("actions")
 		else:
 			show_start()
-		AssetActionEditor.edit(self, aid)
+			AssetActionEditor.edit(self, aid)
 		return
 	var id := str(args.get("asset_id", ""))
 	if not id.is_empty():
@@ -112,6 +124,7 @@ func show_start() -> void:
 		canvas.set_session(null)
 		components.set_session(null)
 		inspector.set_session(null)
+		actions.show_asset("")
 		session.close()
 		session = null
 	_editor.visible = false
@@ -145,8 +158,10 @@ func open_asset(id: String) -> bool:
 	start.visible = false
 	_editor.visible = true
 	canvas.set_session(session)
+	_sync_values()
 	components.set_session(session)
 	inspector.set_session(session)
+	actions.show_asset(id)
 	if old != null:
 		old.close()
 	_name.text = str(session.doc.get("name", ""))
@@ -198,6 +213,7 @@ func current_asset_id() -> String:
 func save() -> void:
 	if _autosave != null:
 		_autosave.stop()
+	actions.keep()
 	if session == null or _item_id.is_empty() or not session.dirty:
 		return
 	if canvas.is_dragging():
@@ -220,6 +236,7 @@ func save() -> void:
 
 func _on_session_changed(_structural: bool, _ids: PackedStringArray) -> void:
 	_update_switch_bar()
+	_sync_values()
 	if session.dirty and not session.is_dragging():
 		_autosave.start(AUTOSAVE_SEC)
 	if not _name.has_focus():
@@ -230,13 +247,9 @@ func _update_save_state() -> void:
 	if session == null:
 		return
 	if session.dirty:
-		_save_btn.text = tr("Unsaved")
-		_save_btn.icon = UI.icon("circle-dot", 15, AppTheme.ACCENT)
-		_save_btn.tooltip_text = tr("Saved automatically – save now (⌘S)")
+		_status.set_state("dirty", tr("Unsaved"), tr("Saved automatically – save now (⌘S)"))
 	else:
-		_save_btn.text = tr("Saved")
-		_save_btn.icon = UI.icon("check", 15, AppTheme.SUCCESS)
-		_save_btn.tooltip_text = tr("All changes are saved in the library")
+		_status.set_state("ok", tr("Saved"), tr("All changes are saved in the library"))
 
 
 func _update_history() -> void:
@@ -263,6 +276,7 @@ func _on_library_changed() -> void:
 		canvas.set_session(null)
 		components.set_session(null)
 		inspector.set_session(null)
+		actions.show_asset("")
 		if old != null:
 			old.close()
 		_editor.visible = false
@@ -283,19 +297,19 @@ func _build_editor() -> void:
 	_name.focus_exited.connect(func() -> void: _commit_name(_name.text))
 	_undo = UI.icon_button("undo-2", tr("Undo (⌘Z)"), func() -> void: session.undo())
 	_redo = UI.icon_button("redo-2", tr("Redo (⇧⌘Z)"), func() -> void: session.redo())
-	_save_btn = UI.button(tr("Saved"), "check", save, "Flat")
+	_actions_btn = UI.button(I18n.t("Actions"), "zap", _toggle_actions, "Flat", tr("Show or hide the panel “Actions”: what the object can do during play"))
+	_actions_btn.toggle_mode = true
 	var top := UI.hbox([
 		UI.icon_button("arrow-left", tr("Back to all assets"), show_start),
 		UI.icon_rect("component", 18, AppTheme.ACCENT),
-		_name, UI.sep(true), _undo, _redo, UI.sep(true), _save_btn,
+		_name, UI.sep(true), _undo, _redo,
 		UI.spacer(),
 		UI.icon_button("layers", I18n.t("Object variants"), func() -> void: LibVariants.edit(self, [_item_id])),
-		UI.button(I18n.t("Actions"), "zap", func() -> void:
-			save()
-			AssetActionEditor.edit(self, _item_id)),
+		_actions_btn,
 		UI.icon_button("copy", tr("Duplicate asset: create a copy and open it"), duplicate_asset),
 		UI.icon_button("library", tr("Show in library"), show_in_library),
 		UI.button(tr("Test in map editor"), "map", test_in_map_editor, "", tr("Saves and opens the map editor – drag the asset from the palette onto the map there")),
+		_workspace.menu_button(), _workspace.edit_button(), UI.icon_button("save", tr("Save (⌘S)"), save),
 	], 6)
 
 	# ---- canvas + its toolbar
@@ -306,8 +320,14 @@ func _build_editor() -> void:
 	canvas.items_dropped.connect(add_library_items)
 	canvas.block_dropped.connect(func(type: String, cells: Vector2) -> void: add_component(type, cells))
 	canvas.preview_switches_changed.connect(_on_preview_switches_changed)
-	_zoom = UI.button("100 %", "", func() -> void: canvas.set_zoom_percent(100.0), "Flat", tr("Reset to 100 % (1 cell = 100 px)"))
-	_zoom.custom_minimum_size.x = UI.s(58)
+	canvas.hint_changed.connect(_on_hint)
+	_status = StatusBar.new().setup("asset_editor", [
+		{"id": "part", "title": tr("What is selected"), "icon": "component", "rank": 2, "tip": tr("Show its properties"), "action": _workspace.reveal.bind("props")},
+		{"id": "size", "title": tr("Size in cells"), "icon": "ruler", "rank": 3, "tip": tr("So many cells the asset takes on the map")},
+		{"id": "zoom", "title": tr("Zoom"), "icon": "zoom-in", "rank": 1, "node": StatusBar.zoom_box(canvas.zoom_by,
+			func() -> void: canvas.set_zoom_percent(100.0), tr("Reset to 100 % (1 cell = 100 px)"), canvas.fit_content, tr("Show everything (F)"))},
+	])
+	_workspace.bind_status(_status)
 	_dark_slider = UI.slider(0.2, 1.0, 0.01, float(_opts["darkness"]), func(v: float) -> void:
 		_opts["darkness"] = v
 		canvas.set_darkness(bool(_opts["dark"]), v))
@@ -323,64 +343,44 @@ func _build_editor() -> void:
 	var wind_icon := UI.icon_rect("wind", 18)
 	wind_icon.tooltip_text = wind.tooltip_text
 	# preview toggles of the composite switches (rebuilt when the switches change)
-	_switch_bar = UI.hbox([], 4)
-	var bar := UI.flow([
-		UI.icon_button("zoom-out", tr("Zoom out"), func() -> void: canvas.zoom_by(1.0 / 1.25)),
-		_zoom,
-		UI.icon_button("zoom-in", tr("Zoom in"), func() -> void: canvas.zoom_by(1.25)),
-		UI.icon_button("maximize", tr("Show everything (F)"), func() -> void: canvas.fit_content()),
-		UI.sep(true),
-		_toggle("grid", "grid-3x3", "", tr("Toggle grid")),
-		_toggle("dark", "moon", tr("Darkness"), tr("Preview in the dark – the only way to judge light properly")),
-		_dark_slider,
-		UI.sep(true),
-		_toggle("animate", "play", tr("Animation"), tr("Play flicker, particles and movement")),
-		wind_icon,
-		wind,
-		_toggle("sound", "volume-2", tr("Audio"), tr("Play sounds in the preview")),
-		UI.sep(true),
-		_toggle("figure", "person-standing", tr("Test figure"), tr("Draggable character acting as the listener: shows and plays what a character hears at this spot")),
-		_toggle("wall", "brick-wall", tr("Test wall"), tr("Draggable wall to check shadows and muffled sound")),
+	_switch_bar = FlowGroups.group([], 4)
+	var bar := FlowGroups.of([
+		FlowGroups.group([_toggle("grid", "grid-3x3", "", tr("Toggle grid"))], 4),
+		FlowGroups.group([_toggle("dark", "moon", tr("Darkness"), tr("Preview in the dark – the only way to judge light properly")),
+			_dark_slider], 4),
+		FlowGroups.group([_toggle("animate", "play", tr("Animation"), tr("Play flicker, particles and movement")),
+			wind_icon,
+			wind,
+			_toggle("sound", "volume-2", tr("Audio"), tr("Play sounds in the preview"))], 4),
+		FlowGroups.group([_toggle("figure", "person-standing", tr("Test figure"), tr("Draggable character acting as the listener: shows and plays what a character hears at this spot")),
+			_toggle("wall", "brick-wall", tr("Test wall"), tr("Draggable wall to check shadows and muffled sound"))], 4),
 		_switch_bar,
-	], 4)
-	var canvas_col := UI.vbox([UI.panel(bar, "Toolbar"), canvas], 0)
-	canvas_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	])
 
 	# ---- palette (embedded library browser)
 	palette = AssetBrowser.new()
 	palette.icon_size = 56.0
 	palette.show_tags = false
+	palette.show_view_toggle = false       # the panel shows the grid only: the toolbar fits a narrow column
 	palette.filter = PALETTES[0][1]
 	palette.item_activated.connect(func(it: Dictionary) -> void: add_library_items([str(it["id"])], Vector2.ZERO))
-	_palette_hint = UI.muted(tr(str(PALETTES[0][2])))
-	_palette_hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_palette_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_palette_hint = UI.muted(tr(str(PALETTES[0][2])), true)
+	_palette_hint.theme_type_variation = "Small"
 	var group := ButtonGroup.new()
-	var tabs := UI.hbox([UI.label(tr("PALETTE"), "Small")], 6)
+	var tabs := UI.flow([], 6)
 	for i in PALETTES.size():
 		var chip := UI.chip(tr(str(PALETTES[i][0])), i == 0)
 		chip.button_group = group
 		chip.toggled.connect(_on_palette_tab.bind(i))
 		_palette_chips.append(chip)
 		tabs.add_child(chip)
-	tabs.add_child(_palette_hint)
-	var palette_box := UI.panel(UI.vbox([tabs, palette], 6), "Toolbar")
-	palette_box.custom_minimum_size.y = UI.s(210)
 
-	var center := VSplitContainer.new()
-	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	center.add_child(canvas_col)
-	center.add_child(palette_box)
-
-	# ---- left: components, right: inspector
+	# ---- components, inspector, actions
 	components = AssetComponentList.new()
 	components.add_requested.connect(add_component)
 	components.preview_state = canvas.get_preview_switch
 	components.switch_toggle_requested.connect(func(sid: String) -> void: canvas.set_preview_switch(sid, not canvas.get_preview_switch(sid)))
 	components.context_requested.connect(func(id: String) -> void: _show_context(id, false))
-	var left := UI.panel(components, "Sidebar")
-	left.custom_minimum_size.x = UI.s(224)
 
 	inspector = AssetInspector.new()
 	inspector.test_figure_requested.connect(func() -> void: _set_toggle("figure", true))
@@ -388,23 +388,46 @@ func _build_editor() -> void:
 	inspector.library_requested.connect(show_in_library)
 	inspector.preview_state = canvas.get_preview_switch
 	inspector.switch_preview_requested.connect(canvas.set_preview_switch)
-	var right := UI.panel(UI.scroll(UI.margin(inspector, 0, 4, 2)), "Sidebar")
-	right.custom_minimum_size.x = UI.s(352)
+	actions = AssetActionEditor.new()
 
-	var inner := HSplitContainer.new()
-	inner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	inner.add_child(center)
-	inner.add_child(right)
-	var outer := HSplitContainer.new()
-	outer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	outer.add_child(left)
-	outer.add_child(inner)
+	# ---- everything around the canvas is a movable panel
+	_workspace.register("parts", tr("Building blocks"), "component", UI.margin(components, 10), {"tip": tr("What the asset is made of: images, lights, sounds, particles, light blockers")})
+	_workspace.register("props", tr("Properties"), "sliders-horizontal", UI.scroll(UI.margin(inspector, 10)), {"wide": 352})
+	_workspace.register("assets", tr("Library"), "library", UI.margin(UI.vbox([tabs, palette, _palette_hint], 6), 10), {"tip": tr("Images, sounds and lights to drag onto the canvas")})
+	_workspace.register("actions", tr("Actions"), "zap", actions.panel(self), {"extra": true, "join": "props", "tip": tr("What the object can do during play: open, burn, pull a lever …")})
+	_workspace.register("preview", tr("Preview bar"), "eye", UI.margin(bar, 8, 4), {"strip": ["top", "bottom"], "tip": tr("Grid, darkness, animation, test figure")})
+	var plans := PLANS.duplicate(true)
+	for mode: String in plans:
+		plans[mode].name = tr(plans[mode].name)
+		plans[mode].strips = {"top": ["preview"]}
+	_workspace.layout_changed.connect(_sync_actions_button)
+	_workspace.setup(canvas, "asset_dock_w", 352.0, {"plans": plans, "first": "adaptive", "min_center": 320.0,
+		"order": ["strip:top", "strip:bottom", "strip:left", "strip:right", "top", "bottom", "right", "left"]})
 
 	var line := ColorRect.new()
 	line.color = AppTheme.BORDER
 	line.custom_minimum_size.y = maxf(1.0, UI.scale * 0.5)
-	_editor = UI.vbox([UI.panel(top, "Toolbar"), line, outer], 0)
+	_editor = UI.vbox([UI.panel(top, "Toolbar"), line, _workspace, _status], 0)
 	add_child(UI.full_rect(_editor))
+
+
+## The panels around the canvas (tests / drivers).
+func workspace() -> Workspace:
+	return _workspace
+
+
+## The button in the top bar shows the panel "Actions" or hides it.
+func _toggle_actions() -> void:
+	if _workspace.is_front("actions"):
+		_workspace.hide_panel("actions")
+	else:
+		_workspace.reveal("actions")
+	_sync_actions_button()
+
+
+func _sync_actions_button() -> void:
+	if _actions_btn != null:
+		_actions_btn.set_pressed_no_signal(_workspace.has_panel("actions"))
 
 
 ## Toolbar toggles "preview: switch X on / off" — one per switch of the asset (declared or the
@@ -419,8 +442,6 @@ func _update_switch_bar() -> void:
 	if sig != _switch_sig:
 		_switch_sig = sig
 		UI.clear(_switch_bar)
-		if not defs.is_empty():
-			_switch_bar.add_child(UI.sep(true))
 		for d in defs:
 			var sid := str(d["id"])
 			var label := AssetDoc.switch_label(session.doc, sid)
@@ -507,7 +528,24 @@ func _store_options() -> void:
 
 
 func _update_zoom() -> void:
-	_zoom.text = "%d %%" % canvas.get_zoom_percent()
+	_status.set_zoom(canvas.get_zoom_percent())
+
+
+func _on_hint(text: String) -> void:
+	_status.set_hint(text)
+	_sync_values()
+
+
+## What is chosen and how big the asset is, in the status bar.
+func _sync_values() -> void:
+	if session == null:
+		_status.put("part", "")
+		_status.put("size", "")
+		return
+	var n := session.selection.size()
+	_status.put("part", tr("%d selected") % n if n > 1 else str(session.primary().get("name", "")))
+	var cells := Store.v2(session.doc.get("size", [1, 1]), Vector2.ONE)
+	_status.put("size", tr("%s × %s cells") % [PlayCalibration.fmt(cells.x, 2), PlayCalibration.fmt(cells.y, 2)])
 
 
 func _on_palette_tab(on: bool, index: int) -> void:
@@ -669,7 +707,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 
 ## Editor shortcuts. Returns true if the event was used.
-func handle_key(e: InputEventKey) -> bool:
+func handle_key(pressed: InputEventKey) -> bool:
+	var e := KeyMap.read("asset_editor", pressed)
 	if e == null or not e.pressed or session == null:
 		return false
 	var cmd := e.meta_pressed or e.ctrl_pressed

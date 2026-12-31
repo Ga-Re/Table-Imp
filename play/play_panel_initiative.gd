@@ -50,6 +50,9 @@ var _seen_timer: Timer
 
 func setup() -> void:
 	Play.initiative_changed.connect(invalidate)
+	Campaigns.changed.connect(func(kind: String, id: String) -> void:      # death saves come from the sheet, also by phone
+		if kind == "character" and Play.initiative.in_combat() and not Play.initiative.find_by_character(id).is_empty():
+			invalidate())
 	Play.tokens_changed.connect(invalidate)
 	Play.scene_changed.connect(_on_scene)
 	Play.selection_changed.connect(_on_selection)
@@ -74,6 +77,9 @@ func setup() -> void:
 	_foot.add_child(UI.vbox([_foot_box, _bar], 0))
 	for c: Control in [_head, _scroll, triggers, _pop, _foot]:
 		add_child(c)
+	DropVeil.over(_scroll, {"takes": func(data: Variant) -> bool: return PlayDrop.takes_figure(data) or PlayDrop.takes_fight(data),
+		"plan": _drop_plan, "scroll": _scroll})
+	set_process(false)
 
 
 func _on_scene() -> void:
@@ -103,6 +109,9 @@ func _on_selection(token_id: String) -> void:
 # ================================================================ build
 
 func rebuild() -> void:
+	if _held():                          # a row under the pressed mouse button stays: it may be dragged
+		get_tree().create_timer(0.05).timeout.connect(invalidate)
+		return
 	var ini: PlayInitiative = Play.initiative
 	add_theme_constant_override("separation", UI.s(8))
 	_foot.add_theme_stylebox_override("panel", _bar_style())
@@ -148,6 +157,111 @@ func rebuild() -> void:
 	_sync_bar()
 	_sync_pop()
 	_scroll.set_deferred("scroll_vertical", keep)
+
+
+func _held() -> bool:
+	if not is_inside_tree() or not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or get_viewport().gui_is_dragging():
+		return false
+	var over := get_viewport().gui_get_hovered_control()
+	return over != null and _scroll.is_ancestor_of(over) and _list.get_child_count() > 0
+
+
+# ---------------------------------------------------------------- dragging: the order, conditions and things, joining
+
+## A row of the fight is dragged: up and down in the order, or onto the map (its figure goes there).
+func _drag_row(_at: Vector2, row: Control) -> Variant:
+	var who: Dictionary = row.get_meta("who")
+	var name := str(who["name"])
+	DragCard.put(row, name, "user" if not str(who.get("character_id", "")).is_empty() else "skull")
+	var data := DragData.tokens([str(who["token_id"])] if not str(who["token_id"]).is_empty() else [], name)
+	data["fighter"] = str(who.get("combatant_id", ""))
+	return data
+
+
+func _drop_plan(at: Vector2, data: Variant) -> Dictionary:
+	var fighter := str(data.get("fighter", "")) if data is Dictionary else ""
+	if not fighter.is_empty() and Play.initiative.in_combat():
+		return _order_plan(at, fighter) if _view == "order" and not _ending else {}
+	if PlayDrop.takes_figure(data):
+		for row: Node in _list.get_children():
+			if row.has_meta("who"):
+				var r := Rect2((row as Control).global_position - _scroll.global_position, (row as Control).size)
+				if r.has_point(at):
+					var p := PlayDrop.on_figure(data, row.get_meta("who"))
+					if not p.is_empty():
+						p["rect"] = r
+					return p
+	var join := tab_drop(data)
+	if not join.is_empty():
+		join["rect"] = Rect2(Vector2.ZERO, _scroll.size).grow(-UI.s(2))
+	return join
+
+
+## Figures dropped on the list or on the tab "Fight" join. Before a fight they are ticked.
+func tab_drop(data: Variant) -> Dictionary:
+	if not PlayDrop.takes_fight(data):
+		return {}
+	var ids := DragData.token_ids(data)
+	if Play.initiative.in_combat() or ids.is_empty():
+		return PlayDrop.into_fight(data)
+	var keys := PackedStringArray()
+	for id in ids:
+		var t := Play.find_token(id)
+		if not t.is_empty() and str(t.get("kind", "")) != "marker":
+			keys.append("pc:" + str(t["character_id"]) if str(t.get("kind", "")) == "pc" else "tok:" + id)
+	var out := {}
+	for k: String in ["party", "enemies", "more"]:
+		for r: Dictionary in _rows.get(k, []):
+			if not bool(r["checked"]):
+				out[row_key(r)] = true
+	var new := Array(keys).filter(func(k: String) -> bool: return out.has(k) or (_rows.is_empty() and not bool(_touched.get(k, {}).get("checked", false))))
+	if new.is_empty():
+		return {"ok": false, "text": I18n.t("Takes part already"), "run": Callable()}
+	var name := str(Play.find_token(ids[0]).get("name", "")) if new.size() == 1 else I18n.t("%d figures") % new.size()
+	return {"ok": true, "text": I18n.t("%s: takes part in the fight") % name, "run": func() -> void:
+		for k: String in new:
+			_touch(k)["checked"] = true
+		_sig = ""
+		invalidate()}
+
+
+## Between which two lines the dragged one lands.
+func _order_plan(at: Vector2, id: String) -> Dictionary:
+	var rows: Array = _list.get_children().filter(func(n: Node) -> bool: return n.has_meta("who"))
+	var top := _scroll.global_position
+	var index := 0
+	var y := 0.0
+	var mine := -1
+	var rest := 0
+	for i in rows.size():
+		var row: Control = rows[i]
+		var own := str(row.get_meta("who")["combatant_id"]) == id
+		var mid := row.global_position.y - top.y + row.size.y * 0.5
+		if own:
+			mine = rest
+		if at.y > mid:
+			y = row.global_position.y - top.y + row.size.y + UI.s(3)
+			if not own:
+				index = rest + 1
+		elif i == 0:
+			y = row.global_position.y - top.y - UI.s(3)
+		if not own:
+			rest += 1
+	var c := Play.initiative.find(id)
+	if c.is_empty() or rows.size() < 2:
+		return {}
+	if index == mine:
+		return {"ok": false, "text": I18n.t("Stays where it is"), "run": Callable()}
+	var before := ""
+	var n := 0
+	for row: Control in rows:
+		if str(row.get_meta("who")["combatant_id"]) == id:
+			continue
+		if n == index:
+			before = str(row.get_meta("who")["name"])
+		n += 1
+	return {"ok": true, "text": I18n.t("Before %s") % before if not before.is_empty() else I18n.t("At the end of the round"),
+		"line": [Vector2(UI.s(4), y), Vector2(_scroll.size.x - UI.s(4), y)], "run": func() -> void: Play.initiative.place_at(id, index)}
 
 
 func _clear_all() -> void:
@@ -276,6 +390,8 @@ func _before_row(r: Dictionary, inn: bool) -> Control:
 		"pc": src = {"name": r["name"], "kind": "pc", "character_id": r["character_id"], "token_id": Play.token_of_character(str(r["character_id"]))}
 		_: src = Play.find_token(tid) if not tid.is_empty() else Play.initiative.find(str(r["combatant_id"]))
 	var sub := tr("Character")
+	if not inn and CampaignOps.absent_of(PlayAttendance.session_now()).has(str(r["character_id"])):
+		sub = tr("away today")
 	if str(r["type"]) != "pc":
 		sub = _kind_text(src, bool(r["hidden"]))
 		if inn:
@@ -423,6 +539,9 @@ func _row(c: Dictionary, current: bool) -> Control:
 	if Store.i(c["ac"]) > 0:
 		subs.add_child(UI.label(tr("AC %d") % Store.i(c["ac"]), "Small"))
 	var conds := cond_texts(c)
+	var dying := PlayDeathRow.dying(c)
+	if dying and not current:
+		subs.add_child(PlayDeathRow.new().setup(c, true))
 	if not conds.is_empty():
 		var cl := _plain(UI.label(", ".join(conds), "Small"))      # review fix C: own names stay as typed
 		cl.add_theme_color_override("font_color", AppTheme.WARNING)
@@ -457,6 +576,8 @@ func _row(c: Dictionary, current: bool) -> Control:
 	panel.add_theme_stylebox_override("panel", current_row_style() if current
 		else AppTheme.frame(AppTheme.SURFACE2, 8.0, AppTheme.TEXT if id == _target else AppTheme.BORDER, 1.0, 6.0, 4.0))
 	panel.add_child(body)
+	panel.set_meta("who", {"name": str(c["name"]), "token_id": str(c["token_id"]), "combatant_id": id, "character_id": str(c.get("character_id", ""))})
+	panel.set_drag_forwarding(_drag_row.bind(panel), Callable(), Callable())
 	_clickable(panel, id, c)
 	return panel
 
@@ -529,6 +650,11 @@ func _add_current(body: VBoxContainer, c: Dictionary) -> void:
 		p.add_theme_stylebox_override("panel", AppTheme.cell(Color(AppTheme.SURFACE, 0.6), 5.0, AppTheme.WARNING if n == 0 else AppTheme.BORDER, 1.0, 8.0, 1.0))
 		p.add_child(line)
 		body.add_child(p)
+	if PlayDeathRow.dying(c):
+		var box := PanelContainer.new()
+		box.add_theme_stylebox_override("panel", AppTheme.cell(Color(AppTheme.SURFACE, 0.6), 5.0, AppTheme.WARNING, 1.0, 8.0, 5.0))
+		box.add_child(PlayDeathRow.new().setup(c))
+		body.add_child(box)
 	if bool(c["dead"]):
 		return
 	var list: Array = _attacks.get("attacks", [])
@@ -700,6 +826,9 @@ func _figure_row(src: Dictionary, name: String, sub: String, tail: Array, token_
 	p.add_child(row)
 	p.set_meta("token", token_id)
 	p.set_meta("target", target)
+	p.set_meta("who", {"name": name, "token_id": token_id, "combatant_id": "" if target.begins_with("tok:") else target,
+		"character_id": str(src.get("character_id", ""))})
+	p.set_drag_forwarding(_drag_row.bind(p), Callable(), Callable())
 	_style_figure(p)
 	p.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	p.gui_input.connect(func(e: InputEvent) -> void:
@@ -812,7 +941,7 @@ func _change(sign_: int) -> void:
 		Play.token_add_hp(id, sign_ * n)
 	elif sign_ > 0:
 		ini.heal(id, n)
-	else:
+	elif not PlayDeathRow.hit_while_down(str(t.get("character_id", "")), str(t["name"])):
 		var res := ini.damage(id, n)
 		if Store.i(res.get("concentration_dc", 0)) > 0:
 			App.toast(tr("%s: concentration check DC %d.") % [t["name"], Store.i(res["concentration_dc"])], "warning")
@@ -968,6 +1097,9 @@ func _cond_chips(t: Dictionary, id: String, fighting: bool) -> HFlowContainer:
 				Play.initiative.set_rounds(id, cond, _dur))
 		chip.tooltip_text = text   # gate: a long own name is cut on the chip
 		chip.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED   # review fix C: already translated; own names stay as typed
+		chip.set_drag_forwarding(func(_at: Vector2) -> Variant:
+			DragCard.put(chip, text, "heart-pulse")
+			return DragData.condition(cond, _dur if fighting else 0), Callable(), Callable())
 		chips.add_child(chip)
 	chips.add_child(ConditionsPanel.manage_button(self))   # token art (B2)
 	return chips
@@ -1004,8 +1136,8 @@ func _build_ending() -> void:
 	var foes := _foes()
 	var dead := foes.filter(func(c: Dictionary) -> bool: return bool(c["dead"]))
 	_head.add_child(UI.label(tr("End the fight"), "H2"))
-	var rounds := tr("1 round") if ini.round_no == 1 else tr("%d rounds") % ini.round_no
-	_head.add_child(_caption("%s · %s" % [rounds, tr("%d of %d enemies defeated") % [dead.size(), foes.size()]]))
+	_head.add_child(_caption(tr("%d of %d enemies defeated") % [dead.size(), foes.size()]))
+	_list.add_child(UI.card(tr("Evaluation"), PlayFightReport.new().setup(ini.record.summary(ini.round_no))))
 	var loot := PlayLoot.defeated().size() if Play.has_map() else 0
 	var take := UI.button(tr("Loot the defeated (%d)") % loot, "package", func() -> void: PlayLoot.loot_defeated(self), "", tr("Rolls the loot tables of the defeated creatures."))
 	take.disabled = loot == 0
@@ -1062,6 +1194,11 @@ func _add_button() -> Button:
 		UI.context_menu(self, items))
 
 
+static func _switch(title: String, setting: String) -> Array:
+	var on := bool(App.get_setting(setting, true))
+	return [title, "", func() -> void: App.set_setting(setting, not on), on]
+
+
 func _show_menu() -> void:
 	var ini: PlayInitiative = Play.initiative
 	var items: Array = []
@@ -1069,10 +1206,15 @@ func _show_menu() -> void:
 		items = [
 			[tr("End the fight …"), "flag", _open_ending],
 			null,
+			_switch(tr("Map follows the turn"), PlayTurnFollow.FOLLOW),
+			_switch(tr("Reminder at the start of a turn"), PlayTurnFollow.NOTES),
+			null,
 			[tr("Reroll all"), "dices", func() -> void: ini.roll_all()],
 			[tr("Roll missing only"), "dice-5", func() -> void: ini.roll_all(true)],
 			[tr("Sort by initiative"), "list-ordered", func() -> void: ini.sort()],
 			null]
+	elif not ini.record.blows.is_empty():
+		items = [[tr("Evaluation of the last fight"), "chart-column", func() -> void: PlayFightReport.open(self, ini.record.summary(ini.record.rounds))], null]
 	items.append_array([
 		[tr("Remove enemies"), "skull", func() -> void:
 			for c in ini.combatants.duplicate():

@@ -93,6 +93,7 @@ func _init() -> void:
 	_browser = AssetBrowser.new()
 	_browser.folder_mode = "off"
 	_browser.show_toolbar = false
+	_browser.show_recent = false
 	_browser.multi_select = true
 	_browser.icon_size = 72.0
 	_browser.filter = {"ids": []}

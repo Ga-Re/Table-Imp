@@ -24,7 +24,7 @@ func build() -> void:
 	var pics := live_pictures(items, func() -> Variant: return Play.tv["mode"], func(v: Variant) -> void: Play.set_tv_mode(str(v)), 142, 84)
 	pics.name = "TvViews"
 	add_child(SettingsKit.section(tr("Players' view"), [
-		SettingsKit.wide(tr("Standard view"), "", pics, tr("Physical 1:1: a grid cell is as big as a miniature's base. These are the defaults; during a game the TV tab in Play changes them on the fly.")),
+		SettingsKit.wide(tr("Standard view"), "", pics, tr("Physical 1:1: a grid cell is as big as a miniature's base. These are the defaults; during a game the panel “Display” in Play changes them on the fly.")),
 		_tv_toggle("smooth", tr("Smooth panning"), tr("The view glides to the new position instead of jumping")),
 		_tv_toggle("ping_pan", tr("Pan to pings"), tr("If a ping lies outside the TV view, the view pans there")),
 		_tv_toggle("show_initiative", tr("Initiative strip"), tr("Turn order with names and the current turn; monster HP stays hidden")),

@@ -170,6 +170,14 @@ func _row(def: Dictionary) -> Button:
 	return b
 
 
+## The user assigned another key to this tool.
+func set_key(id: String, text: String) -> void:
+	(_defs[id] as Dictionary)["key"] = text
+	(_keys[id] as Label).text = text
+	(_keys[id] as Label).visible = not _compact and not text.is_empty()
+	_measure.call_deferred()
+
+
 ## Marks the row of `id` as the active tool (no row when the tool is not on the rail).
 func set_active(id: String) -> void:
 	_active = id

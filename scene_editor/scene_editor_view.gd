@@ -10,9 +10,9 @@ extends MapEditorView
 ##   App.navigate("scene_editor")               the scene that is open, else the start screen ("Choose a scene")
 ##
 ## Shell (approved previews Se*): top bar ("Scene editor", campaign › session › scene, map chip with lock + "Edit the map
-## ↗", "Test run" (package P6: SeDryRun), "Start in play ▶", save state) · labelled flat rail (EdRail, tool_defs()) · map with the
-## hint chip (top left) and the quick bar (bottom centre, settings "scene_qb_*") · ONE right panel (SePanel: the active
-## tool's details; with Select the properties of the selection, scene_editor/props/) · status bar (tool hint, cell · zoom).
+## ↗", "Test run" (package P6: SeDryRun), "Start in play ▶") · labelled flat rail (EdRail, tool_defs()) · map with the
+## quick bar (bottom centre, settings "scene_qb_*") · ONE right panel (SePanel: the active
+## tool's details; with Select the properties of the selection, scene_editor/props/) · status bar (save state, tool hint, figures · cell · zoom).
 ##
 ## Rules enforced here (SceneRules; the save path filters again in SeSceneState.current()):
 ##   * map items are locked: no move / rotate / resize / delete / reorder / lock / group; edit() keeps only their
@@ -45,7 +45,7 @@ const PANEL_W := 368.0
 const PANEL_MIN_W := 300.0
 ## scene.json keys the scene editor writes (see edit_record()).
 const RECORD_KEYS: Array[String] = ["groups", "start_points", "party_order", "triggers", "combat_music", "music_autostart",
-	"npc_ids", "encounter", "playlist", "ambience", "handouts", "weather", "room_light"]
+	"npc_ids", "encounter", "playlist", "ambience", "handouts", "weather", "room_light", "description"]
 ## Kinds the select tool never picks here: the map's structure (a door is picked as "door").
 const STRUCT_KINDS: Array[String] = ["wall", "path", "shape", "water", "roof", "label", "drawing", "trace", "image", "stair"]
 ## State actions of MAP items (MapView.get_actions ids; "switch_on:" / "switch_off:" prefixes for object switches).
@@ -94,6 +94,7 @@ var record_data: Dictionary = {}
 var figures: SeFigureOps
 ## The right panel (SePanel).
 var panel: SePanel
+var _scene_panel: SeScenePanel            # description and notes (a panel the "Layout" menu shows)
 ## "Test run" in the top bar (package P6: toggles the test run; pressed while it runs).
 var test_run_button: Button
 ## The test run (package P6).
@@ -106,10 +107,6 @@ var _panel_tool := ""
 var _panel_sig := ""
 var _panel_queued := false
 var _panel_rev := -1                 # doc_rev the panel was last built from (-1: inside an open transaction)
-var _chip: PanelContainer
-var _chip_dot: TextureRect
-var _chip_title: Label
-var _chip_text: Label
 var _title_lbl: Label
 var _crumb: Label
 var _map_chip: PanelContainer
@@ -124,6 +121,10 @@ var _toasted: Dictionary = {}      # reason -> msec of its last toast (guards to
 var _dropped_told := ""
 var _base_sig := ""                # MD5 of the map file when the scene was opened (see _base_outdated())
 var _quiet_record := false         # edit_record_quiet(): the panel is not rebuilt (a field in it keeps the focus)
+
+
+func keys_view() -> String:
+	return "scene_editor"
 
 
 func _ready() -> void:
@@ -243,9 +244,26 @@ func _build_dock() -> void:
 	_workspace.register("assets", tr("Assets"), "package", _build_assets())
 
 
+func _build_shared_panels() -> void:
+	_scene_panel = SeScenePanel.new(self)
+	_workspace.register("scene", tr("Scene"), "scroll", UI.margin(_scene_panel, 10), {"extra": true, "join": "props",
+		"tip": tr("Description and notes of the scene, to read and to write")})
+	_workspace.register("handouts", tr("Handouts"), "image", UI.margin(SeHandoutsPanel.new(self), 10), {"extra": true, "join": "props",
+		"tip": tr("What the players will get to see in this scene")})
+	super()
+
+
+func wiki_place() -> Dictionary:
+	if not scene.active():
+		return super()
+	var sc := Campaigns.find_scene(scene.scene_id()).duplicate()
+	sc.merge(record_data, true)
+	var cid := str(sc.get("campaign_id", ""))
+	return {"scene": sc, "cid": cid, "wid": str(Wiki.world_of(cid).get("id", ""))}
+
+
 func _build_editor() -> Control:
 	var root := super._build_editor()
-	_build_hint_chip()
 	return root
 
 
@@ -277,11 +295,6 @@ func _build_topbar() -> Control:
 	_edit_map_btn.name = "EditMap"
 	_biome_btn = UI.icon_button("trees", tr("Template and biome"), func() -> void: PlayQuickMap.adjust(self))
 	_biome_btn.visible = false
-	_save_lbl = UI.label("", "Small")
-	_save_lbl.name = "SaveState"
-	_save_lbl.clip_text = true
-	_save_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_save_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	test_run_button = UI.button(tr("Test run"), "circle-play", func() -> void: toggle_test_run(), "",
 		tr("Test run: try the triggers of this scene without players – nothing is saved"))
 	test_run_button.name = "TestRun"
@@ -291,7 +304,7 @@ func _build_topbar() -> Control:
 	_play_btn.tooltip_text = tr("Saves the scene and starts it in the play view")
 	var save := UI.icon_button("save", tr("Save (⌘S)"), func() -> void: save_now())
 	var bar := UI.hbox([_back_btn, _title_lbl, _crumb, UI.sep(true), _undo_btn, _redo_btn, UI.sep(true), _map_chip, _edit_map_btn, _biome_btn,
-		UI.spacer(), _workspace.menu_button(), _workspace.edit_button(), _save_lbl, save, test_run_button, _play_btn], 6)
+		UI.spacer(), _workspace.menu_button(), _workspace.edit_button(), save, test_run_button, _play_btn], 6)
 	_topbar = bar
 	for c in bar.get_children():
 		if c is Control and not (c is Separator):
@@ -302,7 +315,7 @@ func _build_topbar() -> Control:
 
 
 ## Fit the top bar to `avail` (minimum window 1099 × 680 with the sidebar): the breadcrumb narrows, then the button
-## labels become icons, then the title and the save state go. Returns the bar's minimum width.
+## labels become icons, then the title goes. Returns the bar's minimum width.
 func fit_topbar(avail: float = -1.0) -> float:
 	if _topbar == null:
 		return 0.0
@@ -316,7 +329,6 @@ func fit_topbar(avail: float = -1.0) -> float:
 	_set_text(test_run_button, tr("Test run"))
 	_set_text(_play_btn, tr("Present") if _play_desk != null else tr("Start in play ▶"))
 	_set_shown(_title_lbl, true)
-	_set_shown(_save_lbl, true)
 	_map_lbl.custom_minimum_size.x = UI.s(220)
 	_crumb.custom_minimum_size.x = UI.s(80)
 	var steps: Array[Callable] = [
@@ -325,7 +337,6 @@ func fit_topbar(avail: float = -1.0) -> float:
 		func() -> void: _set_text(_edit_map_btn, ""),
 		func() -> void: _set_shown(_title_lbl, false),
 		func() -> void: _map_lbl.custom_minimum_size.x = UI.s(90),
-		func() -> void: _set_shown(_save_lbl, false),
 		func() -> void: _set_text(_play_btn, "▶"),
 		func() -> void: _crumb.custom_minimum_size.x = UI.s(40),
 	]
@@ -338,112 +349,51 @@ func fit_topbar(avail: float = -1.0) -> float:
 	return _topbar.get_combined_minimum_size().x + extra
 
 
-func _build_statusbar() -> Control:
-	_status_hint = UI.label("", "Small")
-	_status_hint.name = "StatusHint"
-	_status_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_status_hint.clip_text = true
-	_status_hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_status_job = UI.label("", "Small")
-	_status_job.add_theme_color_override("font_color", AppTheme.ACCENT)
-	_status_pos = UI.label("", "Small")
-	_status_pos.name = "StatusPos"
-	_status_pos.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_status_pos.custom_minimum_size.x = UI.s(150)
-	return UI.panel(UI.hbox([_status_hint, _status_job, _status_pos], 10), "Toolbar")
-
-
-## "Cell 24 · 13 · 100 %".
-func _update_status_pos() -> void:
-	if _status_pos == null or doc.is_empty():
-		return
-	var c := MapGeo.cell_of(mouse_map, doc["grid"])
-	_status_pos.text = tr("Cell %d · %d · %d %%") % [c.x, c.y, roundi(view.get_zoom() * 100.0)]
+func _build_statusbar() -> StatusBar:
+	return StatusBar.new().setup("scene_editor", [
+		{"id": "figures", "title": tr("Figures and areas"), "icon": "users", "rank": 4, "tip": tr("On this level: figures and areas of the scene"),
+			"action": func() -> void: set_tool("lineup")},
+		{"id": "cell", "title": tr("Cell under the pointer"), "rank": 3, "sample": tr("Cell %d, %d") % [888, 888]},
+		{"id": "px", "title": tr("Pixel under the pointer"), "rank": 6, "off": true, "sample": "8888, 8888 px"},
+		{"id": "zoom", "title": tr("Zoom"), "icon": "zoom-in", "rank": 1, "node": _zoom_box()},
+	])
 
 
 func _update_save_label() -> void:
-	if _save_lbl == null:
+	if _status == null:
 		return
 	if dirty or fog_dirty:
-		_save_lbl.text = tr("● Unsaved")
-		_save_lbl.add_theme_color_override("font_color", AppTheme.ACCENT)
+		_status.set_state("dirty", tr("Unsaved"), tr("Saved automatically – save now (⌘S)"))
 	else:
-		_save_lbl.text = tr("Saved")
-		_save_lbl.add_theme_color_override("font_color", AppTheme.FAINT)
-
-# ---------------------------------------------------------------- hint chip (top left of the canvas)
-
-func _build_hint_chip() -> void:
-	_chip_dot = UI.icon_rect("circle", 10, AppTheme.ACCENT)
-	_chip_dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_chip_title = UI.label("", "Small")
-	_chip_title.name = "HintTitle"
-	_chip_title.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	_chip_text = UI.label("", "Small")
-	_chip_text.name = "HintText"
-	_chip_text.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	_chip_text.add_theme_color_override("font_color", AppTheme.MUTED)
-	_chip_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_chip_text.custom_minimum_size.x = UI.s(220)
-	var col := UI.vbox([UI.hbox([_chip_dot, _chip_title], 6), _chip_text], 2)
-	_chip = UI.panel(UI.margin(col, 0, 10, 6), "Overlay")
-	_chip.name = "HintChip"
-	_chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_chip.position = UI.sv(12, 12)
-	_chip.visible = false
-	map_host.add_child(_chip)
-	if _quickbar != null:
-		_quickbar.avoid(_chip)
-	for c: Control in [map_host, _chip, _level_bar()]:
-		if c != null:
-			c.resized.connect(_place_hint_chip)
+		_status.set_state("ok", tr("Saved"))
 
 
-func _level_bar() -> Control:
-	return map_host.find_child("LevelBar", true, false) as Control
+# ---------------------------------------------------------------- hint
 
-
-## On a narrow canvas the chip goes below the level bar, never over it.
-func _place_hint_chip() -> void:
-	var bar := _level_bar()
-	var meets := bar != null and bar.visible and UI.s(12) + _chip.size.x + UI.s(8) > bar.position.x
-	_chip.position = Vector2(UI.s(12), bar.position.y + bar.size.y + UI.s(8) if meets else UI.s(12))
-
-
-## The hint chip of the active tool: {title, text, color?} from tool.chip() (the tool's title alone otherwise).
-func _sync_hint_chip() -> void:
-	if _chip == null:
-		return
-	var c: Dictionary = {}
-	if tool != null and tool.has_method("chip"):
-		c = tool.call("chip")
-	if c.is_empty() and tool != null:
-		c = {"title": I18n.t(str(tool_def(tool.id).get("title", tool.id))), "text": tool.hint()}
-	_chip_title.text = str(c.get("title", ""))
-	_chip_text.text = str(c.get("text", ""))
-	_chip_text.visible = not _chip_text.text.is_empty()
-	var col: Variant = c.get("color")
-	_chip_dot.texture = UI.icon("circle", 10, col if col is Color else AppTheme.ACCENT)
-	var busy := _banner != null and _banner.visible
-	_chip.visible = has_map() and not busy and not _chip_title.text.is_empty()
-	_chip.reset_size()
-	_place_hint_chip()
-
-
-## The hint chip as shown ({title, text}; tests).
-func hint_chip() -> Dictionary:
-	return {"title": _chip_title.text if _chip_title != null else "", "text": _chip_text.text if _chip_text != null else "",
-		"visible": _chip != null and _chip.visible}
-
-
+## The active tool says what it does in two ways: chip() = {title, text, color?} follows what is chosen, hint() names every
+## key. The bar shows the first, its list both.
 func refresh_hint() -> void:
-	super.refresh_hint()
-	_sync_hint_chip()
+	if _status == null:
+		return
+	if not has_map() or tool == null:
+		_status.set_hint("")
+		return
+	var c: Dictionary = tool.call("chip") if tool.has_method("chip") and not is_pan_mode() else {}
+	if c.is_empty():
+		super()
+		return
+	var off := "" if snap_on else tr("  ·  snapping off")
+	_status.set_hint(str(c.get("text", "")) + off, {"head": str(c.get("title", "")), "color": c.get("color", AppTheme.ACCENT), "more": tool.hint()})
 
 
-func set_player_preview(on: bool) -> void:
-	super.set_player_preview(on)
-	_sync_hint_chip()   # the preview banner takes the chip's corner
+## Figures and areas of the scene on this level (not what belongs to the map).
+func _count_own() -> void:
+	if _status == null or doc.is_empty():
+		return
+	var n := []
+	for kind: String in ["token", "region"]:
+		n.append(arr(kind).filter(func(it: Variant) -> bool: return it is Dictionary and not is_map_item(kind, str(it.get("id", "")))).size())
+	_status.put("figures", "%s · %s" % [tr("%d figures") % n[0] if n[0] != 1 else tr("1 figure"), tr("%d areas") % n[1] if n[1] != 1 else tr("1 area")])
 
 # ================================================================ open / close
 
@@ -577,7 +527,7 @@ func close_map() -> void:
 	_end_simulation()
 	super.close_map()
 	_sync_tv_hold()
-	_sync_hint_chip()
+	refresh_hint()
 
 
 func _sync_scene_ui() -> void:
@@ -599,7 +549,7 @@ func _sync_scene_ui() -> void:
 		if c != null:
 			c.visible = on
 	_sync_test_run_button()
-	_sync_hint_chip()
+	refresh_hint()
 	_queue_fit_topbar()
 
 
@@ -805,6 +755,8 @@ func placed_npc_ids() -> Array:
 func _write_record() -> bool:
 	if _rec_sid.is_empty() or not scene.active() or scene.scene_id() != _rec_sid:
 		return false
+	if is_instance_valid(_scene_panel):
+		_scene_panel.flush()
 	if not doc.is_empty():
 		record_data["npc_ids"] = placed_npc_ids()
 	# the record as it is now (the scene page, Play's mixer … may have changed keys since): keys the editor did not change
@@ -1246,7 +1198,7 @@ func rebuild_options() -> void:
 	_panel_tool = tool.id
 	_panel_sig = _selection_sig()
 	_panel_rev = -1 if hist.is_open() else doc_rev
-	_sync_hint_chip()
+	refresh_hint()
 
 
 func _selection_sig() -> String:
@@ -1263,7 +1215,7 @@ func _queue_panel(force: bool = false) -> void:
 	if tool == null or panel == null:
 		return
 	if not force and not (tool.has_method("panel_follows_selection") and bool(tool.call("panel_follows_selection"))):
-		_sync_hint_chip()
+		refresh_hint()
 		return
 	if force:
 		_panel_sig = ""
@@ -1283,10 +1235,11 @@ func _refresh_panel() -> void:
 		rebuild_options()
 	elif tool.has_method("refresh_panel") and not _panel_has_text_focus():
 		tool.call("refresh_panel")
-	_sync_hint_chip()
+	refresh_hint()
 
 
 func _on_doc_changed_panel() -> void:
+	_count_own()
 	if tool == null or panel == null or doc.is_empty():
 		return
 	if tool.has_method("panel_follows_selection") and bool(tool.call("panel_follows_selection")):
@@ -1330,6 +1283,7 @@ func _can_drop_on_map(pos: Vector2, data: Variant) -> bool:
 	if is_test_running():
 		return false
 	if SeFigureCanvas.accepts(self, data):
+		DragCard.say(I18n.t("Placed here"))
 		return true
 	return super._can_drop_on_map(pos, data)
 

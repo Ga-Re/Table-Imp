@@ -3672,6 +3672,13 @@ func get_view_rect() -> Rect2:
 
 
 ## Control-local position -> map px.
+## [center, zoom] the camera is on its way to, or has.
+func target_view() -> Array:
+	if not _cam_anim:
+		return [camera.get_center(), camera.get_zoom_factor()]
+	return [_anchor_map - (_anchor_screen - size * 0.5) / _t_zoom if _anchored else _t_center, _t_zoom]
+
+
 func screen_to_map(p: Vector2) -> Vector2:
 	return (p - size * 0.5) / camera.get_zoom_factor() + camera.get_center()
 

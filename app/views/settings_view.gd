@@ -7,7 +7,7 @@ extends SettingsFrame
 ## Only the colours of the design are used, no drawn frames (AppDesign.plainly).
 
 ## Page keys below their group, in the order of the list.
-const GROUPS := [["App", ["general", "appearance", "art", "start"]], ["At the table", ["tv", "play", "weather", "devices"]],
+const GROUPS := [["App", ["general", "appearance", "art", "start", "keys"]], ["At the table", ["tv", "play", "weather", "devices"]],
 	["Content##settings", ["rules", "sheets", "notes", "extensions"]], ["System", ["storage", "graphics", "about", "developer"]]]
 ## key: [title, icon, one line about it]
 const PAGES := {
@@ -15,6 +15,7 @@ const PAGES := {
 	"appearance": ["Appearance##settings", "palette", "Design, light or dark, colour, icons and size"],
 	"art": ["Picture styles", "image", "Pictures for the compendium, wiki, tokens and campaigns"],
 	"start": ["Start screen", "house", "Tiles, lists and background"],
+	"keys": ["Keys##settings", "keyboard", "Every key can be assigned freely"],
 	"tv": ["Player display", "tv", "The screen on the table"],
 	"play": ["Running the game", "swords", "Habits for every session"],
 	"weather": ["Weather & sound", "cloud-rain", "Weather, lightning, volume and steps"],
@@ -30,6 +31,7 @@ const PAGES := {
 }
 ## The longer explanation behind the "?" of a page.
 const HELP := {
+	"keys": "Click a key and press the one you want instead. If it is taken in the same view, you decide which action keeps it. The same key may do different things in different views. Esc, Enter, Delete, the arrow keys and the digits have a fixed meaning.",
 	"tv": "The player display is a second window on the TV lying on the table. Players see the map with fog of war, while you keep everything on your screen. Here you set up the screen, the size of a grid cell on the TV and what the players see by default.",
 	"play": "These values hold for all sessions. What you change during a game – visible dice, snapping, traces, walls, the section on the TV – stays in Play.",
 	"devices": "Players follow the game on their phones (their character, handouts, turn order, dice, world maps, “What we know”); you can run the game from a tablet. Everything stays in your local network: no account, no cloud.",
@@ -105,6 +107,7 @@ func _make_body(key: String) -> Control:
 		"appearance": return SettingsLookPage.new()
 		"art": return ArtPage.new()
 		"start": return SettingsStartPage.new()
+		"keys": return SettingsKeysPage.new()
 		"tv": return SettingsTvPage.new()
 		"play": return SettingsPlayPage.new()
 		"weather": return SettingsWeatherPage.new()

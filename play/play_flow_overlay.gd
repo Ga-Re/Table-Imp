@@ -21,9 +21,6 @@ var _timer: Timer
 ## scrolls the stack instead of letting it grow over the top bar.
 var _scroll: ScrollContainer
 var _place_queued := false
-## A panel at the bottom of the map the stack must not cover (the play view's tool hint, bottom left; P8): when it is
-## shown under the stack's width, the stack stands above it.
-var avoid: Control
 
 
 func setup(host: Control) -> PlayFlowOverlay:
@@ -62,11 +59,6 @@ func _width() -> float:
 	return maxf(UI.s(220), w)
 
 
-## Place the stack again (the panel it avoids moved / changed).
-func relayout() -> void:
-	_queue_place()
-
-
 func _queue_place() -> void:
 	if not _place_queued:
 		_place_queued = true
@@ -95,9 +87,6 @@ func _place() -> void:
 	var h := get_combined_minimum_size().y
 	var sw := w + float(_scroll.get_v_scroll_bar().get_combined_minimum_size().x)
 	var bottom := UI.s(12) + reserve
-	var over_hint := _avoid_top(sw)
-	if over_hint > 0.0:
-		bottom = maxf(bottom, over_hint + UI.s(8))
 	var room := maxf(UI.s(60), _host.size.y - UI.s(12) - bottom) if _host.size.y > 1.0 else h
 	var over := h > room + 0.5
 	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO if over else ScrollContainer.SCROLL_MODE_DISABLED
@@ -111,18 +100,6 @@ func _place() -> void:
 	_scroll.offset_top = _scroll.offset_bottom - minf(h, room)
 	if over:
 		_scroll.set_deferred("scroll_vertical", int(h))   # the newest (the question) at the bottom stays in sight
-
-
-## How far above the map's bottom edge the avoided panel reaches (0 = it is not shown, or not under the stack's
-## width `sw`, centred). Read from its offsets (anchored bottom left), so it holds before the next layout pass.
-func _avoid_top(sw: float) -> float:
-	if avoid == null or not is_instance_valid(avoid) or not avoid.is_visible_in_tree() or avoid.modulate.a < 0.05 \
-			or get_child_count() <= 1 or _host == null:
-		return 0.0
-	var left := (_host.size.x - sw) * 0.5
-	if avoid.offset_right <= left or avoid.offset_left >= left + sw:
-		return 0.0
-	return maxf(0.0, -avoid.offset_top)
 
 
 func rebuild() -> void:

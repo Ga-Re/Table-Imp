@@ -89,7 +89,10 @@ func setup() -> void:
 
 
 func _run_tick() -> void:
-	if is_visible_in_tree() and Play.weather.covers():
+	if not _tick.is_inside_tree():
+		if is_inside_tree():
+			_run_tick.call_deferred()      # the panel is just being moved: its children come into the tree after it
+	elif is_visible_in_tree() and Play.weather.covers():
 		if _tick.is_stopped():
 			_tick.start()
 	else:
