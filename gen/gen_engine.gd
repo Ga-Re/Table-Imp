@@ -18,11 +18,11 @@ extends RefCounted
 ##   r = GenEngine.reroll(r, "secret")     # only this field
 ##   GenEngine.to_markdown(r) / GenEngine.save_note(r, campaign_id) / GenEngine.add_to_scene(r, scene)
 
-const KINDS := ["npc", "tavern", "rumour", "hook", "treasure", "shop", "table"]
+const KINDS := ["npc", "tavern", "rumour", "hook", "treasure", "shop", "table", "names", "own"]
 ## English source labels (translate at display).
 const KIND_LABELS := {
 	"npc": "NPC", "tavern": "Tavern", "rumour": "Rumour", "hook": "Plot hook", "treasure": "Treasure",
-	"shop": "Shop", "table": "Roll table", "names": "Names",
+	"shop": "Shop", "table": "Roll table", "names": "Names", "encounter": "Encounter",
 }
 const TIERS := ["t1", "t2", "t3", "t4"]
 const RARITIES := ["common", "uncommon", "rare", "very rare", "legendary"]
@@ -311,6 +311,10 @@ static func generate(kind: String, opts: Dictionary = {}, seed_v: int = -1, keep
 			return treasure(opts, seed_v, keep)
 		"shop":
 			return shop(opts, seed_v, keep)
+		"names":
+			return names_result(opts, seed_v)
+		"own":
+			return GenKit.generate(opts, seed_v, keep)
 		"table":
 			if opts.has("encounter_id"):
 				return GenTables.roll_encounter_result(GenTables.get_encounter_table(str(opts["encounter_id"])), seed_v)
@@ -331,12 +335,12 @@ static func reroll(result: Dictionary, field: String = "", seed_v: int = -1) -> 
 		if not can_reroll(result, field):
 			return result
 		redo[field] = true
-		for k: String in dependants(kind, field):
+		for k: String in dependants(kind, field, result):
 			redo[k] = true
 	else:
 		for f: Dictionary in result.get("fields", []):
 			if bool(f.get("locked", false)):
-				for k: String in depends_on(kind, str(f["key"])):
+				for k: String in depends_on(kind, str(f["key"]), result):
 					pinned[k] = true
 	var keep := {}
 	for f: Dictionary in result.get("fields", []):
@@ -345,6 +349,8 @@ static func reroll(result: Dictionary, field: String = "", seed_v: int = -1) -> 
 		var key := str(f["key"])
 		if bool(f.get("locked", false)) or (not field.is_empty() and not redo.has(key)) or (field.is_empty() and pinned.has(key)):
 			keep[key] = f
+	if not field.is_empty():
+		keep[ONLY_KEY] = true                # a line that may be missing and is missing stays away
 	var opts: Dictionary = result.get("opts", {})
 	var out := generate(kind, opts, seed_v, keep)
 	return out if not out.is_empty() else result
@@ -430,41 +436,9 @@ static func _restore_names(f: Dictionary, key: String, v: Variant) -> void:
 		f["text"] = name
 
 
-## gengap (wave 8): "Recent" results survive a restart — `<workspace>/gen/recent.json` {tab id: [result, …]}.
+## Where the last results were kept before there was a history (GenHistory takes them over): {tab id: [result, …]}.
 static func recent_path() -> String:
 	return App.ws("gen", "recent.json")
-
-
-## Saved recent results, each in the CURRENT language where translate() can (tab id -> Array of results).
-static func load_recent() -> Dictionary:
-	var out := {}
-	var d: Variant = Store.read_json(recent_path(), {})
-	if not (d is Dictionary):
-		return out
-	for tab: Variant in d:
-		var list: Array = []
-		var raw: Variant = d[tab]
-		if raw is Array:
-			for r: Variant in raw:
-				if r is Dictionary and not (r as Dictionary).is_empty() and r.get("fields") is Array:
-					list.append(translate(r))
-		if not list.is_empty():
-			out[str(tab)] = list
-	return out
-
-
-static func save_recent(history: Dictionary, max_per_tab: int = 15) -> bool:
-	if not App.configured:
-		return false                     # first run: the workspace is a throw-away placeholder
-	var out := {}
-	for tab: Variant in history:
-		var list: Array = []
-		for r: Variant in history[tab]:
-			if r is Dictionary and list.size() < max_per_tab:
-				list.append(r)
-		out[str(tab)] = list
-	Store.ensure_dir(recent_path().get_base_dir())
-	return Store.write_json(recent_path(), out, false)
 
 
 ## True when translate() can re-make the result: a built-in generator and every field knows its seed.
@@ -472,7 +446,7 @@ static func can_translate(result: Dictionary) -> bool:
 	if not (str(result.get("kind", "")) in ["npc", "tavern", "rumour", "hook", "treasure", "shop"]):
 		return false
 	var fields: Array = result.get("fields", [])
-	if fields.is_empty():
+	if fields.is_empty() or int(result.get("lists", 0)) != GenLists.stamp():      # other lists would give other results
 		return false
 	for f: Dictionary in fields:
 		if not f.has("seed") and not bool(f.get("locked", false)):
@@ -480,10 +454,15 @@ static func can_translate(result: Dictionary) -> bool:
 	return true
 
 
+## What depends on what in a result: DEPS, own generators bring theirs along (result.deps).
+static func _deps(kind: String, result: Dictionary) -> Dictionary:
+	return result["deps"] if result.get("deps") is Dictionary else DEPS.get(kind, {})
+
+
 ## Fields computed from `key` (transitively, DEPS).
-static func dependants(kind: String, key: String) -> Array[String]:
+static func dependants(kind: String, key: String, result: Dictionary = {}) -> Array[String]:
 	var out: Array[String] = []
-	var deps: Dictionary = DEPS.get(kind, {})
+	var deps := _deps(kind, result)
 	var todo: Array = [key]
 	while not todo.is_empty():
 		var k := str(todo.pop_back())
@@ -495,9 +474,9 @@ static func dependants(kind: String, key: String) -> Array[String]:
 
 
 ## Fields that `key` is computed from (transitively, DEPS).
-static func depends_on(kind: String, key: String) -> Array[String]:
+static func depends_on(kind: String, key: String, result: Dictionary = {}) -> Array[String]:
 	var out: Array[String] = []
-	var deps: Dictionary = DEPS.get(kind, {})
+	var deps := _deps(kind, result)
 	var todo: Array = [key]
 	while not todo.is_empty():
 		var k := str(todo.pop_back())
@@ -509,8 +488,28 @@ static func depends_on(kind: String, key: String) -> Array[String]:
 
 
 ## Key of a LOCKED field that depends on `key` ("" if none) — such a field blocks re-rolling `key` alone.
+## Another one like this result: a generator with the same options, the same table. {} = the table is gone.
+static func again(result: Dictionary) -> Dictionary:
+	var o: Dictionary = result.get("opts", {})
+	match str(result.get("kind", "")):
+		"names":
+			return names_result(o)
+		"encounter":
+			return {}
+		"table":
+			var enc := GenTables.get_encounter_table(str(o.get("encounter_id", "")))
+			if not enc.is_empty():
+				return GenTables.roll_encounter_result(enc)
+			return GenTables.roll_result(GenTables.get_table(str(o.get("table_id", ""))))
+		"treasure":
+			if not str(o.get("table_id", "")).is_empty():
+				var t := LootTables.get_table(str(o["table_id"]))
+				return LootTables.roll(t, {"table_id": str(t["id"])}) if not t.is_empty() else {}
+	return reroll(result)
+
+
 static func reroll_blocker(result: Dictionary, key: String) -> String:
-	for k in dependants(str(result.get("kind", "")), key):
+	for k in dependants(str(result.get("kind", "")), key, result):
 		if bool(get_field(result, k).get("locked", false)):
 			return k
 	return ""
@@ -550,11 +549,16 @@ static func field_text(result: Dictionary, key: String) -> String:
 ## Markdown of a result (labels translated now). with_title: "# Title" first line.
 ## One paragraph per field ("**Label:** text", blank line between) and lists as "- item" after a blank line:
 ## no trailing-space hard breaks and no trailing newline, so the note survives a Notion round trip unchanged.
-static func to_markdown(result: Dictionary, with_title: bool = true) -> String:
+## Lines only for the GM (field.gm) are "> [!gm]" callouts, which players never get; players = without them.
+static func to_markdown(result: Dictionary, with_title: bool = true, players: bool = false) -> String:
 	var blocks: PackedStringArray = []
 	if with_title and not str(result.get("title", "")).is_empty():
 		blocks.append("# " + str(result["title"]))
 	for f: Dictionary in result.get("fields", []):
+		var gm := bool(f.get("gm", false))
+		if gm and players:
+			continue
+		var from := blocks.size()
 		var items: Array = f.get("items", [])
 		var label := I18n.t(str(f.get("label", f.get("key", ""))))
 		var text := str(f.get("text", "")).strip_edges()
@@ -569,10 +573,49 @@ static func to_markdown(result: Dictionary, with_title: bool = true) -> String:
 					it = LootTables.link_line(str(it), lrows[i])
 				lines.append("- " + str(it).replace("\n", " "))
 			blocks.append("\n".join(lines))
+		if gm:
+			var said := "\n\n".join(blocks.slice(from))
+			blocks.resize(from)
+			blocks.append("> [!gm] %s\n> " % I18n.t("Only for you") + "\n> ".join(said.split("\n")))
 	for a in str(result.get("attribution", "")).split("\n", false):
 		if not a.strip_edges().is_empty():
 			blocks.append("*" + a.strip_edges() + "*")
 	return "\n\n".join(blocks).strip_edges()
+
+
+## What a result is, in the current language: "NPC", "Loot table", the name of an own generator.
+static func kind_label(result: Dictionary) -> String:
+	var kind := str(result.get("kind", ""))
+	if kind == "own":
+		var n := GenKit.name_of(str((result.get("opts", {}) as Dictionary).get("generator", "")))
+		return n if not n.is_empty() else str(result.get("generator", I18n.t("Own generator")))
+	if kind == "treasure" and LootTables.is_loot_opts(result.get("opts", {})):
+		return I18n.t("Loot")
+	return I18n.t(str(KIND_LABELS.get(kind, "")))
+
+
+static func kind_icon(result: Dictionary) -> String:
+	match str(result.get("kind", "")):
+		"own":
+			var i := GenKit.icon_of(str((result.get("opts", {}) as Dictionary).get("generator", "")))
+			return i if not i.is_empty() else str(result.get("icon", "wand-sparkles"))
+		"treasure":
+			return "package" if LootTables.is_loot_opts(result.get("opts", {})) else "crown"
+		"npc":
+			return "user"
+		"tavern":
+			return "flame"
+		"rumour":
+			return "message-square"
+		"hook":
+			return "scroll"
+		"shop":
+			return "store"
+		"names":
+			return "tag"
+		"encounter":
+			return "swords"
+	return "table"
 
 
 ## The result in one line (session log): "Title: text · text".
@@ -595,6 +638,8 @@ static func note_type(result: Dictionary) -> String:
 			return "npc"
 		"tavern", "shop":
 			return "location"
+		"own":
+			return "npc" if str(result.get("save", "")) == "npc" else "note"
 	return "note"
 
 
@@ -630,7 +675,7 @@ static func add_to_scene(result: Dictionary, scene: Dictionary) -> Dictionary:
 	if scene.is_empty() or result.is_empty():
 		return {}
 	var cid := str(scene.get("campaign_id", ""))
-	if str(result.get("kind", "")) == "npc":
+	if note_type(result) == "npc":
 		var npc := NpcStore.create_from_result(result, cid)
 		if npc.is_empty():
 			return {}
@@ -659,18 +704,22 @@ static func _begin(kind: String, opts: Dictionary, seed_v: int, keep: Dictionary
 	# (translate()); it is not a field.
 	var seeds: Dictionary = {}
 	var names: Dictionary = {}
-	if keep.has(SEEDS_KEY) or keep.has(NAMES_KEY):
+	var only := keep.has(ONLY_KEY)
+	if keep.has(SEEDS_KEY) or keep.has(NAMES_KEY) or only:
 		keep = keep.duplicate()
 		seeds = keep.get(SEEDS_KEY, {})
 		names = keep.get(NAMES_KEY, {})
 		keep.erase(SEEDS_KEY)
 		keep.erase(NAMES_KEY)
-	return {"kind": kind, "opts": opts.duplicate(true), "seed": seed_v, "keep": keep, "fields": [], "ctx": {}, "lang": lang_of(), "seeds": seeds, "names": names}
+		keep.erase(ONLY_KEY)
+	return {"kind": kind, "opts": opts.duplicate(true), "seed": seed_v, "keep": keep, "fields": [], "ctx": {}, "lang": lang_of(), "seeds": seeds, "names": names, "only": only}
 
 
 const SEEDS_KEY := "__field_seeds"
 ## gengap-fix (wave 8): keep[NAMES_KEY] = proper_names(result) — translate() keeps those names.
 const NAMES_KEY := "__proper_names"
+## keep[ONLY_KEY]: one line is rolled again; lines that did not come up before do not turn up now.
+const ONLY_KEY := "__only"
 
 
 ## One field: taken from `keep` or generated by fn.call(rng, ctx) -> {text, items?, data?}.
@@ -700,13 +749,70 @@ static func _step(st: Dictionary, key: String, label: String, fn: Callable, deri
 
 
 static func _finish(st: Dictionary, order: Array, title: String, attribution: String = "") -> Dictionary:
+	_extra_rows(st)
 	var fields: Array = st["fields"]
-	fields.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		return order.find(str(a["key"])) < order.find(str(b["key"])))
-	return {
+	var at := {}                             # lines that are not in `order` (of own lists) come last, as they were made
+	for i in fields.size():
+		var o := order.find(str(fields[i]["key"]))
+		at[str(fields[i]["key"])] = o if o >= 0 else 1000 + i
+	fields.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return at[str(a["key"])] < at[str(b["key"])])
+	var out := {
 		"kind": st["kind"], "seed": st["seed"], "opts": st["opts"], "lang": st["lang"],
 		"title": title, "attribution": attribution, "fields": fields,
 	}
+	var lists := GenLists.stamp()
+	if lists != 0:
+		out["lists"] = lists
+	return out
+
+
+## A line that is drawn from one list. Without anything to draw there is no line.
+static func _list_step(st: Dictionary, key: String, label: String, list: String, ctx: Dictionary = {}, cap := true) -> Dictionary:
+	if not (st["keep"] as Dictionary).has(key) and not GenLists.has(list, ctx):
+		return {}
+	return _step(st, key, label, func(r: RandomNumberGenerator, _c: Dictionary) -> Dictionary:
+		var t := loc(GenLists.draw(list, r, ctx))
+		return {"text": cap_first(t) if cap else t})
+
+
+## May a line with a chance (percent) appear? Lines that are kept stay.
+static func _comes(st: Dictionary, key: String, chance: int) -> bool:
+	if (st["keep"] as Dictionary).has(key):
+		return true
+	if bool(st.get("only", false)):
+		return false
+	return chance >= 100 or rng(int((st.get("seeds", {}) as Dictionary).get(key, st["seed"])), key + "?").randf() * 100.0 < chance
+
+
+## Lines that own lists add to this generator (GenLists.rows_for).
+static func _extra_rows(st: Dictionary) -> void:
+	if str(st["kind"]) == "own" or GenLists.stamp() == 0:
+		return
+	for x: Dictionary in GenLists.rows_for(str(st["kind"])):
+		var key := "x_" + str(x["id"])
+		if not _comes(st, key, int(x["chance"])) or (not (st["keep"] as Dictionary).has(key) and not GenLists.has(str(x["id"]), st.get("known", {}))):
+			continue
+		var f := _step(st, key, str(x["label"]), func(r: RandomNumberGenerator, _c: Dictionary) -> Dictionary:
+			return {"text": cap_first(GenLists.text(str(x["id"]), r, st.get("known", {})))})
+		if x["gm"]:
+			f["gm"] = true
+
+
+## What is known before anything is drawn: the surroundings (opts.env = EnemyDB.ENVIRONMENTS key).
+static func _known(opts: Dictionary) -> Dictionary:
+	var env := str(opts.get("env", ""))
+	if env.is_empty():
+		return {}
+	return {"place": [env, "urban"] if str(opts.get("settlement", "")) in ["town", "city"] else [env]}
+
+
+## An entry of a list a sentence cannot do without: when the lists give nothing, one of the supplied ones.
+static func _must(list: String, r: RandomNumberGenerator, ctx: Dictionary = {}, group: String = "") -> Variant:
+	var raw: Variant = GenLists.draw(list, r, ctx, group)
+	if raw != null:
+		return raw
+	var d: Variant = data(list.get_slice(".", 0)).get(list.get_slice(".", 1), [])
+	return pick(d.get(group, []) if d is Dictionary else d, r)
 
 # ================================================================ names & NPCs
 
@@ -716,10 +822,12 @@ static func cultures() -> Array[Dictionary]:
 
 
 ## Species for option lists: [{key, label}] (SRD 5.2.1 species, translated).
-static func species_list() -> Array[Dictionary]:
+## in_use: without those that are switched off in the lists.
+static func species_list(in_use := false) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	for s: Dictionary in data("npc").get("species", []):
-		out.append({"key": str(s["key"]), "label": _species_label(s, "m")})
+	for e: Dictionary in GenLists.rows("npc.species"):
+		if not (in_use and e["off"]):
+			out.append({"key": str(e["raw"]["key"]), "label": _species_label(e["raw"], "m")})
 	return out
 
 
@@ -734,11 +842,51 @@ static func names(count: int, opts: Dictionary = {}) -> PackedStringArray:
 		tries += 1
 		var c := str(opts.get("culture", ""))
 		if c.is_empty() or c == "any":
-			c = str(pick(keys, r))
+			c = GenNames.any_key(r, keys)
 		var n := GenNames.full(c, str(opts.get("gender", "")), r, "", bool(opts.get("surname", true)))
 		if not n.is_empty() and not out.has(n):
 			out.append(n)
 	return out
+
+
+## A random encounter (EncounterGen) as a result: who, how many, how hard. {} without creatures.
+static func encounter_result(res: Dictionary) -> Dictionary:
+	var groups: Array = res.get("groups", [])
+	if groups.is_empty():
+		return {}
+	var items: Array = []
+	var names := PackedStringArray()
+	for g: Dictionary in groups:
+		names.append("%d × %s" % [int(g.get("count", 1)), str(g.get("name", "?"))])
+		items.append("%s (%s)" % [names[-1], I18n.t("CR %s") % str(g.get("cr", "0"))])
+	var fields: Array = [{"key": "enemies", "label": "Enemies", "text": "", "items": items, "locked": false, "data": {"groups": groups.duplicate(true)}}]
+	if not str(res.get("rating", "")).is_empty():
+		fields.append({"key": "difficulty", "label": "Difficulty", "text": EncounterGen.difficulty_label(str(res["rating"])), "locked": false, "derived": true})
+	return {"kind": "encounter", "seed": int(res.get("seed", 0)), "opts": {}, "lang": lang_of(), "title": ", ".join(names.slice(0, 3)) + (" …" if names.size() > 3 else ""), "attribution": "", "fields": fields}
+
+
+## A list of names as a result. opts: count, culture, gender, surname, label (what they are: "Elvish"), samples (names whose
+## letters they follow, then without a culture).
+static func names_result(opts: Dictionary, seed_v: int = -1) -> Dictionary:
+	if seed_v < 0:
+		seed_v = new_seed()
+	var n := clampi(int(opts.get("count", 24)), 1, 100)
+	var list := PackedStringArray()
+	if opts.get("samples") is Array:
+		var r := rng(seed_v, "markov")
+		for _i in n * 3:
+			var made := GenNames.markov(PackedStringArray(opts["samples"]), r)
+			if not made.is_empty() and not list.has(made):
+				list.append(made)
+			if list.size() >= n:
+				break
+	else:
+		list = names(n, opts.merged({"seed": seed_v}, true))
+	if list.is_empty():
+		return {}
+	return {"kind": "names", "seed": seed_v, "opts": opts.duplicate(true), "lang": lang_of(), "attribution": "",
+		"title": I18n.t("%d names · %s") % [list.size(), str(opts.get("label", I18n.t("Any##culture")))],
+		"fields": [{"key": "names", "label": "Names", "text": "", "items": Array(list), "locked": false}]}
 
 
 static func place_name(seed_v: int = -1) -> String:
@@ -752,31 +900,36 @@ static func _species_label(s: Dictionary, gender: String) -> String:
 
 
 static func _species(key: String) -> Dictionary:
-	for s: Dictionary in data("npc").get("species", []):
-		if str(s["key"]) == key:
-			return s
+	if key.is_empty():
+		return {}
+	for e: Dictionary in GenLists.rows("npc.species"):
+		if str(e["raw"]["key"]) == key:
+			return e["raw"]
 	return {}
 
 
 ## Species / gender / age / culture of an NPC. opts: species, gender, culture.
-static func _who(r: RandomNumberGenerator, opts: Dictionary) -> Dictionary:
-	var d := data("npc")
+static func _who(r: RandomNumberGenerator, opts: Dictionary, ctx: Dictionary = {}) -> Dictionary:
 	var sp := _species(str(opts.get("species", "")))
 	if sp.is_empty():
-		sp = pick_weighted(d.get("species", []), r)
+		var any: Variant = GenLists.draw("npc.species", r, ctx)
+		sp = any if any is Dictionary else pick_weighted(data("npc").get("species", []), r)
 	var gender := str(opts.get("gender", ""))
 	if gender != "f" and gender != "m":
 		gender = "f" if r.randf() < 0.5 else "m"
-	var ages: Array = d.get("ages", [])
-	var aw: Array = []
-	for a: Array in ages:
-		aw.append(a[2])
-	var age: Array = ages[weighted_index(aw, r)] if not ages.is_empty() else ["", "", 1]
+	var drawn: Variant = GenLists.draw("npc.ages", r, ctx.merged({"species": str(sp.get("key", ""))}))
+	var age: Array = drawn if drawn is Array else ["", "", 1]
 	var culture := str(opts.get("culture", ""))
 	if culture.is_empty() or culture == "any":
-		culture = GenNames.for_species(str(sp.get("key", "human")), r) if not WorldPrefs.name_lists().is_empty() else ""
+		culture = GenNames.for_species(str(sp.get("key", "human")), r) if not (WorldPrefs.name_lists().is_empty() and GenLists.cultures().is_empty()) else ""
 	if culture.is_empty():
-		culture = str(pick(sp.get("cultures", ["northern"]), r))
+		var usual: Array = sp.get("cultures", ["northern"])
+		if GenLists.stamp() != 0:                # cultures that are switched off
+			var on := GenNames.keys()
+			usual = usual.filter(func(k: String) -> bool: return on.has(k))
+			culture = GenNames.any_key(r, usual if not usual.is_empty() else on)
+		else:
+			culture = str(pick(usual, r))
 	return {"species": str(sp.get("key", "human")), "gender": gender, "age": age, "culture": culture,
 		"species_label": _species_label(sp, gender)}
 
@@ -785,30 +938,34 @@ static func _gender_label(g: String) -> String:
 	return loc(data("npc").get("genders", {}).get(g, ["", ""]))
 
 
-static func _occupation(r: RandomNumberGenerator, gender: String, tag: String = "") -> String:
-	var pool: Array = []
-	for o: Array in data("npc").get("occupations", []):
-		if tag.is_empty() or str(o[3]) == tag:
-			pool.append(o)
-	if pool.is_empty():
-		pool = data("npc").get("occupations", [])
-	var o2: Variant = pick(pool, r)
-	if not (o2 is Array):
-		return ""
-	if lang_of() == "de":
-		return str(o2[2] if gender == "f" else o2[1])
-	return str(o2[0])
+## -> {text, tag (the group of the occupation)}
+static func _occupation(r: RandomNumberGenerator, gender: String, tag: String = "", ctx: Dictionary = {}) -> Dictionary:
+	var o: Variant = GenLists.draw("npc.occupations", r, ctx, tag)
+	if o == null and not tag.is_empty():
+		o = GenLists.draw("npc.occupations", r, ctx)
+	if not (o is Array):
+		return {"text": "", "tag": ""}
+	return {"text": str((o[2] if gender == "f" else o[1]) if lang_of() == "de" else o[0]), "tag": str(o[3])}
 
 
 ## Compact NPC for taverns / shops: {name, species_label, gender, culture, occupation, trait}
-static func _mini_npc(r: RandomNumberGenerator, opts: Dictionary = {}) -> Dictionary:
-	var who := _who(r, opts)
+static func _mini_npc(r: RandomNumberGenerator, opts: Dictionary = {}, ctx: Dictionary = {}) -> Dictionary:
+	var who := _who(r, opts, ctx)
+	var known := ctx.merged({"species": who["species"]}, true)
+	var name := GenNames.full(str(who["culture"]), str(who["gender"]), r)
+	var work := _occupation(r, str(who["gender"]), str(opts.get("occupation_tag", "")), known)
+	known["occupation"] = work["tag"]
 	return {
-		"name": GenNames.full(str(who["culture"]), str(who["gender"]), r),
+		"name": name,
 		"species_label": who["species_label"], "gender": who["gender"], "culture": who["culture"],
-		"occupation": _occupation(r, str(who["gender"]), str(opts.get("occupation_tag", ""))),
-		"trait": loc(pick(data("npc").get("traits", []), r)),
+		"occupation": work["text"],
+		"trait": loc(GenLists.draw("npc.traits", r, known)),
 	}
+
+
+## "Mara (dwarf), trusts nobody at first" – without a comma when nothing follows.
+static func _said_of(name: String, more: String) -> String:
+	return name if more.is_empty() else "%s, %s" % [name, more]
 
 
 ## Quick NPC. opts: species, gender ("f"|"m"), culture, occupation_tag (npc.json tags: tavern, craft, rural,
@@ -817,27 +974,35 @@ static func npc(opts: Dictionary = {}, seed_v: int = -1, keep: Dictionary = {}) 
 	if seed_v < 0:
 		seed_v = new_seed()
 	var st := _begin("npc", opts, seed_v, keep)
-	var d := data("npc")
 	var de := lang_of() == "de"
+	var known := _known(opts)
 	_step(st, "species", "Species", func(r: RandomNumberGenerator, _c: Dictionary) -> Dictionary:
-		var who := _who(r, opts)
+		var who := _who(r, opts, known)
 		var age := loc([who["age"][0], who["age"][1]])
-		return {"text": "%s (%s, %s)" % [who["species_label"], _gender_label(str(who["gender"])), age], "data": who})
+		return {"text": "%s (%s)" % [who["species_label"], _said_of(_gender_label(str(who["gender"])), age)], "data": who})
 	var who: Dictionary = (st["ctx"]["species"] as Dictionary).get("data", {})
 	_step(st, "name", "Name", func(r: RandomNumberGenerator, _c: Dictionary) -> Dictionary:
 		return {"text": GenNames.full(str(who.get("culture", "northern")), str(who.get("gender", "")), r)})
-	_step(st, "occupation", "Occupation", func(r: RandomNumberGenerator, _c: Dictionary) -> Dictionary:
-		return {"text": cap_first(_occupation(r, str(who.get("gender", "m")), str(opts.get("occupation_tag", ""))))})
-	_step(st, "appearance", "Appearance##npc", func(r: RandomNumberGenerator, _c: Dictionary) -> Dictionary:
-		var b := loc(pick(d.get("builds", []), r))
-		var f := loc(pick(d.get("features", []), r))
-		var c := loc(pick(d.get("clothing", []), r))
-		return {"text": cap_first(("%s; hat %s; %s." if de else "%s; has %s; %s.") % [b, f, c])})
+	known["species"] = str(who.get("species", ""))
+	if (st["keep"] as Dictionary).has("occupation") or GenLists.has("npc.occupations", known):
+		var work := _step(st, "occupation", "Occupation", func(r: RandomNumberGenerator, _c: Dictionary) -> Dictionary:
+			var o := _occupation(r, str(who.get("gender", "m")), str(opts.get("occupation_tag", "")), known)
+			return {"text": cap_first(str(o["text"])), "data": {"tag": o["tag"]}})
+		known["occupation"] = str((work.get("data", {}) as Dictionary).get("tag", ""))
+	st["known"] = known
+	if (st["keep"] as Dictionary).has("appearance") or ["npc.builds", "npc.features", "npc.clothing"].any(func(l: String) -> bool: return GenLists.has(l, known)):
+		_step(st, "appearance", "Appearance##npc", func(r: RandomNumberGenerator, _c: Dictionary) -> Dictionary:
+			var parts := PackedStringArray()
+			for l: Array in [["npc.builds", "%s"], ["npc.features", "hat %s" if de else "has %s"], ["npc.clothing", "%s"]]:
+				var t := loc(GenLists.draw(str(l[0]), r, known))
+				if not t.is_empty():
+					parts.append(str(l[1]) % t)
+			return {"text": cap_first("; ".join(parts) + ".")})
 	for k: Array in [["personality", "Personality", "traits"], ["voice", "Voice & mannerism", "voices"], ["quirk", "Quirk", "quirks"],
 			["motivation", "Motivation", "motivations"], ["secret", "Secret", "secrets"]]:
-		var list_key: String = k[2]
-		_step(st, k[0], k[1], func(r: RandomNumberGenerator, _c: Dictionary) -> Dictionary:
-			return {"text": cap_first(loc(pick(d.get(list_key, []), r)))})
+		var f := _list_step(st, k[0], k[1], "npc." + str(k[2]), known)
+		if k[0] == "secret" and not f.is_empty():
+			f["gm"] = true
 	var title := str((st["ctx"]["name"] as Dictionary).get("text", ""))
 	return _finish(st, ["name", "species", "occupation", "appearance", "personality", "voice", "quirk", "motivation", "secret"], title)
 
@@ -858,25 +1023,38 @@ static func _tier(key: String) -> Dictionary:
 
 
 ## Tavern / inn name: "The Laughing Dragon" / "Zum Lachenden Drachen".
-static func tavern_name(r: RandomNumberGenerator) -> String:
-	var d := data("tavern")
+static func tavern_name(r: RandomNumberGenerator, ctx: Dictionary = {}) -> String:
 	var de := lang_of() == "de"
-	match weighted_index([5, 3, 2], r):
+	var ways: Array = [5, 3, 2]
+	var from: Array = ["northern", "highland", "southern", "halfling", "dwarvish", "eastern"]
+	if GenLists.stamp() != 0:                    # own lists: complete names, or only some of the parts
+		var nouns := GenLists.has("tavern.nouns", ctx)
+		ways = [5 if nouns and GenLists.has("tavern.adjectives", ctx) else 0, 3 if nouns else 0, 2 if GenLists.has("tavern.places", ctx) else 0]
+		var none: bool = ways.max() == 0
+		if GenLists.has("tavern.names", ctx) and (none or r.randf() < 0.4):
+			return loc(GenLists.draw("tavern.names", r, ctx))
+		if none:
+			ways = [5, 3, 2]
+		var on := GenNames.keys()
+		from = from.filter(func(k: String) -> bool: return on.has(k)) + on.filter(func(k: String) -> bool: return k.begins_with(GenLists.CULTURE))
+	match weighted_index(ways, r):
 		0:
-			var a: Array = pick(d.get("adjectives", []), r)
-			var n: Array = pick(d.get("nouns", []), r)
+			var a: Array = _must("tavern.adjectives", r, ctx)
+			var n: Array = _must("tavern.nouns", r, ctx)
 			if de:
 				return "%s %s %s" % ["Zur" if str(n[3]) == "f" else "Zum", a[1], n[2]]
 			return "The %s %s" % [a[0], n[0]]
 		1:
-			var n1: Array = pick(d.get("nouns", []), r)
-			var n2: Array = pick(d.get("nouns", []), r)
+			var n1: Array = _must("tavern.nouns", r, ctx)
+			var n2: Array = _must("tavern.nouns", r, ctx)
 			if n1 == n2:
-				n2 = pick(d.get("nouns", []), r)
+				n2 = _must("tavern.nouns", r, ctx)
 			return ("%s & %s" % [n1[1], n2[1]]) if de else ("The %s & %s" % [n1[0], n2[0]])
 		_:
-			var who := GenNames.given_name(GenNames.culture(str(pick(["northern", "highland", "southern", "halfling", "dwarvish", "eastern"], r))), "f" if r.randf() < 0.5 else "m", r)
-			var pl := loc(pick(d.get("places", []), r))
+			var key := str(pick(from, r)) if not from.is_empty() else GenNames.any_key(r)
+			var g := "f" if r.randf() < 0.5 else "m"
+			var who := GenNames.given_name(GenNames.culture(key), g, r) if not GenNames.culture(key).is_empty() else GenNames.full(key, g, r, "", false)
+			var pl := loc(_must("tavern.places", r, ctx))
 			if de:
 				var gen := who + ("’" if who.right(1) in ["s", "x", "z"] else "s")
 				return "%s %s" % [gen, pl]
@@ -890,8 +1068,9 @@ static func tavern(opts: Dictionary = {}, seed_v: int = -1, keep: Dictionary = {
 	var st := _begin("tavern", opts, seed_v, keep)
 	var d := data("tavern")
 	var de := lang_of() == "de"
+	var known := _known(opts)
 	_step(st, "name", "Name", func(r: RandomNumberGenerator, _c: Dictionary) -> Dictionary:
-		return {"text": tavern_name(r)})
+		return {"text": tavern_name(r, known)})
 	_step(st, "quality", "Quality", func(r: RandomNumberGenerator, _c: Dictionary) -> Dictionary:
 		var t := _tier(str(opts.get("tier", "")))
 		if t.is_empty():
@@ -899,29 +1078,33 @@ static func tavern(opts: Dictionary = {}, seed_v: int = -1, keep: Dictionary = {
 		return {"text": loc(t["label"]), "data": {"tier": str(t["key"]), "meal": int(t["meal"]), "room": int(t["room"])}})
 	var q: Dictionary = (st["ctx"]["quality"] as Dictionary).get("data", {})
 	var tier_i := maxi(0, ["squalid", "poor", "modest", "comfortable", "wealthy", "aristocratic"].find(str(q.get("tier", "modest"))))
-	_step(st, "atmosphere", "Atmosphere", func(r: RandomNumberGenerator, _c: Dictionary) -> Dictionary:
-		var fmt := "%s. Es riecht nach %s. %s. %s." if de else "%s. It smells of %s. %s. %s."
-		return {"text": fmt % [loc(pick(d.get("light", []), r)), loc(pick(d.get("smell", []), r)), loc(pick(d.get("sound", []), r)), loc(pick(d.get("crowd", []), r))]})
-	_step(st, "feature", "Special feature", func(r: RandomNumberGenerator, _c: Dictionary) -> Dictionary:
-		return {"text": loc(pick(d.get("features", []), r))})
+	known["tavern"] = str(q.get("tier", ""))
+	st["known"] = known
+	if (st["keep"] as Dictionary).has("atmosphere") or ["light", "smell", "sound", "crowd"].any(func(l: String) -> bool: return GenLists.has("tavern." + l, known)):
+		_step(st, "atmosphere", "Atmosphere", func(r: RandomNumberGenerator, _c: Dictionary) -> Dictionary:
+			var parts := PackedStringArray()
+			for l: String in ["light", "smell", "sound", "crowd"]:
+				var t := loc(GenLists.draw("tavern." + l, r, known))
+				if not t.is_empty():
+					parts.append((("Es riecht nach %s." if de else "It smells of %s.") if l == "smell" else "%s.") % t)
+			return {"text": " ".join(parts)})
+	_list_step(st, "feature", "Special feature", "tavern.features", known, false)
 	_step(st, "owner", "Owner", func(r: RandomNumberGenerator, _c: Dictionary) -> Dictionary:
-		var m := _mini_npc(r, {"culture": opts.get("culture", ""), "occupation_tag": "tavern"})
-		return {"text": "%s (%s), %s" % [m["name"], m["species_label"], m["trait"]], "data": m})
+		var m := _mini_npc(r, {"culture": opts.get("culture", ""), "occupation_tag": "tavern"}, known)
+		return {"text": _said_of("%s (%s)" % [m["name"], m["species_label"]], str(m["trait"])), "data": m})
 	_step(st, "menu", "Menu", func(r: RandomNumberGenerator, _c: Dictionary) -> Dictionary:
 		var group := "low" if tier_i <= 1 else ("mid" if tier_i <= 3 else "high")
 		var meal := int(q.get("meal", 10))
 		var items: Array = []
 		var rows: Array = []
-		var dishes: Array = (d.get("dishes", {}) as Dictionary).get(group, []).duplicate()
-		_shuffle(dishes, r)
+		var dishes := GenLists.many("tavern.dishes", r, known, group)
 		for i in mini(dishes.size(), r.randi_range(2, 4)):
 			var cp := round_price(meal * r.randf_range(0.6, 1.5))
 			rows.append({"name": loc(dishes[i]), "cp": cp})
 		for it: Dictionary in d.get("srd_items", []):
 			if tier_i >= int(it.get("min", 0)) and tier_i <= int(it.get("max", 5)) and r.randf() < 0.75:
 				rows.append({"name": loc(it["name"]), "cp": int(it["cp"]), "srd": true})
-		var drinks: Array = (d.get("drinks", {}) as Dictionary).get(group, []).duplicate()
-		_shuffle(drinks, r)
+		var drinks := GenLists.many("tavern.drinks", r, known, group)
 		for i in mini(drinks.size(), r.randi_range(1, 2)):
 			rows.append({"name": loc(drinks[i]), "cp": round_price(4.0 * pow(3.0, tier_i * 0.6) * r.randf_range(0.8, 1.6))})
 		for row: Dictionary in rows:
@@ -932,16 +1115,17 @@ static func tavern(opts: Dictionary = {}, seed_v: int = -1, keep: Dictionary = {
 		var free := r.randi_range(0, n)
 		var fmt := "%s pro Nacht · %d Zimmer, %d frei" if de else "%s per night · %d rooms, %d free"
 		return {"text": fmt % [price(int(q.get("room", 50))), n, free], "data": {"rooms": n, "free": free}})
-	_step(st, "patrons", "Notable patrons", func(r: RandomNumberGenerator, _c: Dictionary) -> Dictionary:
-		var items: Array = []
-		var doing: Array = (d.get("patron_doing", []) as Array).duplicate()
-		_shuffle(doing, r)
-		for i in mini(doing.size(), r.randi_range(2, 3)):
-			var m := _mini_npc(r)
-			items.append("%s (%s, %s) %s" % [m["name"], m["species_label"], m["occupation"], loc(doing[i])])
-		return {"items": items})
-	_step(st, "rumour", "Rumour", func(r: RandomNumberGenerator, _c: Dictionary) -> Dictionary:
-		return {"text": _rumour_text(r)})
+	if (st["keep"] as Dictionary).has("patrons") or GenLists.has("tavern.patron_doing", known):
+		_step(st, "patrons", "Notable patrons", func(r: RandomNumberGenerator, _c: Dictionary) -> Dictionary:
+			var items: Array = []
+			var doing := GenLists.many("tavern.patron_doing", r, known)
+			for i in mini(doing.size(), r.randi_range(2, 3)):
+				var m := _mini_npc(r, {}, known)
+				items.append("%s (%s) %s" % [m["name"], _said_of(str(m["species_label"]), str(m["occupation"])), loc(doing[i])])
+			return {"items": items})
+	if (st["keep"] as Dictionary).has("rumour") or _has_rumours(known):
+		_step(st, "rumour", "Rumour", func(r: RandomNumberGenerator, _c: Dictionary) -> Dictionary:
+			return {"text": _rumour_text(r, known)})
 	var title := str((st["ctx"]["name"] as Dictionary).get("text", ""))
 	return _finish(st, ["name", "quality", "atmosphere", "feature", "owner", "menu", "rooms", "patrons", "rumour"], title, srd_attribution("", "prices"))
 
@@ -955,11 +1139,21 @@ static func _shuffle(a: Array, r: RandomNumberGenerator) -> void:
 
 # ================================================================ rumours & hooks
 
-static func _rumour_text(r: RandomNumberGenerator) -> String:
-	var d := data("rumours")
-	var x := "%s %s" % [loc(pick(d.get("subjects", []), r)), loc(pick(d.get("events", []), r))]
-	var opener := loc(pick(d.get("openers", []), r))
-	return cap_first(opener.replace("{x}", x))
+static func _has_rumours(ctx: Dictionary) -> bool:
+	return _has_rumour_parts(ctx) or GenLists.has("rumours.whole", ctx)
+
+
+static func _has_rumour_parts(ctx: Dictionary) -> bool:
+	return GenLists.has("rumours.subjects", ctx) and GenLists.has("rumours.events", ctx)
+
+
+static func _rumour_text(r: RandomNumberGenerator, ctx: Dictionary = {}) -> String:
+	if GenLists.has("rumours.whole", ctx) and (not _has_rumour_parts(ctx) or r.randf() < 0.5):
+		return loc(GenLists.draw("rumours.whole", r, ctx))
+	var who := loc(_must("rumours.subjects", r, ctx))
+	var x := "%s %s" % [who, loc(_must("rumours.events", r, ctx))]
+	var opener := loc(_must("rumours.openers", r, ctx))
+	return cap_first(opener.replace("{x}", x) if opener.contains("{x}") else "%s %s" % [opener, x])
 
 
 ## Rumour: text, truth (true / false / partly true), source.
@@ -967,18 +1161,14 @@ static func rumour(opts: Dictionary = {}, seed_v: int = -1, keep: Dictionary = {
 	if seed_v < 0:
 		seed_v = new_seed()
 	var st := _begin("rumour", opts, seed_v, keep)
-	var d := data("rumours")
+	var known := _known(opts)
+	st["known"] = known
 	_step(st, "rumour", "Rumour", func(r: RandomNumberGenerator, _c: Dictionary) -> Dictionary:
-		return {"text": _rumour_text(r)})
-	_step(st, "truth", "Truth", func(r: RandomNumberGenerator, _c: Dictionary) -> Dictionary:
-		var tr_list: Array = d.get("truth", [])
-		var ws: Array = []
-		for t: Array in tr_list:
-			ws.append(t[2])
-		var t2: Array = tr_list[weighted_index(ws, r)] if not tr_list.is_empty() else ["", "", 1]
-		return {"text": cap_first(loc([t2[0], t2[1]]))})
-	_step(st, "source", "Heard from", func(r: RandomNumberGenerator, _c: Dictionary) -> Dictionary:
-		return {"text": cap_first(loc(pick(d.get("sources", []), r)))})
+		return {"text": _rumour_text(r, known)})
+	var truth := _list_step(st, "truth", "Truth", "rumours.truth", known)
+	if not truth.is_empty():
+		truth["gm"] = true
+	_list_step(st, "source", "Heard from", "rumours.sources", known)
 	return _finish(st, ["rumour", "truth", "source"], I18n.t("Rumour"))
 
 
@@ -991,10 +1181,11 @@ static func hook(opts: Dictionary = {}, seed_v: int = -1, keep: Dictionary = {})
 	if seed_v < 0:
 		seed_v = new_seed()
 	var st := _begin("hook", opts, seed_v, keep)
-	var d := data("rumours")
+	var known := _known(opts)
+	st["known"] = known
 	_step(st, "giver", "Quest giver", func(r: RandomNumberGenerator, _c: Dictionary) -> Dictionary:
-		var m := _mini_npc(r, {"culture": opts.get("culture", "")})
-		return {"text": "%s (%s, %s)" % [m["name"], m["species_label"], m["occupation"]], "data": m})
+		var m := _mini_npc(r, {"culture": opts.get("culture", "")}, known)
+		return {"text": "%s (%s)" % [m["name"], _said_of(str(m["species_label"]), str(m["occupation"]))], "data": m})
 	_step(st, "place", "Place##location", func(r: RandomNumberGenerator, _c: Dictionary) -> Dictionary:
 		return {"text": GenNames.place(r)})
 	_step(st, "reward", "Reward", func(r: RandomNumberGenerator, _c: Dictionary) -> Dictionary:
@@ -1006,7 +1197,7 @@ static func hook(opts: Dictionary = {}, seed_v: int = -1, keep: Dictionary = {})
 	var place: String = str((st["ctx"]["place"] as Dictionary).get("text", ""))
 	var reward: String = str((st["ctx"]["reward"] as Dictionary).get("text", ""))
 	_step(st, "hook", "Plot hook", func(r: RandomNumberGenerator, _c: Dictionary) -> Dictionary:
-		var t := loc(pick(d.get("hooks", []), r))
+		var t := loc(_must("rumours.hooks", r, known))
 		var who := str((giver.get("data", {}) as Dictionary).get("name", giver.get("text", "")))
 		return {"text": t.replace("{npc}", who).replace("{place}", place).replace("{reward}", reward)})
 	return _finish(st, ["hook", "giver", "place", "reward"], "%s: %s" % [I18n.t("Plot hook"), place])
@@ -1276,6 +1467,7 @@ static func treasure(opts: Dictionary = {}, seed_v: int = -1, keep: Dictionary =
 	var tier := _ttier(tier_key)
 	var hoard := str(opts.get("mode", "individual")) == "hoard"
 	var count := clampi(int(opts.get("count", 1)), 1, 100)
+	st["known"] = _known(opts)
 	# gengap (wave 8): loot of an encounter — opts.groups [{name, cr, count}]: individual treasure per creature
 	# at ITS challenge tier, a hoard at the tier of the strongest creature
 	var groups := _loot_groups(opts.get("groups", []))
@@ -1312,9 +1504,11 @@ static func treasure(opts: Dictionary = {}, seed_v: int = -1, keep: Dictionary =
 			var v: Dictionary = hd.get("valuables", {})
 			var rows: Array = []
 			if r.randi_range(1, 100) <= int(v.get("chance", 0)):
-				var td := data("treasure")
 				var n := roll_dice(str(v.get("count", "1d4")), r)
 				var bands: Array = v.get("bands", [])
+				if GenLists.stamp() != 0:            # lists that are switched off or have nothing of a value
+					bands = bands.filter(func(b: Array) -> bool: return GenLists.has("treasure.gems" if str(b[1]) == "gem" else "treasure.art", {}, str(int(b[0]))))
+					n = n if not bands.is_empty() else 0
 				var bw: Array = []
 				for b: Array in bands:
 					bw.append(b[2])
@@ -1326,11 +1520,7 @@ static func treasure(opts: Dictionary = {}, seed_v: int = -1, keep: Dictionary =
 					var nm := ""
 					# gengap (wave 8): no object twice in one hoard — re-draw a few times, else count it (×2)
 					for _try in 6:
-						if str(b[1]) == "gem":
-							var g := loc(pick((td.get("gems", {}) as Dictionary).get(str(gp), []), r))
-							nm = "%s (%s)" % [g, loc(pick(td.get("gem_forms", []), r))]
-						else:
-							nm = loc(pick((td.get("art", {}) as Dictionary).get(str(gp), []), r))
+						nm = valuable_name(str(b[1]), gp, r)
 						if not used.has(nm):
 							break
 					if used.has(nm):
@@ -1405,6 +1595,15 @@ static func treasure(opts: Dictionary = {}, seed_v: int = -1, keep: Dictionary =
 	return _flag_untranslated(_finish(st, ["creatures", "coins", "valuables", "magic", "total"], title, magic_attribution(magic_rows) if not magic_rows.is_empty() else srd_attribution("", "coins")), magic_rows)
 
 
+## A gem ("Agate (polished)") or an art object of this value in gold pieces.
+static func valuable_name(kind: String, gp: int, r: RandomNumberGenerator) -> String:
+	if kind != "gem":
+		return loc(_must("treasure.art", r, {}, str(gp)))
+	var g := loc(_must("treasure.gems", r, {}, str(gp)))
+	var form := loc(GenLists.draw("treasure.gem_forms", r))
+	return g if form.is_empty() else "%s (%s)" % [g, form]
+
+
 ## gengap (wave 8): cleaned encounter groups for loot: [{name, cr (String), count}] (count ≥ 1, unnamed → "?").
 ## Accepts EncounterGen groups, Model.encounter_entry() dicts and plain {name, cr, count}.
 static func _loot_groups(raw: Variant) -> Array:
@@ -1473,6 +1672,8 @@ static func shop(opts: Dictionary = {}, seed_v: int = -1, keep: Dictionary = {})
 	var settle := _find_key(d.get("settlements", []), str(opts.get("settlement", "town")))
 	if settle.is_empty():
 		settle = _find_key(d.get("settlements", []), "town")
+	var known := _known(opts)
+	st["known"] = known
 	_step(st, "kind", "Shop", func(r: RandomNumberGenerator, _c: Dictionary) -> Dictionary:
 		var k := _find_key(d.get("kinds", []), str(opts.get("kind", "")))
 		if k.is_empty():
@@ -1480,8 +1681,8 @@ static func shop(opts: Dictionary = {}, seed_v: int = -1, keep: Dictionary = {})
 		return {"text": "%s (%s)" % [loc(k["label"]), loc(settle.get("label", ""))], "data": {"kind": str(k["key"])}})
 	var kind := _find_key(d.get("kinds", []), str(((st["ctx"]["kind"] as Dictionary).get("data", {}) as Dictionary).get("kind", "general")))
 	_step(st, "owner", "Shopkeeper", func(r: RandomNumberGenerator, _c: Dictionary) -> Dictionary:
-		var m := _mini_npc(r, {"occupation_tag": "trade"})
-		return {"text": "%s (%s), %s" % [m["name"], m["species_label"], m["trait"]], "data": m})
+		var m := _mini_npc(r, {"occupation_tag": "trade"}, known)
+		return {"text": _said_of("%s (%s)" % [m["name"], m["species_label"]], str(m["trait"])), "data": m})
 	_step(st, "mood", "Prices", func(r: RandomNumberGenerator, _c: Dictionary) -> Dictionary:
 		var m: Dictionary = pick_weighted(d.get("moods", []), r)
 		var here := "" if level.is_empty() or is_equal_approx(CampaignMoney.factor({"percent": level.get("percent", 100.0)}, ""), 1.0) else " · " + I18n.t("%s: prices %d %%") % [level.get("place", ""), roundi(Store.f(level["percent"]))]
@@ -1490,7 +1691,7 @@ static func shop(opts: Dictionary = {}, seed_v: int = -1, keep: Dictionary = {})
 	var stock_tags: Array = kind.get("tags", [])
 	if not stock_tags.is_empty():       # the magic shop sells magic items only (no empty "Stock" row)
 		_step(st, "stock", "Stock", func(r: RandomNumberGenerator, _c: Dictionary) -> Dictionary:
-			return _shop_stock(r, d, kind, settle, factor, level))
+			return _shop_stock(r, kind, settle, factor, level, known))
 	if kind.has("magic"):
 		_step(st, "magic", "Magic items", func(r: RandomNumberGenerator, _c: Dictionary) -> Dictionary:
 			var cats: Array = kind.get("magic", [])
@@ -1526,13 +1727,8 @@ static func shop(opts: Dictionary = {}, seed_v: int = -1, keep: Dictionary = {})
 	return _flag_untranslated(_finish(st, ["kind", "owner", "mood", "stock", "magic"], title, magic_attribution(magic_rows) if not magic_rows.is_empty() else srd_attribution("", "prices")), magic_rows)
 
 
-static func _shop_stock(r: RandomNumberGenerator, d: Dictionary, kind: Dictionary, settle: Dictionary, factor: float, level: Dictionary = {}) -> Dictionary:
-	var tags: Array = kind.get("tags", [])
-	var pool: Array = []
-	for it: Array in d.get("items", []):
-		if str(it[3]) in tags:
-			pool.append(it)
-	_shuffle(pool, r)
+static func _shop_stock(r: RandomNumberGenerator, kind: Dictionary, settle: Dictionary, factor: float, level: Dictionary = {}, known: Dictionary = {}) -> Dictionary:
+	var pool := GenLists.many("shop.items", r, known, kind.get("tags", []))
 	var cr: Array = kind.get("count", [0, 0])
 	var n := mini(pool.size(), roundi(r.randi_range(int(cr[0]), int(cr[1])) * float(settle.get("stock", 1.0))))
 	var rows: Array = []

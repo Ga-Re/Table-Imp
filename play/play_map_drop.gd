@@ -14,7 +14,7 @@ var plan: Dictionary = {}                # {ok, text, run, spots?, cells?, face?
 var _data: Variant
 var _at := Vector2.ZERO                  # pointer in the map view
 var _keys := [false, false]              # ⌥, ⇧ the plan was made for
-var _faces: Array[FigureFace] = []
+var ghosts: FigureGhosts
 
 
 func setup(view: Control) -> PlayMapDrop:
@@ -23,6 +23,8 @@ func setup(view: Control) -> PlayMapDrop:
 	mouse_filter = MOUSE_FILTER_IGNORE
 	z_index = 15
 	set_process(false)
+	ghosts = UI.full_rect(FigureGhosts.new())
+	add_child(ghosts)
 	return self
 
 # ================================================================ the map asks
@@ -39,11 +41,8 @@ func can_drop(pos: Vector2, data: Variant) -> bool:
 		return false
 	DragCard.say(str(plan["text"]), bool(plan["ok"]))
 	_show_faces()
-	if not _faces.is_empty():            # the card stands beside the figures, not on them
-		var all := _faces[0].get_global_rect()
-		for f in _faces:
-			all = all.merge(f.get_global_rect())
-		DragCard.keep_clear(all.grow(UI.s(4)))
+	if ghosts.area().has_area():         # the card stands beside the figures, not on them
+		DragCard.keep_clear(ghosts.area().grow(UI.s(4)))
 	set_process(true)
 	queue_redraw()
 	return bool(plan["ok"])
@@ -61,9 +60,7 @@ func drop(pos: Vector2, data: Variant) -> void:
 
 func _leave() -> void:
 	plan = {}
-	for f in _faces:
-		f.queue_free()
-	_faces.clear()
+	ghosts.clear()
 	set_process(false)
 	queue_redraw()
 
@@ -97,6 +94,8 @@ func _no(text: String, more: Dictionary = {}) -> Dictionary:
 func make_plan(data: Variant, p: Vector2, open_: bool = false, one: bool = false) -> Dictionary:
 	if not (data is Dictionary) or not Play.has_map():
 		return {}
+	if bool(data.get("open", false)):
+		open_ = not open_                # the card of the enemies panel says "visible": ⌥ hides them
 	var on := _map().token_at(p)
 	if PlayDrop.takes_figure(data, false):
 		if not on.is_empty() and str(Play.find_token(on).get("kind", "")) != "marker":
@@ -116,6 +115,8 @@ func make_plan(data: Variant, p: Vector2, open_: bool = false, one: bool = false
 	match DragData.type_of(data):
 		"dmc_entry", "dmc_enemy", "dmc_npc", "dmc_pc":
 			return _figures(data, p, open_, one)
+		"dmc_enemies":
+			return _mixed(data, p, open_, one)
 		"dmc_gen":
 			return _result(data["result"], p, open_)
 		"dmc_handout":
@@ -222,14 +223,25 @@ func _figures(data: Dictionary, p: Vector2, open_: bool, one: bool) -> Dictionar
 	if type != "dmc_pc":
 		text = I18n.t("Placed here, hidden") if hidden else I18n.t("Placed here, visible to the players")
 	return _yes(text, func() -> void: run.call(p if count > 1 else spots[0]),
-		{"spots": spots, "cells": size, "face": face, "ghost": hidden, "hint": _figure_hint(count, type)})
+		{"spots": spots, "cells": size, "face": face, "ghost": hidden, "hint": _figure_hint(count, type, bool(data.get("open", false)))})
 
 
 ## What the keys do, under the figures.
-func _figure_hint(count: int, type: String) -> String:
+func _figure_hint(count: int, type: String, shown := false) -> String:
 	if type == "dmc_pc":
 		return ""
-	return I18n.t("⌥ visible · ⇧ only one") if count > 1 else I18n.t("⌥ visible")
+	var alt := I18n.t("⌥ hidden") if shown else I18n.t("⌥ visible")
+	return alt + " · " + I18n.t("⇧ only one") if count > 1 else alt
+
+
+## A mixed group of the enemies list: everybody on a place of their own; with ⇧ one of the first type.
+func _mixed(data: Dictionary, p: Vector2, open_: bool, one: bool) -> Dictionary:
+	var g := EnemyPick.figures(data["members"], one)
+	if not PlayEnemiesPanel.spots(g, p):
+		return _no(I18n.t("No room here"))
+	return _yes(I18n.t("Placed here, visible to the players") if open_ else I18n.t("Placed here, hidden"), func() -> void:
+		EnemyPick.spawn(g, not open_, false, bool(data.get("hp_roll", false))),
+		{"figures": g, "spots": g.map(func(f: Dictionary) -> Vector2: return f["pos"]), "ghost": not open_, "hint": _figure_hint(g.size(), "", bool(data.get("open", false)))})
 
 
 func _spell(id: String, p: Vector2) -> Dictionary:
@@ -311,7 +323,7 @@ func _ask_shape(name: String, p: Vector2) -> void:
 
 func _result(r: Dictionary, p: Vector2, open_: bool) -> Dictionary:
 	var title := str(r.get("title", ""))
-	if str(r.get("kind", "")) == "npc":
+	if GenEngine.note_type(r) == "npc":
 		var v := _map()
 		var taken: Array = Play.tokens().map(func(t: Dictionary) -> Vector2: return Store.v2(t.get("pos")))
 		var spots := Play.placement_positions(p, 1, v.get_grid(), taken, Callable(), v.get_map_rect(), 1.0)
@@ -372,22 +384,12 @@ func _to_layer(map_pos: Vector2) -> Vector2:
 	return _map().map_to_screen(map_pos) + _map().global_position - global_position
 
 
+## plan.spots with one face and size for all, or plan.figures (a mixed group: each has its own).
 func _show_faces() -> void:
-	var spots: Array = plan.get("spots", [])
-	while _faces.size() > spots.size():
-		_faces.pop_back().queue_free()
-	while _faces.size() < spots.size():
-		var f := FigureFace.new()
-		f.mouse_filter = MOUSE_FILTER_IGNORE
-		add_child(f)
-		f.show_figure(plan["face"])
-		_faces.append(f)
-	var side := _map().get_cell_px() * float(plan.get("cells", 1.0)) * _map().get_zoom() * 0.9
-	for i in spots.size():
-		_faces[i].size = Vector2(side, side)
-		_faces[i].position = _to_layer(spots[i]) - Vector2(side, side) * 0.5
-		_faces[i].modulate.a = 0.6 if bool(plan.get("ghost", false)) else 0.95
-		_faces[i].queue_redraw()
+	ghosts.setup(_map())
+	var list: Array = plan.get("figures", (plan.get("spots", []) as Array).map(func(p: Vector2) -> Dictionary:
+		return {"pos": p, "cells": plan["cells"], "face": plan["face"]}))
+	ghosts.show_figures(list, {"ok": plan["ok"], "ghost": plan.get("ghost", false), "hint": plan.get("hint", "")})
 
 
 func _draw() -> void:
@@ -397,9 +399,6 @@ func _draw() -> void:
 	var zoom := v.get_zoom()
 	var cell := v.get_cell_px() * zoom
 	var col := AppTheme.ACCENT if bool(plan["ok"]) else AppTheme.DANGER
-	for spot: Vector2 in plan.get("spots", []):
-		var side := cell * float(plan["cells"])
-		draw_style_box(AppTheme.sb(Color(col, 0.16), 4, col, 2, 0, 0), Rect2(_to_layer(spot) - Vector2(side, side) * 0.5, Vector2(side, side)))
 	for id: String in plan.get("ring", []):
 		var t := Play.find_token(id)
 		if t.is_empty():
@@ -425,8 +424,6 @@ func _draw() -> void:
 		for q in PlayTools.shape_polygon(str(a["shape"]), a["a"], a["b"], v.get_grid(), v.get_cell_px()):
 			poly.append(_to_layer(q))
 		_draw_area(poly, col)
-	if not str(plan.get("hint", "")).is_empty() and not (plan.get("spots", []) as Array).is_empty():
-		_hint(str(plan["hint"]))
 
 
 func _draw_area(poly: PackedVector2Array, col: Color) -> void:
@@ -443,16 +440,3 @@ func _badge(at: Vector2, icon: String, col: Color) -> void:
 	var tex := UI.icon(icon, 16, col)
 	draw_texture(tex, (at - tex.get_size() * 0.5).round())
 
-
-## The keys, under the lowest figure.
-func _hint(text: String) -> void:
-	var low := Vector2(0, -INF)
-	for f in _faces:
-		if f.position.y + f.size.y > low.y:
-			low = Vector2(f.position.x + f.size.x * 0.5, f.position.y + f.size.y)
-	var font := get_theme_font("font", "Label")
-	var px := get_theme_font_size("font_size", "Small")
-	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
-	var r := Rect2(Vector2(low.x - w * 0.5 - UI.s(8), low.y + UI.s(10)), Vector2(w + UI.s(16), font.get_height(px) + UI.s(6)))
-	draw_style_box(AppTheme.sb(Color(0, 0, 0, 0.72), 5), r)
-	draw_string(font, r.position + Vector2(UI.s(8), UI.s(3) + font.get_ascent(px)), text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, Color(1, 1, 1, 0.9))

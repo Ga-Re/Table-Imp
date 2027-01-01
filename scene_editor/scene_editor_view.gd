@@ -94,6 +94,8 @@ var record_data: Dictionary = {}
 var figures: SeFigureOps
 ## The right panel (SePanel).
 var panel: SePanel
+## Figures about to be placed, over the map (dragged or with the next click).
+var figure_layer: SeMapDrop
 var _scene_panel: SeScenePanel            # description and notes (a panel the "Layout" menu shows)
 ## "Test run" in the top bar (package P6: toggles the test run; pressed while it runs).
 var test_run_button: Button
@@ -248,6 +250,8 @@ func _build_shared_panels() -> void:
 	_scene_panel = SeScenePanel.new(self)
 	_workspace.register("scene", tr("Scene"), "scroll", UI.margin(_scene_panel, 10), {"extra": true, "join": "props",
 		"tip": tr("Description and notes of the scene, to read and to write")})
+	_workspace.register("enemies", tr("Bestiary"), "swords", UI.margin(SeEnemyPanel.new(self), 10), {"extra": true, "wide": 700.0,
+		"tip": tr("All enemies in a wide list: drag them onto the map or collect a group")})
 	_workspace.register("handouts", tr("Handouts"), "image", UI.margin(SeHandoutsPanel.new(self), 10), {"extra": true, "join": "props",
 		"tip": tr("What the players will get to see in this scene")})
 	super()
@@ -264,6 +268,8 @@ func wiki_place() -> Dictionary:
 
 func _build_editor() -> Control:
 	var root := super._build_editor()
+	figure_layer = SeMapDrop.new().of(self)
+	view.add_child(UI.full_rect(figure_layer))
 	return root
 
 
@@ -1184,6 +1190,12 @@ func rebuild_options() -> void:
 		return
 	_panel_queued = false
 	var same_tool := tool.id == _panel_tool
+	# a panel with a long list of its own stays and only brings its values up to date (keep_panel() -> did it?)
+	if same_tool and tool.has_method("keep_panel") and bool(tool.call("keep_panel")):
+		_panel_sig = _selection_sig()
+		_panel_rev = -1 if hist.is_open() else doc_rev
+		refresh_hint()
+		return
 	panel.clear(same_tool)
 	var head: Dictionary = tool.call("panel_head") if tool.has_method("panel_head") else {}
 	var def := tool_def(tool.id)
@@ -1282,15 +1294,13 @@ func panel_title() -> String:
 func _can_drop_on_map(pos: Vector2, data: Variant) -> bool:
 	if is_test_running():
 		return false
-	if SeFigureCanvas.accepts(self, data):
-		DragCard.say(I18n.t("Placed here"))
-		return true
-	return super._can_drop_on_map(pos, data)
+	var plan := figure_layer.hover(pos, data)
+	return bool(plan["ok"]) if not plan.is_empty() else super._can_drop_on_map(pos, data)
 
 
 func _drop_on_map(pos: Vector2, data: Variant) -> void:
 	if SeFigureCanvas.accepts(self, data):
-		SeFigureCanvas.drop(self, view.screen_to_map(pos), data)
+		SeFigureCanvas.drop(self, view.screen_to_map(pos), data, Input.is_key_pressed(KEY_SHIFT), Input.is_key_pressed(KEY_ALT))
 		view.grab_focus()
 		return
 	super._drop_on_map(pos, data)

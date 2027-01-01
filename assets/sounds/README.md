@@ -8,8 +8,10 @@
 - `weather/` sounds of the map weather (`weather/weather_audio.gd`; the names count, see its head): wind0, rain0, hail0 … are loops of
   about 20 s that run on without end (the end runs into the start, about -16 to -19 LUFS), thunder0 … thunder5 single thunders. More
   variants carry the next number; every thunder takes another one, a loop picks one when it starts.
-- `ambience/` loops (the end runs into the start), stereo. NOT USED YET: no part of the app plays them, so swapping or adding a file
-  changes nothing so far. Set `loop` on the stream when playing them.
+- `ambience/` loops (the end runs into the start), stereo. The pause screen plays birds_and_water, night_rain and outside; the
+  others are not used yet.
+- `breaks/` quiet loops under the pause pictures (`play/pause_pics.gd`, SOUNDS): fire, water, waves, cave, night. Worked out by
+  `tools/build_break_sounds.py`; a recording with the same name can take the place of any of them. About -24 LUFS.
 
 The app takes a new or swapped file at its next start; a missing or broken one stays silent. Before a commit: `tools/godot.sh --import`
 once (the export does it by itself) and commit the `.import` files too. Origin and licence of every file:

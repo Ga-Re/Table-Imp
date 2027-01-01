@@ -32,6 +32,7 @@ const DEFAULTS := {
 	# names [{id, name, species (GenEngine key, "" = everyone), f: [], m: [], last: [], similar}]; only = no other names
 	"names": {"list": [], "only": false},
 	"tables": {"loot": "", "meet": ""},
+	"generators": {"set": ""},               # the selection of lists the generators start with (GenLists), "" = the standard one
 	# what new campaigns of the world start with
 	"start": {"on": false, "rules": {}, "modules": {}},
 	"guard": {"archived": false, "locked": false},

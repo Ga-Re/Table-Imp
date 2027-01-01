@@ -511,36 +511,9 @@ func _update_clash() -> void:
 
 
 func _icon_picker(btn: Button) -> void:
-	var pop := PopupPanel.new()
-	var search := UI.search_box(I18n.t("Search …"))
-	var grid := GridContainer.new()
-	grid.columns = 10
-	var names: Array = IconData.names()
-	names.sort()
-	var fill := func(q: String) -> void:
-		UI.clear(grid)
-		var none := UI.button("", "x", func() -> void:
-			t["icon"] = ""
-			pop.hide()
-			_restructure(), "Flat", I18n.t("No symbol (the badge shows)"))
-		grid.add_child(none)
-		for n: String in names:
-			if not q.is_empty() and not n.contains(q.to_lower()):
-				continue
-			var b := UI.icon_button(n, n, func() -> void:
-				t["icon"] = n
-				pop.hide()
-				_restructure(), 18)
-			grid.add_child(b)
-	search.text_changed.connect(func(q: String) -> void: fill.call(q))
-	fill.call("")
-	var sc := UI.scroll(grid)
-	sc.custom_minimum_size = UI.sv(420, 300)
-	pop.add_child(UI.margin(UI.vbox([search, sc], 6), 8))
-	pop.popup_hide.connect(pop.queue_free)
-	add_child(pop)
-	pop.popup(Rect2i(Vector2i(btn.get_screen_position() + Vector2(0, btn.size.y)), Vector2i(UI.s(440), UI.s(360))))
-	search.grab_focus.call_deferred()
+	IconPicker.open(btn, func(n: String) -> void:
+		t["icon"] = n
+		_restructure(), I18n.t("No symbol (the badge shows)"))
 
 # ---------------------------------------------------------------- fields
 

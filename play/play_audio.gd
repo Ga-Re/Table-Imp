@@ -57,6 +57,9 @@ var master: float:
 		set_bus_volume(AudioBuses.MASTER, v)
 
 var _bus: Dictionary = {}                # bus -> {volume, mute}
+var _duck := 1.0                         # set_duck()
+var _duck_to := 1.0
+var _duck_tween: Tween
 var _layers: Array[AudioLayer] = []
 var _scene: Dictionary = {}              # scene doc being played ({} = none)
 var _favs: Array[String] = []
@@ -153,7 +156,33 @@ func _sync_module() -> void:
 func apply_buses() -> void:
 	AudioBuses.ensure()
 	for b: StringName in _bus:
-		AudioBuses.apply(b, float(_bus[b]["volume"]), bool(_bus[b]["mute"]) or (module_off and b != AudioBuses.MASTER))
+		_apply(b)
+
+
+func _apply(b: StringName) -> void:
+	var f := _duck if b in [AudioBuses.MUSIC, AudioBuses.AMBIENCE, AudioBuses.MAP] else 1.0
+	AudioBuses.apply(b, float(_bus[b]["volume"]) * f, bool(_bus[b]["mute"]) or (module_off and b != AudioBuses.MASTER))
+
+
+## Music, ambience and map sounds are this much quieter for a while (the pause screen); their sliders stay where they are.
+func set_duck(f: float, seconds := 1.5) -> void:
+	if is_equal_approx(f, _duck_to):
+		return
+	_duck_to = f
+	if _duck_tween != null:
+		_duck_tween.kill()
+	var go := func(v: float) -> void:
+		_duck = v
+		apply_buses()
+	if App.is_headless():
+		go.call(f)
+		return
+	_duck_tween = create_tween()
+	_duck_tween.tween_method(go, _duck, f, seconds)
+
+
+func duck() -> float:
+	return _duck_to
 
 
 func bus_volume(bus: StringName) -> float:
@@ -164,7 +193,7 @@ func set_bus_volume(bus: StringName, v: float) -> void:
 	if not _bus.has(bus):
 		_bus[bus] = {"volume": AudioBuses.DEFAULT_VOLUME, "mute": false}
 	_bus[bus]["volume"] = clampf(v, 0.0, 1.0)
-	AudioBuses.apply(bus, float(_bus[bus]["volume"]), bool(_bus[bus]["mute"]) or (module_off and bus != AudioBuses.MASTER))
+	_apply(bus)
 	_queue_setting(BUS_SETTING)
 
 
@@ -176,7 +205,7 @@ func set_bus_muted(bus: StringName, on: bool) -> void:
 	if not _bus.has(bus):
 		_bus[bus] = {"volume": AudioBuses.DEFAULT_VOLUME, "mute": false}
 	_bus[bus]["mute"] = on
-	AudioBuses.apply(bus, float(_bus[bus]["volume"]), on or (module_off and bus != AudioBuses.MASTER))
+	_apply(bus)
 	_queue_setting(BUS_SETTING)
 	changed.emit()
 

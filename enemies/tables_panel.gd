@@ -300,6 +300,7 @@ func _roll() -> void:
 		return
 	var levels: Array = party_levels.call() if party_levels.is_valid() else []
 	_last_roll = EncounterGen.roll_table(_table, {"levels": levels})
+	GenHistory.add(GenTables.encounter_table_result(_table, _last_roll))
 	_update_ranges()
 	_show_roll()
 

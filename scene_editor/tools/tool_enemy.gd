@@ -1,44 +1,85 @@
+class_name SeEnemyTool
 extends SeFigureTool
-## Enemies (G) — preview SeGegner: HOW AN ENEMY IS PLACED AND ITS TYPE CHOSEN.
-##   1 Type from the bestiary: search, filters, the hits with a mini stat line and "View stat block" (SeBestiary)
-##   2 Place as: count, group (+ new group), names (numbered on from the scene's), hit points (average | rolled at the
-##     scene's start), hidden until a trigger, the challenge of the group before → after
-##   Saved groups (bestiary): placed as a whole, as a new group · Quick without type: "?" figures (type set later)
-## On the map: ghost figures follow the cursor; click = one, ⇧ click = all that are left in a row, Esc = done. A click
-## on a figure of a group makes that group the target. The footer says what a click places.
+## Enemies (G). The panel has three tabs – bestiary (EnemyFinder), saved groups (EnemyGroups), who is in the scene – and
+## below them, always in sight, the card that says what is placed (EnemyPickCard): one type in some number or a mixed
+## group, the scene group they join, names, hit points, hidden or not, the challenge before → after.
+## On the map the figures stand under the pointer in their real size: a click places all of them, ⇧ click one, Esc = done.
+## A click on a figure of a group makes that group the target. Dragging from the list does the same (SeFigureCanvas.plan).
 
-## idle | type (a bestiary type) | pack (a saved group) | unknown ("?" figures) | entry (one not placed yet)
+const TABS := [["bestiary", "Bestiary", "swords"], ["groups", "Groups##enemies", "users"], ["scene", "In the scene", "map-pin"]]
+
+## idle | type | group (a mixed one) | unknown ("?" figures) | entry (one of the encounter that is not placed yet)
 var mode := "idle"
-var ref := ""
-var count := 3
+var pick := EnemyPick.new()
 ## Figures still to place in this round of clicks — derived from the document (the figures placed since arming that
 ## still stand), so undo / redo keep it right; "entry": what the encounter entry still misses.
 var remaining: int:
 	get:
 		return _remaining_now()
 var target := ""                 # group id | SeFigureOps.NEW_GROUP | "" (none)
-var base_name := ""
-var hp_roll := false
-var hidden := false
-var pack_id := ""
 var entry_id := ""
-var finder: Dictionary = {}      # SeBestiary.state() kept over panel rebuilds
-var _armed_n := 0                # how many this round of clicks places (count; 1 for a saved group)
+var tab := "bestiary"
+var _armed_n := 0                # how many this round of clicks places
 var _armed_ids: Array[String] = []   # figures placed since arming (undo removes them from the document)
-var _names_lbl: Label
-var _names_note: Label
+var _finder: EnemyFinder         # in the panel (null while the wide panel has the list)
+var _tabs: AppTabs
+var _page: VBoxContainer
+var _built := ""                 # the tab the panel shows
+
+
+## What the card asks this tool.
+class CardHost extends EnemyPickCard.Host:
+	var t: SeEnemyTool
+
+	func _init(tool: SeEnemyTool) -> void:
+		t = tool
+
+	func groups() -> Array:
+		return t._group_items()
+
+	func target() -> Variant:
+		return t.target
+
+	func set_target(v: Variant) -> void:
+		t.set_target(str(v))
+
+	func names() -> String:
+		return t._names_line()
+
+	func challenge() -> Dictionary:
+		return t._challenge()
+
+	func hidden_note() -> String:
+		return t._hidden_note()
+
+	func armed() -> bool:
+		return t.mode in ["type", "group"]
+
+	func place() -> void:
+		t.arm("group" if t.pick.collecting else "type")
+
+	func stop() -> void:
+		t.disarm()
+
+	func more(box: VBoxContainer) -> void:
+		if t.pick.hidden:
+			box.add_child(UI.hbox([UI.expand(UI.muted(t._hidden_note(), true), true, false), UI.button(I18n.t("In the flow"), "zap", func() -> void: t.ed.set_tool("flow"), "Flat")], 6))
+
+	func empty(box: VBoxContainer) -> void:
+		box.add_child(t._unknown_button())
+
+
+func _init_tool() -> void:
+	super._init_tool()
+	pick.changed.connect(_on_pick)
 
 
 func panel_info() -> String:
-	return I18n.t("Choose a type, set it up, click on the map.")
-
-
-func panel_head() -> Dictionary:
-	return {"badge": I18n.t("from the bestiary")}
+	return ""
 
 
 func type_name() -> String:
-	return str(EnemyDB.record(ref).get("name", "")) if not ref.is_empty() else ""
+	return EnemyPick.name_of(pick.ref) if not pick.ref.is_empty() else ""
 
 
 func _target_name() -> String:
@@ -49,34 +90,37 @@ func _target_name() -> String:
 
 
 func _new_group_name() -> String:
-	match mode:
-		"pack":
-			return str(EnemyDB.get_group(pack_id).get("name", I18n.t("New group")))
-		"unknown":
-			return I18n.t("New group")
-	return type_name() if not type_name().is_empty() else I18n.t("New group")
+	return I18n.t("New group") if mode == "unknown" or type_name().is_empty() else type_name()
+
+
+## "Bandits at the bank" for the card at the pointer while `ref` is dragged ("" = they join no group).
+func target_text(ref: String) -> String:
+	_check_target()
+	if target.is_empty():
+		return ""
+	return I18n.tf("new group “%s”", [EnemyPick.name_of(ref)]) if target == SeFigureOps.NEW_GROUP else _target_name()
 
 
 func hint() -> String:
-	return I18n.t("Enemies – choose a type, set count and group, then click on the map · ⇧ click: all in a row · Esc: done")
+	return I18n.t("Enemies – choose a type or collect a group, then click on the map · drag from the list onto the map · Esc: done")
 
 
 func chip() -> Dictionary:
+	var one := " · " + I18n.t("⇧ only one") if remaining > 1 else ""
 	match mode:
 		"type":
 			return {"title": "%s → %s" % [type_name(), _target_name()], "color": COL_ENEMY,
-				"text": I18n.tf("Click: place %s (%d left) · ⇧ click: all in a row · Esc: done", [type_name(), remaining])}
-		"pack":
-			var g := EnemyDB.get_group(pack_id)
-			return {"title": I18n.tf("Saved group: %s (%d figures)", [str(g.get("name", "")), (g.get("refs", []) as Array).size()]),
+				"text": I18n.tf("Click: place %d", [remaining]) + one + " · " + I18n.t("Esc: done")}
+		"group":
+			return {"title": I18n.tf("Group: %s (%d figures)", [pick.group_name(), pick.total()]),
 				"text": I18n.t("Click: place it as a whole · Esc: cancel"), "color": COL_ENEMY}
 		"unknown":
 			return {"title": "%s → %s" % [I18n.t("Enemy without type"), _target_name()], "color": Color(SceneFigures.UNKNOWN_COLOR),
-				"text": I18n.tf("Click: place a ? figure (%d left) · set the type later with Select · Esc: done", [remaining])}
+				"text": I18n.t("Click: place a ? figure · set the type later with Select · Esc: done")}
 		"entry":
 			var e := SceneFigures.find_entry(rec(), entry_id)
 			return {"title": I18n.tf("Not placed yet: %s", [str(e.get("name", ""))]), "color": COL_ENEMY,
-				"text": I18n.tf("Click: place %s (%d left) · Esc: done", [str(e.get("name", "")), remaining])}
+				"text": I18n.tf("Click: place %d", [remaining]) + one + " · " + I18n.t("Esc: done")}
 	return {"title": I18n.t("Enemies##tool"), "text": I18n.t("Choose a type in the bestiary, then click on the map."), "color": COL_ENEMY}
 
 
@@ -86,24 +130,21 @@ func enemies() -> Array[Dictionary]:
 
 # ================================================================ state
 
-## Choose a bestiary type and arm placing (count figures).
+## Choose a type and arm placing.
 func choose_type(r: String) -> void:
 	if EnemyDB.record(r).is_empty():
 		return
-	if r != ref:
-		base_name = ""
-	ref = r
-	finder["ref"] = r
+	mode = "idle"
+	pick.choose(r)
 	arm("type")
 
 
-## mode type | unknown | pack | entry: clicks on the map place from now on.
+## mode type | group | unknown | entry: clicks on the map place from now on.
 func arm(m: String) -> void:
 	mode = m
 	_armed_ids.clear()
-	_armed_n = count if m in ["type", "unknown"] else 1
-	if target.is_empty() or (target != SeFigureOps.NEW_GROUP and SceneFigures.group(rec(), target).is_empty()):
-		target = _default_target()
+	_armed_n = 1 if m == "unknown" else pick.total()
+	_check_target()
 	_changed()
 
 
@@ -113,6 +154,28 @@ func disarm() -> void:
 	mode = "idle"
 	_armed_ids.clear()
 	_armed_n = 0
+	_changed()
+
+
+func _check_target() -> void:
+	if target.is_empty() and not _no_group or target != SeFigureOps.NEW_GROUP and not target.is_empty() and SceneFigures.group(rec(), target).is_empty():
+		target = _default_target()
+
+
+var _no_group := false                    # "no group" was chosen on purpose
+
+
+## The card changed something: another number, a group instead of a type …
+func _on_pick() -> void:
+	if mode in ["type", "group"]:
+		if pick.members().is_empty():
+			mode = "idle"
+		elif pick.collecting and mode == "type":
+			mode = "idle"                 # a group is being collected: the button of the card places it
+		else:
+			mode = "group" if pick.collecting else "type"
+			_armed_ids.clear()
+			_armed_n = pick.total()
 	_changed()
 
 
@@ -142,27 +205,24 @@ func arm_entry(eid: String) -> void:
 	_changed()
 
 
+## A saved group: onto the card and placed with the next click.
 func arm_pack(gid: String) -> void:
-	if EnemyDB.get_group(gid).is_empty():
-		return
-	pack_id = gid
-	arm("pack")
+	mode = "idle"
+	if pick.load_group(gid):
+		arm("group")
 
 
 func set_count(n: int) -> void:
-	count = clampi(n, 1, 30)
-	if mode in ["type", "unknown"]:
-		_armed_ids.clear()
-		_armed_n = count
-	_changed()
+	pick.set_count(n)
 
 
 func set_target(gid: String) -> void:
 	target = gid
-	# an existing group: its figures are shown / hidden at the start as the group is ("Hidden until a trigger" follows it)
+	_no_group = gid.is_empty()
+	# an existing group: its figures are shown / hidden at the start as the group is
 	if gid != SeFigureOps.NEW_GROUP and not SceneFigures.group(rec(), gid).is_empty():
-		hidden = ops().group_hidden(gid)
-	_changed()
+		pick.hidden = ops().group_hidden(gid)
+	pick.changed.emit()
 
 
 ## The first enemy group of the scene, else a new group.
@@ -176,12 +236,15 @@ func _default_target() -> String:
 func _changed() -> void:
 	if ed.tool == self:
 		ed.rebuild_options()
+	for f: Variant in [_finder, _wide_finder()]:
+		if is_instance_valid(f):
+			(f as EnemyFinder).mark(pick.ref if not pick.collecting else "", pick.counts())
 	ed.refresh_hint()
 	redraw()
 
 
 func _opts() -> Dictionary:
-	return {"group_id": target, "new_group": _new_group_name(), "base_name": base_name, "hidden": hidden, "hp_roll": hp_roll}
+	return {"group_id": target, "new_group": _new_group_name(), "base_name": pick.base_name, "hidden": pick.hidden, "hp_roll": pick.hp_roll}
 
 # ================================================================ map
 
@@ -200,38 +263,61 @@ func on_press(p: Vector2, m: Dictionary) -> void:
 	place(p, mod(m, "shift"), m)
 
 
-## Place at a map position: one figure, or (all = ⇧) every one that is left, in a row.
-func place(p: Vector2, all: bool = false, m: Dictionary = {}) -> Array[String]:
-	var ids: Array[String] = []
+## What the next click places: [{ref, cells, face, pos}]. one: a single figure (⇧).
+func next_figures(p: Vector2, one := false, m: Dictionary = {}) -> Array[Dictionary]:
+	var list: Array[Dictionary] = []
 	match mode:
-		"type", "unknown", "entry":
-			var size := _size()
-			var n := remaining if all else 1
-			n = maxi(1, mini(n, maxi(remaining, 1)))
-			var start := snapped_pos(p, m, size)
-			var poss := SceneFigures.row_positions(start, n, cell(), size)
-			if ed.snap_on and not mod(m, "alt"):
-				for i in poss.size():
-					poss[i] = view.snap_center(poss[i], size)
-			if mode == "type":
-				ids = ops().place_enemies(ref, poss, _opts())
-			elif mode == "unknown":
-				ids = ops().place_unknown(poss, _opts())
-			else:
-				for q in poss:
-					var id := ops().place_entry(entry_id, q)
-					if not id.is_empty():
-						ids.append(id)
-		"pack":
-			ids = ops().place_saved_group(pack_id, snapped_pos(p, m, 1.0), {"hidden": hidden})
+		"type":
+			list = EnemyPick.figures([{"ref": pick.ref, "count": maxi(1, remaining)}], one)
+		"group":
+			list = EnemyPick.figures(pick.mix)
+		"unknown":
+			list.append({"cells": 1.0, "face": {"name": "?", "kind": "monster"}})
+		"entry":
+			var e := SceneFigures.find_entry(rec(), entry_id)
+			var r := SceneFigures.entry_ref(e)
+			list = EnemyPick.figures([{"ref": r, "count": maxi(1, remaining)}], one) if not r.is_empty() else list
+			if list.is_empty():
+				for i in 1 if one else maxi(1, remaining):
+					list.append({"cells": 1.0, "face": {"name": str(e.get("name", "?")), "disposition": "hostile"}})
+	var spots := SeFigureCanvas.spots_at(ed, p, list, mod(m, "alt"))
+	for i in spots.size():
+		list[i]["pos"] = spots[i]
+	if spots.is_empty():
+		list.clear()
+	return list
+
+
+## Place at a map position: everything that is left, or (one = ⇧) a single figure.
+func place(p: Vector2, one: bool = false, m: Dictionary = {}) -> Array[String]:
+	var ids: Array[String] = []
+	var list := next_figures(p, one, m)
+	if list.is_empty():
+		App.toast(I18n.t("No room here"), "info")
+		return ids
+	var spots := list.map(func(f: Dictionary) -> Vector2: return f["pos"])
+	match mode:
+		"type":
+			ids = ops().place_enemies(pick.ref, spots, _opts())
+			PlayRecentFigures.note_entry(EnemyDB.encounter_entry(pick.ref))
+		"unknown":
+			ids = ops().place_unknown(spots, _opts())
+		"group":
+			ids = ops().place_group(pick.group_name(), list, _opts())
+		"entry":
+			for q: Vector2 in spots:
+				var id := ops().place_entry(entry_id, q)
+				if not id.is_empty():
+					ids.append(id)
 	if ids.is_empty():
 		return ids
 	# a new group was made by the first click: the next clicks go into it
-	var first := ed.find("token", ids[0])
 	if target == SeFigureOps.NEW_GROUP and mode in ["type", "unknown"]:
-		target = str(first.get("group_id", ""))
+		target = str(ed.find("token", ids[0]).get("group_id", ""))
 	_armed_ids.append_array(ids)
-	if mode == "pack" or remaining <= 0:
+	if mode == "unknown":
+		_armed_ids.clear()                # one after the other until Esc
+	elif mode == "group" or remaining <= 0:
 		mode = "idle"
 		_armed_ids.clear()
 		_armed_n = 0
@@ -239,31 +325,24 @@ func place(p: Vector2, all: bool = false, m: Dictionary = {}) -> Array[String]:
 	return ids
 
 
-## A bestiary enemy dropped on the map: one figure with the settings of "Place as" (the tool keeps its mode).
-func drop_enemy(r: String, p: Vector2) -> Array[String]:
-	if EnemyDB.record(r).is_empty():
-		return []
-	if r != ref:
-		ref = r
-		base_name = ""
-		finder["ref"] = r
-	if target.is_empty() or (target != SeFigureOps.NEW_GROUP and SceneFigures.group(rec(), target).is_empty()):
-		target = _default_target()
-	var size := SceneFigures.cells_of(EnemyDB.creature_doc(r))
-	var ids := ops().place_enemies(r, [view.snap_center(p, size) if ed.snap_on else p], _opts())
-	if not ids.is_empty() and target == SeFigureOps.NEW_GROUP:
-		target = str(ed.find("token", ids[0]).get("group_id", ""))
+## Enemies of one type dropped on the map (figures with their places), with the settings of the card.
+func drop_enemies(r: String, figures: Array) -> Array[String]:
+	_check_target()
+	var opts := _opts()
+	if r != pick.ref:
+		opts["base_name"] = ""
+		opts["new_group"] = EnemyPick.name_of(r)
+	var ids := ops().place_enemies(r, figures.map(func(f: Dictionary) -> Vector2: return f["pos"]), opts)
+	if not ids.is_empty():
+		PlayRecentFigures.note_entry(EnemyDB.encounter_entry(r))
+		if target == SeFigureOps.NEW_GROUP:
+			target = str(ed.find("token", ids[0]).get("group_id", ""))
 	_changed()
 	return ids
 
 
-func _size() -> float:
-	if mode == "type":
-		return SceneFigures.cells_of(EnemyDB.creature_doc(ref))
-	if mode == "entry":
-		var r := SceneFigures.entry_ref(SceneFigures.find_entry(rec(), entry_id))
-		return SceneFigures.cells_of(EnemyDB.creature_doc(r)) if not r.is_empty() else 1.0
-	return 1.0
+func drop_group(figures: Array, name: String) -> Array[String]:
+	return ops().place_group(name, figures, {"hidden": pick.hidden, "hp_roll": pick.hp_roll})
 
 
 func cancel() -> bool:
@@ -275,329 +354,250 @@ func cancel() -> bool:
 	return false
 
 
+func deactivate() -> void:
+	super.deactivate()
+	se().figure_layer.next_click([])
+
+
+func on_move(p: Vector2, m: Dictionary) -> void:
+	_one = mod(m, "shift")
+	super.on_move(p, m)
+
+
+var _one := false
+
+
 func draw(ci: MapDrawNode) -> void:
 	# the target group's figures get rings
 	if mode in ["type", "unknown"] and not target.is_empty() and target != SeFigureOps.NEW_GROUP:
 		draw_rings(ci, ops().members(target).map(func(t: Dictionary) -> String: return str(t["id"])))
-	if mode == "idle" or not has_cursor() or dragging():
-		return
-	var labels: Array = []
-	var col := COL_ENEMY
-	var size := _size()
-	match mode:
-		"type":
-			var names := SceneFigures.next_names(ops().tokens(), base_name if not base_name.is_empty() else type_name(), mini(remaining, SceneFigures.ROW_MAX))
-			for nm in names:
-				labels.append(SceneFigures.initials(type_name()) + nm.get_slice(" ", nm.get_slice_count(" ") - 1))
-		"unknown":
-			col = Color(SceneFigures.UNKNOWN_COLOR)
-			for i in mini(remaining, SceneFigures.ROW_MAX):
-				labels.append("?")
-		"entry":
-			var e := SceneFigures.find_entry(rec(), entry_id)
-			for i in mini(remaining, SceneFigures.ROW_MAX):
-				labels.append(SceneFigures.initials(str(e.get("name", "?"))))
-		"pack":
-			for r: Variant in EnemyDB.get_group(pack_id).get("refs", []):
-				labels.append(SceneFigures.initials(str(EnemyDB.record(str(r)).get("name", "?"))))
-	var start := view.snap_center(_cur, size) if ed.snap_on else _cur
-	var poss := SceneFigures.row_positions(start, labels.size(), cell(), size)
-	for i in poss.size():
-		draw_ghost(ci, poss[i], size, col, str(labels[i]), 0.95 if i == 0 else 0.45)
+	var show := mode != "idle" and has_cursor() and not dragging() and view.get_global_rect().has_point(view.get_global_mouse_position())
+	se().figure_layer.next_click(next_figures(_cur, _one) if show else [], I18n.t("⇧ only one") if remaining > 1 and mode in ["type", "entry"] and not _one else "")
 
 # ================================================================ panel
 
 func build_options(box: VBoxContainer) -> void:
-	if not ref.is_empty() and EnemyDB.record(ref).is_empty():
-		ref = ""
-		if mode == "type":
-			mode = "idle"
-	if target != SeFigureOps.NEW_GROUP and not target.is_empty() and SceneFigures.group(rec(), target).is_empty():
-		target = _default_target()
-	if target.is_empty():
-		target = _default_target()
-	_build_type(box)
-	_build_place_as(box)
-	_build_saved(box)
-	_build_quick(box)
-	_build_in_scene(box)
-	note(box, I18n.t("Your own enemies and saved groups are made in the compendium (Monsters); here they are marked “own”. Groups are arranged in the line-up (U)."))
-	se().panel.set_footer(_ready_box())
+	if not pick.ref.is_empty() and EnemyDB.record(pick.ref).is_empty():
+		pick.clear()
+	_check_target()
+	_tabs = AppTabs.new()
+	_tabs.name = "EnemyTabs"
+	for t: Array in TABS:
+		_tabs.add_tab(str(t[0]), I18n.t(str(t[1])), str(t[2]))
+	_tabs.select(tab)
+	_tabs.tab_selected.connect(show_tab)
+	var out := UI.icon_button("maximize", I18n.t("The bestiary as a wide panel of its own, with the filters beside it"), func() -> void: widen(), 16)
+	out.name = "WidenBestiary"
+	out.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	box.add_child(UI.hbox([_tabs, out], 4))
+	_page = UI.vbox([], 8)
+	_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	box.add_child(_page)
+	box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_fill_page()
+	se().panel.set_footer(EnemyPickCard.new().setup(pick, CardHost.new(self)))
+	var ws: Control = se()._workspace
+	if not ws.layout_changed.is_connected(_on_layout):
+		ws.layout_changed.connect(_on_layout)
 
 
-func _build_type(box: VBoxContainer) -> void:
-	var s1 := section(box, I18n.t("1 · Type from the bestiary"))
-	s1.name = "TypeFromBestiary"
+## The list keeps its place, its search and its pictures: only what changed is brought up to date.
+func keep_panel() -> bool:
+	if _page == null or not is_instance_valid(_page) or _page.is_queued_for_deletion() or not _page.is_inside_tree():
+		return false
+	refresh_panel()
+	return true
+
+
+func panel_follows_doc() -> bool:
+	return false
+
+
+func refresh_panel() -> void:
+	if _page == null or not is_instance_valid(_page):
+		return
+	_check_target()
+	_tabs.set_badge("scene", str(enemies().size()) if not enemies().is_empty() else "")
+	if _built == "scene":
+		_fill_page()
+	var card := se().panel.footer().find_child("PickCard", true, false) as EnemyPickCard
+	if card != null:
+		card.refresh()
+
+
+func show_tab(key: String) -> void:
+	tab = key
+	if _tabs != null and is_instance_valid(_tabs):
+		_tabs.select(key)
+		_fill_page()
+
+
+func _fill_page() -> void:
+	UI.clear(_page)
+	_finder = null
+	_built = tab
+	_tabs.set_badge("scene", str(enemies().size()) if not enemies().is_empty() else "")
+	match tab:
+		"groups":
+			var g := EnemyGroups.new().setup(ops().campaign_id(), pick.saved_id if pick.collecting else "")
+			g.picked.connect(func(id: String) -> void: arm_pack(id))
+			_page.add_child(g)
+		"scene":
+			_build_in_scene(_page)
+		_:
+			if _wide_finder() != null:
+				_page.add_child(UI.muted(I18n.t("The bestiary is open as a panel of its own") + ". " + I18n.t("What you choose there is placed from here."), true))
+				var back := UI.button(I18n.t("Bring it back"), "panel-right", func() -> void: se()._workspace.hide_panel("enemies"))
+				back.name = "BestiaryBack"
+				_page.add_child(back)
+			else:
+				_finder = make_finder("scene")
+				_page.add_child(_finder)
+
+
+## A list of enemy types that works for this tool.
+func make_finder(place_name: String) -> EnemyFinder:
 	var levels := EncounterMath.party_levels(ops().campaign_id())
-	var avg := 3.0
-	if not levels.is_empty():
-		avg = 0.0
-		for l: Variant in levels:
-			avg += float(l)
-		avg /= levels.size()
-	var opts := finder.duplicate()
-	opts["cr_max"] = maxf(1.0, roundf(avg) - 1.0)
-	opts["ref"] = ref
-	var b := SeBestiary.new()
-	b.name = "Bestiary"
-	b.setup(opts)
-	b.picked.connect(func(r: String) -> void:
-		finder = b.state()
+	var avg := 0.0
+	for l: Variant in levels:
+		avg += float(l) / levels.size()
+	var f := EnemyFinder.new()
+	f.drag_of = func(r: String, from: Control) -> Variant:
+		var data: Variant = pick.drag_data(r)
+		if data != null:
+			DragCard.put(from, str((data as Dictionary)["name"]), "skull", pick.count)
+		return data
+	f.setup({"place": place_name, "add": true, "recent": true, "party_cr": maxf(1.0, roundf(avg)) if not levels.is_empty() else -1.0})
+	f.mark(pick.ref if not pick.collecting else "", pick.counts())
+	f.picked.connect(func(r: String) -> void:
+		_be_active()
 		choose_type(r))
-	b.tree_exiting.connect(func() -> void: finder = b.state())
-	s1.add_child(b)
+	f.accepted.connect(func(r: String) -> void: f.look(r, f.hits.place_of(r)))
+	f.added.connect(func(r: String) -> void:
+		_be_active()
+		pick.add(r))
+	return f
 
 
-func _build_place_as(box: VBoxContainer) -> void:
-	var s2 := section(box, I18n.t("2 · Place as"))
-	s2.name = "PlaceAs"
-	# count
-	var n_lbl := UI.label(str(count), "")
-	n_lbl.name = "Count"
-	n_lbl.custom_minimum_size.x = UI.s(28)
-	n_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var dec := UI.button("−", "", func() -> void: set_count(count - 1), "", I18n.t("Fewer"))
-	dec.name = "CountDec"
-	var inc := UI.button("+", "", func() -> void: set_count(count + 1), "", I18n.t("More"))
-	inc.name = "CountInc"
-	var row_note := UI.label(I18n.t("⇧ click: in a row"), "Small")
-	row_note.add_theme_color_override("font_color", AppTheme.MUTED)
-	row_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	s2.add_child(UI.form_row(I18n.t("Count"), UI.vbox([UI.hbox([dec, n_lbl, inc], 6), row_note], 2), 110))
-	# group
+func _be_active() -> void:
+	if ed.tool != self:
+		ed.set_tool("enemy")
+
+
+func _wide_finder() -> EnemyFinder:
+	var ws: Control = se()._workspace
+	if ws == null or ws.layout == null or not ws.has_panel("enemies"):
+		return null
+	var p := ws.page("enemies").get_child(0) as SeEnemyPanel
+	return p.finder if p != null and p.finder != null else null
+
+
+## Takes the list out of the panel into a wide one.
+func widen() -> void:
+	se()._workspace.detach("enemies", 760.0, 560.0)
+	show_tab.call_deferred("bestiary")
+
+
+func _on_layout() -> void:
+	if ed.tool == self and tab == "bestiary" and _page != null and is_instance_valid(_page) and (_finder == null) != (_wide_finder() != null):
+		_fill_page.call_deferred()
+
+
+func _group_items() -> Array:
 	var items: Array = []
 	for g: Variant in SceneFigures.groups(rec()):
 		if g is Dictionary and str((g as Dictionary).get("kind", "")) != "npcs":
 			var gd: Dictionary = g
-			var sub := SceneFigures.figures_text(ops().members(str(gd["id"])).size()) + " · " + (I18n.t("visible") if bool(gd.get("visible", true)) else I18n.t("hidden until a trigger"))
-			items.append(["%s  (%s)" % [str(gd.get("name", "")), sub], str(gd["id"])])
+			items.append(["%s (%d)" % [str(gd.get("name", "")), ops().members(str(gd["id"])).size()] + ("" if bool(gd.get("visible", true)) else " · " + I18n.t("hidden")), str(gd["id"])])
 	items.append([I18n.tf("+ New group “%s”", [_new_group_name()]), SeFigureOps.NEW_GROUP])
 	items.append([I18n.t("— no group —"), ""])
-	var go := UI.option(items, target, func(v: Variant) -> void: set_target(str(v)))
-	go.name = "TargetGroup"
-	go.fit_to_longest_item = false
-	go.clip_text = true
-	go.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	go.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	s2.add_child(UI.form_row(I18n.t("Group##noun"), go, 110))
-	# names
-	var ne := UI.line_edit(type_name() if not type_name().is_empty() else I18n.t("Name"), base_name, func(t: String) -> void:
-		base_name = t.strip_edges()
-		_sync_names())
-	ne.name = "BaseName"
-	ne.tooltip_text = I18n.t("The names are numbered on from what the scene already has")
-	_names_lbl = UI.label("", "")
-	_names_lbl.name = "NamesPreview"
-	_names_lbl.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	_names_note = UI.label("", "Small")
-	_names_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_names_note.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	_names_note.add_theme_color_override("font_color", AppTheme.MUTED)
-	s2.add_child(UI.form_row(I18n.t("Names"), UI.vbox([ne, _names_lbl, _names_note], 2), 110))
-	_sync_names()
-	# hit points
-	var cdoc := EnemyDB.creature_doc(ref) if not ref.is_empty() else {}
-	var avg_hp := Store.i(EnemyDB.encounter_entry(ref, 1).get("hp", 0)) if not ref.is_empty() else 0
-	var hp_seg := segmented([[I18n.tf("Average (%d)", [avg_hp]) if avg_hp > 0 else I18n.t("Average"), false], [I18n.t("Roll at the scene start"), true]], hp_roll,
-		func(v: Variant) -> void:
-			hp_roll = bool(v)
-			_changed(), "HitPoints")
-	s2.add_child(UI.form_row(I18n.t("Hit points"), hp_seg, 110))
-	var dice := str(cdoc.get("hit_dice", ""))
-	note(s2, (I18n.tf("Each figure, %s, rolled when the scene starts in play.", [dice]) if not dice.is_empty() else I18n.t("Each figure is rolled when the scene starts in play.")) if hp_roll
-		else (I18n.tf("Each figure starts with %d HP.", [avg_hp]) if avg_hp > 0 else I18n.t("Each figure starts with the average hit points of its type.")))
-	# hidden until a trigger
-	var hid := UI.check(I18n.t("Hidden until a trigger"), hidden, func(on: bool) -> void:
-		hidden = on
-		_changed())
-	hid.name = "HiddenUntilTrigger"
-	s2.add_child(hid)
-	var hnote := I18n.t("The players see the figures from the start of the scene.")
-	var trig_link: Control = null
-	if hidden:
-		var trs := SceneFigures.appear_triggers(rec(), target) if target != SeFigureOps.NEW_GROUP else []
-		if not trs.is_empty():
-			hnote = I18n.tf("They appear with “%s” through the trigger “%s”.", [_target_name(), str(trs[0].get("name", ""))])
-		else:
-			hnote = I18n.t("Appears through: choose a trigger in the flow (A) – “Group appears”.")
-		trig_link = UI.button(I18n.t("In the flow"), "zap", func() -> void: ed.set_tool("flow"), "Flat")
-	var hn := UI.hbox([], 6)
-	var hl := UI.label(hnote, "Small")
-	hl.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	hl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hl.add_theme_color_override("font_color", AppTheme.MUTED)
-	hl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hn.add_child(hl)
-	if trig_link != null:
-		hn.add_child(trig_link)
-	s2.add_child(hn)
-	# challenge before → after
-	_build_challenge(s2)
+	return items
 
 
-## "Challenge · <group>": before → after placing what is armed (the type × count, a saved group).
-func _build_challenge(box: VBoxContainer) -> void:
-	var gid := target if target != SeFigureOps.NEW_GROUP else "__none__"
+func _names_line() -> String:
+	var base := pick.base_name if not pick.base_name.is_empty() else type_name()
+	return SceneFigures.names_text(SceneFigures.next_names(ops().tokens(), base, maxi(1, remaining if mode == "type" and remaining > 0 else pick.count)))
+
+
+func _hidden_note() -> String:
+	if not pick.hidden:
+		return I18n.t("The players see the figures from the start of the scene.")
+	var trs := SceneFigures.appear_triggers(rec(), target) if target != SeFigureOps.NEW_GROUP and not pick.collecting else []
+	if not trs.is_empty():
+		return I18n.tf("They appear with “%s” through the trigger “%s”.", [_target_name(), str(trs[0].get("name", ""))])
+	return I18n.t("Appears through: choose a trigger in the flow (A) – “Group appears”.")
+
+
+## The group they join before → with them; a mixed group is a new one.
+func _challenge() -> Dictionary:
+	var gid := target if target != SeFigureOps.NEW_GROUP and not pick.collecting else "__none__"
 	var before := ops().group_challenge(gid)
-	var extra: Array = []
-	match mode:
-		"type", "idle":
-			if not ref.is_empty():
-				extra.append(EnemyDB.encounter_entry(ref, maxi(1, remaining if mode == "type" else count)))
-		"pack":
-			for r: Variant in EnemyDB.get_group(pack_id).get("refs", []):
-				if not EnemyDB.record(str(r)).is_empty():
-					extra.append(EnemyDB.encounter_entry(str(r), 1))
-	var after := ops().group_challenge(gid, extra)
-	var title := I18n.t("Challenge") + " · " + (I18n.t("New group") if target == SeFigureOps.NEW_GROUP else _target_name())
-	var before_text := I18n.t("before: empty")
-	if int(before.get("count", 0)) > 0:
-		before_text = I18n.tf("before: %s – %s", [str(before.get("label_text", "")) if bool(before.get("rateable", false)) else "–", str(before.get("xp_text", ""))])
-	var extra_line := ""
-	if mode == "unknown":
-		extra_line = I18n.t("? figures count only once their type is set.")
-	var c := challenge_box(box, after, title, extra_line, before_text)
-	c.name = "ChallengeBeforeAfter"
+	var extra: Array = pick.entries()
+	if mode == "type" and remaining > 0:
+		extra = [EnemyDB.encounter_entry(pick.ref, remaining)]
+	return {"before": str(before.get("label_text", "")) if bool(before.get("rateable", false)) else "", "after": ops().group_challenge(gid, extra)}
 
 
-func _sync_names() -> void:
-	if _names_lbl == null or not is_instance_valid(_names_lbl):
-		return
-	var base := base_name if not base_name.is_empty() else type_name()
-	if base.is_empty():
-		_names_lbl.text = I18n.t("Choose a type first")
-		_names_note.text = ""
-		return
-	var n := maxi(1, remaining if mode == "type" and remaining > 0 else count)
-	var names := SceneFigures.next_names(ops().tokens(), base, n)
-	_names_lbl.text = SceneFigures.names_text(names)
-	var used := SceneFigures.used_numbers(ops().tokens(), base)
-	var top := 0
-	for u in used:
-		top = maxi(top, u)
-	if top == 0:
-		_names_note.text = I18n.t("numbered on")
-	elif top == 1:
-		_names_note.text = I18n.tf("%s 1 exists already", [base])
-	else:
-		_names_note.text = I18n.tf("%s 1–%d exist already", [base, top])
-
-
-func _build_saved(box: VBoxContainer) -> void:
-	var s3 := section(box, I18n.t("Saved groups"))
-	s3.name = "SavedGroups"
-	var gs := EnemyDB.groups()
-	if gs.is_empty():
-		note(s3, I18n.t("No saved groups yet – make them in the compendium under Monsters (e.g. “Bandit gang”)."))
-	for g: Dictionary in gs:
-		var refs: Array = (g.get("refs", []) as Array).filter(func(r: Variant) -> bool: return not EnemyDB.record(str(r)).is_empty())
-		var names := PackedStringArray()
-		for r: Variant in refs:
-			names.append(str(EnemyDB.record(str(r)).get("name", "")))
-		var on := mode == "pack" and pack_id == str(g["id"])
-		var gid := str(g["id"])
-		var btn := UI.button(I18n.t("Being placed") if on else I18n.t("Place##figures"), "", func() -> void:
-			if mode == "pack" and pack_id == gid:
-				disarm()
-			else:
-				arm_pack(gid), "Primary" if on else "", I18n.t("Place as a whole – as a new group"))
-		btn.name = "Pack_" + gid
-		btn.disabled = refs.is_empty()
-		row(s3, "users", "%s (%d)" % [str(g.get("name", "")), refs.size()], ", ".join(names), [btn], COL_ENEMY)
-	note(s3, I18n.t("Places all figures at once, as their own group in the line-up."))
-
-
-func _build_quick(box: VBoxContainer) -> void:
-	var s4 := section(box, I18n.t("Quick without type"))
-	s4.name = "QuickWithoutType"
+func _unknown_button() -> Control:
 	var on := mode == "unknown"
-	var b := UI.button(I18n.t("Being placed") if on else I18n.t("Place##figures"), "", func() -> void:
+	var b := UI.button(I18n.t("Click on the map · Esc: done") if on else I18n.t("Place a ? figure, type later"), "circle-help", func() -> void:
 		if mode == "unknown":
 			disarm()
 		else:
-			arm("unknown"), "Primary" if on else "")
+			arm("unknown"), "Primary" if on else "", I18n.t("Set the type later: click the figure with Select, then “Set type …”. Until then it does not count for the challenge."))
 	b.name = "PlaceUnknown"
-	var r := row(s4, "", I18n.t("? figure"), I18n.t("Place it now, set its type later"), [b])
-	r.add_child(tag("?", Color(SceneFigures.UNKNOWN_COLOR)))
-	r.move_child(r.get_child(r.get_child_count() - 1), 0)
-	note(s4, I18n.t("Set the type: click the figure with Select, then “Set type …”. Until then it does not count for the challenge."))
+	return b
 
 
+## Who is there already, by their groups. A click shows the figure on the map.
 func _build_in_scene(box: VBoxContainer) -> void:
 	var list := enemies()
-	var s5 := section(box, I18n.t("In this scene"), str(list.size()))
-	s5.name = "InScene"
+	box.add_child(_unknown_button())
 	if list.is_empty():
-		note(s5, I18n.t("No enemies in this scene yet."))
+		box.add_child(UI.empty_state("swords", I18n.t("No enemies in this scene yet."), I18n.t("Choose a type in the bestiary, then click on the map.")))
+		return
+	var by := {}
 	for e in list:
-		var t: Dictionary = e["item"]
-		var tid := str(t.get("id", ""))
-		var g := SceneFigures.group(rec(), str(t.get("group_id", "")))
-		var sub := str(g.get("name", "")) if not g.is_empty() else ""
-		if bool(t.get("unknown", false)):
-			sub = (sub + " · " if not sub.is_empty() else "") + I18n.t("type not set")
-		if bool(t.get("hidden", false)):
-			sub = (sub + " · " if not sub.is_empty() else "") + I18n.t("hidden")
-		row(s5, "swords", str(t.get("name", "")), sub, [
-			UI.button(I18n.t("Show##map"), "", func() -> void: show_item("token", tid), "Flat")], COL_ENEMY)
+		(by.get_or_add(str((e["item"] as Dictionary).get("group_id", "")), []) as Array).append(e["item"])
+	var rows := UI.vbox([], 2)
+	rows.name = "InScene"
+	for gid: String in by:
+		var g := SceneFigures.group(rec(), gid)
+		var head := EnemyPickCard._line(str(g.get("name", I18n.t("no group"))) if not g.is_empty() else I18n.t("no group"), "Small", AppTheme.MUTED)
+		head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var r := ops().group_challenge(gid)
+		var line := UI.hbox([head], 6)
+		if bool(r.get("rateable", false)):
+			line.add_child(EnemyPickCard._free(str(r["label_text"]), AppTheme.ink(SceneFigures.tone_color(int(r["tone"])), 0.1)))
+		rows.add_child(UI.margin(line, 0, 4, 4))
+		for t: Dictionary in by[gid]:
+			rows.add_child(_scene_row(t))
+	box.add_child(UI.scroll(rows))
 
 
-## The footer: what a click on the map places now ("Bandit ×3 → Bandits at the bank · Done").
-func _ready_box() -> Control:
-	var title := ""
-	var sub := ""
-	var btn_text := ""
-	var act := Callable()
-	match mode:
-		"type":
-			title = "%s ×%d → %s" % [type_name(), remaining, _target_name()]
-			var nx := SceneFigures.next_names(ops().tokens(), base_name if not base_name.is_empty() else type_name(), 1)
-			sub = I18n.tf("A click on the map places %s · ⇧ all in a row", [nx[0]])
-			btn_text = I18n.t("Done")
-			act = disarm
-		"pack":
-			var g := EnemyDB.get_group(pack_id)
-			title = I18n.tf("%s (%d) → new group", [str(g.get("name", "")), (g.get("refs", []) as Array).size()])
-			sub = I18n.t("A click on the map places all of them")
-			btn_text = I18n.t("Cancel")
-			act = disarm
-		"unknown":
-			title = "%s ×%d → %s" % [I18n.t("? figure"), remaining, _target_name()]
-			sub = I18n.t("A click on the map places a ? figure · type later")
-			btn_text = I18n.t("Done")
-			act = disarm
-		"entry":
-			var e := SceneFigures.find_entry(rec(), entry_id)
-			title = "%s ×%d" % [str(e.get("name", "")), remaining]
-			sub = I18n.t("A click on the map places one that is not placed yet")
-			btn_text = I18n.t("Done")
-			act = disarm
-		_:
-			title = I18n.t("Nothing to place")
-			sub = I18n.t("Choose a type or a group above")
-			if not ref.is_empty():
-				btn_text = I18n.tf("Place %s", [type_name()])
-				act = func() -> void: arm("type")
-	var dot := UI.icon_rect("circle", 10, COL_ENEMY if mode != "idle" else AppTheme.FAINT)
-	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var t := UI.label(title, "")
-	t.name = "ReadyTitle"
-	t.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	t.clip_text = true
-	t.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	t.tooltip_text = title
-	var s := UI.label(sub, "Small")
-	s.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	s.add_theme_color_override("font_color", AppTheme.MUTED)
-	s.clip_text = true
-	s.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	var col := UI.vbox([t, s], 0)
-	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var parts: Array = [dot, col]
-	if not btn_text.is_empty():
-		var b := UI.button(btn_text, "", act, "" if mode != "idle" else "Primary")
-		b.name = "ReadyButton"
-		parts.append(b)
-	var h := UI.hbox(parts, 8)
-	h.name = "ReadyBox"
-	return h
+func _scene_row(t: Dictionary) -> Control:
+	var id := str(t["id"])
+	var name := EnemyPickCard._line(str(t.get("name", "")))
+	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var sub := PackedStringArray()
+	if bool(t.get("unknown", false)):
+		sub.append(I18n.t("type not set"))
+	elif Store.i(t.get("hp_max", 0)) > 0:
+		sub.append(I18n.t("HP %d") % Store.i(t["hp_max"]))
+	if bool(t.get("hidden", false)):
+		sub.append(I18n.t("hidden"))
+	var row := UI.hbox([FigureFace.of(t, 28), name, EnemyPickCard._free(" · ".join(sub), AppTheme.MUTED)], 8)
+	for c: Node in [row] + row.get_children():
+		(c as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var b := Button.new()
+	b.name = "InScene_" + id
+	b.theme_type_variation = "Nav"
+	b.focus_mode = Control.FOCUS_NONE
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	b.tooltip_text = I18n.t("Show on the map")
+	b.custom_minimum_size.y = UI.s(38)
+	b.pressed.connect(func() -> void: show_item("token", id))
+	var in_it := UI.margin(row, 0, 6, 2)
+	in_it.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(UI.full_rect(in_it))
+	return b

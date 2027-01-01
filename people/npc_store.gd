@@ -497,9 +497,13 @@ static func from_result(result: Dictionary) -> Dictionary:
 
 ## "Save as NPC": creates and saves the NPC (assigned to `campaign_id` unless "").
 static func create_from_result(result: Dictionary, campaign_id: String = "") -> Dictionary:
-	if str(result.get("kind", "")) != "npc":
+	if GenEngine.note_type(result) != "npc":
 		return {}
-	var doc := from_result(result)
+	var doc: Dictionary
+	if str(result["kind"]) == "npc":
+		doc = from_result(result)
+	else:                                    # an own generator: its rows by their names, what is unknown goes into the notes
+		doc = from_note({"title": str(result.get("title", "")), "body": GenEngine.to_markdown(result, false), "tags": [GenEngine.generated_tag()]})
 	if not campaign_id.is_empty():
 		doc["campaign_ids"] = [campaign_id]
 	return save(doc)
@@ -533,7 +537,7 @@ static func from_note(note: Dictionary) -> Dictionary:
 	var rest: PackedStringArray = []
 	var field_rx := RegEx.create_from_string("^\\s*(?:\\*\\*|__)?([^*_:\\n]{2,40}?)(?:\\*\\*|__)?\\s*:\\s*(?:\\*\\*|__)?\\s*(.*)$")
 	var cur := ""
-	for line in str(note.get("body", "")).split("\n"):
+	for line in _open_callouts(str(note.get("body", "")), field_rx).split("\n"):
 		var m := field_rx.search(line)
 		var key := ""
 		if m != null:
@@ -593,6 +597,35 @@ static func from_note(note: Dictionary) -> Dictionary:
 	doc["note_ids"] = [str(note.get("id", ""))]
 	doc["source"] = {"kind": "note", "note_id": str(note.get("id", ""))}
 	return doc
+
+
+## "> [!gm]" callouts that hold nothing but known fields ("**Secret:** …", as generators write it) become plain lines.
+static func _open_callouts(body: String, field_rx: RegEx) -> String:
+	if not body.contains(Wiki.GM_MARK):
+		return body
+	var out: PackedStringArray = []
+	var lines := body.split("\n")
+	var i := 0
+	while i < lines.size():
+		if not lines[i].strip_edges().to_lower().begins_with("> " + Wiki.GM_MARK):
+			out.append(lines[i])
+			i += 1
+			continue
+		var end := i + 1
+		while end < lines.size() and lines[end].strip_edges().begins_with(">"):
+			end += 1
+		var inner: PackedStringArray = []
+		var known := true
+		for l in lines.slice(i + 1, end):
+			var t := l.strip_edges().trim_prefix(">").strip_edges()
+			if t.is_empty():
+				continue
+			var m := field_rx.search(t)
+			known = known and m != null and NOTE_LABELS.has(m.get_string(1).strip_edges().to_lower())
+			inner.append(t)
+		out.append_array(inner if known and not inner.is_empty() else lines.slice(i, end))
+		i = end
+	return "\n".join(out)
 
 
 static var _sb_index: Variant = null    # lower-case enemy name -> EnemyDB ref, built once per conversion

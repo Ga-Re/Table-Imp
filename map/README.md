@@ -403,6 +403,12 @@ token_node.art_texture()   token_node.art_frame()   token_node.condition_nodes()
   layer). Conditions without a picture keep the GM-only pill (one per key), labelled `Conditions.short()`; so do own
   conditions the world hides or deleted, and conditions whose picture does not load (file gone / damaged) — until the
   picture changes (`Library.item_changed`).
+* **Movement:** `HpMotion` (map/hp_motion.gd) holds the rules and switches (one for the GM, one for the players' display, each): the bar glides to its
+  new value and the lost part stays bright for a moment; `MapTokenFx` (one per token, made at the first such moment) shows the flash, the rising
+  number and conditions that pop up or vanish. Everything follows from the time something began; nothing is redrawn when it is over.
+  Fight tab, turn strip and sheet use the same ledger (`HpMotion.glide(id, …)`), the phones the same rules in `remote/web`.
+  A new map or a scene that is opened shows the state at once: only changes move.
+* **Several at once:** `FigureSpots.around()` gives each figure the free place nearest to the pointer, large ones on as many cells as they need.
 * **Live:** `ConditionStore.changed` re-reads every token's conditions; `Library.item_changed` reloads tokens whose art
   or condition picture is that item (blend changes, frames). Neither recomputes vision.
 

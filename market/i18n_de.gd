@@ -659,4 +659,6 @@ const DATA := {
 	"Table Imp packages": "Table-Imp-Pakete",
 	"Picture styles": "Bildstile",
 	"Search picture styles …": "Bildstile durchsuchen …",
+	"Generator lists": "Generator-Listen",
+	"Search list packages …": "Listenpakete suchen …",
 }

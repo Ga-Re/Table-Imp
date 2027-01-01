@@ -28,6 +28,9 @@ static func install_path(owner: Node, path: String, p_on_change: Callable = Call
 	if ArtPacks.is_package(path):
 		ArtLook.install_path(owner, path)
 		return
+	if GenPacks.is_package(path):
+		ListMarket.install_path(owner, path)
+		return
 	var p := Packages.inspect(path)
 	var areas: Array = ((p.get("manifest", {}) as Dictionary).get("entries", []) as Array).map(func(e: Variant) -> String: return str((e as Dictionary).get("area", "")) if e is Dictionary else "")
 	var r: Dictionary = LookPacks.install_file(path) if areas.has("look") else IconPacks.install_file(path)
@@ -48,19 +51,19 @@ static func confirm_install(owner: Node, path: String) -> bool:
 	var m: Dictionary = p["manifest"]
 	var e: Dictionary = {}
 	for x: Variant in m.get("entries", []):
-		if x is Dictionary and str((x as Dictionary).get("area", "")) in ["language", "look", "icons", "art"]:
+		if x is Dictionary and str((x as Dictionary).get("area", "")) in ["language", "look", "icons", "art", "lists"]:
 			e = x
 			break
 	var area := str(e.get("area", ""))
 	var id := str(e.get("id", ""))
-	var what := str({"language": I18n.t("the language package"), "look": I18n.t("the design package"), "icons": I18n.t("the icon package"), "art": I18n.t("the picture style")}.get(area, I18n.t("the package")))
+	var what := str({"language": I18n.t("the language package"), "look": I18n.t("the design package"), "icons": I18n.t("the icon package"), "art": I18n.t("the picture style"), "lists": I18n.t("the list package")}.get(area, I18n.t("the package")))
 	var lic: Variant = m.get("license", {})
 	var lic_text := str((lic as Dictionary).get("spdx", "")) if lic is Dictionary else str(lic)
 	var text := I18n.t("Install %s “%s”?") % [what, str(m.get("title", id))]
 	text = text.left(1).to_upper() + text.substr(1)          # the German sentence starts with the article: capitalise it
 	text += "\n" + I18n.t("Author: %s · Version: %s · Licence: %s") % [str(m.get("author", "")) if not str(m.get("author", "")).is_empty() else I18n.t("Unknown author"),
 		str(m.get("version", "")), lic_text if not lic_text.is_empty() else "–"]
-	var replaces := LanguagePacks.is_installed(id) if area == "language" else ArtPacks.is_installed(Store.slugify(id, 40)) if area == "art" else (LookPacks.is_installed(Store.slugify(id, 40)) if area == "look" else IconPacks.is_installed(Store.slugify(id, 40)))
+	var replaces := LanguagePacks.is_installed(id) if area == "language" else ArtPacks.is_installed(Store.slugify(id, 40)) if area == "art" else GenPacks.is_installed(Store.slugify(id, 40)) if area == "lists" else (LookPacks.is_installed(Store.slugify(id, 40)) if area == "look" else IconPacks.is_installed(Store.slugify(id, 40)))
 	if replaces:
 		text += "\n\n" + I18n.t("It replaces the installed package of the same name.")
 	text += "\n\n" + I18n.t("Install packages only from sources you trust: they change texts or the look of the whole app.")
@@ -70,7 +73,7 @@ static func confirm_install(owner: Node, path: String) -> bool:
 static func is_app_package(p: Dictionary) -> bool:
 	var m: Variant = p.get("manifest")
 	return m is Dictionary and ((m as Dictionary).get("entries", []) as Array).any(
-		func(e: Variant) -> bool: return e is Dictionary and str((e as Dictionary).get("area", "")) in ["look", "icons", "art"])
+		func(e: Variant) -> bool: return e is Dictionary and str((e as Dictionary).get("area", "")) in ["look", "icons", "art", "lists"])
 
 
 static func _offer_use(owner: Node, p_kind: String, id: String, name: String) -> void:

@@ -19,7 +19,7 @@ Danach Table Imp neu starten. Fertige Karten, Einstellungen und Pakete bleiben g
 | `textures/weather` | `clouds`: die Wolken des Wetters | PNG, WebP, JPG | 1024 × 1024, Graustufen, nahtlos |
 | `objects/<Gruppe>` | Objekte für Karten: `<name>_1` bis `<name>_4`, dazu Zustände wie `_off` (Feuer aus) oder `_open` | WebP | etwa 190 px je Feld (`ppc` in `objects.json`), durchsichtig, von oben gesehen, ohne Schlagschatten |
 | `effects` | `fire_0` … `fire_4`: das Feuer als Film mit 64 Bildern, von windstill bis Sturm. Linke Hälfte Hitze, rechte Hälfte Deckung | WebP | 2048 × 1920, Graustufen, je Hälfte 8 × 8 Bilder; Aufteilung nicht ändern |
-| `art/basic` | der eingebaute Bildstil „Schlicht“: ein Themenbild, ein Platzhalter je Art | WebP | Platzhalter 640 × 640, Themenbild 2048 × 878 |
+| `art/basic` | der eingebaute Bildstil „Schlicht“: ein Themenbild, ein Platzhalter je Art, in `tokens/` ein Symbol je Kreaturentyp (muss in einen Kreis passen) | WebP | Platzhalter und Symbole 640 × 640, Themenbild 2048 × 878 |
 | `play` | Vorlagen der schnellen Battlemaps (je Landschaft ein Bild mit vier Karten) | WebP | Namen und Aufteilung nicht ändern |
 | `sounds/steps/<Boden>` | Schritte je Boden | OGG, WAV, MP3 | 0,1–0,6 s, mono, ein Schritt je Datei |
 | `sounds/weather` | `wind`, `rain`, `hail` (Schleifen), `thunder0`, `thunder1` … | OGG, WAV, MP3 | Schleifen etwa 20 s, Ende geht nahtlos in den Anfang über; mehrere Varianten mit Zahl: `rain0`, `rain1` … |

@@ -5,7 +5,6 @@ extends PlayPanel
 ## "Add to scene" targets the scene running in Play, loot and hooks follow the party's tier.
 
 var quick: GenQuickPopup
-var _hint: Label
 var _loot_all: Button
 var _scene_loot: Button
 
@@ -24,8 +23,6 @@ func setup() -> void:
 	quick.setup(_opts())
 	add_child(quick)
 	_sync_loot()
-	_hint = UI.muted(tr("Results can be saved as notes of the campaign or added to the running scene."), true)
-	add_child(_hint)
 
 
 func rebuild() -> void:

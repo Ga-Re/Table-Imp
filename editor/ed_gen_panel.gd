@@ -16,7 +16,6 @@ func setup() -> void:
 	quick = GenQuickPopup.new()
 	quick.setup(_opts())
 	add_child(quick)
-	add_child(UI.muted(tr("Results can be saved as notes of the campaign or added to a scene."), true))
 	WorldContext.bus().changed.connect(invalidate)
 
 

@@ -30,6 +30,16 @@ func build() -> void:
 		_tv_toggle("show_initiative", tr("Initiative strip"), tr("Turn order with names and the current turn; monster HP stays hidden")),
 		_tv_toggle("show_banner", tr("Scene title"), tr("The scene's title as a banner at the top")),
 	]))
+	var choose := UI.button(I18n.t("Choose pause pictures …"), "image", func() -> void: PauseDialog.open(self))
+	choose.name = "PausePictures"
+	add_child(SettingsKit.section(I18n.t("Pause screen"), [
+		SettingsKit.buttons(I18n.t("Pictures##pause"), I18n.t("Which ones come, what flies through the air and what is heard with each. Your own pictures, too; a world can have its own choice."), [choose]),
+		live_option(I18n.t("Clock and titles"), I18n.t("The corner and the strip leave the picture free, in the middle it is darker."),
+			PausePics.CLOCKS.map(func(c: Array) -> Array: return [I18n.t(str(c[1])), c[0]]), func() -> Variant: return PausePics.value("clock"), func(v: Variant) -> void: PausePics.put("clock", v)),
+		_pause_toggle("motion", I18n.t("The picture moves very gently"), ""),
+		_pause_toggle("air", I18n.t("Sparks, snow, rain and dust"), ""),
+		_pause_toggle("sound", I18n.t("A quiet sound that fits the picture"), I18n.t("Fire, brook, waves … Music, ambience and map sounds are quieter meanwhile.")),
+	]))
 	_live.append(_fill_screens)
 	_fill_screens()
 	if not Play.tv_changed.is_connected(sync_later):
@@ -62,6 +72,10 @@ func _size_row() -> Control:
 	fill.call()
 	_live.append(fill)
 	return r
+
+
+func _pause_toggle(key: String, title: String, hint: String) -> Control:
+	return live_toggle(title, hint, func() -> bool: return bool(PausePics.value(key)), func(on: bool) -> void: PausePics.put(key, on))
 
 
 func _tv_toggle(key: String, title: String, hint: String) -> Control:

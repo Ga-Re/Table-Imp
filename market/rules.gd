@@ -26,7 +26,7 @@ const TYPE_WORDS := {
 const TYPE_LABELS := {"map": "Maps", "texture": "Textures & terrain", "tileset": "Tilesets", "object": "Assets", "token": "Characters & tokens",
 	"handout": "Handouts & paper", "frame": "Token frames & icons", "prefab": "Rooms & buildings", "theme": "App looks", "sound": "Sounds", "music": "Music", "light": "Lights", "pack": "Packs", "timp": "Table Imp packages",
 	"sheet": "Character sheets"}
-## Left rail: [key, label, icon, content types]. "galleries" (sources), "art" (ArtMarket, picture styles) and
+## Left rail: [key, label, icon, content types]. "galleries" (sources), "art" (ArtMarket, picture styles), "lists" (ListMarket) and
 ## "extensions" (ExtMarket, code for this computer) are special: no packages.
 const CATEGORIES: Array = [
 	["maps", "Maps", "map", ["map"]],
@@ -39,6 +39,7 @@ const CATEGORIES: Array = [
 	["packages", "Table Imp packages", "package", ["timp"]],
 	["galleries", "Galleries", "image", []],
 	["art", "Picture styles", "image", []],
+	["lists", "Generator lists", "wand-sparkles", []],
 	["extensions", "Extensions", "puzzle", []],
 ]
 ## Biome -> [label, words that point to it (title / tags, whole words, English and German)].

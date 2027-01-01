@@ -470,6 +470,8 @@ func _build_workspace() -> void:
 		"home": _turns.float_over, "places": [["top", tr("Over the map, at the top")], ["bottom", tr("Over the map, at the bottom")]]})
 	ws.register("outline", tr("Outliner"), "layers", _outline, {"extra": true, "wide": PlayOutlinerPanel.WIDTH,
 		"tip": tr("Layers and everything on them: show / hide for the players, lock, attach, search")})
+	ws.register("enemies", tr("Enemies"), "skull", UI.margin(PlayEnemiesPanel.new(), 10), {"extra": true, "join": "initiative", "wide": PlayEnemiesPanel.WIDTH,
+		"tip": tr("All enemies with pictures, search and filters: drag them onto the map or place a whole group")})
 	_dice_slot = UI.margin(null, 12)
 	_dice_slot.name = "dice"
 	ws.register("dice", tr("Dice"), "dices", _dice_slot, {"extra": true, "wide": DiceTray.W, "form": func(_form: String) -> void: _sync_dice.call_deferred()})

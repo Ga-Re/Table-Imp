@@ -26,8 +26,6 @@ const NPC_COLOR := "#c678dd"
 const UNKNOWN_COLOR := "#a2a9b3"
 ## How far (in cells) a click may be from a start point to grab it.
 const STAR_GRAB := 0.55
-## Figures per row when several are placed at once (⇧ click, saved groups).
-const ROW_MAX := 6
 
 # ================================================================ refs
 
@@ -202,16 +200,6 @@ static func names_text(names: PackedStringArray) -> String:
 ## "1 figure" / "n figures".
 static func figures_text(n: int) -> String:
 	return I18n.t("1 figure") if n == 1 else I18n.tf("%d figures", [n])
-
-# ================================================================ positions
-
-## Positions of `count` figures in rows from `start` (the first stands at start): ROW_MAX per row, a cell apart.
-static func row_positions(start: Vector2, count: int, cell: float, size_cells: float = 1.0) -> Array[Vector2]:
-	var out: Array[Vector2] = []
-	var step := maxf(1.0, size_cells) * cell
-	for i in count:
-		out.append(start + Vector2((i % ROW_MAX) * step, floorf(float(i) / ROW_MAX) * step))
-	return out
 
 # ================================================================ encounter sync
 

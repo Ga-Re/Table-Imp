@@ -17,7 +17,10 @@ extends Node2D
 ## is set (visibility layer 1, else 2). Conditions without a picture keep the GM-only short-label pill.
 ##
 ## Node tree, bottom -> top:  [light, dv_light]  _under (behind the token's own drawing)  _sprite  _crop  _ring  _over
-##                            _badges  _label  _gm
+##                            _badges  _label  _gm  (_own_bar)  (_fx)
+##
+## With `life_fx` (Play) changes are shown as they happen: the hit point bar glides (HpMotion), the figure flashes, the
+## number rises, condition symbols pop up and vanish (MapTokenFx, built at the first such moment).
 
 ## The art or a condition picture started / stopped animating (frames arrived later, art changed): MapView re-evaluates
 ## its animated set (no vision work).
@@ -84,6 +87,14 @@ var _more: Array[MapDrawNode] = []   # "+n" of the badge row (GM and / or player
 var _pills: Array[String] = []       # condition keys without a picture (GM pills)
 var _cond_failed := {}               # review fix C: condition picture ids that did not load -> those keys are pills
 var _cond_miss := {}                 # review fix C: id -> 1 still failed | 2 frames failed (animated: both must fail)
+
+## Set by MapView before setup() (MapView.token_fx): hits, healing and conditions are shown as a movement.
+var life_fx := false
+var in_play := false                 # a map of Play: the players may see the bars of their own figures
+var _fx: MapTokenFx
+var _life := {}                      # what the token showed last: {id, hp, max, temp}
+var _bar := {}                       # HpMotion record of the bar
+var _own_bar: MapDrawNode            # the bar on the players' display (their own figures, setting HpMotion.TV_BARS)
 
 
 func _init() -> void:
@@ -163,6 +174,7 @@ func setup(d: Dictionary, p_cell_px: float) -> void:
 	_shown_rot = get_rotation_deg()
 	_apply_visibility()
 	_sync_conditions()
+	_watch_life()
 	_redraw_all()
 
 
@@ -172,6 +184,7 @@ func refresh_visuals() -> void:
 	_sync_art()
 	_fit_sprite()
 	_sync_conditions()
+	_watch_life()
 	_redraw_all()
 
 
@@ -222,6 +235,86 @@ func _redraw_all() -> void:
 	_gm.queue_redraw()
 	_ring.queue_redraw()
 	_crop.queue_redraw()
+	if _own_bar != null:
+		_own_bar.queue_redraw()
+
+
+# ================================================================ hits, healing, conditions as a movement
+
+## Compare the hit points with what was shown last: the bar glides, MapTokenFx shows the rest. A token that is new here
+## (or stands for another figure now) starts at rest.
+func _watch_life() -> void:
+	var hp := Store.i(data.get("hp", 0))
+	var mx := Store.i(data.get("hp_max", 0))
+	var temp := Store.i(data.get("hp_temp", 0))
+	var part := HpMotion.part_of(hp, mx)
+	var same := life_fx and HpMotion.alive() and str(_life.get("id", "")) == str(data.get("id", "")) and not _life.is_empty()
+	if same and is_inside_tree():
+		_bar = HpMotion.moved(_bar, part, HpMotion.on(HpMotion.GM_BAR))
+		if HpMotion.busy(_bar):
+			fx().run_bar()
+		if int(_life["max"]) == mx and mx > 0:
+			var change := hp + temp - int(_life["hp"]) - int(_life["temp"])
+			if change != 0:
+				fx().struck(change, change > 0 and temp > int(_life["temp"]))
+	else:
+		_bar = HpMotion.rest(part)
+	_life = {"id": str(data.get("id", "")), "hp": hp, "max": mx, "temp": temp}
+	_sync_own_bar()
+
+
+## The node of the momentary effects (built when the first one is needed).
+func fx() -> MapTokenFx:
+	if _fx == null:
+		_fx = MapTokenFx.new(self)
+		add_child(_fx)
+	return _fx
+
+
+func redraw_bars() -> void:
+	_gm.queue_redraw()
+	if _own_bar != null:
+		_own_bar.queue_redraw()
+
+
+## A switch of Settings -> Play -> Hits and conditions changed.
+func refresh_life() -> void:
+	_sync_own_bar()
+	redraw_bars()
+
+
+func _sync_own_bar() -> void:
+	var want := in_play and MapTokenFx.is_own(data) and HpMotion.on(HpMotion.TV_BARS)
+	if want and _own_bar == null:
+		_own_bar = MapDrawNode.new()
+		_own_bar.name = "OwnBar"
+		_own_bar.material = MapView.unshaded_material()
+		_own_bar.visibility_layer = MapView.LAYER_PLAYER
+		_own_bar.draw_fn = func(ci: MapDrawNode) -> void: _draw_bar(ci, -get_radius_px() - cell_px * 0.1)
+		add_child(_own_bar)
+	if _own_bar != null:
+		_own_bar.visible = want
+
+
+## The hit point bar above the token; returns its height (0 = the figure has none).
+func _draw_bar(ci: MapDrawNode, y: float) -> float:
+	if Store.i(data.get("hp_max", 0)) <= 0:
+		return 0.0
+	var w := maxf(cell_px * 0.7, get_radius_px() * 1.6)
+	var h := maxf(4.0, cell_px * 0.09)
+	var box := Rect2(-w * 0.5, y - h, w, h)
+	ci.draw_style_box(_pill(Color(0.05, 0.05, 0.07, 0.85), h * 0.5), box.grow(h * 0.18))
+	HpMotion.draw(ci, box, _bar, bar_color(HpMotion.shown(_bar)), Color(0.05, 0.05, 0.07, 0.0), HpMotion.on(HpMotion.GM_TRAIL))
+	return h
+
+
+static func bar_color(part: float) -> Color:
+	return Color("#46a758") if part > 0.5 else (Color("#f5a524") if part > 0.25 else Color("#e5484d"))
+
+
+## The sprite when the whole picture is shown (null = a disc or a round crop).
+func whole_sprite() -> Sprite2D:
+	return _sprite if _sprite.visible and _sprite.texture != null else null
 
 
 ## Facing in degrees (0 = up / north, clockwise), as stored in data.rotation.
@@ -505,18 +598,31 @@ func _sync_conditions(force: bool = false) -> void:
 					"opacity": clampf(Store.f(set_.get("opacity", 1.0), 1.0), 0.0, 1.0),
 					"players": bool(d.get("players", true)),
 				})
+	var moving := life_fx and HpMotion.alive() and is_inside_tree() and str(_life.get("id", "")) == str(data.get("id", "")) and not _life.is_empty()
+	if moving and pills != _pills:
+		fx().pills_changed(_pills, pills)
 	_pills = pills
 	var sig := str(want)
 	if force or sig != _cond_sig:
 		_cond_sig = sig
-		_build_conditions(want)
+		_build_conditions(want, moving)
 	_layout_conditions()
 
 
-func _build_conditions(want: Array[Dictionary]) -> void:
+func _build_conditions(want: Array[Dictionary], moving: bool = false) -> void:
 	var was_anim := _cond_animated()
+	var stay := {}
+	for e in want:
+		stay[_cond_id(e)] = true
+	var before := {}                     # what was shown: a symbol that stays keeps its picture and moves over
 	for e in _conds:
-		_free_node(e["node"])
+		var s: Sprite2D = e["node"]
+		if s.visible and not bool(e["overflow"]):
+			before[_cond_id(e)] = {"asset": e["asset"], "texture": s.texture, "pos": s.position}
+			if moving and not stay.has(_cond_id(e)):
+				fx().vanish(e)           # frees it when it is gone
+				continue
+		_free_node(s)
 	for m in _more:
 		_free_node(m)
 	_conds.clear()
@@ -559,6 +665,15 @@ func _build_conditions(want: Array[Dictionary]) -> void:
 			_:
 				_over.add_child(s)
 		_conds.append(e)
+		var old: Dictionary = before.get(_cond_id(e), {})
+		if old.get("asset", "") == e["asset"] and old.get("texture") != null and not bool(e["overflow"]):
+			s.texture = old["texture"]
+			s.visible = true
+		if moving:
+			if old.is_empty():
+				e["pop"] = true          # when its picture is there
+			elif e["placement"] == "badge":
+				e["slide"] = old["pos"]
 	_add_more_labels(badges)
 	for e in _conds:
 		if bool(e["overflow"]):
@@ -661,6 +776,22 @@ func _layout_conditions() -> void:
 	for m in _more:
 		m.position = Vector2(x, y)
 		m.queue_redraw()
+	if _fx != null:
+		_fx.relayout()
+	for e in _conds:
+		if not (e["node"] as Sprite2D).visible:
+			continue
+		if e.has("pop"):
+			e.erase("pop")
+			fx().pop(e)
+		elif e.has("slide"):
+			var from: Vector2 = e["slide"]
+			e.erase("slide")
+			fx().slide(e, from)
+
+
+static func _cond_id(e: Dictionary) -> String:
+	return "%s|%s" % [e["key"], e["placement"]]
 
 
 func _on_cond_texture(tex: Texture2D, id: String) -> void:
@@ -887,44 +1018,43 @@ func _draw_label(ci: MapDrawNode) -> void:
 func _draw_gm(ci: MapDrawNode) -> void:
 	var r := get_radius_px()
 	var font := ThemeDB.fallback_font
-	var hp_max := Store.i(data.get("hp_max", 0))
 	var y := -r - cell_px * 0.1
-	if show_hp and hp_max > 0:
-		var hp := clampi(Store.i(data.get("hp", 0)), 0, hp_max)
-		var w := maxf(cell_px * 0.7, r * 1.6)
-		var h := maxf(4.0, cell_px * 0.09)
-		var bar := Rect2(-w * 0.5, y - h, w, h)
-		var frac := float(hp) / float(hp_max)
-		var col := Color("#46a758") if frac > 0.5 else (Color("#f5a524") if frac > 0.25 else Color("#e5484d"))
-		ci.draw_style_box(_pill(Color(0.05, 0.05, 0.07, 0.85), h * 0.5), bar.grow(h * 0.18))
-		if frac > 0.0:
-			ci.draw_style_box(_pill(col, h * 0.5), Rect2(bar.position, Vector2(maxf(h, w * frac), h)))
-		y -= h + cell_px * 0.06
+	if show_hp:
+		var h := _draw_bar(ci, y)
+		if h > 0.0:
+			y -= h + cell_px * 0.06
 	# token art package: pills only for conditions without a picture, labelled by the catalogue (translated / own name)
-	if show_conditions and not _pills.is_empty():
+	var shown: Array[Dictionary] = []
+	if show_conditions:
+		if _fx != null:
+			shown = _fx.pills_shown(_pills)
+		else:
+			for c in _pills:
+				shown.append({"key": c, "size": 1.0})
+	if not shown.is_empty():
 		var fs := clampi(int(cell_px * 0.15), 8, 48)
-		var labels: Array[String] = []
-		for c in _pills:
-			labels.append(MapAssets.condition_short(c))
-			if labels.size() >= 4:
-				break
-		if _pills.size() > 4:
-			labels.append("+%d" % (_pills.size() - 4))
-		var widths: Array[float] = []
-		var total := 0.0
+		var more := maxi(0, shown.size() - 4)
+		shown.resize(mini(4, shown.size()))
+		if more > 0:
+			shown.append({"key": "", "size": 1.0})
 		var gap := fs * 0.3
-		for l in labels:
-			var tw := font.get_string_size(l, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + fs * 0.7
-			widths.append(tw)
-			total += tw + gap
-		total -= gap
+		var total := -gap
+		for p in shown:
+			p["text"] = MapAssets.condition_short(str(p["key"])) if not str(p["key"]).is_empty() else "+%d" % more
+			p["w"] = font.get_string_size(str(p["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + fs * 0.7
+			total += (float(p["w"]) + gap) * minf(1.0, float(p["size"]))
 		var x := -total * 0.5
 		var ph := fs * 1.35
-		for i in labels.size():
-			var pill := Rect2(x, y - ph, widths[i], ph)
-			ci.draw_style_box(_pill(Color("#7c3aed"), ph * 0.5), pill)
-			ci.draw_string(font, Vector2(x + fs * 0.35, y - ph * 0.5 + font.get_ascent(fs) - (font.get_ascent(fs) + font.get_descent(fs)) * 0.5), labels[i], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
-			x += widths[i] + gap
+		for p in shown:
+			var k := maxf(0.01, float(p["size"]))
+			var w := float(p["w"])
+			var a := minf(1.0, k * 1.4)
+			var room := (w + gap) * minf(1.0, k)
+			ci.draw_set_transform(Vector2(x + (room - gap) * 0.5, y - ph * 0.5), 0.0, Vector2(k, k))
+			ci.draw_style_box(_pill(Color(Color("#7c3aed"), a), ph * 0.5), Rect2(-w * 0.5, -ph * 0.5, w, ph))
+			ci.draw_string(font, Vector2(-w * 0.5 + fs * 0.35, (font.get_ascent(fs) - font.get_descent(fs)) * 0.5), str(p["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, a))
+			x += room
+		ci.draw_set_transform(Vector2.ZERO)
 	if is_hidden():
 		var icon := UI.icon("eye-off", 16.0)
 		if icon != null:

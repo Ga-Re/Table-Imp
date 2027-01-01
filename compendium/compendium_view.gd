@@ -102,6 +102,7 @@ var _type_buttons: Dictionary = {}      # type -> Button (Chip)
 var _fonts: Dictionary = {}             # RichTextLabel font overrides (see _rich_fonts)
 var _filter_row: HFlowContainer
 var _tree: Tree
+var _monsters: CompMonsterViews          # the Monster area as a table or as tiles
 var _count_label: Label
 var _list_empty: Control
 var _list_empty_box: VBoxContainer
@@ -621,7 +622,18 @@ func _build_browse() -> Control:
 	_own_btn.name = "AddOwn"
 	_own_btn.visible = false
 	_count_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var left := UI.vbox([SoftEdge.wrap(_tree), _list_empty, UI.hbox([_count_label, _own_btn], 8)], 6)
+	_monsters = CompMonsterViews.new(self)
+	_monsters.picked.connect(func(id: String) -> void:
+		_select_row(id)
+		_show_entry(id))
+	_monsters.menu_asked.connect(_row_menu)
+	_monsters.switched.connect(func() -> void: _tree.visible = not shown_ids().is_empty() and not _monsters.active())
+	_monsters.hits.drag_of = func(ref: String, from: Control) -> Variant:
+		var data: Variant = drag_data_for(CompEnemies.list_id(ref))
+		if data != null:
+			DragCard.put(from, str((data as Dictionary)["name"]), "skull")
+		return data
+	var left := UI.vbox([_monsters.head, SoftEdge.wrap(_tree), _monsters.hits, _list_empty, UI.hbox([_count_label, _own_btn], 8)], 6)
 	left.custom_minimum_size.x = UI.s(320)
 
 	# detail pane
@@ -1137,7 +1149,8 @@ func _refresh_list() -> void:
 		else:
 			label = (tr("No matches for “%s” among your favorites") if _fav_only else tr("No matches for “%s”")) % _query
 	_count_label.text = label
-	_tree.visible = total > 0
+	_monsters.show_rows(rows if _type == "monster" else [], _selected_id)
+	_tree.visible = total > 0 and not _monsters.active()
 	_list_empty.visible = total == 0
 	if total == 0:
 		_rebuild_list_empty()
@@ -1216,9 +1229,11 @@ func _on_tree_mouse(_pos: Vector2, button: int) -> void:
 	if button != MOUSE_BUTTON_RIGHT:
 		return
 	var it := _tree.get_selected()
-	if it == null:
-		return
-	var id := str(it.get_metadata(0))
+	if it != null:
+		_row_menu(str(it.get_metadata(0)))
+
+
+func _row_menu(id: String) -> void:
 	var fav := Compendium.is_favorite(id)
 	if CompConditions.is_pseudo(id):
 		UI.context_menu(self, [[tr("Remove from favorites") if fav else tr("Add to favorites"), "star", func() -> void: _set_favorite(id, not fav)]])
@@ -1333,6 +1348,7 @@ func _show_entry(id: String) -> void:
 	if _editing_ref != id:
 		_editing_ref = ""
 	_selected_id = id
+	_monsters.mark(id)
 	_used_for = []
 	UI.clear(_used_box)
 	_used_box.visible = false

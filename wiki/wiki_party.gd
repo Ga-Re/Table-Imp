@@ -278,6 +278,7 @@ func _hp_cell(ch: Dictionary) -> Control:
 	bar.max_value = 1.0
 	bar.step = 0.001
 	bar.value = frac
+	bar.ready.connect(func() -> void: HpMotion.glide(bar, "ch:" + str(ch.get("id", "")), frac))
 	bar.custom_minimum_size = UI.sv(84, 20)
 	bar.add_theme_stylebox_override("fill", AppTheme.bar(fill))
 	var l := UI.label(PeopleUtil.hp_text(ch), "Small")

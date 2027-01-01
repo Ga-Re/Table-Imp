@@ -6,15 +6,7 @@ extends RefCounted
 
 ## cb(ref: String, name: String) — EnemyDB ref "lib:<id>" | "cmp:<id>".
 static func pick_statblock(owner: Node, cb: Callable) -> AcceptDialog:
-	var rows: Array = []
-	var recs := EnemyDB.records()
-	EnemyDB.sort(recs, "name")
-	for r in recs:
-		rows.append({"id": str(r["ref"]), "name": str(r["name"]),
-			"text": "%s · %s %s · %s" % [r["name"], I18n.t("CR"), r.get("cr", "?"), r.get("source_name", "") if str(r.get("src", "")) == "compendium" else I18n.t("My enemies")]})
-	return _pick(owner, I18n.t("Link stat block"), I18n.t("Search enemies …"), rows,
-		I18n.t("No enemies yet. Create your own enemies in the compendium (Monsters) or enable a compendium source."),
-		func(row: Dictionary) -> void: cb.call(str(row["id"]), str(row["name"])))
+	return EnemyFinder.choose_dialog(owner, I18n.t("Link stat block"), func(ref: String) -> void: cb.call(ref, EnemyPick.name_of(ref)))
 
 
 ## cb(note_id: String). All notes, newest first; NPC notes are marked.

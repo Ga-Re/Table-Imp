@@ -48,6 +48,7 @@ func _init() -> void:
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	(_scroll.get_child(0) as Control).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	(_scroll.get_child(0) as Control).size_flags_vertical = Control.SIZE_EXPAND_FILL   # a list in it may take the whole height
 	_footer = UI.vbox([], 0)
 	_footer.name = "PanelFooter"
 	_footer.visible = false

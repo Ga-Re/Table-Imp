@@ -83,6 +83,7 @@ var pins := PlayPins.new()                 # sounds and link markers dropped on 
 ## scene editor (package P7): the scene's triggers at runtime (SceneFlowRunner host), first-start setup, combat music
 var flow: PlayFlow
 var recess: PlayBreak            # a break with a clock
+var pause: PlayPause             # the picture and the sound of the pause screen
 var history: PlayHistory         # undo for everything that happens on the map
 var weather: PlayWeather         # map weather: one clock for every view
 
@@ -92,7 +93,6 @@ var tv := {
 	"rotation": 0, "smooth": true, "ping_pan": false,
 	"show_initiative": false, "show_banner": false,
 	"blackout": false, "blackout_text": "", "freeze": false, "ready": false,
-	"ready_image": "",      # Library picture behind the pause screen's titles ("" = the design's backdrop); saved globally
 }
 ## The players' pairing codes are shown on the player display (set_qr_screen; never saved, off when the display closes).
 var tv_qr := false
@@ -214,6 +214,9 @@ func _ready() -> void:
 	history = PlayHistory.new()
 	history.name = "History"
 	add_child(history)
+	pause = PlayPause.new()
+	pause.name = "Pause"
+	add_child(pause)
 	recess = PlayBreak.new()
 	recess.name = "Break"
 	add_child(recess)
@@ -245,10 +248,9 @@ func _ready() -> void:
 	_reload_timer = _timer(RELOAD_DEBOUNCE, _try_live_reload)   # playgap: editor saves come in bursts (autosave)
 	var saved: Variant = App.get_setting("play_tv", {})
 	if saved is Dictionary:
-		for key in ["rotation", "smooth", "ping_pan", "show_initiative", "show_banner", "ready_image"]:
+		for key in ["rotation", "smooth", "ping_pan", "show_initiative", "show_banner"]:
 			if (saved as Dictionary).has(key):
 				tv[key] = saved[key]
-		tv["ready_image"] = str(tv["ready_image"])
 		tv["rotation"] = posmod(Store.i(tv["rotation"]), 360) / 90 * 90
 	check_walls = bool(App.get_setting("play_check_walls", false))
 	initiative.changed.connect(_on_initiative_changed)
@@ -461,6 +463,7 @@ func _ensure_view() -> void:
 	view.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	view.set_gizmo_visible("lights", true)
+	view.token_fx = true        # hits, healing and conditions as a movement (Settings → Play)
 	view.dim_gm_layers = true   # interact (wave 10, D12): hidden layers / GM-only sub-layers semi-transparent for the GM
 	GfxSettings.adopt(view, GfxSettings.ROLE_PLAY)   # Settings → Graphics & performance (gfx/README.md)
 	_holder.add_child(view)
@@ -2226,8 +2229,9 @@ func party_marker() -> Dictionary:
 
 
 ## Spawn the creatures of a scene encounter entry: tokens on the map (hidden until revealed, placed
-## around `pos`) and / or initiative combatants, linked to each other. Returns the new combatants.
-func spawn_entry(entry: Dictionary, with_tokens: bool, with_initiative: bool, pos: Vector2 = Vector2.INF, hidden: bool = true) -> Array[Dictionary]:
+## around `pos` or on `places`; entry.hp_roll: everyone with rolled hit points) and / or initiative combatants, linked to
+## each other. Returns the new combatants.
+func spawn_entry(entry: Dictionary, with_tokens: bool, with_initiative: bool, pos: Vector2 = Vector2.INF, hidden: bool = true, places: Array = []) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var count := maxi(1, Store.i(entry.get("count", 1), 1))
 	var entry_id := str(entry.get("id", ""))
@@ -2246,7 +2250,7 @@ func spawn_entry(entry: Dictionary, with_tokens: bool, with_initiative: bool, po
 		var cref := ("lib:" + str(entry["creature_id"])) if Library.has_item(str(entry.get("creature_id", ""))) \
 			else (("cmp:" + str(entry["compendium_id"])) if not str(entry.get("compendium_id", "")).is_empty() else "")
 		var art := TokenArt.of_ref(cref)   # token art (A3): the type's token, else its portrait's round crop
-		var spots := placement_positions(pos, count, _map["grid"], occupied, Callable(), view.get_map_rect(), size)
+		var spots: Array = places if places.size() >= count else placement_positions(pos, count, _map["grid"], occupied, Callable(), view.get_map_rect(), size)
 		for i in count:
 			var t := Model.token(_unique_token_name(base, count > 1))
 			t["kind"] = "monster"
@@ -2263,6 +2267,11 @@ func spawn_entry(entry: Dictionary, with_tokens: bool, with_initiative: bool, po
 			t["pos"] = Store.arr(spots[i])
 			t["entry_id"] = entry_id
 			t["compendium_id"] = str(entry.get("compendium_id", ""))   # playgap: save bonus of compendium monsters
+			if bool(entry.get("hp_roll", false)):
+				var rolled := PlayFlowStart.roll_hp(t)
+				if rolled > 0:
+					t["hp"] = rolled
+					t["hp_max"] = rolled
 			view.add_token(t)
 			new_tokens.append(t)
 		PlayRecentFigures.note_entry(entry)
@@ -2283,6 +2292,9 @@ func spawn_entry(entry: Dictionary, with_tokens: bool, with_initiative: bool, po
 					out[i]["token_id"] = str(tk["id"])
 					out[i]["name"] = str(tk["name"])
 					out[i]["hidden"] = bool(tk.get("hidden", false))
+					if Store.i(tk.get("hp_max", 0)) > 0:       # the figure's own (rolled, or hurt before the fight)
+						out[i]["hp"] = Store.i(tk.get("hp", 0))
+						out[i]["hp_max"] = Store.i(tk["hp_max"])
 			initiative.changed.emit()
 	mark_dirty()
 	tokens_changed.emit()
@@ -3179,8 +3191,7 @@ func set_tv_option(key: String, on: bool) -> void:
 
 
 func _save_tv_settings() -> void:
-	App.set_setting("play_tv", {"rotation": tv["rotation"], "smooth": tv["smooth"], "ping_pan": tv["ping_pan"], "show_initiative": tv["show_initiative"], "show_banner": tv["show_banner"],
-		"ready_image": tv["ready_image"]})
+	App.set_setting("play_tv", {"rotation": tv["rotation"], "smooth": tv["smooth"], "ping_pan": tv["ping_pan"], "show_initiative": tv["show_initiative"], "show_banner": tv["show_banner"]})
 
 
 func set_blackout(on: bool, text: String = "") -> void:
@@ -3233,16 +3244,6 @@ func _apply_window_frozen() -> void:
 ## "Ready" screen (campaign + scene title) before the reveal.
 func set_ready_screen(on: bool) -> void:
 	tv["ready"] = on
-	_push_overlays()
-	tv_changed.emit()
-
-
-## The picture behind the pause screen's titles (a Library picture; "" = the design's backdrop). Saved for every session.
-func set_ready_image(asset_id: String) -> void:
-	if str(tv["ready_image"]) == asset_id:
-		return
-	tv["ready_image"] = asset_id
-	_save_tv_settings()
 	_push_overlays()
 	tv_changed.emit()
 
@@ -3318,7 +3319,8 @@ func _push_overlays() -> void:
 	window.set_banner(title if bool(tv["show_banner"]) and _running else "")
 	window.set_initiative(initiative.public_order(), initiative.round_no, bool(tv["show_initiative"]) and _running)
 	window.set_break(recess.ends_at, recess.length, recess.until())
-	window.set_ready_screen(bool(tv["ready"]), title, camp, str(tv["ready_image"]))
+	window.set_ready_look(str(PausePics.value("clock")), bool(PausePics.value("motion")), PausePics.air_of(pause.picture()))
+	window.set_ready_screen(bool(tv["ready"]), title, camp, pause.picture())
 	window.set_qr_screen(tv_qr, player_codes() if tv_qr else [])
 	window.set_blackout(bool(tv["blackout"]), str(tv["blackout_text"]) if bool(tv["blackout"]) else "")
 

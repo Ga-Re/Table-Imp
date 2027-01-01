@@ -473,21 +473,15 @@ static func _random_item(row: Dictionary, r: RandomNumberGenerator, src: String,
 				for i in steps.size():
 					ws.append(pow(0.5, i))
 				gp = int(steps[GenEngine.weighted_index(ws, r)])
-			var td := GenEngine.data("treasure")
-			var nm := ""
-			if kind == "gem":
-				nm = "%s (%s)" % [GenEngine.loc(GenEngine.pick((td.get("gems", {}) as Dictionary).get(str(gp), []), r)), GenEngine.loc(GenEngine.pick(td.get("gem_forms", []), r))]
-			else:
-				nm = GenEngine.loc(GenEngine.pick((td.get("art", {}) as Dictionary).get(str(gp), []), r))
+			var nm := GenEngine.valuable_name(kind, gp, r)
 			var page := WorldEntries.item_page(WorldContext.world_id(), nm)      # its entry in the wiki
 			return {"name": nm, "kind": kind, "gp": gp} if page.is_empty() else {"name": nm, "kind": kind, "gp": gp, "page": page}
 		"equipment":
 			var cat := str(row.get("category", ""))
-			var pool: Array = (GenEngine.data("shop").get("items", []) as Array).filter(func(e: Variant) -> bool:
-				return e is Array and (e as Array).size() >= 4 and (cat.is_empty() or str(e[3]) == cat))
-			if pool.is_empty():
+			var got: Variant = GenLists.draw("shop.items", r, {}, cat)
+			if got == null:
 				return {}
-			var e: Array = pool[r.randi_range(0, pool.size() - 1)]
+			var e: Array = got
 			var out := {"name": GenEngine.loc([e[0], e[1]]), "name_en": str(e[0]), "kind": "equipment", "gp": int(roundf(float(e[2]) / 100.0)), "cp": int(e[2])}
 			out["href"] = find_href(str(e[0]), ["item"])
 			return out

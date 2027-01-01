@@ -255,7 +255,7 @@ view inherits it and SceneMapOps / Play / lib_align_update find editors as `MapE
 ## 7b. Figures — line-up, enemies, NPC, start points (package P4)
 
 - `SceneFigures` (scene_figures.gd, pure static): token factories `enemy_token(ref, opts)`, `unknown_token(name, opts)`
-  ("?" figure), `npc_token(npc, opts)`; names numbered on (`next_names`), rows (`row_positions`); the encounter sync
+  ("?" figure), `npc_token(npc, opts)`; names numbered on (`next_names`); where several stand: `FigureSpots` (map/); the encounter sync
   (`entry_for / ensure_entry / detach / fit_counts / placed_counts / not_placed`); groups (`group / add_group /
   appear_triggers`); the challenge (`challenge(entries, cid)` = EncounterMath.rate + bar fraction / tone / texts,
   `group_entries` counts NPCs in an enemy group by their stat block); people (`party(cid, order)`, `world_npcs(cid)`,
@@ -279,8 +279,9 @@ view inherits it and SceneMapOps / Play / lib_align_update find editors as `MapE
   redo keep it right. XP numbers use the language's thousands separator; counts say "1 figure" / "n figures"
   (`SceneFigures.figures_text`).
 - Tools: `SeFigureTool` (se_figure_tool.gd: click / double click / drag figures, ghosts, rings) under Line-up, Enemies
-  (`SeBestiary` = se_bestiary.gd: search, CR / type / environment filters, source, stat line, rows drag as dmc_enemy;
-  also the "Set type …" dialog of a "?" figure) and NPC; Start points draws ★n via `SeFigureCanvas`
+  (tabs "Bestiary" = `EnemyFinder`, "Groups" = `EnemyGroups`, "In the scene"; below them, always in sight, `EnemyPickCard`: how
+  many, group, hit points, hidden, "Place") and NPC; `SeEnemyPanel` is the bestiary as a wide panel of its own. A click on the map
+  places all that are set, ⇧ click one. While figures are dragged, `SeMapDrop` shows them in their real size on their cells; Start points draws ★n via `SeFigureCanvas`
   (se_figure_canvas.gd: also the map drops of dmc_enemy / library creatures / dmc_npc / not placed figures).
   `SePanel.set_footer(c)`: the Enemies tool's "what a click places" box.
 - Pictures (token art, package A3, `people/token_art.gd` `TokenArt`): every factory gives the figure its source's art

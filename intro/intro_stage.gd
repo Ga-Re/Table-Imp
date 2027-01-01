@@ -9,7 +9,7 @@ const W := 480.0
 const H := 300.0
 ## Seconds of a loop (else 6).
 const LOOPS := {"drop": 5.0, "undo": 5.0, "drop_map": 5.0, "sound": 5.0, "layers": 5.0, "canvas": 5.0, "action": 5.0, "folder": 5.0,
-	"send": 5.0, "sources": 5.0, "dice": 5.0, "graph": 8.0, "world": 8.0, "turns": 7.2, "stat": 5.5, "parts": 7.0, "flow": 7.0}
+	"send": 5.0, "sources": 5.0, "dice": 5.0, "graph": 8.0, "world": 8.0, "turns": 7.2, "stat": 5.5, "parts": 7.0, "flow": 7.0, "enemies": 7.0, "kit": 7.0}
 const HERO := Color("#4a90d9")
 const HERO2 := Color("#46a758")
 const FOE := Color("#d9534f")
@@ -1110,6 +1110,187 @@ func _tables(t: float) -> void:
 		_bar(338, 208, 110, 0.8 * a)
 		_bar(338, 224, 80, 0.4 * a)
 	_cur(_way(t, [[0.1, 440, 260], [0.8, 392, 124], [1.4, 392, 124], [2.6, 440, 170]]), _in(t, 0.8, 1.1))
+
+## The bestiary: a creature is chosen, "+" makes a mixed group, the group is dragged onto the map.
+func _enemies(t: float) -> void:
+	_map(206, 12, 262, 276, 0.6)
+	_frame(206, 12, 262, 276)
+	_card(12, 12, 184, 276)
+	_box(20, 20, 132, 20, AppTheme.SURFACE3, 5)
+	_ico("search", 31, 30, 11, AppTheme.MUTED)
+	_box(158, 20, 30, 20, AppTheme.SURFACE3, 5)
+	_ico("filter", 173, 30, 11, AppTheme.MUTED)
+	var at := _way(t, [[0.2, 250, 260], [0.9, 80, 80], [1.3, 80, 80], [2.0, 178, 152], [2.5, 178, 152], [3.3, 70, 250], [3.6, 70, 250], [4.9, 330, 140], [5.2, 330, 140], [6.2, 420, 240]])
+	for i in 4:
+		var y := 48.0 + i * 36
+		var on := i == 0 and t > 1.0 or i == 2 and t > 2.3
+		if on:
+			_box(17, y, 174, 32, Color(AppTheme.ACCENT, 0.2), 5)
+		_tok(36, y + 16, 12, [FOE, OTHER, HERO2, FOE][i])
+		_bar(56, y + 9, [62, 48, 70, 54][i], 0.8)
+		_bar(56, y + 19, [40, 52, 34, 44][i], 0.35)
+		if i == 2 and _in(t, 1.7, 3.0):
+			_box(168, y + 6, 20, 20, AppTheme.ACCENT if t > 2.2 else AppTheme.SURFACE3, 5)
+			_ico("plus", 178, y + 16, 12, AppTheme.ON_ACCENT if t > 2.2 else AppTheme.TEXT)
+	_box(17, 200, 174, 82, AppTheme.SURFACE3, 6, AppTheme.BORDER)
+	var many := t > 2.3
+	if t > 1.0:
+		_tok(40, 222, 12, FOE)
+		_txt("× 2", 58, 226, 11)
+	if many:
+		_tok(108, 222, 12, HERO2)
+		_txt("× 1", 126, 226, 11)
+	_button(I18n.t("Place"), 30, 250, 148, _in(t, 3.4, 3.7), "map-pin")
+	var held := _in(t, 3.5, 5.2)
+	var spots := [Vector2(0, 0), Vector2(38, 0), Vector2(0, 38)]
+	var put := _p(t, 5.1, 5.4)
+	for i in 3:
+		var o: Vector2 = spots[i]
+		if held and at.x > 206:
+			_box(at.x - 19 + o.x, at.y - 19 + o.y, 38, 38, Color(AppTheme.ACCENT, 0.18), 2, AppTheme.ACCENT)
+			_tok(at.x + o.x, at.y + o.y, 16, HERO2 if i == 2 else FOE, 0.75)
+		elif put > 0.0:
+			_tok(330 + o.x, 140 + o.y, 16 * (1.25 - 0.25 * put), HERO2 if i == 2 else FOE)
+	_cur(at, _in(t, 0.95, 1.2) or _in(t, 2.2, 2.4) or held)
+
+
+## The pause screen: a quiet picture, sparks, the clock runs down.
+func _pause(t: float) -> void:
+	for i in 9:                                  # evening sky down to the ground
+		draw_rect(_r(60, 30 + i * 24, 360, 24.6), Color("#182338").lerp(Color("#5a3b3a"), i / 9.0))
+	_dot(350, 76, 15, Color("#e8dfc4"))
+	_dot(344, 72, 13, Color("#1d2940"))
+	for i in 14:
+		_dot(80 + fmod(i * 83.0, 320), 40 + fmod(i * 37.0, 80), 1.0 + 0.5 * sin(t * 2 + i), Color(1, 1, 1, 0.55))
+	for i in 6:                                  # trees against the light
+		var x := 78.0 + i * 64
+		var h: float = [70, 96, 58, 64, 104, 76][i]
+		draw_colored_polygon(PackedVector2Array([_v(x - 26, 210), _v(x, 210 - h), _v(x + 26, 210)]), Color("#121a24"))
+	draw_rect(_r(60, 206, 360, 40), Color("#10151c"))
+	var flare := 1.0 + 0.08 * sin(t * 9) + 0.05 * sin(t * 14.3)
+	for i in 5:
+		_dot(240, 194, (12 + i * 9) * flare, Color(1.0, 0.55, 0.2, 0.08))
+	_ico("flame", 240, 196, 36 * flare, Color("#ffb454"))
+	for i in 3:
+		_tok([172, 202, 284][i], 218, 13, [HERO, HERO2, OTHER][i])
+	for i in 9:
+		var a := fmod(t * 0.5 + i * 0.37, 1.0)
+		_dot(240 + sin(i * 2.1 + t) * 26 * a + (i - 4) * 4, 190 - a * 120, 1.6, Color(1.0, 0.7, 0.35, 0.8 * (1.0 - a)))
+	var left := 598 - floori(t)
+	_box(326, 206, 84, 30, Color(0, 0, 0, 0.45), 8)
+	_txt("%02d:%02d" % [left / 60, left % 60], 326, 227, 17, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, 84)
+	_tv(60, 30, 360, 216)
+
+
+## The history: results come in on top, one gets a star, one is pinned, one goes.
+func _history(t: float) -> void:
+	_card(14, 14, 236, 272)
+	_txt(I18n.t("NPC"), 32, 40, 13)
+	for i in 5:
+		_bar(32, 66 + i * 30, 48, 0.4)
+		_bar(96, 66 + i * 30, [110, 84, 128, 92, 116][(i + (1 if t > 0.9 else 0)) % 5], 0.8, 6, AppTheme.TEXT)
+	_button(I18n.t("Reroll"), 32, 252, 100, _in(t, 0.7, 1.0), "dices")
+	_card(262, 14, 204, 272)
+	_ico("history", 280, 34, 13, AppTheme.ACCENT)
+	_bar(294, 31, 60, 0.6)
+	var come := _p(t, 0.9, 1.2)
+	var pinned := _p(t, 3.4, 3.8)
+	var gone := _p(t, 4.9, 5.2)
+	for i in 6:
+		var y := 52.0 + (i - 1 + come) * 38
+		var a := come if i == 0 else 1.0
+		if i == 3:                               # goes up to its place on top
+			y = lerpf(y, 52.0, pinned)
+		elif i < 3:
+			y += 38 * pinned
+		elif i > 4:
+			y -= 38 * gone
+		if i == 4:
+			a = 1.0 - gone
+		if a <= 0.0 or y > 262:
+			continue
+		if i == 0 and t < 2.0 or i == 3 and pinned > 0.0:
+			_box(268, y - 4, 192, 34, Color(AppTheme.ACCENT, 0.18 * a), 5)
+		_ico(["user", "flame", "message-square", "store", "user", "scroll"][i], 282, y + 13, 13, Color(AppTheme.MUTED, a))
+		_bar(296, y + 6, [84, 66, 92, 74, 58, 80][i], 0.8 * a)
+		_bar(296, y + 17, [60, 88, 50, 64, 76, 46][i], 0.35 * a)
+		if i == 1 and t > 2.3:
+			_ico("star-filled", 446, y + 13, 14, AppTheme.WARNING)
+		if i == 3 and t > 3.4:
+			_ico("pin-filled", 446, y + 13, 14, AppTheme.ACCENT)
+		if i == 4 and _in(t, 4.3, 5.2):
+			_ico("trash-2", 446, y + 13, 14, Color(AppTheme.TEXT, a))
+	_cur(_way(t, [[0.1, 200, 200], [0.6, 80, 262], [1.1, 80, 262], [2.1, 446, 106], [2.5, 446, 106], [3.2, 446, 182], [3.5, 446, 182], [4.5, 446, 222], [5.0, 446, 222]]),
+		_in(t, 0.7, 0.9) or _in(t, 2.2, 2.45) or _in(t, 3.3, 3.5) or _in(t, 4.8, 5.0))
+
+
+## The lists behind a generator: one is switched on, an entry comes more often, a new one is written.
+func _lists(t: float) -> void:
+	_card(14, 14, 170, 272)
+	for i in 6:
+		var y := 30.0 + i * 42
+		var on := i != 1 and (i != 3 or t > 1.0)
+		_box(26, y + 2, 26, 14, AppTheme.ACCENT if on else AppTheme.SURFACE3, 7, AppTheme.BORDER)
+		_dot(45 if on else 33, y + 9, 5, AppTheme.ON_ACCENT if on else AppTheme.MUTED)
+		_bar(62, y + 6, [80, 64, 92, 74, 58, 86][i], 0.8 if on else 0.3)
+	_card(196, 14, 270, 272)
+	for i in 6:
+		var y := 32.0 + i * 34
+		var new := i == 5
+		var a := _p(t, 4.6, 4.8) if new else 1.0
+		if a <= 0.0:
+			continue
+		_bar(212, y + 4, [130, 96, 150, 110, 84, 122][i], 0.8 * a, 6, AppTheme.TEXT)
+		var n := 3 if i == 2 and t > 2.6 else 1 if i == 4 else 2
+		for d in 3:
+			if d < n:
+				_dot(412 + d * 14, y + 7, 4, Color(AppTheme.ACCENT, a))
+			else:
+				_ring(412 + d * 14, y + 7, 3.6, Color(AppTheme.MUTED, a), 1.2)
+	_box(208, 250, 214, 24, AppTheme.SURFACE3, 5, AppTheme.ACCENT if _in(t, 3.2, 4.7) else AppTheme.BORDER)
+	_ico("plus", 222, 262, 11, AppTheme.MUTED)
+	if t < 4.6:
+		_bar(236, 259, 130 * _p(t, 3.4, 4.4), 0.8, 6, AppTheme.TEXT)
+	_cap("↵", 444, 262, _in(t, 4.4, 4.7))
+	_cur(_way(t, [[0.1, 160, 270], [0.8, 38, 165], [1.2, 38, 165], [2.3, 440, 107], [2.8, 440, 107], [3.2, 300, 262], [5.6, 300, 262]]), _in(t, 0.9, 1.1) or _in(t, 2.5, 2.7) or _in(t, 3.15, 3.3))
+
+
+## A generator of one's own: rows from lists, dice and other generators make a result.
+func _kit(t: float) -> void:
+	_card(14, 14, 226, 272)
+	for i in 5:
+		var a := _p(t, 0.4 + i * 0.75, 0.7 + i * 0.75)
+		if a <= 0.0:
+			continue
+		var y := 26.0 + i * 50 + (1.0 - a) * 12
+		_box(24, y, 206, 42, Color(AppTheme.SURFACE3, a), 6, Color(AppTheme.BORDER, a))
+		_ico("grip-vertical", 36, y + 21, 11, Color(AppTheme.MUTED, a))
+		_ico(["type", "list", "dices", "user", "list"][i], 56, y + 21, 14, Color(AppTheme.ACCENT, a))
+		_bar(74, y + 13, [48, 62, 54, 40, 58][i], 0.8 * a)
+		_bar(74, y + 24, [100, 84, 60, 92, 76][i], 0.35 * a)
+		if i == 4:
+			_ico("eye-off", 214, y + 21, 13, Color(AppTheme.MUTED, a))
+	_card(254, 14, 212, 272, 1.0, 6)
+	_ico("sailboat", 278, 42, 20, AppTheme.ACCENT)
+	for i in 5:
+		var a := _p(t, 0.8 + i * 0.75, 1.1 + i * 0.75)
+		if a <= 0.0:
+			continue
+		if i == 0:
+			_bar(296, 38, 110, a, 8, AppTheme.TEXT)
+			_line(266, 62, 454, 62, Color(AppTheme.BORDER, a), 1)
+		else:
+			var y := 80.0 + (i - 1) * 44
+			_bar(270, y, 32 if i == 4 else 44, 0.4 * a)
+			_bar(326, y, [0, 112, 58, 96, 120][i], 0.8 * a, 6, AppTheme.TEXT)
+			if i == 1:
+				_bar(326, y + 13, 84, 0.8 * a, 6, AppTheme.TEXT)
+			if i == 4:
+				_ico("eye-off", 314, y + 3, 11, Color(AppTheme.MUTED, a))
+	if t > 4.6:
+		_button(I18n.t("Generate"), 270, 254, 180, _in(t, 5.3, 5.7), "dices")
+	_cur(_way(t, [[4.2, 300, 330], [5.2, 360, 266], [6.2, 360, 266]]), _in(t, 5.3, 5.6))
+
 
 # ================================================================ world, campaign, wiki, rules
 

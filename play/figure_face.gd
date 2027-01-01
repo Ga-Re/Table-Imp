@@ -89,22 +89,38 @@ func _draw() -> void:
 		draw_string(font, bc + Vector2(-nw * 0.5, (font.get_ascent(ns) - font.get_descent(ns)) * 0.5), number, HORIZONTAL_ALIGNMENT_LEFT, -1, ns, Color.WHITE)
 
 
-## The thin bar of hit points under a face / beside a name.
+## The thin bar of hit points under a face / beside a name. It glides to a new value (HpMotion): the lists are rebuilt
+## at every change, so the bar goes on where the one before it stood.
 class Hp extends Control:
 	var part := 1.0
 	var color := Color.WHITE
+	var _rec := {}
 
 	func _init(c: Dictionary, w: float, h: float = 4.0) -> void:
 		custom_minimum_size = UI.sv(w, h)
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		part = clampf(float(Store.i(c.get("hp", 0))) / maxf(1.0, Store.i(c.get("hp_max", 0))), 0.0, 1.0)
+		part = HpMotion.part_of(Store.i(c.get("hp", 0)), Store.i(c.get("hp_max", 0)))
 		color = FigureFace.hp_color(c)
 		visible = Store.i(c.get("hp_max", 0)) > 0
+		_rec = HpMotion.follow(FigureFace.life_id(c), part)
+		set_process(HpMotion.busy(_rec))
+
+	func _process(_delta: float) -> void:
+		queue_redraw()
+		if not HpMotion.busy(_rec):
+			set_process(false)
 
 	func _draw() -> void:
-		draw_rect(Rect2(Vector2.ZERO, size), Color(AppTheme.MUTED, 0.3))
-		if part > 0.0:
-			draw_rect(Rect2(0.0, 0.0, maxf(1.0, size.x * part), size.y), color)
+		HpMotion.draw(self, Rect2(Vector2.ZERO, size), _rec, color, Color(AppTheme.MUTED, 0.3), HpMotion.on(HpMotion.GM_TRAIL))
+
+
+## The figure behind a combatant, token or sheet: its bars everywhere move together (ledger of HpMotion).
+static func life_id(c: Dictionary) -> String:
+	var ch := str(c.get("character_id", ""))
+	if not ch.is_empty():
+		return "ch:" + ch
+	var token := str(c.get("token_id", ""))
+	return token if not token.is_empty() else str(c.get("id", ""))
 
 
 static func hp_color(c: Dictionary) -> Color:

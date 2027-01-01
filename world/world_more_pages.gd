@@ -619,6 +619,14 @@ class Tables:
 			o.custom_minimum_size.x = UI.s(290)
 			rows.append(SettingsKit.row(str(k[1]), str(k[2]), UI.hbox([o, UI.icon_button("square-pen", tr("Edit the tables"), func() -> void: App.navigate("generators", k[4]), 16)], 4)))
 		add("", rows)
+		var sets := UI.option(GenLists.sets().map(func(e: Dictionary) -> Array: return [str(e["name"]), str(e["id"])]), GenLists.preset(wid), func(v: Variant) -> void: GenLists.set_preset(wid, str(v)))
+		sets.name = "Set"
+		sets.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		sets.fit_to_longest_item = false
+		sets.clip_text = true
+		sets.custom_minimum_size.x = UI.s(290)
+		add(tr("Generators"), [SettingsKit.row(tr("Selection of lists"), tr("Which lists the generators draw from in this world. In the generators you can choose another one at any time."),
+			UI.hbox([sets, UI.icon_button("square-pen", tr("Edit the lists"), func() -> void: App.navigate("generators", {"tab": "lists"}), 16)], 4))])
 
 
 class Guard:

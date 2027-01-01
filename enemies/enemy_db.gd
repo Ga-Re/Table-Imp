@@ -14,6 +14,9 @@ extends RefCounted
 ##    name_en (compendium only: the English name of a packaged entry, e.g. the German SRD 5.2.1; searched too)}
 ## Pure static; headless-safe (works without any scene tree besides the autoloads).
 
+static var _re_hp := RegEx.create_from_string("\\b(?:HP|TP) (\\d+)")
+static var _re_ac := RegEx.create_from_string("\\b(?:AC|RK) (\\d+)")
+
 ## [key, English label] — keys are stored in files, labels translated at display (I18n.t).
 const ENVIRONMENTS := [
 	["arctic", "Arctic"], ["coastal", "Coastal"], ["desert", "Desert"], ["dungeon", "Dungeon"],
@@ -258,10 +261,10 @@ static func _load_groups() -> void:
 	if d is Dictionary and d.get("groups") is Array:
 		for g: Variant in d["groups"]:
 			if g is Dictionary:
-				_groups.append(Model.fill(g, {"id": Store.new_id(), "name": "", "refs": []}))
+				_groups.append(Model.fill(g, {"id": Store.new_id(), "name": "", "refs": [], "counts": {}}))
 
 
-## Enemy groups (themes): [{id, name, refs: [ref]}]. Returns copies.
+## Enemy groups (themes): [{id, name, refs: [ref], counts: {ref: n}}]. A ref without a count stands for one. Returns copies.
 static func groups() -> Array[Dictionary]:
 	_load_groups()
 	var out: Array[Dictionary] = []
@@ -284,10 +287,36 @@ static func _save_groups() -> void:
 
 static func create_group(name: String) -> Dictionary:
 	_load_groups()
-	var g := {"id": Store.new_id(), "name": name, "refs": []}
+	var g := {"id": Store.new_id(), "name": name, "refs": [], "counts": {}}
 	_groups.append(g)
 	_save_groups()
 	return g.duplicate(true)
+
+
+## Who belongs to a group and how many of each: [{ref, count}]; types that are gone are left out.
+static func members_of(g: Dictionary) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var counts: Dictionary = g["counts"] if g.get("counts") is Dictionary else {}
+	for r: Variant in g.get("refs", []):
+		if not record(str(r)).is_empty():
+			out.append({"ref": str(r), "count": maxi(1, Store.i(counts.get(str(r), 1), 1))})
+	return out
+
+
+## Stores a whole group: id "" = a new one. -> its id
+static func save_group(id: String, name: String, members: Array) -> String:
+	if get_group(id).is_empty():
+		id = str(create_group(name)["id"])
+	for g: Dictionary in _groups:
+		if g["id"] == id:
+			g["name"] = name
+			g["refs"] = members.map(func(m: Dictionary) -> String: return str(m["ref"]))
+			g["counts"] = {}
+			for m: Dictionary in members:
+				if int(m["count"]) > 1:
+					g["counts"][str(m["ref"])] = int(m["count"])
+	_save_groups()
+	return id
 
 
 static func rename_group(id: String, name: String) -> void:
@@ -314,6 +343,7 @@ static func set_in_group(group_id: String, ref: String, on: bool) -> void:
 			refs.append(ref)
 		elif not on:
 			refs.erase(ref)
+			(g["counts"] as Dictionary).erase(ref)
 	_save_groups()
 
 
@@ -333,11 +363,36 @@ static func forget(ref: String) -> void:
 	for g: Dictionary in _groups:
 		if (g["refs"] as Array).has(ref):
 			(g["refs"] as Array).erase(ref)
+			(g["counts"] as Dictionary).erase(ref)
 			dirty = true
 	if dirty:
 		_save_groups()
 
 # ================================================================ records
+
+static var _all: Array[Dictionary] = []
+static var _all_of := ""                 # what the list was made of (pictures, world, workspace); "" = read again
+static var _hooked := false
+
+
+## records() once for all lists: read again after a change of the library, the Compendium or of pictures. Read only.
+static func all() -> Array[Dictionary]:
+	if not _hooked:
+		_hooked = true
+		Library.changed.connect(invalidate)
+		Library.item_changed.connect(func(_id: String) -> void: invalidate())
+		Compendium.changed.connect(invalidate)
+	var now := "%d|%s|%s" % [CompArt.rev, Conditions.active_world, App.workspace]
+	if _all_of != now:
+		EnemyArt.forget()
+		_all = records()
+		_all_of = now
+	return _all
+
+
+static func invalidate() -> void:
+	_all_of = ""
+
 
 ## All enemy records (library creatures first, then compendium monsters), unsorted.
 static func records() -> Array[Dictionary]:
@@ -433,10 +488,16 @@ static func _cmp_record(row: Dictionary, sources: Dictionary, layers: Array = []
 		"token_asset": str(art["token_asset"]), "portrait_asset": str(art["portrait_asset"]),
 		"token_crop": (art["token_crop"] as Dictionary).duplicate(),
 		"source_name": str(sources.get(str(row["source"]), row["source"])),
-		"hp": -1, "ac": -1, "row_summary": str(row.get("summary", "")),
+		"hp": _number(_re_hp, row), "ac": _number(_re_ac, row), "row_summary": str(row.get("summary", "")),
 	}
 	r["summary"] = str(row.get("summary", "")) if not str(row.get("summary", "")).is_empty() else _summary(r)
 	return r
+
+
+## AC and HP as the one line of a row says them ("Small Fey · CR 1/4 · AC 15 · HP 10"), -1 = it does not.
+static func _number(re: RegEx, row: Dictionary) -> int:
+	var m := re.search(str(row.get("summary", "")))
+	return m.get_string(1).to_int() if m != null else -1
 
 
 static func _summary(r: Dictionary) -> String:
@@ -532,17 +593,19 @@ static func filter(recs: Array, f: Dictionary) -> Array[Dictionary]:
 	return out
 
 
-## sort: "name" | "cr" | "cr_desc" | "type" | "source"
+## sort: "name" | "type" | "source" | a number ("cr", "ac", "hp", "xp", also "size"), "_desc" behind it = the other way round
 static func sort(recs: Array[Dictionary], by: String = "name") -> void:
 	var name_cmp := func(a: Dictionary, b: Dictionary) -> bool:
 		var c := str(a["name"]).naturalnocasecmp_to(str(b["name"]))
 		return c < 0 if c != 0 else str(a["ref"]) < str(b["ref"])
-	match by:
-		"cr", "cr_desc":
-			var desc := by == "cr_desc"
+	var desc := by.ends_with("_desc")
+	match by.trim_suffix("_desc"):
+		"cr", "ac", "hp", "xp", "size":
+			var key := "cr_num" if by.begins_with("cr") else by.trim_suffix("_desc")
+			var worth := func(r: Dictionary) -> float: return float(r[key]) if key != "size" else float(SIZE_CELLS.get(str(r["size"]), 0.0))
 			recs.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-				var x := float(a["cr_num"])
-				var y := float(b["cr_num"])
+				var x: float = worth.call(a)
+				var y: float = worth.call(b)
 				if x != y:
 					return (x > y) if desc else (x < y)
 				return name_cmp.call(a, b))
@@ -558,6 +621,8 @@ static func sort(recs: Array[Dictionary], by: String = "name") -> void:
 				return name_cmp.call(a, b))
 		_:
 			recs.sort_custom(name_cmp)
+	if desc and by.trim_suffix("_desc") in ["name", "type", "source"]:
+		recs.reverse()
 
 # ================================================================ documents / conversion
 
@@ -732,5 +797,6 @@ static func set_field(ref: String, key: String, value: Variant) -> void:
 ## Forget cached overlay / group files (workspace switch, tests).
 static func reset_cache() -> void:
 	_doc_cache.clear()
+	invalidate()
 	_overlay_path = ""
 	_groups_path = ""

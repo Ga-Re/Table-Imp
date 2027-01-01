@@ -66,10 +66,10 @@ func build() -> void:
 	actions(self, [duplicate_button(), remove_button()])
 
 
-## "Set type …": the scene editor's bestiary (search, filters, stat line — SeBestiary); the figure takes the chosen
+## "Set type …": the list of all enemies (EnemyFinder); the figure takes the chosen
 ## type (one undo step, its encounter entry follows).
 func choose_type() -> void:
-	SeBestiary.pick_dialog(self, I18n.t("Set type …"), func(ref: String) -> void: set_type(ref), {"ref": SePropsBase.token_ref(item())})
+	EnemyFinder.choose_dialog(self, I18n.t("Set type …"), func(ref: String) -> void: set_type(ref), {"ref": SePropsBase.token_ref(item())})
 
 
 ## Give the figure the bestiary type `ref` ("lib:<id>" | "cmp:<id>"). One undo step (with the encounter entry of its

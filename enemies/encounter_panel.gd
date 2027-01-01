@@ -410,10 +410,14 @@ func gen_opts() -> Dictionary:
 	return o
 
 
+var _hid := ""                         # its entry in the history of the generators
+
+
 func generate() -> void:
 	var o := gen_opts()
 	o["seed"] = randi()
 	result = EncounterGen.generate(o)
+	_hid = GenHistory.add(GenEngine.encounter_result(result))
 	_show_result()
 
 
@@ -424,6 +428,7 @@ func _reroll_unlocked() -> void:
 	var o := gen_opts()
 	o["seed"] = randi()
 	result = EncounterGen.reroll_unlocked(result, o)
+	_hid = GenHistory.add(GenEngine.encounter_result(result))
 	_show_result()
 
 
@@ -432,6 +437,7 @@ func _reroll_one(i: int) -> void:
 	_reroll_n += 1
 	o["seed"] = randi() + _reroll_n
 	result = EncounterGen.reroll_one(result, i, o)
+	GenHistory.update(_hid, GenEngine.encounter_result(result))
 	_show_result()
 
 
@@ -462,6 +468,12 @@ func entries() -> Array[Dictionary]:
 func show_groups(groups: Array) -> void:
 	result = EncounterGen.recompute({"groups": groups.duplicate(true), "levels": party_levels(), "difficulty": _difficulty, "seed": 0, "pool": 0})
 	_show_result()
+
+
+## An encounter out of the history of the generators (GenEngine.encounter_result).
+func open_result(r: Dictionary) -> void:
+	show_groups((GenEngine.get_field(r, "enemies").get("data", {}) as Dictionary).get("groups", []))
+	_hid = str(r.get(GenHistory.ID, ""))
 
 
 func _show_result() -> void:

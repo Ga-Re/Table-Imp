@@ -276,6 +276,7 @@ func _roll() -> void:
 	if r.is_empty():
 		App.toast(I18n.t("This table has no rows to roll."), "warning")
 		return
+	GenHistory.add(r)
 	show_result(r)
 
 
@@ -284,6 +285,21 @@ func show_result(r: Dictionary) -> void:
 	if _card != null and is_instance_valid(_card):
 		_card.show_result(r)
 		_card.visible = true
+
+
+## A roll out of the history: its table is chosen, when it is still there. -> false = the table is gone
+func open_result(r: Dictionary) -> bool:
+	var o: Dictionary = r.get("opts", {})
+	var id := str(o.get("encounter_id", o.get("table_id", "")))
+	refresh()
+	for i in _entries.size():
+		if str(_entries[i]["id"]) == id:
+			_list.select(i)
+			if _shown_id != id:
+				_select(i)
+			show_result(r)
+			return true
+	return false
 
 
 func _new_table() -> void:

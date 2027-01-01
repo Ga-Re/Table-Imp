@@ -28,6 +28,9 @@ const LICENSE_FILTERS := [
 	["Creative Commons (all)", "cc-all"], ["Open licenses (MIT, OFL …)", "open"], ["Other / unknown", "other"],
 ]
 
+## Categories with a panel of their own: what they offer comes from the app's repository, not from the sources.
+const PANELS := ["extensions", "art", "lists"]
+
 var _sources: Array[Dictionary] = []
 var _state: Dictionary = {}            # source id -> listing state (see _st)
 var _sel_source := ""                  # "" = all enabled sources
@@ -105,7 +108,7 @@ var _grid_dirty := false
 var _detail_fold: Collapsible          # animated wrapper of the detail pane
 var _gallery: MarketGallery            # gallery panel of a Piwigo source (FA Live Gallery), while one is selected
 var _gallery_holder: VBoxContainer
-var _ext: Control                      # ExtMarket or ArtMarket, while that category is chosen
+var _ext: Control                      # ExtMarket, ArtMarket or ListMarket, while that category is chosen
 var _ext_note: ExtUpdateNote           # above everything: new versions of the installed extensions
 var _filter_row: Control
 var _multi: Array[String] = []         # package ids selected with ⌘ / Shift-click (several packages)
@@ -528,14 +531,16 @@ func _update_categories() -> void:
 	counts["galleries"] = _galleries().size()
 	counts["extensions"] = ExtCatalog.entries().size()
 	counts["art"] = maxi(ArtPacks.known_offers().size(), ArtPacks.installed().size())
+	counts["lists"] = maxi(GenPacks.known_offers().size(), GenPacks.installed().size())
 	for key: String in _cat_rows:
 		var row: Dictionary = _cat_rows[key]
 		var on := key == _category
 		(row["panel"] as PanelContainer).add_theme_stylebox_override("panel", AppTheme.sb(Color(AppTheme.ACCENT, 0.16) if on else Color.TRANSPARENT, 6, Color.TRANSPARENT, 0, 8, 7))
 		(row["label"] as Label).add_theme_color_override("font_color", AppTheme.ACCENT if on else AppTheme.TEXT)
 		(row["count"] as Label).text = str(counts[key]) if int(counts.get(key, 0)) > 0 else ""
-		if key in ["extensions", "art"]:
-			var news := ExtCatalog.news().size() if key == "extensions" else ArtPacks.known_offers().filter(ArtPacks.has_update).size()
+		if key in PANELS:
+			var news := ExtCatalog.news().size() if key == "extensions" else ArtPacks.known_offers().filter(ArtPacks.has_update).size() if key == "art" \
+				else GenPacks.known_offers().filter(GenPacks.has_update).size()
 			if news > 0:
 				(row["count"] as Label).text = tr("%d new") % news
 				(row["count"] as Label).add_theme_color_override("font_color", AppTheme.WARNING)
@@ -716,7 +721,7 @@ func _select_source(sid: String) -> void:
 	_sel_source = sid
 	if MarketRules.is_gallery(_source(sid)):
 		_category = "galleries"
-	elif _category in ["galleries", "extensions", "art"]:
+	elif _category in ["galleries"] + PANELS:
 		_category = ""
 	_limit = PAGE_CARDS
 	_clear_multi()
@@ -733,20 +738,21 @@ func _gallery_mode() -> bool:
 	return not _sel_source.is_empty() and str(_source(_sel_source).get("type", "")) == "piwigo"
 
 
-## Extensions and picture styles have a panel of their own too: they are no packages of the sources.
+## Extensions, picture styles and generator lists have a panel of their own too: they are no packages of the sources.
 func _ext_mode() -> bool:
-	return _category in ["extensions", "art"]
+	return _category in PANELS
 
 
 func _update_mode() -> void:
 	var on := _gallery_mode()
 	var ext := _ext_mode()
 	_ext_note.show_link = _category != "extensions"
-	if _ext != null and (not ext or (_ext is ArtMarket) != (_category == "art")):
+	if _ext != null and str(_ext.get_meta("category")) != _category:
 		_ext.queue_free()
 		_ext = null
 	if ext and _ext == null:
-		_ext = ArtMarket.new() if _category == "art" else ExtMarket.new()
+		_ext = ArtMarket.new() if _category == "art" else ListMarket.new() if _category == "lists" else ExtMarket.new()
+		_ext.set_meta("category", _category)
 		_ext.connect("status_changed", func(t: String) -> void:
 			if _ext_mode():
 				_count.text = t)
@@ -783,7 +789,7 @@ func _update_mode() -> void:
 		_select_package({})
 	elif bool(_selected.get("gallery", false)):
 		_select_package({})
-	_search.placeholder_text = tr("Search the whole gallery …") if on else ((tr("Search picture styles …") if _category == "art" else tr("Search extensions …")) if ext else tr("Search packages …"))
+	_search.placeholder_text = tr("Search the whole gallery …") if on else ({"art": tr("Search picture styles …"), "lists": tr("Search list packages …")}.get(_category, tr("Search extensions …")) if ext else tr("Search packages …"))
 
 
 func _set_enabled(sid: String, on: bool) -> void:
@@ -924,7 +930,7 @@ func _scope() -> Array[String]:
 	if not _sel_source.is_empty():
 		out.append(_sel_source)
 		return out
-	if _category in ["galleries", "extensions", "art"]:
+	if _category in ["galleries"] + PANELS:
 		return out                           # tiles or a panel of its own, nothing to fetch
 	for s in _sources:
 		if bool(s["enabled"]) and not MarketRules.is_gallery(s):
@@ -936,19 +942,20 @@ func _server_query(src: Dictionary) -> String:
 	return _query if bool(MarketAdapters.capabilities(src)["search"]) else ""
 
 
-## The number beside "Picture styles" (asked for once in a run).
+## The numbers beside "Picture styles" and "Generator lists" (asked for once in a run).
 func _look_for_styles() -> void:
-	var before := ArtPacks.known_offers().size()
+	var before := ArtPacks.known_offers().size() + GenPacks.known_offers().size()
 	await ArtPacks.available()
-	if is_instance_valid(self) and is_inside_tree() and ArtPacks.known_offers().size() != before:
+	await GenPacks.available()
+	if is_instance_valid(self) and is_inside_tree() and ArtPacks.known_offers().size() + GenPacks.known_offers().size() != before:
 		_update_categories()
 
 
 ## Make sure every source in scope has its first page (for the current query).
 func _refresh_scope(force: bool) -> void:
 	ExtCatalog.refresh(force and _category == "extensions")
-	if force and _ext is ArtMarket:
-		(_ext as ArtMarket).reload()
+	if force and _ext != null and _ext_mode() and _category != "extensions":
+		_ext.call("reload")
 	elif not force:
 		_look_for_styles()
 	if _ext_mode():

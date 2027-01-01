@@ -8,7 +8,7 @@ extends RefCounted
 ##   var ops := ed.figures
 ##   ops.place_enemies(ref, [pos, …], {group_id, new_group, base_name, hidden, hp_roll}) -> Array[String] token ids
 ##   ops.place_unknown([pos, …], {group_id, new_group, hidden})                         -> ids
-##   ops.place_saved_group(saved_group_id, pos, {hidden})                               -> ids (a new group)
+##   ops.place_group(name, [{ref, pos}, …], {hidden, hp_roll})                          -> ids (a new group)
 ##   ops.place_entry(entry_id, pos)                                                     -> id  ("Not placed yet")
 ##   ops.place_npc(npc_id, pos, {attitude, group_id, hidden, replace_id})               -> id
 ##   ops.set_group(token_ids, group_id) · ops.set_type(token_id, ref)
@@ -225,34 +225,30 @@ func place_unknown(positions: Array, opts: Dictionary = {}) -> Array[String]:
 	return ids
 
 
-## A saved enemy group of the bestiary (EnemyDB.groups(): one figure per type) as a NEW group of the scene, in a row
-## from `pos`. opts: hidden. Returns the token ids.
-func place_saved_group(saved_id: String, pos: Vector2, opts: Dictionary = {}) -> Array[String]:
+## A mixed group as a NEW group of the scene. figures: [{ref, pos}] one by one (EnemyPick.figures + their places).
+## opts: hidden, hp_roll. Returns the token ids.
+func place_group(name: String, figures: Array, opts: Dictionary = {}) -> Array[String]:
 	var ids: Array[String] = []
-	var sg := EnemyDB.get_group(saved_id)
-	var refs: Array = (sg.get("refs", []) as Array).filter(func(r: Variant) -> bool: return not EnemyDB.record(str(r)).is_empty())
-	if refs.is_empty() or not ed.scene.active():
+	if figures.is_empty() or not ed.scene.active():
 		return ids
 	var probe := ed.record().duplicate(true)
 	var hidden := bool(opts.get("hidden", false))
-	var g := SceneFigures.add_group(probe, SceneFigures.unique_group_name(probe, str(sg.get("name", I18n.t("New group")))), "enemies", not hidden)
+	var g := SceneFigures.add_group(probe, SceneFigures.unique_group_name(probe, name if not name.is_empty() else I18n.t("New group")), "enemies", not hidden)
 	var gid := str(g["id"])
-	var cell := ed.view.get_cell_px()
-	var poss := SceneFigures.row_positions(pos, refs.size(), cell)
 	var list: Array = []
 	var new_entries: Array = []
 	var all := tokens()
-	for i in refs.size():
-		var ref := str(refs[i])
+	for f: Dictionary in figures:
+		var ref := str(f["ref"])
 		var e := SceneFigures.ensure_entry(probe, gid, ref)
 		if not new_entries.any(func(x: Dictionary) -> bool: return str(x["id"]) == str(e["id"])):
 			new_entries.append(e)
 		var nm := SceneFigures.next_names(all + list.map(func(x: Dictionary) -> Dictionary: return x["item"]), str(EnemyDB.record(ref).get("name", "")), 1)[0]
-		var t := SceneFigures.enemy_token(ref, {"name": nm, "group_id": gid, "entry_id": str(e["id"]), "hidden": hidden})
-		t["pos"] = Store.arr(ed.view.snap_center(poss[i], Store.f(t.get("size", 1.0), 1.0)) if ed.snap_on else poss[i])
+		var t := SceneFigures.enemy_token(ref, {"name": nm, "group_id": gid, "entry_id": str(e["id"]), "hidden": hidden, "hp_roll": bool(opts.get("hp_roll", false))})
+		t["pos"] = Store.arr(f["pos"])
 		list.append({"kind": "token", "item": t})
 		ids.append(str(t["id"]))
-	_step(I18n.tf("Place %s", [str(sg.get("name", ""))]), func() -> void: ed.add_items("", list, false), func(r: Dictionary) -> void:
+	_step(I18n.tf("Place %s", [str(g["name"])]), func() -> void: ed.add_items("", list, false), func(r: Dictionary) -> void:
 		if not (r.get("groups") is Array):
 			r["groups"] = []
 		(r["groups"] as Array).append(g.duplicate(true))

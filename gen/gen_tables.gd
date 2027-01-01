@@ -691,7 +691,7 @@ static func expand(text: String, r: RandomNumberGenerator, depth: int = 0, visit
 static func _is_ref(ref: String) -> bool:
 	var low := ref.to_lower()
 	return (GenEngine.valid_dice(ref) and not ref.is_valid_int()) or low.begins_with("roll:") or low.begins_with("table:") \
-		or low.begins_with("gen:") or low.begins_with("encounter:")
+		or low.begins_with("gen:") or low.begins_with("encounter:") or low.begins_with("list:")
 
 
 static func _resolve(ref: String, r: RandomNumberGenerator, depth: int, visiting: Dictionary, refs: Array, ctx: Dictionary) -> String:
@@ -719,23 +719,25 @@ static func _resolve(ref: String, r: RandomNumberGenerator, depth: int, visiting
 		return _gen_ref(ref.substr(4).strip_edges(), r)
 	if low.begins_with("encounter:"):
 		return _encounter_ref(ref.substr(10).strip_edges(), r, ctx)
+	if low.begins_with("list:"):
+		return GenLists.ref(ref.substr(5), r)
 	return str(GenEngine.roll_dice(ref, r))
 
 
 static func _gen_ref(spec: String, r: RandomNumberGenerator) -> String:
 	var parts := spec.split(":")
 	var what := parts[0].to_lower()
-	var arg := parts[1] if parts.size() > 1 else ""
+	var arg := ":".join(parts.slice(1))
 	var s := r.randi() & 0x7fffffff
 	match what:
 		"name":
 			var c := arg
 			if c.is_empty():
-				c = str(GenEngine.pick(GenNames.keys(), r))
-			return GenNames.full(c, "", r)
+				c = GenNames.any_key(r)
+			return GenNames.full(GenNames.key_for(c), "", r)
 		"firstname", "given":
-			var c2 := arg if not arg.is_empty() else str(GenEngine.pick(GenNames.keys(), r))
-			return GenNames.full(c2, "", r, "", false)
+			var c2 := arg if not arg.is_empty() else GenNames.any_key(r)
+			return GenNames.full(GenNames.key_for(c2), "", r, "", false)
 		"place":
 			return GenNames.place(r)
 		"tavern":
@@ -750,7 +752,7 @@ static func _gen_ref(spec: String, r: RandomNumberGenerator) -> String:
 		"loot", "treasure":
 			var tr2 := GenEngine.treasure({"mode": "individual", "tier": arg if arg in GenEngine.TIERS else "t1"}, s)
 			return GenEngine.field_text(tr2, "coins")
-	return "[gen:%s?]" % spec
+	return GenKit.ref(spec, r)
 
 
 static func _encounter_ref(name: String, r: RandomNumberGenerator, ctx: Dictionary = {}) -> String:
@@ -804,7 +806,11 @@ static func roll_encounter_result(t: Dictionary, seed_v: int = -1) -> Dictionary
 	if seed_v < 0:
 		seed_v = GenEngine.new_seed()
 	var gen: GDScript = load("res://enemies/encounter_gen.gd")
-	var res: Dictionary = gen.call("roll_table", t, {"seed": seed_v})
+	return encounter_table_result(t, gen.call("roll_table", t, {"seed": seed_v}), seed_v)
+
+
+## What EncounterGen.roll_table() gave for table t, as a result.
+static func encounter_table_result(t: Dictionary, res: Dictionary, seed_v: int = 0) -> Dictionary:
 	var die := int(res.get("die", 0))
 	return {
 		"kind": "table", "seed": seed_v, "opts": {"encounter_id": str(t.get("id", ""))}, "lang": GenEngine.lang_of(),

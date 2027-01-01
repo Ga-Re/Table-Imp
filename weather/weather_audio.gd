@@ -63,7 +63,7 @@ func set_streams(id: String, streams: Array) -> void:
 	var list: Array[AudioStream] = []
 	for s: AudioStream in streams:
 		if s != null:
-			list.append(_looped(s) if LOOPS.has(id) else s)
+			list.append(looped(s) if LOOPS.has(id) else s)
 	if list.is_empty():
 		_streams.erase(id)
 	else:
@@ -74,7 +74,7 @@ func set_streams(id: String, streams: Array) -> void:
 
 
 # a copy: the library may use the same sound without a loop
-static func _looped(stream: AudioStream) -> AudioStream:
+static func looped(stream: AudioStream) -> AudioStream:
 	var s: AudioStream = stream.duplicate()
 	if s is AudioStreamOggVorbis or s is AudioStreamMP3:
 		s.set("loop", true)

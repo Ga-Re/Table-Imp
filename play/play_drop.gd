@@ -114,7 +114,7 @@ static func give_handout(ch: Dictionary, h: Dictionary) -> void:
 # ================================================================ into the fight
 
 static func takes_fight(data: Variant) -> bool:
-	return Play.is_running() and (not DragData.token_ids(data).is_empty() or DragData.type_of(data) in ["dmc_entry", "dmc_enemy", "dmc_npc", "dmc_pc"])
+	return Play.is_running() and (not DragData.token_ids(data).is_empty() or DragData.type_of(data) in ["dmc_entry", "dmc_enemy", "dmc_enemies", "dmc_npc", "dmc_pc"])
 
 
 ## Joins the running order (everybody rolls like with "Into the fight").
@@ -165,6 +165,11 @@ static func into_fight(data: Variant) -> Dictionary:
 			return _yes(I18n.t("%s: into the fight") % (name if n == 1 else "%d× %s" % [n, name]), func() -> void:
 				var got := Play.spawn_entry(e, false, true)
 				_tell_joined(got.size(), name))
+		"dmc_enemies":
+			return _yes(I18n.t("%s: into the fight") % name, func() -> void:
+				for e: Dictionary in EnemyPick.entries_of(data["members"]):
+					Play.spawn_entry(e, false, true)
+				_tell_joined(1, name))
 	return {}
 
 
@@ -177,5 +182,7 @@ static func _tell_joined(n: int, name: String) -> void:
 static func entry_of(data: Dictionary) -> Dictionary:
 	if DragData.type_of(data) == "dmc_entry":
 		return data["entry"]
-	return {"id": "", "name": str(data.get("name", I18n.t("Enemy"))), "count": 1, "creature_id": str(data.get("creature_id", "")),
-		"compendium_id": str(data.get("compendium_id", ""))}
+	var e := EnemyDB.encounter_entry(CombatStart.creature_ref(data), int(data.get("count", 1)), str(data.get("name", "")))
+	e["id"] = ""
+	e["hp_roll"] = bool(data.get("hp_roll", false))
+	return e

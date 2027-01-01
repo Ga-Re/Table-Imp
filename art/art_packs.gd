@@ -5,15 +5,16 @@ extends RefCounted
 ##
 ## A style is a folder <settings>/art/<id>/ (checks and tests: <workspace>/art), the built-in "basic" lies in assets/art/basic:
 ##   style.json                       {"dmc_art": 1, "name": {en, de}, "description": {en, de}, "author", "version", "themes": {stem: {en, de}},
-##                                    "references": {stem: {en, de}}}
+##                                    "breaks": {stem: {en, de, group, air, sound}}, "references": {stem: {en, de}}}
 ##   STYLE.md                         how pictures in this style are described to a picture AI (STYLE.de.md in German)
 ##   preview.webp
 ##   references/<name>.webp           finished pictures that show the style: for picture AIs, and what the marketplace shows
 ##   placeholder/<kind>.webp          KINDS
 ##   themes/<name>.webp               wide title pictures
+##   breaks/<name>.webp               wide pictures for the pause screen; group, air and sound: PausePics
 ##   compendium/<type>/<English name>.webp   a monster's token: "<name> token.webp"
 ##   wiki/<entry type>.webp           npc, location, faction …
-##   tokens/<creature type>.webp      token of enemies without a picture; tokens/paper.webp: the paper of handouts
+##   tokens/<creature type>.webp      token of enemies without a picture (in "basic" a symbol for lists: symbol_of()); tokens/paper.webp: the paper of handouts
 ##   app/<place>.webp                 world, start, empty
 ##
 ## A picture is named by an id like one of the Library: "art:<style>/<area>/<file>". Library.get_item() knows them (item()), so
@@ -25,6 +26,7 @@ extends RefCounted
 
 const PREFIX := "art:"
 const BASIC := "basic"
+const SYMBOLS := PREFIX + BASIC + "/tokens/"
 const SETTING := "art_style"
 const ALL := "*"
 ## [key, English label, icon, English hint]
@@ -32,8 +34,11 @@ const AREAS := [["themes", "Theme pictures", "mountain", "The wide title picture
 	["compendium", "Compendium", "book-open", "Creatures, classes, species, spells, items and conditions"],
 	["wiki", "Wiki##art", "notebook-pen", "Entries without a picture of their own"],
 	["tokens", "Tokens & handouts", "circle-user", "Tokens of enemies without a picture, the paper of handouts"],
+	["breaks", "Pause pictures", "hourglass", "What the players see while you pause"],
 	["app", "App pictures", "layout-dashboard", "The start screen and empty pages"]]
 const KINDS := ["creature", "person", "spell", "item", "place", "lore", "emblem", "condition"]
+## A token picture may be square: everything of it that fits into the round of a token.
+const WHOLE := {"x": 0.5, "y": 0.5, "zoom": 1.0}
 ## Compendium type / wiki entry type -> kind of the placeholder
 const KIND_OF := {"monster": "creature", "encounter": "creature", "enemy": "creature",
 	"class": "person", "subclass": "person", "species": "person", "background": "person", "npc": "person", "pc": "person", "party": "person", "culture": "person",
@@ -262,6 +267,12 @@ static func of_row(row: Dictionary, field := "", real := false, style := "") -> 
 	var p := _in(style, key + (" token" if field == "token_asset" else ""))
 	if not p.is_empty() or real or field == "token_asset":
 		return p
+	if type == "monster":                    # the picture of its creature type says more than the one for all monsters
+		for t: Variant in row.get("tags", []):
+			if str(t).begins_with("type:"):
+				p = _in(style, "tokens/" + str(t).substr(5).to_lower())
+				if not p.is_empty():
+					return p
 	p = _in(style, "placeholder/" + str(KIND_OF.get(type, "lore")))
 	return p if not p.is_empty() else _in(BASIC, "placeholder/" + str(KIND_OF.get(type, "lore")))
 
@@ -277,7 +288,15 @@ static func token_of(rec: Dictionary) -> Dictionary:
 	var por := of_row(row, "", true, style)
 	if not por.is_empty():
 		return {"asset_id": por, "art_crop": TokenArt.crop_of({})}
-	return {"asset_id": _in(style, "tokens/" + str(rec.get("type", ""))) if not str(rec.get("type", "")).is_empty() else ""}
+	var kind := _in(style, "tokens/" + str(rec.get("type", ""))) if style != BASIC and not str(rec.get("type", "")).is_empty() else ""
+	return {"asset_id": kind, "art_crop": WHOLE.duplicate()} if not kind.is_empty() else {"asset_id": ""}
+
+
+## What lists show for an enemy type without any picture: the built-in symbol of its creature type, {"asset_id": ""} = there is none.
+## Not for the map: its light makes the quiet greys black, initials on a coloured disc are read from afar.
+static func symbol_of(type: String) -> Dictionary:
+	var p := _in(BASIC, "tokens/" + type) if not type.is_empty() else ""
+	return {"asset_id": p, "art_crop": WHOLE.duplicate()} if not p.is_empty() else {"asset_id": ""}
 
 
 static func placeholder(area: String, kind: String, world := "") -> String:
@@ -295,8 +314,9 @@ static func is_art(id: String) -> bool:
 	return id.begins_with(PREFIX)
 
 
+## A stand-in, no picture of the thing itself: placeholders and the built-in symbols of the creature types.
 static func is_placeholder(id: String) -> bool:
-	return is_art(id) and id.get_slice("/", 1) == "placeholder"
+	return is_art(id) and (id.get_slice("/", 1) == "placeholder" or id.begins_with(SYMBOLS))
 
 
 ## Every picture of an area of the style: ids, sorted by name.
@@ -304,11 +324,33 @@ static func all(area: String, world := "") -> PackedStringArray:
 	return pictures_of(style_of(area, world), area)
 
 
-## What a picture is called: style.json "themes" {stem: {en, de}}, else its file name.
+## What a picture is called: style.json "themes" / "breaks" {stem: {en, de}}, else its file name.
 static func picture_title(id: String) -> String:
 	var stem := id.get_file().get_basename()
-	var names: Variant = doc(id.trim_prefix(PREFIX).get_slice("/", 0)).get("themes")
+	var names: Variant = doc(id.trim_prefix(PREFIX).get_slice("/", 0)).get("breaks" if id.get_slice("/", 1) == "breaks" else "themes")
 	return _text((names as Dictionary).get(stem), stem.capitalize()) if names is Dictionary else stem.capitalize()
+
+
+## The pictures for the pause screen in the order of the style.
+static func breaks(world := "") -> PackedStringArray:
+	var list := all("breaks", world)
+	var names: Variant = doc(style_of("breaks", world)).get("breaks")
+	var order: Array = (names as Dictionary).keys() if names is Dictionary else []
+	var out := Array(list)
+	var rank := func(id: String) -> int:
+		var at := order.find(id.get_file().get_basename())
+		return at if at >= 0 else order.size() + list.find(id)
+	out.sort_custom(func(a: String, b: String) -> bool: return int(rank.call(a)) < int(rank.call(b)))
+	return PackedStringArray(out)
+
+
+## What a style says about a picture for the pause screen: {en, de, group, air, sound}, {} = nothing.
+static func break_info(id: String) -> Dictionary:
+	if not is_art(id):
+		return {}
+	var names: Variant = doc(id.trim_prefix(PREFIX).get_slice("/", 0)).get("breaks")
+	var v: Variant = (names as Dictionary).get(id.get_file().get_basename()) if names is Dictionary else null
+	return v if v is Dictionary else {}
 
 
 static func pictures_of(id: String, area: String) -> PackedStringArray:

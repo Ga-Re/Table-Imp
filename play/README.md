@@ -733,6 +733,22 @@ resting picture is ever stale, compared with a forced fresh one).
   hidden in what the players may read. Kept with the log entry "Combat ended".
 * **Who is here today?** (`PlayAttendance`): once an evening, later in the ⋮ menu. Who is away has no figure, no turn, no share
   (`CampaignOps.present_of`).
-* **Break** (`PlayBreak`): pause screen with the time left. **Used last**: `PlayRecentFigures` in "Tokens", `LibRecentStrip`
+* **Break** (`PlayBreak`): pause screen with the time left. Picture and sound: see "The pause screen". **Used last**: `PlayRecentFigures` in "Tokens", `LibRecentStrip`
   in every asset browser. ⇧⌘T opens the tab closed last.
 * "?" opens the introduction (`intro/`); its last page lists all keys (this was `PlayShortcuts`).
+
+## Enemies panel and dragging figures (31 December 2026)
+
+* **`PlayEnemiesPanel`** (panel "Enemies"): `EnemyFinder`, the saved groups and `EnemyPickCard`, as in the scene editor. Dragging puts the figures
+  where the pointer is, the button around the middle of the GM's view; hidden or not, into the running fight or only on the map. Figures get the
+  hit points and armour class of their stat block.
+* **`FigureGhosts`** (`Play` and scene editor): figures that are about to stand somewhere, in their real size on their cells, while something is
+  dragged over the map.
+
+## The pause screen (31 December 2026)
+
+* **`PausePics`**: which pictures there are (picture style in use, area `breaks`, and the GM's own from the Library), which may come, clock (corner, strip,
+  middle), movement, sound. Setting `play_pause`; a world can have its own choice (`world.settings.pause`). By default each pause takes one at random.
+* **`PlayPause`** (child of `Play`) loads the next picture beforehand, plays its sound during a pause and turns the rest down; `PausePainter` draws it for the
+  players' display and the preview; `PauseDialog` is the window to choose ("Break" in the display menu, Settings → Player display, world window).
+* The sounds in `assets/sounds/breaks` are made by `tools/build_break_sounds.py`; any sound of the Library can take their place for a picture.

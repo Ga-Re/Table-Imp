@@ -551,6 +551,7 @@ func _row(c: Dictionary, current: bool) -> Control:
 		cl.tooltip_text = "\n".join(conds)
 		cl.mouse_filter = Control.MOUSE_FILTER_PASS
 		subs.add_child(cl)
+		HpMotion.appear(cl, "cond:" + id, ", ".join(conds))
 	elif dead:
 		subs.add_child(UI.label(tr("defeated"), "Small"))
 	if subs.get_child_count() > 0:

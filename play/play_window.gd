@@ -50,7 +50,8 @@ var _handout_card: PanelContainer
 var _handout_caption: Label
 var _handout_frame: Control              # the design's frame around a picture
 var _handout_atlas: AtlasCanvas          # world map with the revealed places (handout {atlas: {campaign_id, map_id, section}})
-var _ready_layer: Painter
+var _ready_pic: PausePainter.Layer       # the picture of the pause screen, it moves slowly
+var _ready_layer: Painter                # the clock or the titles over it
 var _qr_layer: Painter                   # the players' pairing codes (set_qr_screen)
 var _blackout: Painter
 var _calib: Painter
@@ -99,8 +100,11 @@ var _ready_title := ""
 var _ready_sub := ""
 var _break := [0.0, 0.0, ""]           # a break with a clock: end (unix time, 0 = none), length (s), end as text
 var _ready_image := ""                   # Library picture behind the pause screen's titles
-var _ready_tex: Texture2D
+var _ready_shown := ""                   # the picture that is loaded
 var _ready_side := 0                     # long side in px that was asked for
+var _ready_place := "corner"             # set_ready_look()
+var _ready_motion := true
+var _ready_air := ""
 var _qr_items: Array = []                # [{label, party, tex}]
 var _qr_cache := {}                      # link -> texture
 var _blackout_text := ""
@@ -206,6 +210,11 @@ func _init() -> void:
 	dice.name = "DiceTvOverlay"
 	_layer(dice)
 
+	_ready_pic = _layer(PausePainter.Layer.new())
+	_ready_pic.visible = false
+	_ready_pic.moving.connect(func(on: bool) -> void:
+		App.set_continuous(_key() + "_pause", on, true, true)
+		stage_changed())
 	_ready_layer = _layer(Painter.new(_draw_ready))
 	_ready_layer.visible = false
 	# the pairing codes lie over the map and the pause screen, below blackout and calibration
@@ -255,6 +264,7 @@ func _notification(what: int) -> void:
 func _exit_tree() -> void:
 	RenderingServer.frame_pre_draw.disconnect(_before_draw)
 	App.set_continuous(_key(), false)
+	App.set_continuous(_key() + "_pause", false)
 
 
 ## The UI language changed: all overlay texts are translated at draw time, so re-title + redraw.
@@ -313,6 +323,7 @@ func _relayout() -> void:
 	_fit_filter()
 	if _ready_layer.visible:
 		_load_ready_image()      # a larger display may need a larger picture
+		_ready_pic.setup(_ready_motion, _ready_air)
 	if _handout.visible:
 		_layout_handout()        # show_handout lays it out for the size of that moment
 	if dice != null and _qr_layer != null and _qr_layer.visible:
@@ -915,12 +926,26 @@ func set_ready_screen(on: bool, title_text: String = "", subtitle: String = "", 
 	_ready_sub = subtitle
 	if image_id != _ready_image:
 		_ready_image = image_id
-		_ready_tex = null
 		_ready_side = 0
+		if image_id.is_empty() or not on:
+			_ready_pic.show_picture(null)
+	_ready_pic.setup(_ready_motion, _ready_air)
 	_load_ready_image()
+	_ready_pic.visible = on
 	_ready_layer.visible = on
 	_ready_layer.queue_redraw()
 	_update_cover()   # playgap
+
+
+## How the pause screen looks: where the clock and the titles stand (PausePics.CLOCKS), whether the picture moves, what flies
+## through the air (PausePics.AIRS). Before set_ready_screen().
+func set_ready_look(place: String, motion: bool, air: String) -> void:
+	_ready_place = place
+	_ready_motion = motion
+	_ready_air = air
+	_ready_pic.setup(motion, air)
+	if _ready_layer.visible:
+		_ready_layer.queue_redraw()
 
 
 ## A break with a clock on the pause screen (PlayBreak). ends_at 0 = none.
@@ -946,8 +971,12 @@ func _load_ready_image() -> void:
 	var me: WeakRef = weakref(self)
 	Library.request_texture(id, func(t: Texture2D) -> void:
 		var w := me.get_ref() as PlayWindow
-		if w != null and w._ready_image == id and t != null and (w._ready_tex == null or t.get_width() >= w._ready_tex.get_width()):
-			w._ready_tex = t
+		if w == null or w._ready_image != id or t == null:
+			return
+		var same: bool = w._ready_shown == id and w._ready_pic.tex != null
+		if not same or t.get_width() >= w._ready_pic.tex.get_width():
+			w._ready_shown = id
+			w._ready_pic.show_picture(t, same)
 			w._ready_layer.queue_redraw(), need if need <= 7680 else 0)
 
 
@@ -1213,49 +1242,16 @@ func _draw_title(ci: Control, title: String) -> void:
 
 
 func _draw_ready(ci: Control) -> void:
-	ci.draw_rect(Rect2(Vector2.ZERO, ci.size), AppLooks.tv_color("backdrop"))
-	var kk := k()
-	var c := ci.size * 0.5
-	if _ready_tex != null and _ready_tex.get_width() > 0 and _ready_tex.get_height() > 0:
-		# the GM's own pause picture fills the screen (cut where it stands over), darkened so the titles stay readable
-		var ts := _ready_tex.get_size()
-		var f := maxf(ci.size.x / ts.x, ci.size.y / ts.y)
-		var part := ci.size / f
-		ci.draw_texture_rect_region(_ready_tex, Rect2(Vector2.ZERO, ci.size), Rect2((ts - part) * 0.5, part))
-		ci.draw_rect(Rect2(Vector2.ZERO, ci.size), Color(0, 0, 0, 0.45))
-	else:
+	var pic := _ready_pic.tex != null
+	if not pic:
+		ci.draw_rect(Rect2(Vector2.ZERO, ci.size), AppLooks.tv_color("backdrop"))
 		for i in 6:
-			ci.draw_circle(c, ci.size.y * (0.8 - i * 0.11), Color(AppTheme.ACCENT, 0.014 + i * 0.005))
+			ci.draw_circle(ci.size * 0.5, ci.size.y * (0.8 - i * 0.11), Color(AppTheme.ACCENT, 0.014 + i * 0.005))
+	var clock := float(_break[0]) > 0.0
+	PausePainter.words(ci, {"place": _ready_place if pic else "centre", "sub": _ready_sub, "title": _ready_title, "picture": pic,
+		"left": maxi(0, ceili(float(_break[0]) - Time.get_unix_time_from_system())) if clock else -1, "length": _break[1], "until": _break[2],
+		"edge": AppDesign.edge_of_window() * _design_k(1.8) if AppDesign.rich() else 0.0, "rule": _draw_rule}, _font(), _title_font())
 	AppDesign.draw_window(ci, Rect2(Vector2.ZERO, ci.size), _design_k(1.8))
-	if float(_break[0]) > 0.0:
-		_draw_break(ci, c, kk)
-		return
-	if not _ready_sub.is_empty():
-		_text_center(ci, _ready_sub.to_upper(), c.y - 110 * kk, 34 * kk, AppTheme.ACCENT)
-	_text_center(ci, _ready_title if not _ready_title.is_empty() else tr("Ready"), c.y, 96 * kk, Color("#f1efe9"), -1.0, _title_font())
-	_draw_rule(ci, Vector2(c.x, c.y + 87 * kk), 220 * kk, kk)
-	_text_center(ci, tr("We'll begin shortly …"), c.y + 150 * kk, 30 * kk, Color(0.6, 0.63, 0.69))
-
-
-## A ring that empties around the time that is left, below it when the game goes on.
-func _draw_break(ci: Control, c: Vector2, kk: float) -> void:
-	var left := maxi(0, ceili(float(_break[0]) - Time.get_unix_time_from_system()))
-	var r := 250.0 * kk
-	var line := maxf(2.0, 10.0 * kk)
-	var white := Color("#f1efe9")
-	var mid := c - Vector2(0, 20 * kk)
-	if not _ready_sub.is_empty():
-		_text_center(ci, _ready_sub.to_upper(), mid.y - r - 70 * kk, 34 * kk, AppTheme.ACCENT)
-	ci.draw_circle(mid, r, Color(0, 0, 0, 0.25), true, -1.0, true)
-	ci.draw_arc(mid, r, 0.0, TAU, 128, Color(white, 0.14), line, true)
-	if left > 0:
-		ci.draw_arc(mid, r, -PI * 0.5, -PI * 0.5 + TAU * clampf(left / maxf(1.0, float(_break[1])), 0.0, 1.0), 128, AppTheme.ACCENT, line, true)
-		_text_center(ci, tr("Break"), mid.y - 105 * kk, 40 * kk, Color(white, 0.75), -1.0, _title_font())
-		_text_center(ci, PlayBreak.clock(left), mid.y + 10 * kk, 150 * kk, white, r * 1.7)
-		_text_center(ci, tr("On at %s") % _break[2], mid.y + 135 * kk, 32 * kk, Color(white, 0.75))
-	else:
-		_text_center(ci, tr("We'll go on"), mid.y - 30 * kk, 62 * kk, white, r * 1.7, _title_font())
-		_text_center(ci, tr("in a moment"), mid.y + 45 * kk, 40 * kk, Color(white, 0.75), r * 1.7)
 
 
 ## The pairing codes: the party code large on the left (alone: in the middle), the characters' codes in a grid right of

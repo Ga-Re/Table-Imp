@@ -10,7 +10,7 @@ const PARTS := {
 	"units": {"units": [], "measures": [], "travel": ["unit", "own"]}, "travel": {"travel": ["slow", "normal", "fast", "hours"]},
 	"mapview": {"map_look": []}, "players": {"players": []}, "start": {"start": []}, "factions": {"factions": []},
 	"compendium": {"compendium": ["sources"]}, "allowed": {"compendium": ["banned"]}, "languages": {"languages": []},
-	"names": {"names": []}, "tables": {"tables": []}, "templates": {}}
+	"names": {"names": []}, "tables": {"tables": [], "generators": []}, "templates": {}}
 const CALENDAR := ["def", "climate", "temp_unit", "sun"]
 const DIR := "world_templates"
 

@@ -36,10 +36,12 @@ const PAGES := {
 		{"id": "scenes", "title": "Scenes as tabs", "text": "+ opens further scenes: prepare the next one while the players still see this one. Drag the tabs into order; a closed one can be brought back.", "scene": "tabs", "spot": "tip:New tab", "keys": ["play/reopen"]},
 		{"id": "present", "title": "What the players see", "text": "“Present” puts the scene on the second screen. Hidden figures, traps and notes stay with you.", "scene": "tv_live", "spot": "text:Present|class:PlayTvButton"},
 		{"id": "display", "title": "One button for the display", "text": "Black, freeze, a break with a clock and the section on the screen: everything about the player display is behind one button.", "scene": "display", "spot": "class:PlayTvButton", "keys": ["play/blackout", "play/freeze"]},
+		{"id": "pause", "title": "A break with a picture", "text": "During a break the players see a quiet picture and how long it still takes. You choose the pictures, add your own and decide what can be heard.", "scene": "pause", "spot": "class:PlayTvButton"},
 		{"id": "fog", "title": "Uncover the map", "text": "Uncover rooms with a brush, a rectangle or one click. Or let the figures see for themselves: walls and light then decide what the players know.", "scene": "fog", "spot": "var:_bar", "keys": ["play/tool_fog_brush", "play/tool_fog_rect", "play/tool_room"]},
 		{"id": "fight", "title": "Run a fight", "text": "“Start a fight” takes everybody into the turn order. The map moves to whoever's turn it is, and at the end you see how the fight went.", "scene": "turns", "spot": "panel:initiative", "keys": ["play/fight", "play/next_turn"]},
 		{"id": "figure", "title": "Everything about a figure", "text": "Click a figure for its hit points, conditions, hiding and loot. Conditions and items can also be dragged onto it.", "scene": "figure", "spot": "panel:tokens", "keys": ["play/hide"]},
 		{"id": "drag", "title": "Drag it onto the map", "text": "Monsters, people, spells, sounds, handouts and wiki pages: what stands in a panel can be dropped on the map. ⌥ shows a figure to the players at once.", "scene": "drop_map", "spot": "panel:gen"},
+		{"id": "enemies", "title": "More enemies", "text": "The panel “Enemies” holds the whole bestiary with pictures and your saved groups. Drag them where they are needed; they join the running fight if you like.", "scene": "enemies", "spot": "panel:enemies|panel:tokens"},
 		{"id": "walk", "title": "Let them walk", "text": "With this tool the figures find their own way around walls, alone or as a group. A click on stairs takes them to the next level.", "scene": "walk", "spot": "tool:walk", "keys": ["play/tool_walk"]},
 		{"id": "sound", "title": "Sound and weather", "text": "One click on a pad plays a sound, and several can play at once. Weather changes the light on the map and brings its own sounds.", "scene": "sound", "spot": "panel:sound"},
 		{"id": "dice", "title": "Dice", "text": "Roll in secret or so that everybody sees it. Formulas such as 2d6+3 work, and a click on an attack rolls it.", "scene": "dice", "spot": "var:_dice_btn", "keys": ["app/dice"]},
@@ -56,6 +58,7 @@ const PAGES := {
 	"scene_editor": [
 		{"id": "base", "title": "The map lies underneath", "text": "Walls and terrain stay as they are. Here you decide what waits on the map this evening.", "scene": "layers", "spot": "var:_map_chip"},
 		{"id": "lineup", "title": "Set up the figures", "text": "Choose enemies or people and click on the map. The stars mark where the party starts.", "scene": "lineup", "spot": "tool:lineup|panel:tools", "keys": ["scene_editor/tool_lineup", "scene_editor/tool_enemy", "scene_editor/tool_start"]},
+		{"id": "enemies", "title": "Find enemies", "text": "Search, filter and look at the creatures as a list, a table or pictures. Set at the bottom how many there are, + collects a mixed group, then click on the map or drag them there.", "scene": "enemies", "spot": "tool:enemy|panel:tools", "keys": ["scene_editor/tool_enemy"]},
 		{"id": "flow", "title": "When … then", "text": "A trigger waits until a figure enters an area or a fight ends. Then groups appear, lights go out or the music changes.", "scene": "flow", "spot": "tool:flow|panel:tools", "keys": ["scene_editor/tool_flow", "scene_editor/tool_area"]},
 		{"id": "mood", "title": "How it begins", "text": "Set what is uncovered at the start, what the sky does and what can be heard. The scene opens exactly like this.", "scene": "mood", "spot": "tool:fog|panel:tools", "keys": ["scene_editor/tool_fog", "scene_editor/tool_weather", "scene_editor/tool_music"]},
 		{"id": "test", "title": "Try it out", "text": "“Test run” plays the scene with all its triggers, without players and without a session. Afterwards everything is as before.", "scene": "dry", "spot": "var:test_run_button"},
@@ -74,6 +77,9 @@ const PAGES := {
 	"generators": [
 		{"id": "roll", "title": "Reroll until it fits", "text": "Keep what you like with the lock and reroll the rest – the whole result or a single line.", "scene": "roll", "spot": "var:_page_host"},
 		{"id": "use", "title": "Put it to use", "text": "Save the result as an NPC or a note, or add it to a scene. By its handle you can drag it into a text or onto the map.", "scene": "send", "spot": "var:_page_host"},
+		{"id": "history", "title": "Nothing gets lost", "text": "Everything you roll stands in the history, also what you roll while playing. The star keeps a result for good, the pin holds it at the top.", "scene": "history", "spot": "var:_history"},
+		{"id": "lists", "title": "What it draws from", "text": "Under “Lists” you see every list of the generators: switch lists and entries on and off, set how often they come up, write your own. A selection can belong to a world.", "scene": "lists", "spot": "var:_tabs"},
+		{"id": "own", "title": "Generators of your own", "text": "Put one together from lists, dice and other generators, or copy one that is there. Rows can be for your eyes only.", "scene": "kit", "spot": "var:_new_btn"},
 		{"id": "tables", "title": "Your own tables", "text": "Write roll tables and loot tables of your own, with the chances you want.", "scene": "tables", "spot": "var:_tabs"},
 	],
 	"wiki": [
@@ -92,7 +98,7 @@ const PAGES := {
 	"market": [
 		{"id": "find", "title": "Find and load", "text": "Maps, textures, tokens, sounds and designs from free sources, each with its licence. One click brings a package into your library.", "scene": "shop", "spot": "var:_grid_scroll"},
 		{"id": "browser", "title": "Downloads in the browser", "text": "Some pages hand out their files only in the browser. Table Imp watches the download folder and offers to import what arrives.", "scene": "browser", "spot": "var:_watch_toggle"},
-		{"id": "extras", "title": "Styles and extensions", "text": "Picture styles, designs and extensions such as 3D dice also come from here. You switch them on and off in the settings.", "scene": "packages", "spot": "var:_cat_list"},
+		{"id": "extras", "title": "Styles and extensions", "text": "Picture styles, designs, lists for the generators and extensions such as 3D dice also come from here.", "scene": "packages", "spot": "var:_cat_list"},
 	],
 }
 const ICONS := {"": "sparkles"}

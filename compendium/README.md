@@ -96,6 +96,11 @@ even at count 0 so own enemies can be made without any source. `comp_enemy_ui.gd
 environment chips and chooser, an own enemy's stat block, "Add to scene …". While the stat block editor is open the
 picture row saves the pictures; the editor's autosave keeps them (`_flush_form` takes the picture fields from disk).
 
+### Monsters as a table or pictures
+
+`CompMonsterViews` (comp_monster_views.gd) shows the rows of the Monster area as a table that sorts or as tiles with pictures (size by slider), drawn by `EnemyHits`; the
+usual list stays the third view. The rows, the search and the filters are the list's own.
+
 ## Compendium packages (December 2026)
 
 A package is a complete source with ready-made, normalized entries: `{format: 1, kind: "compendium_source",

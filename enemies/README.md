@@ -157,6 +157,14 @@ text (Markdown), enemies: [{ref, name, qty: "1d4+1"}]}`.
   `new_enemy() -> Dictionary`, `show_group(group_id)`, `shown_ids()`, `selected_id()`, `add_to_scene(ref)`,
   `delete_enemy(ref, ask)`, `editing_ref()`, `flush()`; data helpers in `CompEnemies` / `CompEnemyUi` (see
   compendium/README.md).
+* **`EnemyFinder`** (`enemy_finder.gd`): the search through all enemy types – own ones and the Compendium's – with filters, used last and
+  three views (list, table that sorts, tiles whose size a slider sets). One control for the scene editor, Play, "Set type …", stat blocks of
+  NPCs and loot tables: `EnemyFinder.new().setup(opts)`, `EnemyFinder.choose_dialog(owner, title, on_ref, opts)`. View, size, order and filters are remembered
+  per place. `EnemyHits` draws the hits, `EnemyFilters` the filters, `EnemyLook` the large picture with the stat block.
+* **`EnemyArt`** says what a type looks like: its token or portrait, the entry's picture, the picture style's one for its kind of creature
+  (area `tokens`), the built-in symbol of the kind (lists only, never the map), else letters in the colour of the kind (`EnemyArt.COLORS`).
+* **`EnemyPick`** (`enemy_pick.gd`): what is about to be placed – one type or a mixed group, how many, hit points, group, hidden – and `EnemyPickCard`, the
+  card that shows and changes it. `EnemyGroups` lists the saved groups.
 * `EncounterPanel` (HBoxContainer): `setup(opts)`, `generate()`, `entries() -> Array[Dictionary]`,
   `show_groups(groups)`, `party_levels()`, `campaign_id()`, `set_group(id)`, `save_note(campaign) -> Dictionary` (wave 9),
   `var result`, `var show_scene_actions`, `var note_campaign: Callable` (shows "Save as note"),

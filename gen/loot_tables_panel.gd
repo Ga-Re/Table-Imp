@@ -171,7 +171,9 @@ func _build_detail() -> void:
 	_card = GenCard.new()
 	_card.reroll_field.connect(func(key: String) -> void:
 		if not _result.is_empty():
-			_show(GenEngine.reroll(_result, key)))
+			var r := GenEngine.reroll(_result, key)
+			GenHistory.update(str(_result.get(GenHistory.ID, "")), r)
+			_show(r))
 	_card.lock_changed.connect(func(key: String, on: bool) -> void:
 		if not _result.is_empty():
 			GenEngine.set_locked(_result, key, on)
@@ -211,8 +213,22 @@ func roll_now() -> Dictionary:
 	if _cur.is_empty():
 		return {}
 	_cur["rows"] = _rows.rows()
-	_show(LootTables.roll(_cur, {"magic_source": str(magic_source.call()) if magic_source.is_valid() else "auto"}))
+	var r := LootTables.roll(_cur, {"magic_source": str(magic_source.call()) if magic_source.is_valid() else "auto", "table_id": str(_cur["id"])})
+	GenHistory.add(r)
+	_show(r)
 	return _result
+
+
+## A roll out of the history: its table is chosen, when it is still there. -> false = the table is gone
+func open_result(r: Dictionary) -> bool:
+	var id := str((r.get("opts", {}) as Dictionary).get("table_id", ""))
+	if LootTables.get_table(id).is_empty():
+		return false
+	select_table(id)
+	if current_id() != id:
+		return false
+	_show(r)
+	return true
 
 
 func _show(r: Dictionary) -> void:
@@ -251,7 +267,7 @@ func _fill_used() -> void:
 		b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		chips.add_child(b)
 	chips.add_child(UI.button(I18n.t("Add monster …"), "plus", func() -> void:
-		LootMonsterPicker.open(self, func(ref: String) -> void:
+		EnemyFinder.choose_dialog(self, I18n.t("Choose a monster"), func(ref: String) -> void:
 			LootTables.set_monster_table(ref, id)
 			_fill_used()
 			_relabel()), "Flat", I18n.t("A monster of your bestiary or the Compendium drops from this table")))

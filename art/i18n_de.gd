@@ -44,4 +44,5 @@ const DATA := {
 	"Next picture": "Nächstes Bild",
 	"Show folder": "Ordner zeigen",
 	"Reference pictures: give two to four of them to the picture AI along with the text.": "Referenzbilder: Gib der Bild-KI zwei bis vier davon zusammen mit dem Text.",
+	"What the players see while you pause": "Was die Spieler sehen, während du pausierst",
 }

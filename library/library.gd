@@ -2671,7 +2671,7 @@ func _tex_done(job: Dictionary, img: Image) -> void:
 	var tex: Texture2D = null
 	if _tex.has(key):
 		tex = _tex_hit(key)
-	elif img != null and _items.has(id):
+	elif img != null and has_item(id):       # (also a picture of a style: ArtPacks)
 		if ImageBlend.hash_of(job["blend"]) == ImageBlend.hash_of(blend_of(id)):
 			tex = _tex_store(key, img)
 		else:

@@ -8,7 +8,9 @@ rumours, plot hooks, treasure, shops and the GM's own **roll tables**. Each resu
 - save as a note, or **Save as NPC** (a real NPC entity in people/, `NpcStore` — wave 8)
 - add to the current scene (a note linked to the scene)
 
-Navigation: `App.navigate("generators", {"tab": "npc" | "names" | "tavern" | "rumour" | "treasure" | "shop" | "tables" | "encounter"})`.
+Navigation: `App.navigate("generators", {"tab": "npc" | "names" | "tavern" | "rumour" | "treasure" | "shop" | "loot" | "tables" | "encounter" |
+"lists" | "own:<id>"})`; `{"tab": "lists", "kind": "tavern"}` shows the lists of one generator, `{"tab": "lists", "list": id}` one list.
+Beside every tab stands the history. See "History, lists, own generators" at the end.
 
 **Encounters tab** (enemiestab, wave 9; `GenEncounters`, `gen/gen_encounters.gd`): the random encounter generator
 (`EncounterPanel`, SRD 5.2 budgets, party from the campaign, add to scene, Roll loot, Save as note into "Notes go to") and the
@@ -44,7 +46,7 @@ random encounter tables (`EncounterTablesPanel`) — both moved here from the re
 
 ```gdscript
 GenEngine.generate(kind, opts := {}, seed := -1, keep := {}) -> Dictionary
-# kind: "npc" | "tavern" | "rumour" | "hook" | "treasure" | "shop" | "table"
+# kind: "npc" | "tavern" | "rumour" | "hook" | "treasure" | "shop" | "table" | "names" | "encounter" | "own" (opts.generator = id)
 GenEngine.reroll(result, field := "", seed := -1) -> Dictionary   # "" = every unlocked field; else field + its dependants
 GenEngine.DEPS                                                    # {kind: {field: [dependent fields]}}
 GenEngine.dependants(kind, key) / depends_on(kind, key) -> Array[String]
@@ -76,7 +78,8 @@ GenEngine.parse_dice(expr) / valid_dice / roll_dice(expr, rng) / dice_range(expr
 GenEngine.translate(result) -> Dictionary          # same result in the current language (built-in kinds; table results unchanged)
 GenEngine.can_translate(result) -> bool
 GenEngine.relocalize(result) -> Dictionary         # German treasure/shop: re-apply GenItems names (after the GM edited names)
-GenEngine.load_recent() -> {tab: [result]} / save_recent(history, max_per_tab := 15) / recent_path()   # gen/recent.json
+GenEngine.again(result) -> Dictionary                                # the same once more: same kind and options, new seed ({} = its table is gone)
+GenEngine.encounter_result(res) -> Dictionary                       # an encounter (EncounterGen) as a result for the history
 GenEngine.treasure({groups: [{name, cr, count}] | EncounterGen groups | encounter entries, mode})      # "Roll loot"
 GenEngine.price(cp) -> "2 gp 5 sp" (translated coins) / num(n) / cultures() / species_list() / tavern_tiers()
 GenEngine.treasure_tiers() / shop_kinds() / settlements()
@@ -145,8 +148,8 @@ Any other `[[…]]` stays as it is, for example an Obsidian note link.
   GenQuickPopup.open(owner, opts) -> AcceptDialog
   ```
 
-  It has buttons for Name, NPC, Loot, Rumour and Tavern, a roll on one of the GM's tables, and re-roll, copy,
-  note and scene actions.
+  It has buttons for Name, NPC, Loot, Rumour, Tavern and every generator of the GM's own, the selection of lists, a roll on
+  one of the GM's tables, and re-roll, copy, note and scene actions. Below stands the common history, small.
   The table list is refilled on every `setup()` and whenever the popup becomes visible (the selection is kept by id),
   so tables created or deleted in Generators meanwhile show up; rolling a table that was deleted since shows a
   warning toast. Re-roll repeats the last action: a new name, a new roll of the selected table, or `GenEngine.reroll`.
@@ -180,8 +183,8 @@ Any other `[[…]]` stays as it is, for example an Obsidian note link.
   own challenge tier, or one hoard at the tier of the strongest creature; re-roll / lock, copy, save as note, add to
   scene. Used by enemies/ (encounter generator footer and encounter-table roll, marked `# gengap (wave 8)`).
 - **Hoards** never list the same magic item, gem or art object twice (when the list runs out, a repeat is counted as "… ×2").
-- **Recent** results are kept in `<workspace>/gen/recent.json` (15 per tab); reopening the view shows the latest one
-  instead of rolling a new one.
+- Reopening the view shows the latest result of a tab instead of rolling a new one (`GenHistory`; an old
+  `gen/recent.json` is taken over once).
 
 ## Wave 8 (gengap-fix): review findings
 
@@ -216,8 +219,48 @@ Any other `[[…]]` stays as it is, for example an Obsidian note link.
   first match wins), `table_for(who)` = token (`loot_table`, `LootTables.NONE` = nothing) → monster → rule → none. No table = no loot.
   `parts_for(whos)` groups defeated creatures for one roll.
 - **UI**: `LootRowsEditor` (rows), `LootTablesPanel` (tab "loot": list, rows, test roll, monsters, rules dialog), `LootEntryPicker`,
-  `LootMonsterPicker`; the Treasure tab's kind "Own composition" is a row list that can be saved as a table. The Compendium's monster
+  creatures are chosen with `EnemyFinder.choose_dialog`; the Treasure tab's kind "Own composition" is a row list that can be saved as a table. The Compendium's monster
   page has a "Loot" button (`CompEnemyUi.loot_menu`), the scene editor's enemy a "Loot" fold, the scene page "Treasure of the scene".
 - **Play**: `PlayLoot` (play/play_loot.gd) — "Loot" on a defeated token, "Loot the defeated" (group menu, Generators dock tab), "Scene
   treasure"; the window offers coins to the purse, items to a character, show on the TV, write to the session log. Nothing is automatic.
 - **Wiki**: category "Items" with the templates item, weapon, armour, consumable, wondrous, valuable (`LootTables.ITEM_TEMPLATES`).
+
+## History, lists, own generators (31 December 2026)
+
+**History** – `GenHistory` (static, `gen/gen_history.gd`), file `<workspace>/gen/history.json`. Everything that is rolled goes in: all tabs, roll
+tables, loot tables, encounters, quick rolls in Play and in the editors (`GenHistory.add(result)`; the result then carries its id under
+`GenHistory.ID`, `update(id, result)` after a single line was rolled again). 200 entries; a **star** (favourite: kept for good) or a **pin** (stays on
+top) is never cut away. `filtered(query, star, kinds)`, `latest(kinds)`, `remove / tidy` give a receipt for `restore`. `GenHistoryPanel` is
+the list (view: column at the right; `setup(true)`: small, in Play), `GenMarks` the star, pin and bin at a result.
+
+**Lists** – `GenLists` (static, `gen/gen_lists.gd`), file `<workspace>/gen/lists.json`. The generators draw everything through `GenLists.draw(id, rng, ctx)`
+/ `many()`. Supplied lists (`BASE`, from `assets/data/generators`) are never written to: switched off entries, other texts, frequency and
+conditions are kept beside them. Own lists (`create_list`) extend a supplied one (`mode "add"`), take its place (`"replace"`), give a generator another line
+(`"row"`), are a culture of names (`"culture"`) or are only named (`"free"`: `[[list:Name]]`, own generators). An entry can hold dice and
+references and a condition (`if`: species, occupation, tavern, place). **As long as nothing is changed the same seed gives exactly what it always
+gave** (`stamp() == 0`; `gen_lists_test` guards it): draw something new only when `GenLists.has()` says there is something.
+A new supplied list: a row in `BASE`, its data in the JSON file, `draw` where it is used. A list that starts empty has `"empty": true` (whole tavern
+names, whole rumours).
+
+**Selections** – which lists are used, by name (`sets()`, `active()`, `choose(id)`, `switch(list, on)`). Each world has the one it starts with
+(`WorldPrefs` "generators".set; world window → Tables & generators); what the GM chooses then is remembered per world.
+
+**Own generators** – `GenKit` (static, `gen/gen_kit.gd`), one file each in `<workspace>/gen/own`. Rows: pattern, list, dice, another generator (whole or one line
+of it), fixed text; each with a chance and "only for me". The result is an ordinary result of the kind `own`, so locks, re-rolling, saving
+(as the wiki template it names), dragging and the history work by themselves. Rows for the GM (`gm`) are left out of a copy for the players
+and become "only for you" sections in the wiki; the same holds for the secret of an NPC and the truth of a rumour.
+
+**Packages** – `GenPacks` (static, `gen/gen_packs.gd`; format in its head), files in `<workspace>/gen/packs`. Marketplace → Generator lists (`ListMarket`), offer
+`lists/index.json` in Table-Imp-Extensions, or a `.timp` file with the area `lists`. A package is never changed; what the GM switches off or adds to it is kept in
+`lists.json` and outlives an update. Sources and build script of the app's own packages: Table-Imp-Extensions-Source, `lists/` and `tools/lists.py`.
+
+| File | |
+|---|---|
+| `gen_view.gd`, `gen_page.gd` | the view with its tabs; one page = options, lists, result (`GenPage`) |
+| `gen_lists_box.gd`, `gen_set_picker.gd` | "Lists" beside a generator; the selection as a dropdown |
+| `gen_lists_panel.gd`, `gen_list_dialog.gd`, `gen_entry_dialog.gd`, `gen_paste.gd` | tab "Lists": lists, entries, a new list, one entry, paste from a table |
+| `gen_kit_page.gd`, `gen_kit_panel.gd` | an own generator: its page, its editor with a trial |
+| `ui/drawn_list.gd` | `DrawnList`: long lists drawn in one piece (history, lists, entries): rows, tools under the pointer, keys, dragging |
+| `ui/icon_picker.gd` | `IconPicker`: choose one of the app's icons |
+
+Tests: `gen_lists_test` (logic), `gen_panels_test` (what the GM does), `list_packs_test` (the packages beside the app), `gen_engine_test`, `gen_view_test`.

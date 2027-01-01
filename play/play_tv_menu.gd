@@ -246,28 +246,29 @@ static func codes_row() -> Control:
 	return row
 
 
-## The pause picture is its own button: click it to choose or change it.
+## The picture of this pause or of the next one: the field opens the choice, the button beside it takes another one.
 static func pause_picture_row(owner: Node) -> Control:
-	var pic_id := str(Play.tv["ready_image"])
-	if not pic_id.is_empty() and not Library.has_item(pic_id):
-		pic_id = ""
-	var well := AnimThumb.well_button(PAUSE_PIC_PX, I18n.t("Choose the pause picture"), func() -> void:
-		AssetPicker.pick(owner, {"kind": "image"}, func(it: Dictionary) -> void:
-			if it.has("id"):
-				Play.set_ready_image(str(it["id"])), I18n.t("Pause picture")))
+	var id := Play.pause.picture()
+	var well := AnimThumb.well_button(PAUSE_PIC_PX, I18n.t("Choose pause pictures, clock and sound"), func() -> void: PauseDialog.open(owner))
 	well.name = "PausePicture"
 	var thumb: AnimThumb = well.get_meta("thumb")
 	thumb.cover = true
-	thumb.show_asset(pic_id)
-	var remove := UI.icon_button("x", I18n.t("Remove the pause picture"), func() -> void: Play.set_ready_image(""), 16)
-	remove.name = "RemovePausePicture"
-	remove.visible = not pic_id.is_empty()
-	remove.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var pic_text := UI.vbox([UI.label(I18n.t("Pause picture")),
-		UI.muted(I18n.t("Fills the display behind the titles while you pause.") if not pic_id.is_empty() else I18n.t("Click the field to choose a picture for the pause screen."), true)], 1)
+	thumb.show_asset(id)
+	var other := UI.icon_button("shuffle", I18n.t("Another picture"), Play.pause.shuffle, 16)
+	other.name = "OtherPausePicture"
+	other.disabled = PausePics.another("", [PausePics.key_of(id)]) in ["", id]
+	other.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var edit := UI.icon_button("sliders-horizontal", I18n.t("Choose pause pictures, clock and sound"), func() -> void: PauseDialog.open(owner), 16)
+	edit.name = "PausePictures"
+	edit.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var name_label := UI.label(PausePics.title(id) if not id.is_empty() else I18n.t("Without a picture"))
+	name_label.name = "PausePictureName"
+	name_label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	var pic_text := UI.vbox([name_label, UI.muted(I18n.t("Picture of this pause") if bool(Play.tv["ready"]) else I18n.t("Picture of the next pause"), true)], 1)
 	pic_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pic_text.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var row := UI.hbox([well, pic_text, remove], 10)
+	var row := UI.hbox([well, pic_text, other, edit], 8)
 	row.name = "PausePictureRow"
 	return row
 

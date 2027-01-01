@@ -26,7 +26,7 @@ const PAGES := {
 	"allowed": ["Allowed content", "list-checks", "Species, classes, spells and magic items that do not exist here"],
 	"languages": ["Languages", "quote", "The languages people speak in this world"],
 	"names": ["Name lists", "user", "Your own names for the generators"],
-	"tables": ["Standard tables", "table", "Loot and encounters where nothing else is set"],
+	"tables": ["Tables & generators", "table", "Loot and encounters where nothing else is set, lists of the generators"],
 	"guard": ["Protection & archive", "shield", "Lock the world or put it away"],
 	"calendar": ["Calendar", "calendar", "Months, weekdays, moons, climate and sun"],
 	"feasts": ["Festivals", "sparkles", "Markets, holidays and special nights in all calendars of this world"],

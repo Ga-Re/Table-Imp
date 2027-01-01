@@ -365,7 +365,14 @@ func _build_token() -> void:
 		var p5 := UI.button("+5", "", func() -> void: Play.token_add_hp(id, 5), "Flat", tr("Heal 5"))
 		for b: Button in [m5, p5]:
 			b.focus_mode = Control.FOCUS_ALL
-		_box.add_child(UI.hbox([UI.icon_rect("heart-pulse", 16, AppTheme.DANGER), m5, m1, hp, p1, p5], 2))
+		var life := UI.vbox([hp], 2)
+		life.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		life.alignment = BoxContainer.ALIGNMENT_CENTER
+		if Store.i(t.get("hp_max", 0)) > 0:
+			var bar := FigureFace.Hp.new(t, 60.0, 5.0)
+			bar.name = "HpBar"
+			life.add_child(bar)
+		_box.add_child(UI.hbox([UI.icon_rect("heart-pulse", 16, AppTheme.DANGER), m5, m1, life, p1, p5], 2))
 	# counters of the house rules (ammunition, rations)
 	var ch := Campaigns.get_character(str(t.get("character_id", "")))
 	if not ch.is_empty():

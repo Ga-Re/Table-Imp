@@ -169,7 +169,7 @@ func place_selected(p: Vector2, m: Dictionary = {}) -> String:
 func drop_npc(id: String, p: Vector2) -> String:
 	if id == sel_id:
 		return place_selected(p)
-	var nid := ops().place_npc(id, view.snap_center(p, 1.0) if ed.snap_on else p, {"group_id": SeFigureOps.NPC_GROUP})
+	var nid := ops().place_npc(id, p, {"group_id": SeFigureOps.NPC_GROUP})
 	sel_id = id
 	armed = false
 	_changed()
@@ -530,7 +530,7 @@ func _build_new(box: VBoxContainer) -> void:
 	if not rec_b.is_empty():
 		sbl += "  · " + I18n.tf("CR %s · from the bestiary", [str(rec_b.get("cr", "?"))])
 	var sbb := UI.button(sbl, "scroll", func() -> void:
-		SeBestiary.pick_dialog(ed, I18n.t("Stat block"), func(r: String) -> void:
+		EnemyFinder.choose_dialog(ed, I18n.t("Stat block"), func(r: String) -> void:
 			new_doc["ref"] = r
 			new_doc["ref_name"] = str(EnemyDB.record(r).get("name", ""))
 			_changed(), {"ref": str(new_doc["ref"])}), "")
@@ -554,7 +554,7 @@ func _build_new(box: VBoxContainer) -> void:
 
 ## The stat block a new NPC starts with: the compendium's "Commoner" when there is one.
 func default_statblock() -> Dictionary:
-	for r: Dictionary in SeBestiary.records():
+	for r: Dictionary in EnemyDB.all():
 		if str(r.get("src", "")) == "compendium" and (str(r.get("name_en", "")).to_lower() == "commoner" or str(r.get("name", "")).to_lower() == "commoner"):
 			return {"ref": str(r["ref"]), "name": str(r["name"])}
 	return {}

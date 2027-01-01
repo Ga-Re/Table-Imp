@@ -195,6 +195,9 @@ class Look:
 		add("", rows)
 		add(tr("Picture style"), ArtLook.rows(wid))
 		add(tr("Another style per area"), ArtLook.area_rows(wid))
+		var pauses := PausePics.pictures(wid).filter(func(e: Dictionary) -> bool: return bool(e["on"])).size()
+		add(I18n.t("Pause screen"), [named(SettingsKit.buttons(I18n.t("Pause pictures"), I18n.t("This world has its own choice: %d pictures.") % pauses if PausePics.has_own(wid) else I18n.t("As everywhere. Choose here which pictures come in this world only."),
+			[UI.button(I18n.t("Choose …"), "image", func() -> void: PauseDialog.open(self, wid))]), "PauseRow")])
 		add(tr("Start screen"), [named(SettingsKit.wide(tr("Colour on the start screen"), tr("The colour of this world's tile: its frame and glow under the pointer, its chips and its button."),
 			StartLook.color_row(wid, str(w.get("accent", "")), func(hex: String) -> void:
 				var doc := Wiki.get_world(id)

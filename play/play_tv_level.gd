@@ -55,6 +55,7 @@ func start(lid: String, fog_snap: Dictionary = {}) -> bool:
 	var holder: Node = p.call("view_holder")
 	holder.add_child(view)
 	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	view.token_fx = true
 	view.wrap_item = p.call("shown_picture_item")   # fitplay-fix: a held picture scene keeps its held grid crossing
 	view.set_map(_doc, false)
 	# layersplay (wave 9): the scene items of the party's level + the scene-only layer switches (GM-only bands)

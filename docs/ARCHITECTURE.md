@@ -378,7 +378,7 @@ the UI. `tests/integrate_w6_test.gd` scans market/, core/, library/ for forged h
 |---|---|
 | `dice/` | `DiceEngine` (static, seedable: `parse`, `roll(formula, opts)`, `validate`, `stats` exact, `breakdown`; NdM, d%, dF, kh/kl/dh/dl, `!`, r/ro, min/max, adv/dis, `vs`/`DC`/`SG`, labels, SRD 5.2 crit = dice rolled twice). `DiceHub.get_hub()` (process-wide history, signals `rolled`, `tv_requested`, `history_changed`). `DiceTray` = global drawer overlay (⌘⇧D; `app/main.gd` `const OVERLAYS`), `DiceTray.roll(formula, {visibility: "gm"|"public", label, who})`, `handle_meta(meta)`. `DiceText.linkify(bb, action, who)` turns stat blocks into roll links (enemies, compendium, Play stat block via `PlayPanel.link_dice`). `DiceTvOverlay` lives in `PlayWindow.dice`. Setting `dice_visibility`. |
 | `journal/` | Autoload **`SessionLog`**: `start/stop`, `add(kind, text, data)`, `log_event(kind, args, data)` (no-op when nothing is live), `entries`, `generate_summary`, `save_summary_note`, `previously_on`, `export_markdown(cid, sid, include_gm)`. Logs dice rolls (`DiceHub.rolled`) and calendar time/rests (`CampaignCalendar.bus().time_advanced`) by itself — never wire those twice. File `campaigns/<cid>/sessions/<sid>/log.json`; summary note type `session`, folder `Sessions`, tag `session-log` (not copied by "Duplicate session"). UI: `SessionLogPanel` (Play dock tab, session page), `SessionSummaryEditor`. |
-| `gen/` | Sidebar view `generators` (`{tab}`), `GenEngine.generate(kind, opts, seed, keep)` for npc/tavern/rumour/hook/treasure/shop/table, `GenTables` (workspace `gen/tables/*.json`, nested `[[2d6]]`, `[[table:X]]`, `[[gen:…]]`, `[[encounter:…]]`), `GenQuickPopup` (Play dock tab). Data `assets/data/generators/*.json` is bilingual and own content; SRD 5.2.1 values (prices, magic items) carry attribution in every result. |
+| `gen/` | Sidebar view `generators` (`{tab}`), `GenEngine.generate(kind, opts, seed, keep)` for npc/tavern/rumour/hook/treasure/shop/table, `GenTables` (workspace `gen/tables/*.json`, nested `[[2d6]]`, `[[table:X]]`, `[[gen:…]]`, `[[encounter:…]]`), `GenQuickPopup` (Play dock tab); `GenHistory`, `GenLists`, `GenKit`, `GenPacks` (6u). Data `assets/data/generators/*.json` is bilingual and own content; SRD 5.2.1 values (prices, magic items) carry attribution in every result. |
 | `calendar/` | `CampaignCalendar` (static; `campaigns/<cid>/calendar.json`): configurable calendars (generic templates only, no setting names), `now/advance/short_rest/long_rest/travel/set_now`, events + reminders, session stamps, deterministic weather (`weather_state`, `fx_state`), light model (`light_state`, `map_environment`). `bus()` signals `changed`, `time_advanced`, `reminder`. UI: `CalendarPanel` (campaign page card), `CalendarWidget` (Play top bar), `WeatherFx` (TV, `PlayWindow.weather`). |
 | `remote/` | Autoload **`Remote`** (off by default): HTTP + WebSocket server for the GM tablet remote and player phones; `RemoteApi` (role-separated snapshots and commands), `RemoteQr` (own QR encoder), `RemotePanel` (Play → TV tab), web app in `remote/web/` (shipped through the export `include_filter`). |
 
@@ -452,7 +452,7 @@ two-sided note link via frontmatter `dmc_npc`; the notes editor shows a banner "
 "Open NPC"). "Save as NPC" / "Add to scene" create entities. Character sheet: `save_proficiencies`, Exhaustion level
 (`"Exhaustion N"` in `conditions`), death saves (`death_saves {success, fail}`, shared with the phones, cleared by
 healing). German magic item names are this app's own wording (`assets/data/generators/srd_magic_items.json` `de`); `GenLoot` /
-"Roll loot" after an encounter; Recent results persisted (`gen/recent.json`).
+"Roll loot" after an encounter; everything rolled is kept (`GenHistory`, `gen/history.json`).
 
 **Notes sync state**: `cache/sync/<target>/state.json` plus `journal.jsonl` (entries of a run that is going on or was cut off) –
 read both with `SyncEngine.read_state(dir)`. An empty or unreadable note file is left alone on both sides.
@@ -1464,3 +1464,25 @@ warning about double use and the list in the introduction read the same table. A
 carries the meta `own_keys`.
 
 **Introduction.** A new view or a new feature that does not explain itself gets a page in `intro/` (see intro/README).
+
+## 6u. Enemies, movement of figures, breaks, generators (31 December 2026)
+
+**One bestiary for every place.** `EnemyFinder` (enemies/) is the only list of enemy types: scene editor (tool "Enemies", wide panel), Play (panel
+"Enemies"), "Set type …", stat blocks of NPCs, loot tables; the Compendium shows its Monster area with the same views (`CompMonsterViews`). What
+a click or a drag places is an `EnemyPick`, shown by `EnemyPickCard`. Where several figures stand is decided by `FigureSpots` (map/) for the preview
+(`FigureGhosts`) and for the drop itself, so what is seen while dragging is what comes.
+
+**Pictures of creatures.** Always ask `EnemyArt`: own token or portrait → picture of the entry → the picture style's one for the kind of creature → letters.
+
+**Movement** of hit points and conditions follows `HpMotion` (map/), a record {from, to, at} read against the clock – never a Tween per bar: lists are
+rebuilt while a bar moves. Everything the GM sees and everything the players' display shows is a switch of its own; new effects need both.
+
+**Pause screen.** `PausePics` (choice), `PlayPause` (picture and sound of the running pause), `PausePainter` (drawing, also in previews). Pictures come from the
+area `breaks` of the picture styles or from the Library.
+
+**Generators.** Four static stores with a hub each: `GenHistory` (everything rolled), `GenLists` (what is drawn from; `draw` instead of reading the
+JSON), `GenKit` (own generators), `GenPacks` (list packages, read only). Rule: as long as the GM changed nothing, a seed gives the result it always
+gave. Results made elsewhere (loot, encounters, tables) go through `GenHistory.add` too. Texts for the GM alone are marked `gm` on the
+field; whatever leaves for the players (copy, page) has to leave them out. Details: gen/README.
+
+**Long lists** are drawn, not built: `DrawnList` (ui/) takes rows with their height and four functions (paint, part, tip, drag).

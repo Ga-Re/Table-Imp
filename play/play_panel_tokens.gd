@@ -94,7 +94,11 @@ func _row(t: Dictionary) -> Control:
 	var name := PlayPanel.title_label(str(t.get("name", "Token")))
 	var row := UI.hbox([eye, PlayPanel.dot(PlayPanel.kind_color(str(t.get("kind", "monster")))), name], 6)
 	if Store.i(t.get("hp_max", 0)) > 0:
-		row.add_child(UI.label("%d/%d" % [Store.i(t.get("hp", 0)), Store.i(t.get("hp_max", 0))], "Small"))
+		var hp := UI.label("%d/%d" % [Store.i(t.get("hp", 0)), Store.i(t.get("hp_max", 0))], "Small")
+		hp.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		var nums := UI.vbox([hp, FigureFace.Hp.new(t, 38.0, 3.0)], 2)
+		nums.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_child(nums)
 	row.add_child(UI.icon_button("crosshair", tr("Select and center the map"), func() -> void:
 		Play.set_selected(id)
 		Play.get_view().center_on(Store.v2(t.get("pos"))), 15))

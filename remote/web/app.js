@@ -71,6 +71,26 @@ function toast(text, err) {
   toastTimer = setTimeout(() => el.remove(), 2600);
 }
 function fold(open, content) { return h("div", { class: "fold" + (open ? " open" : "") }, h("div", null, content)); }
+// Hit point bars glide: the page is built anew on every change, so a bar starts where the one before it stood; what was
+// lost stays bright for a moment. Conditions that are new pop up (fresh).
+const barSeen = {}; const condSeen = {};
+const BAR_MS = 450;
+function barNow(b) { const k = Math.min(1, (Date.now() - b.at) / BAR_MS); return b.from + (b.to - b.from) * (1 - Math.pow(1 - k, 3)); }
+function hpBar(id, hp, max) {
+  const p = pct(hp, max);
+  let b = barSeen[id];
+  if (!b) b = barSeen[id] = { from: p, to: p, at: 0 };
+  else if (b.to !== p) b = barSeen[id] = { from: barNow(b), to: p, at: Date.now() };
+  const start = barNow(b);
+  const fill = h("i", { class: p <= 25 ? "low" : p <= 50 ? "mid" : "", style: "width:" + start + "%" });
+  const lost = b.to < b.from && Date.now() - b.at < 900 ? h("s", { style: "width:" + b.from + "%" }) : null;
+  if (start !== p || lost) requestAnimationFrame(() => requestAnimationFrame(() => { fill.style.width = p + "%"; if (lost) lost.style.width = p + "%"; }));
+  return h("div", { class: "hpbar" }, lost, fill);
+}
+function fresh(id, keys) {
+  const was = condSeen[id]; condSeen[id] = keys;
+  return (k) => !!was && !was.includes(k);
+}
 function pct(a, b) { return b > 0 ? Math.max(0, Math.min(100, Math.round(a * 100 / b))) : 0; }
 function mod(score) { const m = Math.floor((score - 10) / 2); return (m >= 0 ? "+" : "") + m; }
 
@@ -418,7 +438,6 @@ function gmInit() {
   }
   for (const c of ini.combatants) {
     const open = !!S.open[c.id];
-    const p = pct(c.hp, c.hp_max);
     const labels = c.cond_labels || c.conditions.map((k) => condLabel(k));
     const condText = labels.concat(c.concentration && !c.conditions.includes("Concentration") ? [condLabel("Concentration")] : []).join(", ");
     const foldEl = fold(open, h("div", { class: "chips condrow" }, st.conditions.map((cd) => {
@@ -433,7 +452,7 @@ function gmInit() {
           h("div", { class: "small muted ell" }, (c.ac ? t("AC") + " " + c.ac + " · " : "") + (c.hp_max ? c.hp + "/" + c.hp_max + (c.hp_temp ? " (+" + c.hp_temp + ")" : "") + " " + t("HP") : "") + (condText ? " · " + condText : ""))),
         btn("", () => send("init.hp", { id: c.id, delta: -S.hpStep }), "icon", "minus"),
         btn("", () => send("init.hp", { id: c.id, delta: S.hpStep }), "icon", "plus")),
-      c.hp_max ? h("div", { class: "hpbar" }, h("i", { class: p <= 25 ? "low" : p <= 50 ? "mid" : "", style: "width:" + p + "%" })) : null,
+      c.hp_max ? hpBar("i:" + c.id, c.hp, c.hp_max) : null,
       c.death && c.death.state ? h("div", { class: "row wrap small", style: "margin:2px 0 4px" }, h("span", { class: "muted" }, t("Death saves")),
         pips(c.death.success, "ok", true), pips(c.death.fail, "bad", true), deathBadge(c.death)) : null,
       h("button", { type: "button", class: "chip", style: "margin-top:4px", onclick: (e) => {
@@ -771,11 +790,10 @@ function playerChar() {
   out.push(h("div", { class: "card hero" }, pic, h("div", { class: "grow" },
     h("div", { style: "font-size:20px;font-weight:700" }, c.name),
     h("div", { class: "muted" }, c.line), c.player ? h("div", { class: "small faint" }, tf("Player: %s", c.player)) : null)));
-  const p = pct(c.hp, c.hp_max);
   out.push(h("div", { class: "card" },
     h("div", { class: "row" }, h("div", { class: "grow" }, h("div", { class: "small muted" }, t("Hit points")),
       h("div", { class: "bighp" }, c.hp + " / " + c.hp_max, c.hp_temp ? h("span", { class: "muted", style: "font-size:16px" }, " +" + c.hp_temp) : null))),
-    h("div", { class: "hpbar" }, h("i", { class: p <= 25 ? "low" : p <= 50 ? "mid" : "", style: "width:" + p + "%" })),
+    hpBar("c:" + c.id, c.hp, c.hp_max),
     S.state.allow.hp ? h("div", { class: "row wrap" }, [-5, -1, 1, 5].map((d) => btn((d > 0 ? "+" : "") + d, () => send("hp", { delta: d }, hpAck), "sm grow"))) : null,
     S.state.allow.hp ? tempHpRow(c) : null));
   if (c.death && c.death.state) out.push(deathCard(c.death, S.state.allow.hp));
@@ -786,7 +804,8 @@ function playerChar() {
   out.push(h("div", { class: "stats" }, [["str", "STR"], ["dex", "DEX"], ["con", "CON"], ["int", "INT"], ["wis", "WIS"], ["cha", "CHA"]].map(([k, l]) =>
     h("div", { class: "stat" }, h("span", null, t(l)), h("b", null, mod(c.abilities[k])), h("i", null, String(c.abilities[k]))))));
   out.push(h("div", { class: "h" }, t("Conditions")));
-  out.push(c.conditions.length ? h("div", { class: "chips" }, c.conditions.map((x) => h("span", { class: "chip sel" }, x.label))) : h("div", { class: "muted small" }, t("None")));
+  const isNew = fresh("c:" + c.id, c.conditions.map((x) => x.label));
+  out.push(c.conditions.length ? h("div", { class: "chips" }, c.conditions.map((x) => h("span", { class: "chip sel" + (isNew(x.label) ? " popin" : "") }, x.label))) : h("div", { class: "muted small" }, t("None")));
   out.push(playerSheet(c));
   if (S.role === "party") out.push(h("div", { style: "margin-top:18px" }, btn(t("Switch character"), () => { pick(""); render(); }, "sm", "users")));
   return out;

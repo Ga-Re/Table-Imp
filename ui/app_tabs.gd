@@ -65,6 +65,12 @@ func _init() -> void:
 	add_child(_badge_layer)
 
 
+## The titles are given as they are to be read (names the user chose, words that mean something else in English).
+func keep_titles() -> void:
+	bar.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	more.get_popup().auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+
+
 func _enter_tree() -> void:
 	if not App.language_changed.is_connected(_on_language):
 		App.language_changed.connect(_on_language)
@@ -98,6 +104,18 @@ func add_tab(key: String, title: String, icon_name: String, tooltip: String = ""
 	bar.add_tab(title, UI.icon(icon_name, 16) if not icon_name.is_empty() else null)
 	bar.set_tab_metadata(bar.tab_count - 1, icon_name)
 	_apply_tooltip(_keys.size() - 1)
+	_mark()
+
+
+## Takes every tab out, to fill the strip anew (tabs that come and go with what the user makes).
+func clear_tabs() -> void:
+	_quiet = true
+	bar.clear_tabs()
+	_quiet = false
+	_keys.clear()
+	for d: Dictionary in [_titles, _tips, _badges, _hidden]:
+		d.clear()
+	_overflow.clear()
 	_mark()
 
 

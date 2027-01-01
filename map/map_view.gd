@@ -141,6 +141,8 @@ var video_paused := false: set = set_video_paused
 ## View-only switch of the quick bar (QuickBar "Animation"): false freezes light flicker, animated objects / composites,
 ## water and video backgrounds in THIS view. Never stored in the document. See set_animations_enabled().
 var animations_enabled := true: set = set_animations_enabled
+## Hits, healing and conditions of the tokens are shown as a movement (Play's maps; HpMotion, MapTokenFx).
+var token_fx := false: set = set_token_fx
 ## View-only "Pan" mode (QuickBar): a plain left drag pans the map; tools get no left presses. See set_pan_mode().
 var pan_mode := false: set = set_pan_mode
 var show_token_names := true
@@ -1586,6 +1588,8 @@ func _put_token(d: Dictionary, sort: bool) -> void:
 	n.show_name = show_token_names
 	n.show_hp = show_token_hp
 	n.show_conditions = show_token_conditions
+	n.in_play = token_fx
+	n.life_fx = token_fx and animations_enabled
 	n.urgent_art = is_shown()            # its first pictures are asked for before it hangs in the tree
 	n.setup(d, _cell)
 	_apply_darkvision(n)
@@ -1691,6 +1695,8 @@ func _refresh_token_node(n: MapToken) -> void:
 	n.show_name = show_token_names
 	n.show_hp = show_token_hp
 	n.show_conditions = show_token_conditions
+	n.in_play = token_fx
+	n.life_fx = token_fx and animations_enabled
 	n.refresh_visuals()
 	token_look_changed.emit()
 
@@ -2167,11 +2173,30 @@ func set_animations_enabled(on: bool) -> void:
 	if animations_enabled == on:
 		return
 	animations_enabled = on
+	for t: MapToken in _tokens.values():
+		t.life_fx = token_fx and on
 	if _decor.has("water"):
 		for n: MapWater in _decor["water"].values():
 			n.set_animation_enabled(water_animated and on)
 	_freeze_particles()
 	_invalidate(D_CULL)
+
+
+func set_token_fx(on: bool) -> void:
+	if token_fx == on:
+		return
+	token_fx = on
+	if on and not App.setting_changed.is_connected(_on_token_fx_setting):
+		App.setting_changed.connect(_on_token_fx_setting)
+	for t: MapToken in _tokens.values():
+		t.in_play = on
+		t.life_fx = on and animations_enabled
+
+
+func _on_token_fx_setting(key: String) -> void:
+	if key.begins_with("fx_") and HpMotion.STANDARD.has(key):
+		for t: MapToken in _tokens.values():
+			t.refresh_life()
 
 
 ## P8: the particles of composites (fire, smoke, sparks …) run their own process: with animations off, and while no

@@ -4,8 +4,10 @@ extends RefCounted
 ## NPCs, encounter figures that are not placed yet) and the start points (★n) drawn on the map — with the party
 ## preview (which character stands on which star) while the Start points or Line-up tool is active.
 ##
-##   SeFigureCanvas.accepts(ed, data) -> bool          payloads: dmc_enemy {ref | creature_id | compendium_id,
-##                                                     entry_id?}, dmc_npc {id}, library_item of kind creature
+##   SeFigureCanvas.accepts(ed, data) -> bool          payloads: dmc_enemy {ref | creature_id | compendium_id, count?,
+##                                                     entry_id?}, dmc_enemies {members, name}, dmc_npc {id}, library_item
+##                                                     of kind creature
+##   SeFigureCanvas.plan(ed, map_pos, data, one, free) what a drop there does, with the figures to show (SeMapDrop)
 ##   SeFigureCanvas.drop(ed, map_pos, data)            places it (the Enemies / NPC tools' settings: group, hidden …)
 ##   SeFigureCanvas.draw_start_points(ed, ci)          the stars of the shown level
 
@@ -34,43 +36,79 @@ static func enemy_ref(data: Dictionary) -> String:
 	return ""
 
 
+## May this be dropped at all (what it does there: plan())?
 static func accepts(ed: SceneEditorView, data: Variant) -> bool:
+	return not plan(ed, Vector2.ZERO, data).is_empty()
+
+
+## What a drop at `p` (map px) does: {ok, text (for the card at the pointer), figures: [{pos, cells, face}], ghost, of, run};
+## {} = nothing for this map. one (⇧): a single figure, free (⌥): not on the grid.
+static func plan(ed: SceneEditorView, p: Vector2, data: Variant, one := false, free := false) -> Dictionary:
 	if ed.doc.is_empty() or not ed.scene.active() or not (data is Dictionary) or ed.view.is_player_preview():
-		return false
+		return {}
 	var d: Dictionary = data
+	var tool := ed.tools.get("enemy") as Object
+	var list: Array[Dictionary] = []
+	var of := 1
+	var hidden := false
+	var into := ""
+	var run := Callable()
 	match str(d.get("type", "")):
 		"dmc_npc":
-			return not str(d.get("id", "")).is_empty()
-		"dmc_enemy":
-			return not str(d.get("entry_id", "")).is_empty() or not enemy_ref(d).is_empty()
-		"library_item":
-			return not enemy_ref(d).is_empty()
-	return false
-
-
-static func drop(ed: SceneEditorView, p: Vector2, data: Dictionary) -> void:
-	match str(data.get("type", "")):
-		"dmc_npc":
-			var npc_tool: Variant = ed.tools.get("npc")
-			if npc_tool != null and (npc_tool as Object).has_method("drop_npc"):
-				npc_tool.call("drop_npc", str(data["id"]), p)
-			else:
-				ed.figures.place_npc(str(data["id"]), p)
+			var npc := NpcStore.get_npc(str(d.get("id", "")))
+			if npc.is_empty():
+				return {}
+			var t := SceneFigures.npc_token(npc)
+			list.append({"cells": Store.f(t.get("size", 1.0), 1.0), "face": t})
+			run = func(f: Array) -> void: ed.tools["npc"].call("drop_npc", str(npc["id"]), f[0]["pos"])
+		"dmc_enemies":
+			list = EnemyPick.figures(d["members"], one)
+			of = EnemyPick.figures(d["members"]).size()
+			hidden = bool(tool.get("pick").hidden)
+			into = I18n.t("new group “%s”") % str(d["name"])
+			run = func(f: Array) -> void: tool.call("drop_group", f, str(d["name"]))
 		_:
-			var eid := str(data.get("entry_id", ""))
-			if not eid.is_empty() and not SceneFigures.find_entry(ed.record(), eid).is_empty():
-				ed.figures.place_entry(eid, _snapped(ed, p, 1.0))
-				return
-			var ref := enemy_ref(data)
-			var enemy_tool: Variant = ed.tools.get("enemy")
-			if enemy_tool != null and (enemy_tool as Object).has_method("drop_enemy"):
-				enemy_tool.call("drop_enemy", ref, p)
+			var eid := str(d.get("entry_id", ""))
+			var entry := SceneFigures.find_entry(ed.record(), eid) if not eid.is_empty() else {}
+			if not entry.is_empty():
+				var r := SceneFigures.entry_ref(entry)
+				list = EnemyPick.figures([{"ref": r, "count": 1}]) if not r.is_empty() else list
+				if list.is_empty():
+					list.append({"cells": 1.0, "face": {"name": str(entry.get("name", "?")), "disposition": "hostile"}})
+				run = func(f: Array) -> void: ed.figures.place_entry(eid, f[0]["pos"])
 			else:
-				ed.figures.place_enemies(ref, [_snapped(ed, p, 1.0)])
+				var ref := enemy_ref(d)
+				if ref.is_empty() or EnemyDB.record(ref).is_empty():
+					return {}
+				of = maxi(1, int(d.get("count", 1)))
+				list = EnemyPick.figures([{"ref": ref, "count": 1 if one else of}])
+				hidden = bool(tool.get("pick").hidden)
+				into = tool.call("target_text", ref)
+				run = func(f: Array) -> void: tool.call("drop_enemies", ref, f)
+	var spots := spots_at(ed, p, list, free)
+	if spots.is_empty():
+		return {"ok": false, "text": I18n.t("No room here"), "figures": [], "of": of, "run": Callable()}
+	for i in spots.size():
+		list[i]["pos"] = spots[i]
+	var text := I18n.t("Placed here, hidden") if hidden else I18n.t("Placed here")
+	if not into.is_empty():
+		text += " · " + into
+	return {"ok": true, "text": text, "figures": list, "ghost": hidden, "of": of, "run": func() -> void: run.call(list)}
 
 
-static func _snapped(ed: SceneEditorView, p: Vector2, size: float) -> Vector2:
-	return ed.view.snap_center(p, size) if ed.snap_on else p
+## Places for figures ({cells}) around p that nobody of the shown level takes.
+static func spots_at(ed: SceneEditorView, p: Vector2, list: Array, free := false) -> Array[Vector2]:
+	var taken: Array = []
+	for t: Variant in ed.doc.get("tokens", []):
+		if t is Dictionary:
+			taken.append([Store.v2((t as Dictionary).get("pos")), Store.f((t as Dictionary).get("size", 1.0), 1.0)])
+	return FigureSpots.around(p, list.map(func(f: Dictionary) -> float: return float(f["cells"])), ed.view.get_grid(), taken, ed.view.get_map_rect(), ed.snap_on and not free)
+
+
+static func drop(ed: SceneEditorView, p: Vector2, data: Dictionary, one := false, free := false) -> void:
+	var what := plan(ed, p, data, one, free)
+	if bool(what.get("ok", false)):
+		(what["run"] as Callable).call()
 
 # ================================================================ start points
 

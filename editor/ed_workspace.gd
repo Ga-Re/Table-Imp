@@ -665,6 +665,24 @@ func reveal(key: String, pin := false, edge := "", beside := false) -> void:
 	_arrange()
 
 
+## Takes a panel out into a window of its own over the canvas (size in logical px, the first time only: a window that was
+## moved keeps its place).
+func detach(key: String, wide: float, high: float) -> void:
+	if has_panel(key) and layout.locate(key).begins_with("float_"):
+		reveal(key)
+		return
+	focus_mode_on = false
+	_maximized = ""
+	var room := size / UI.scale
+	var w := minf(wide, room.x - 80.0)
+	var h := minf(high, room.y - 80.0)
+	layout.off.erase(key)
+	layout.detach(key, [maxf(20.0, (room.x - w) * 0.4), maxf(20.0, (room.y - h) * 0.4), w, h])
+	_commit()
+	_switch_page(key, false)
+	reveal(key)
+
+
 ## Its place is kept: shown again it is where it was. A panel with a home goes there.
 func hide_panel(key: String) -> void:
 	if not has_panel(key):

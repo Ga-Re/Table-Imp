@@ -5,6 +5,24 @@ extends RefCounted
 ## also becomes a real NPC, see GenEngine.add_to_scene).
 
 const SETTING_CAMPAIGN := "gen_campaign"
+const SETTING_ENV := "gen_env"               # the surroundings entries of lists may ask for (EnemyDB.ENVIRONMENTS), "" = any
+
+
+static func env() -> String:
+	return str(App.get_setting(SETTING_ENV, ""))
+
+
+static func set_env(key: String) -> void:
+	App.set_setting(SETTING_ENV, key)
+
+
+static func env_items() -> Array:
+	return [[I18n.t("Any##place"), ""]] + EnemyDB.ENVIRONMENTS.map(func(e: Array) -> Array: return [I18n.t(str(e[1])), e[0]])
+
+
+## For the options of a generator: {} as long as no entry of the lists in use asks for it.
+static func env_opts() -> Dictionary:
+	return {"env": env()} if not env().is_empty() and GenLists.asks_for("place") else {}
 
 
 ## Campaign that new notes go to: the running Play scene's campaign, else the last choice, else the
@@ -34,11 +52,31 @@ static func campaign_items() -> Array:
 	return items
 
 
-static func copy(result: Dictionary) -> void:
+## A result in a window of its own: from the history, when the table or generator it came from is gone.
+static func show_window(owner: Node, result: Dictionary) -> AcceptDialog:
+	var card := GenCard.new()
+	card.compact = true
+	card.show_result(result)
+	card.custom_minimum_size.x = UI.s(380)
+	var box := UI.vbox([UI.scroll(card), UI.flow([UI.button(I18n.t("Copy"), "copy", func() -> void: copy(result), "Flat"),
+		UI.button(save_label(result), "notebook-pen", func() -> void: save_note(result, default_campaign()), "Flat")], 4)], 8)
+	return UI.dialog(owner, str(result.get("title", "")), box, Callable(), I18n.t("Close"), 420, 380)
+
+
+static func copy(result: Dictionary, players := false) -> void:
 	if result.is_empty():
 		return
-	DisplayServer.clipboard_set(GenEngine.to_markdown(result))
+	DisplayServer.clipboard_set(GenEngine.to_markdown(result, true, players))
 	App.toast(I18n.t("Copied to the clipboard."), "success")
+
+
+## Copy from a button: a result with lines only for the GM asks for whom.
+static func ask_copy(owner: Node, result: Dictionary) -> void:
+	if not (result.get("fields", []) as Array).any(func(f: Dictionary) -> bool: return bool(f.get("gm", false))):
+		copy(result)
+		return
+	UI.context_menu(owner, [[I18n.t("Everything, for you"), "copy", func() -> void: copy(result)],
+		[I18n.t("For the players, without your own lines"), "eye-off", func() -> void: copy(result, true)]])
 
 
 ## Wiki merge: the template a result is saved with (tavern → place, shop → shop, hook → quest, rumour → clue …).
@@ -66,6 +104,8 @@ static func wiki_template(result: Dictionary, campaign_id: String) -> String:
 		return ""
 	var wid := _world(campaign_id)
 	var key := str(WIKI_TEMPLATES.get(str(result.get("kind", "")), "note"))
+	if not str(result.get("save", "")).is_empty():       # an own generator says itself what it makes
+		key = str(result["save"])
 	if wid.is_empty() or not WikiTpl.exists(wid, key) or not WikiTpl.is_on(wid, key):
 		return ""
 	return key
@@ -74,14 +114,14 @@ static func wiki_template(result: Dictionary, campaign_id: String) -> String:
 ## Saves a result: an NPC result becomes a real NPC (people/ NpcStore, assigned to `campaign_id`; gengap,
 ## wave 8), everything else a wiki entry of its template (a plain note before the merge). Returns the NPC / note.
 static func save_note(result: Dictionary, campaign_id: String) -> Dictionary:
-	if str(result.get("kind", "")) == "npc":
+	if GenEngine.note_type(result) == "npc":
 		return save_npc(result, campaign_id)
 	var key := wiki_template(result, campaign_id)
 	if not key.is_empty():
 		var wid := _world(campaign_id)
 		var title := str(result.get("title", "")).strip_edges()
 		if title.is_empty():
-			title = I18n.t(str(GenEngine.KIND_LABELS.get(str(result.get("kind", "")), "Note")))
+			title = GenEngine.kind_label(result)
 		var scope := campaign_id if WikiScope.default_scope(wid, key, campaign_id) == "campaign" else ""
 		var e := Wiki.new_entry(wid, key, title, scope)
 		if not e.is_empty():

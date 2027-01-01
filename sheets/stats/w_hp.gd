@@ -85,7 +85,7 @@ func refresh() -> void:
 	if m != null:
 		_max_extra.add_child(m)
 	var frac := PeopleUtil.hp_fraction(doc)
-	_bar.value = frac
+	HpMotion.glide(_bar, "ch:" + str(doc.get("id", "")), frac)
 	_bar.add_theme_stylebox_override("fill", AppTheme.bar(PeopleUtil.hp_color(frac).darkened(0.15)))
 	var txt := PeopleUtil.hp_text(doc)
 	if Store.i(doc.get("hp", 0)) <= 0 and Store.i(doc.get("hp_max", 0)) > 0:

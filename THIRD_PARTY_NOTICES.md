@@ -35,13 +35,15 @@ seam (ambience), converted to mono (steps) and to Ogg Vorbis.
 
 ## Generated sounds and pictures
 
+The sounds of the pause screen in `assets/sounds/breaks/` are computed by `tools/build_break_sounds.py` (own work).
+
 The sounds of the map weather in `assets/sounds/weather/` (wind, rain, hail, thunder) and the steps
 on stone, earth, wood, sand, gravel, snow, water, metal, carpet and mud in `assets/sounds/steps/` were generated for Table Imp with
 [Higgsfield](https://higgsfield.ai) (model Mirelo SFX 2.0), then trimmed and brought to an even
 loudness; wind, rain and hail were made to loop.
 
-The map objects in `assets/objects/`, the textures in `assets/textures/` and the theme picture in `assets/art/basic/themes/` were generated
-for Table Imp with Higgsfield, too, then cut out and made seamless where needed. The picture styles of the marketplace are not part of the app.
+The map objects in `assets/objects/`, the textures in `assets/textures/` and the theme picture and the symbols of the
+creature types in `assets/art/basic/` were generated for Table Imp with Higgsfield, too, then cut out and made seamless where needed. The picture styles of the marketplace are not part of the app.
 
 ## System Reference Document 5.2.1
 

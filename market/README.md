@@ -23,6 +23,7 @@
 | `fa_shop.gd` `MarketFaShop` | Forgotten-Adventures-Shop: Store-API-Produkte + `downloadGroups` (Versionen), Patreon-Dateien (Welle 6) |
 | `gallery.gd` `MarketGallery` | Galerie-Bereich der Ansicht: Albumbaum, ItemList-Raster (virtualisiert), Suche, Mehrfachauswahl, Download (Welle 6) |
 | `../extensions/ext_market.gd` `ExtMarket` | Kategorie „Erweiterungen“: eigener Bereich wie eine Galerie, keine Quelle (`extensions/README.md`) |
+| `../art/art_market.gd` `ArtMarket`, `../gen/list_market.gd` `ListMarket` | Kategorien „Bildstile“ und „Generator-Listen“, ebenso aus dem Repository der App (`MarketView.PANELS`) |
 | `market_view.gd`, `market_card.gd`, `source_dialog.gd`, `downloads_panel.gd` | Ansicht `market` |
 
 ## Normalisiertes Paket (`MarketPkg.make`)
