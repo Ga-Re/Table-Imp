@@ -52,7 +52,7 @@ static func parse(text: String, l: Dictionary) -> Array:
 		var g := _group(at.call("group"), groups)
 		if not g.is_empty():
 			e["group"] = g
-		elif not groups.is_empty() and str(l["mode"]) != "culture":
+		elif not groups.is_empty() and str(l["shape"]) != "name":
 			e["group"] = str(groups[0][0])
 		var f := int(OFTEN.get(str(at.call("f")).to_lower(), 2))
 		if f != 2:

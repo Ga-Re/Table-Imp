@@ -1,6 +1,6 @@
 {
   "_about": "Table Imp treasure tables. OWN tables: the SRD 5.2.1 contains no individual or hoard treasure tables and no gem or art object tables. Design (2026-12, replacing an earlier version whose hoard coin dice and gem/art value steps matched a commercial rulebook): a hoard's coins are worth about one magic item of the tier's signature rarity by the SRD 5.2.1 'Magic Item Rarities and Values' table (t1 uncommon 400 GP -> ~360 GP, t2 rare 4,000 GP -> ~4,000 GP, t3 half a very rare item -> ~23,600 GP, t4 about one legendary item -> ~186,000 GP), split into own dice; individual treasure is roughly 1/60 of that per creature. Gem value steps (15/40/120/400/1,200/4,000 GP) and art object steps (30/150/600/2,000/6,000 GP), their counts and chances, the gem grouping and all art descriptions are original to this app; gem names are real-world mineral names. Coin values: SRD 5.2.1 Coin Values (CC-BY-4.0). Coins: {coin: [dice, multiplier]}.",
-  "version": 1,
+  "version": 2,
   "coin_cp": {
     "cp": 1,
     "sp": 10,
@@ -429,7 +429,9 @@
       [
         "Rock crystal",
         "Bergkristall"
-      ]
+      ],
+      ["Malachite", "Malachit"], ["Sodalite", "Sodalith"], ["Snowflake obsidian", "Schneeflockenobsidian"], ["Pyrite", "Pyrit"], ["Green aventurine", "Grüner Aventurin"],
+      ["Serpentine", "Serpentin"], ["Milky quartz", "Milchquarz"], ["Petrified wood", "Versteinertes Holz"], ["Howlite", "Howlith"], ["Calcite", "Calcit"]
     ],
     "40": [
       [
@@ -463,7 +465,9 @@
       [
         "Red coral",
         "Rote Koralle"
-      ]
+      ],
+      ["Turquoise", "Türkis"], ["Tiger's eye", "Tigerauge"], ["Amazonite", "Amazonit"], ["Rhodonite", "Rhodonit"], ["Kyanite", "Kyanit"], ["Jet", "Gagat"], ["Prase", "Prasem"],
+      ["Charoite", "Charoit"], ["Ametrine", "Ametrin"], ["Larimar", "Larimar"]
     ],
     "120": [
       [
@@ -497,7 +501,9 @@
       [
         "Pearl",
         "Perle"
-      ]
+      ],
+      ["Zircon", "Zirkon"], ["Morganite", "Morganit"], ["Heliodor", "Heliodor"], ["Andalusite", "Andalusit"], ["Diopside", "Diopsid"], ["Titanite", "Titanit"], ["Pink pearl", "Rosa Perle"],
+      ["Apatite", "Apatit"]
     ],
     "400": [
       [
@@ -523,7 +529,9 @@
       [
         "Fire opal",
         "Feueropal"
-      ]
+      ],
+      ["Tsavorite", "Tsavorit"], ["Demantoid", "Demantoid"], ["Violet sapphire", "Violetter Saphir"], ["White opal", "Weißer Opal"], ["Red spinel", "Roter Spinell"],
+      ["Cat's eye", "Katzenauge"], ["Kunzite", "Kunzit"]
     ],
     "1200": [
       [
@@ -545,7 +553,9 @@
       [
         "Black opal",
         "Schwarzer Opal"
-      ]
+      ],
+      ["Alexandrite", "Alexandrit"], ["Yellow sapphire", "Gelber Saphir"], ["Golden pearl", "Goldene Perle"], ["Star emerald", "Sternsmaragd"],
+      ["Cornflower blue sapphire", "Kornblumenblauer Saphir"]
     ],
     "4000": [
       [
@@ -563,7 +573,9 @@
       [
         "Blue diamond",
         "Blauer Diamant"
-      ]
+      ],
+      ["Pink diamond", "Rosa Diamant"], ["Black diamond", "Schwarzer Diamant"], ["Yellow diamond", "Gelber Diamant"], ["Dove's blood ruby", "Taubenblutrubin"],
+      ["Flawless emerald", "Lupenreiner Smaragd"]
     ]
   },
   "gem_forms": [
@@ -590,7 +602,10 @@
     [
       "on a fine chain",
       "an einer feinen Kette"
-    ]
+    ],
+    ["oval cut", "oval geschliffen"], ["step cut", "im Treppenschliff"], ["cut as a teardrop", "im Tropfenschliff"], ["carved as a scarab", "als Skarabäus geschnitten"],
+    ["engraved with a rune", "mit eingeritzter Rune"], ["set in a brooch", "in eine Brosche gefasst"], ["wrapped in silver wire", "in Silberdraht gefasst"],
+    ["with a tiny inclusion", "mit winzigem Einschluss"], ["split in two matching halves", "in zwei passende Hälften geteilt"], ["in a small velvet pouch", "in einem Samtbeutelchen"]
   ],
   "art": {
     "30": [
@@ -617,7 +632,14 @@
       [
         "Carved wooden chess set",
         "Geschnitztes Holzschachspiel"
-      ]
+      ],
+      ["Ivory comb with a missing tooth", "Elfenbeinkamm mit fehlendem Zahn"], ["Painted wooden mask from a village festival", "Bemalte Holzmaske von einem Dorffest"],
+      ["Silver thimble with a family crest", "Silberner Fingerhut mit Familienwappen"], ["Glass paperweight with a seahorse inside", "Briefbeschwerer aus Glas mit einem Seepferdchen"],
+      ["Pipe carved into a bearded face", "Pfeife mit geschnitztem Bartgesicht"], ["Embroidered handkerchief with a secret monogram", "Besticktes Taschentuch mit geheimem Monogramm"],
+      ["Small bronze owl with glass eyes", "Kleine Bronzeeule mit Glasaugen"], ["Clay figurine of a harvest goddess", "Tonfigur einer Erntegöttin"],
+      ["Snuff box with a painted hunting scene", "Schnupftabakdose mit gemalter Jagdszene"],
+      ["Miniature portrait of a stranger in a locket", "Medaillon mit dem Bildnis einer fremden Person"],
+      ["Tin soldier regiment, one drummer missing", "Regiment Zinnsoldaten, ein Trommler fehlt"], ["Drinking horn with a brass rim", "Trinkhorn mit Messingrand"]
     ],
     "150": [
       [
@@ -643,7 +665,13 @@
       [
         "Illuminated prayer book with a jade clasp",
         "Illuminiertes Gebetbuch mit Jadeschließe"
-      ]
+      ],
+      ["Silver goblet with a vine pattern", "Silberkelch mit Weinrankenmuster"], ["Silk fan painted with cranes", "Seidenfächer mit gemalten Kranichen"],
+      ["Walking stick with a silver wolf's head", "Spazierstock mit silbernem Wolfskopf"], ["Set of crystal dice in a leather case", "Satz Kristallwürfel im Lederetui"],
+      ["Ebony box with a hidden drawer", "Ebenholzkästchen mit Geheimfach"], ["Silver bracelet of linked fish", "Silberarmband aus ineinandergehakten Fischen"],
+      ["Painted globe of a world nobody knows", "Bemalter Globus einer unbekannten Welt"], ["Horn inlaid with silver runes", "Horn mit eingelegten Silberrunen"],
+      ["Embroidered altar cloth with gold thread", "Besticktes Altartuch mit Goldfaden"], ["Marble bust of a stern scholar", "Marmorbüste eines strengen Gelehrten"],
+      ["Chess piece of silver, the black queen", "Schachfigur aus Silber, die schwarze Dame"]
     ],
     "600": [
       [
@@ -665,7 +693,12 @@
       [
         "Crystal decanter with a stopper shaped like a moon",
         "Kristallkaraffe mit mondförmigem Stöpsel"
-      ]
+      ],
+      ["Gold pocket sundial", "Goldene Taschensonnenuhr"], ["Silver candelabrum shaped like a tree", "Silberner Kerzenleuchter in Baumform"],
+      ["Lute inlaid with mother-of-pearl", "Laute mit Perlmutteinlagen"], ["Gold brooch shaped like a swallow in flight", "Goldbrosche in Form einer fliegenden Schwalbe"],
+      ["Carpet with a map of a vanished empire", "Teppich mit der Karte eines untergegangenen Reiches"], ["Ceremonial mace with a silver head", "Zeremonienstreitkolben mit silbernem Kopf"],
+      ["Mosaic table top with sea creatures", "Tischplatte mit Mosaik aus Meerestieren"], ["Gilded birdcage shaped like a palace", "Vergoldeter Vogelkäfig in Palastform"],
+      ["Jade tea bowl, mended with gold", "Teeschale aus Jade, mit Gold geflickt"], ["Illuminated atlas with a silver lock", "Illuminierter Atlas mit Silberschloss"]
     ],
     "2000": [
       [
@@ -687,7 +720,12 @@
       [
         "Jade dragon figurine with ruby eyes",
         "Jadedrachenfigur mit Rubinaugen"
-      ]
+      ],
+      ["Gold chalice with a rim of sapphires", "Goldkelch mit Saphirrand"], ["Ivory ship with sails of beaten silver", "Elfenbeinschiff mit Segeln aus Silberblech"],
+      ["Cloak of firebird feathers", "Umhang aus Feuervogelfedern"], ["Gold clock that shows the phases of two moons", "Goldene Uhr mit den Phasen zweier Monde"],
+      ["Silver harp with strings of gold", "Silberharfe mit goldenen Saiten"], ["Breastplate for parades, gilded and engraved", "Vergoldeter, gravierter Paradeharnisch"],
+      ["Necklace of black pearls", "Halskette aus schwarzen Perlen"], ["Lacquered screen with a hundred dancing figures", "Lackparavent mit hundert tanzenden Figuren"],
+      ["Gold dragon that bites its own tail, worn as a bracelet", "Goldener Armreif in Form eines Drachen, der sich in den Schwanz beißt"]
     ],
     "6000": [
       [
@@ -709,7 +747,12 @@
       [
         "Gold funeral mask with sapphire eyes",
         "Goldene Totenmaske mit Saphiraugen"
-      ]
+      ],
+      ["Crown of a forgotten dynasty", "Krone einer vergessenen Dynastie"], ["Sceptre of platinum with a star sapphire", "Platinzepter mit Sternsaphir"],
+      ["Golden throne footstool on lion's paws", "Goldener Thronschemel auf Löwentatzen"],
+      ["Chess set of gold and silver with jewelled kings", "Schachspiel aus Gold und Silber mit juwelenbesetzten Königen"],
+      ["Crystal globe with a storm of diamond dust", "Kristallkugel mit einem Sturm aus Diamantstaub"], ["Wedding veil of spun gold", "Brautschleier aus gesponnenem Gold"],
+      ["Life-sized golden rose with dew of diamonds", "Lebensgroße goldene Rose mit Tau aus Diamanten"], ["Coronation robe with a hem of rubies", "Krönungsmantel mit einem Saum aus Rubinen"]
     ]
   }
 }

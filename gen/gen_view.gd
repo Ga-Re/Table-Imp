@@ -384,8 +384,14 @@ func _own_page(id: String) -> void:
 
 
 func _adjust(kind: String) -> void:
-	(_page("lists") as GenListsPanel).show_for(kind)
+	(_page("lists") as GenListsPanel).show_for(kind, _names_list() if kind == "names" else "")
 	show_tab("lists")
+
+
+## The list behind the culture that is chosen on the page "Names" ("" = any).
+func _names_list() -> String:
+	var c := str(_st.get("nm_culture", ""))
+	return c.trim_prefix(GenLists.CULTURE) if c.begins_with(GenLists.CULTURE) else GenLists.NAMES + c if not GenNames.culture(c).is_empty() else ""
 
 
 func _new_menu() -> void:

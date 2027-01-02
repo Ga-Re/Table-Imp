@@ -26,8 +26,8 @@ random encounter tables (`EncounterTablesPanel`) — both moved here from the re
   pairs. A result is written in the UI language that is active when it is generated; `GenEngine.translate(r)` makes the
   same result again in the current language (every field remembers its seed), so restored "Recent" results follow a
   language switch.
-- Name syllables, NPC traits, taverns, rumours, hooks, gem and art lists and the treasure tables are **own content**.
-  There are no copied name lists and no setting material.
+- Names and name syllables, NPC traits, taverns, rumours, hooks, gem and art lists and the treasure tables are **own content**:
+  written for the app, no name list copied from a book or a website, no setting material.
 - `srd_magic_items.json` (magic item names and rarities), the equipment prices in `shop.json` and the food and lodging
   prices in `tavern.json` come from **SRD 5.2.1** (CC-BY-4.0). Every result that uses them carries the attribution in
   `result.attribution`.
@@ -96,7 +96,7 @@ A result is a plain dictionary that can be saved as JSON:
 
 ## GenNames
 
-- `cultures()`, `full(culture, gender, rng, lang := "", surname := true)`, `given_name`, `family_name`, `place(rng)`
+- `cultures()`, `full(culture, gender, rng, lang := "", surname := true)`, `given_name(culture, gender, rng)`, `family_name(culture, gender, rng)`, `place(rng)`
 - `markov(samples, rng)`: order-2 letter model learned from the GM's example names (every word capitalised, `cap_words`)
 - `acceptable(name)`: filters offensive words and triple letters
 
@@ -237,10 +237,19 @@ the list (view: column at the right; `setup(true)`: small, in Play), `GenMarks` 
 / `many()`. Supplied lists (`BASE`, from `assets/data/generators`) are never written to: switched off entries, other texts, frequency and
 conditions are kept beside them. Own lists (`create_list`) extend a supplied one (`mode "add"`), take its place (`"replace"`), give a generator another line
 (`"row"`), are a culture of names (`"culture"`) or are only named (`"free"`: `[[list:Name]]`, own generators). An entry can hold dice and
-references and a condition (`if`: species, occupation, tavern, place). **As long as nothing is changed the same seed gives exactly what it always
-gave** (`stamp() == 0`; `gen_lists_test` guards it): draw something new only when `GenLists.has()` says there is something.
-A new supplied list: a row in `BASE`, its data in the JSON file, `draw` where it is used. A list that starts empty has `"empty": true` (whole tavern
-names, whole rumours).
+references and a condition (`if`: species, occupation, tavern, place). **As long as neither the GM's lists nor the supplied data change, the same
+seed gives the same result.** Every result carries `lists` = `GenEngine.lists_mark()` (supplied data + `MADE` + `GenLists.stamp()`); one with another mark
+is not made again when the language changes, it keeps its text. Changed how something is drawn? Raise `GenEngine.MADE`. Changed the JSON files? The mark
+follows by itself; new entries go to the end of a list, because what the GM changed is kept by the entry's own text.
+A new supplied list: a row in `BASE`, its data in the JSON file, `draw` where it is used. Every entry has both languages (`gen_lists_test` checks it).
+
+*Names* – every supplied culture has a list of its own, `names.<culture>` (`names.json` → `cultures.<key>.names`: `f`, `m`, `last`, `""` = for everyone). Its
+switch is the switch of the culture; the list "Name cultures" (`names.cultures`) shows the same switches in one place. Six names in ten come from
+the list (`GenNames.FROM_LIST`), the others are built from the syllables of the culture, unless "Also make up new names of the same kind" is off
+(`set_learn`). A name can have two forms, "Sokolov / Sokolova" (man / woman: `GenLists.form`).
+
+*Whole ones* – place names, tavern names and rumours are put together from parts, and there are lists of finished ones as well (`names.places`, `tavern.names`,
+`rumours.whole`). `GenLists.whole()` decides: 40 % from what the GM or a package added, then 25 % from the supplied ones, else from the parts.
 
 **Selections** – which lists are used, by name (`sets()`, `active()`, `choose(id)`, `switch(list, on)`). Each world has the one it starts with
 (`WorldPrefs` "generators".set; world window → Tables & generators); what the GM chooses then is remembered per world.

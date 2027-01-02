@@ -25,6 +25,7 @@ var _part := ""
 var _pressed := -1
 var _pressed_part := ""
 var _lines := {}
+var _wanted := Callable()                     # reveal() of a row that is not laid out yet
 
 
 class Sheet extends Control:
@@ -71,6 +72,10 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_THEME_CHANGED and sheet != null:
 		_lines.clear()
 		sheet.queue_redraw()
+	elif what == NOTIFICATION_RESIZED and sheet != null:         # a taller list shows more rows
+		sheet.queue_redraw()
+	elif what == NOTIFICATION_SORT_CHILDREN and _wanted.is_valid():
+		_show_wanted.call_deferred()                                 # not now: a container that is being sorted misses it
 
 
 ## [[height, row], …] from top to bottom.
@@ -102,8 +107,18 @@ func rect_of(fits: Callable) -> Rect2:
 	return Rect2()
 
 
+## Scrolls so that the row can be seen; right after set_rows or while the list is hidden it happens as soon as it is laid out.
 func reveal(fits: Callable) -> void:
-	var r := rect_of(fits)
+	_wanted = fits
+	_show_wanted()
+
+
+func _show_wanted() -> void:
+	# scrolling before the new height is laid out would leave the scroll bar with the old one
+	if not _wanted.is_valid() or not is_visible_in_tree() or get_v_scroll_bar().max_value < sheet.custom_minimum_size.y - 1.0:
+		return
+	var r := rect_of(_wanted)
+	_wanted = Callable()
 	if not r.has_area():
 		return
 	if r.position.y < scroll_vertical:

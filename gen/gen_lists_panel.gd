@@ -2,6 +2,7 @@ class_name GenListsPanel
 extends HSplitContainer
 ## Tab "Lists" of the Generators view: what the generators draw from. Left all lists with a switch each (for the selection
 ## that is in use), by generator; right the entries of the chosen one: on or off, how often, group, conditions, new ones.
+## The lists of names stand together; their switch is that of the culture.
 ## The supplied lists are only covered by the changes, never overwritten; "Reset" takes the changes away.
 
 signal open_generator(tab: String)
@@ -11,6 +12,7 @@ const LINE := 32.0
 const COL_GROUP := 150.0
 const COL_PRICE := 84.0
 const COL_OFTEN := 92.0
+const ANY := "*"
 
 var current := ""                            # id of the list shown on the right
 var _kind := ""                              # only the lists of this generator
@@ -24,6 +26,8 @@ var _head: VBoxContainer
 var _table: DrawnList
 var _cols: DrawnHead
 var _find_box: LineEdit
+var _group := ANY                            # only the entries of this group
+var _group_box: OptionButton
 var _add_row: HBoxContainer
 var _new_text: LineEdit
 var _new_group: Control
@@ -90,6 +94,13 @@ func _init() -> void:
 		_find = t.to_lower().strip_edges()
 		_fill_table())
 	_find_box.name = "EntrySearch"
+	_find_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_group_box = UI.option([], "", func(v: Variant) -> void:
+		_group = str(v)
+		_fill_table()
+		_follow_group())
+	_group_box.name = "EntryGroup"
+	_group_box.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	_cols = DrawnHead.new()
 	_cols.panel = self
 	_table = DrawnList.new()
@@ -101,7 +112,7 @@ func _init() -> void:
 	_table.asked.connect(_entry_menu)
 	_table.key.connect(_on_entry_key)
 	_add_row = UI.hbox([], 6)
-	var right := UI.panel(UI.vbox([_head, _find_box, UI.vbox([_cols, _table], 2), _add_row], 10), "Card")
+	var right := UI.panel(UI.vbox([_head, UI.hbox([_find_box, _group_box], 6), UI.vbox([_cols, _table], 2), _add_row], 10), "Card")
 	((right.get_child(0) as Control).get_child(2) as Control).size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right.custom_minimum_size.x = UI.s(420)
@@ -159,6 +170,7 @@ func show_list(id: String) -> void:
 		current = id
 		_picked = ""
 		_find = ""
+		_group = ANY
 		_find_box.text = ""
 		_table.scroll_vertical = 0
 	_left.redraw()
@@ -166,12 +178,14 @@ func show_list(id: String) -> void:
 
 # ================================================================ left: the lists
 
-## [[title, [lists]], …]: every list once, with the generator that uses it first; with a filter all lists of that generator.
+## [[title, [lists]], …]: every list once, with the generator that uses it first; with a filter all lists of that generator,
+## the names apart from the others.
 func _groups() -> Array:
 	var fits := func(l: Dictionary) -> bool: return _query.is_empty() or str(l["name"]).to_lower().contains(_query) or GenLists.rows(str(l["id"])).any(func(r: Dictionary) -> bool: return str(r["text"]).to_lower().contains(_query))
 	if not _kind.is_empty():
 		var of := GenLists.lists_for(_kind).filter(fits)
-		return [[_filter_name(_kind), of]] if not of.is_empty() else []
+		var names := of.filter(func(l: Dictionary) -> bool: return l["shape"] in ["name", "culture"]) if _kind != "names" else []
+		return [[_filter_name(_kind), of.filter(func(l: Dictionary) -> bool: return not names.has(l))], [I18n.t("Names"), names]].filter(func(g: Array) -> bool: return not (g[1] as Array).is_empty())
 	var out: Array = []
 	var by := {}
 	for l: Dictionary in GenLists.all():
@@ -226,7 +240,8 @@ func _paint_list(r: Rect2, l: Dictionary, hot: bool, _part: String) -> void:
 	if l["from"] == "pack":
 		badge = I18n.t("package##list") if badge.is_empty() else badge
 	var bw := (get_theme_font("font", "Small").get_string_size(badge, HORIZONTAL_ALIGNMENT_LEFT, -1, get_theme_font_size("font_size", "Small")).x + UI.s(20)) if not badge.is_empty() else 0.0
-	x += _left.put(str(l["name"]), Vector2(x, mid), right - x - bw, AppTheme.TEXT if on else AppTheme.FAINT) + UI.s(8)
+	var shown := str(l["name"]) if str(l["culture"]).is_empty() else GenEngine.loc(GenNames.culture(str(l["culture"]))["label"])         # they stand under "Names"
+	x += _left.put(shown, Vector2(x, mid), right - x - bw, AppTheme.TEXT if on else AppTheme.FAINT) + UI.s(8)
 	if not badge.is_empty():
 		_left.put_badge(badge, x, mid, AppTheme.ACCENT if l["from"] != "pack" or GenLists.is_changed(id) else AppTheme.MUTED)
 
@@ -312,9 +327,45 @@ func _fill_right() -> void:
 		(line.get_child(1) as Control).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		(line.get_child(0) as Control).size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		_head.add_child(line)
-	_find_box.visible = GenLists.rows(current).size() > 12
+	if str(l["shape"]) == "name":
+		var learn := UI.check(I18n.t("Also make up new names of the same kind"), bool(l["learn"]), func(on: bool) -> void: GenLists.set_learn(current, on))
+		learn.name = "Learn"
+		learn.tooltip_text = I18n.t("About four in ten names are then put together from syllables of this culture. They do not stand in the list.") if not str(l["culture"]).is_empty() else \
+			I18n.t("More than half of the names are then made after the pattern of these. They do not stand in the list.")
+		_head.add_child(learn)
+	var many := GenLists.rows(current).size() > 12
+	_find_box.visible = many
+	var groups := _groups_of(l) if many else []
+	if not groups.any(func(g: Array) -> bool: return g[1] == _group):
+		_group = ANY
+	_group_box.visible = not groups.is_empty()
+	UI.option_set_items(_group_box, groups, _group)
 	_fill_table()
 	_build_add(l)
+
+
+## [[label, group], …] to choose from: the groups that have entries ([] = the list has none).
+func _groups_of(l: Dictionary) -> Array:
+	var there := {}
+	for r: Dictionary in GenLists.rows(str(l["id"])):
+		if not str(r["group"]).is_empty() or str(l["shape"]) == "name":
+			there[r["group"]] = true
+	if there.size() < 2:
+		return []
+	var out: Array = [[I18n.t("All groups"), ANY]]
+	for g: Array in GenLists.group_items(l):
+		if there.erase(g[0]):
+			out.append([str(g[1]), g[0]])
+	for g: String in there:
+		out.append([g, g])
+	return out
+
+
+## A new entry belongs to the group that is shown.
+func _follow_group() -> void:
+	if _group == ANY or not (_new_group is OptionButton):
+		return
+	(_new_group as OptionButton).select(maxi(0, ((_new_group as OptionButton).get_meta("values") as Array).find(_group)))
 
 
 func _purpose(l: Dictionary) -> String:
@@ -330,7 +381,7 @@ func _purpose(l: Dictionary) -> String:
 			return I18n.t("A name culture. It can be chosen wherever names are made.")
 		"free":
 			return I18n.t("Named in patterns and roll tables with [[list:%s]].") % l["name"] + ("" if users.is_empty() else " " + I18n.t("Used by: %s.") % users)
-	return I18n.t("Used by: %s.") % users
+	return (I18n.t("The names of this culture. The switch on the left is that of the culture.") + " " if l["shape"] == "name" else "") + I18n.t("Used by: %s.") % users
 
 
 ## [key, left end, width, title] of the columns.
@@ -342,7 +393,7 @@ func _columns(w: float) -> Array:
 	if str(l.get("shape", "")) == "item":
 		x -= UI.s(COL_PRICE)
 		out.append(["price", x, UI.s(COL_PRICE - 8), I18n.t("Price")])
-	if not l.is_empty() and GenLists.rows(current).any(func(r: Dictionary) -> bool: return not str(r["group"]).is_empty()) or str(l.get("mode", "")) == "culture":
+	if not l.is_empty() and GenLists.rows(current).any(func(r: Dictionary) -> bool: return not str(r["group"]).is_empty()) or str(l.get("shape", "")) == "name":
 		var gw := minf(UI.s(COL_GROUP), w * 0.26)
 		x -= gw
 		out.append(["group", x, gw - UI.s(8), I18n.t("Group##gen")])
@@ -354,6 +405,8 @@ func _fill_table() -> void:
 	var l := GenLists.get_list(current)
 	var out: Array = []
 	for r: Dictionary in GenLists.rows(current):
+		if _group != ANY and str(r["group"]) != _group:
+			continue
 		if _find.is_empty() or str(r["text"]).to_lower().contains(_find) or _group_of(l, r).to_lower().contains(_find):
 			out.append([LINE, r])
 	_table.set_rows(out)
@@ -361,7 +414,7 @@ func _fill_table() -> void:
 
 
 func _group_of(l: Dictionary, r: Dictionary) -> String:
-	if str(r["group"]).is_empty() and str(l["mode"]) != "culture":
+	if str(r["group"]).is_empty() and str(l["shape"]) != "name":
 		return ""
 	return GenEntryDialog.group_text(GenLists.group_items(l), str(r["group"]))
 
@@ -532,6 +585,7 @@ func _build_add(l: Dictionary) -> void:
 	_add_row.visible = not bool(l["fixed"])
 	var shape := "%s|%s|%s" % [current, l["groups"], l["shape"]]
 	if shape == _shape or bool(l["fixed"]):
+		_follow_group()
 		return
 	_shape = shape
 	UI.clear(_add_row)
@@ -545,7 +599,7 @@ func _build_add(l: Dictionary) -> void:
 	_new_group = null
 	if GenLists.has_groups(l):
 		var groups := GenLists.group_items(l)
-		_new_group = GenEntryDialog.group_field(l, str(groups[0][0]) if not groups.is_empty() and l["mode"] != "culture" else "", func(_g: String) -> void: pass)
+		_new_group = GenEntryDialog.group_field(l, str(groups[0][0]) if not groups.is_empty() and l["shape"] != "name" else "", func(_g: String) -> void: pass)
 		_new_group.size_flags_horizontal = Control.SIZE_FILL
 		_new_group.custom_minimum_size.x = UI.s(150)
 		_add_row.add_child(_new_group)

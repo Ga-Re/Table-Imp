@@ -1,13 +1,16 @@
 class_name GenNames
 extends RefCounted
-## Name generation from the OWN syllable tables in res://assets/data/generators/names.json (no copied name lists).
-## A given name = start + mid × k + end (k weighted by the culture's "len"), gendered endings.
+## Names of a culture (res://assets/data/generators/names.json, own content). More than half of them come out of its list
+## ("names": f, m, "" = for everyone, last), which the GM sees and changes as "Names: …" (GenLists, id "names.<culture>");
+## the others are made up from its syllables, so that there is always another one:
+## a given name = start + mid × k + end (k weighted by the culture's "len"), gendered endings.
 ## Surname rules per culture (weighted list): patronym | prefix | syllable | compound | epithet |
 ## template | none. Compound / epithet / template parts are [English, German] pairs, so a surname is
 ## built in the language active at generation time. All functions are deterministic for a given rng.
 ## Also: GenNames.markov(samples, rng) — letter-pattern names learned from the user's own example names.
 
 const MAX_TRIES := 24
+const FROM_LIST := 0.6                   # how often a name comes out of the list of its culture
 const OWN := "own:"                      # culture key of a name list of the world (WorldPrefs.name_lists)
 
 
@@ -35,11 +38,7 @@ static func keys() -> Array:
 ## The supplied cultures that are on (list "Name cultures", GenLists).
 static func _supplied() -> Array:
 	var all: Array = (data().get("cultures", {}) as Dictionary).keys()
-	if GenLists.stamp() == 0:
-		return all
-	if not GenLists.is_on("names.cultures"):
-		return []
-	return GenLists.rows("names.cultures").filter(func(e: Dictionary) -> bool: return not e["off"]).map(func(e: Dictionary) -> String: return e["key"])
+	return all if GenLists.stamp() == 0 else all.filter(func(k: String) -> bool: return GenLists.is_on(GenLists.NAMES + k))
 
 
 ## A culture for someone whose people have none of their own; what is set to "often" comes more often.
@@ -47,7 +46,7 @@ static func any_key(rng: RandomNumberGenerator, among: Array = keys()) -> String
 	if GenLists.stamp() == 0:
 		return str(GenEngine.pick(among, rng))
 	var ws := among.map(func(k: String) -> float:
-		var e := GenLists.row_of("names.cultures", k)
+		var e := GenLists.row_of(GenLists.CULTURES, k)
 		return float(GenLists.FACTOR[clampi(int(e.get("f", 2)), 1, 3)]))
 	return str(among[GenEngine.weighted_index(ws, rng)]) if not among.is_empty() else "northern"
 
@@ -67,24 +66,19 @@ static func for_species(species: String, rng: RandomNumberGenerator) -> String:
 
 ## A name out of an own list of names (GenLists, mode "culture"): one of them, or a new one after their pattern.
 static func _list_name(l: Dictionary, gender: String, rng: RandomNumberGenerator, surname: bool) -> String:
-	var id := str(l["id"])
-	var given := _from_list(GenLists.names_of(id, gender), bool(l["learn"]), rng)
+	var given := _from_list(l, gender, rng, gender)
 	if given.is_empty():
-		given = _from_list(GenLists.names_of(id, "m" if gender == "f" else "f"), bool(l["learn"]), rng)
-	if not surname:
-		return given
-	var last := _from_list(GenLists.names_of(id, "last"), bool(l["learn"]), rng)
-	return (given + " " + last).strip_edges()
+		given = _from_list(l, "m" if gender == "f" else "f", rng, gender)
+	return given if not surname else (given + " " + _from_list(l, "last", rng, gender)).strip_edges()
 
 
-static func _from_list(names: PackedStringArray, learn: bool, rng: RandomNumberGenerator) -> String:
-	if names.is_empty():
-		return ""
-	if learn and names.size() >= 5 and rng.randf() < 0.6:
+static func _from_list(l: Dictionary, group: String, rng: RandomNumberGenerator, gender: String = "") -> String:
+	var names := GenLists.names_of(str(l["id"]), group, gender)
+	if bool(l["learn"]) and names.size() >= 5 and rng.randf() < 0.6:
 		var made := markov(names, rng)
 		if not made.is_empty():
 			return made
-	return names[rng.randi_range(0, names.size() - 1)]
+	return GenLists.name_of(str(l["id"]), group, rng, gender)
 
 
 static func _own_name(l: Dictionary, gender: String, rng: RandomNumberGenerator, surname: bool) -> String:
@@ -144,20 +138,23 @@ static func full(culture_key: String, gender: String, rng: RandomNumberGenerator
 		var n := _list_name(l, gender, rng, surname) if str(l.get("mode", "")) == "culture" else ""
 		if not n.is_empty():
 			return n
-	var given := given_name(c, gender, rng, lang)
-	if not surname:
-		return given
-	var sur := family_name(c, gender, rng, lang)
-	if sur.is_empty():
-		return given
-	if sur.begins_with(" "):
-		return given + sur
-	return given + " " + sur
+	var key := culture_key if not culture(culture_key).is_empty() else "northern"
+	var given := given_name(key, gender, rng, lang)
+	return given if not surname else (given + " " + family_name(key, gender, rng, lang)).strip_edges()
 
 
-static func given_name(c: Dictionary, gender: String, rng: RandomNumberGenerator, lang: String = "") -> String:
-	if c.has("virtue") and rng.randf() < float(c.get("virtue_chance", 0.0)):
-		return GenEngine.loc(GenEngine.pick(c["virtue"], rng), lang)
+## A name out of the list of a supplied culture, "" = one is to be made up.
+static func _listed(key: String, group: String, gender: String, rng: RandomNumberGenerator, lang: String) -> String:
+	var made := rng.randf() >= FROM_LIST and bool(GenLists.get_list(GenLists.NAMES + key)["learn"])
+	return "" if made else GenLists.name_of(GenLists.NAMES + key, group, rng, gender, lang)
+
+
+## First name of a supplied culture.
+static func given_name(key: String, gender: String, rng: RandomNumberGenerator, lang: String = "") -> String:
+	var listed := _listed(key, gender, gender, rng, lang)
+	if not listed.is_empty():
+		return listed
+	var c := culture(key)
 	var ends: Array = c.get("end_f" if gender == "f" else "end_m", [])
 	for _i in MAX_TRIES:
 		var n := _syllables(c.get("start", []), c.get("mid", []), ends, c.get("len", [1]), rng)
@@ -166,19 +163,22 @@ static func given_name(c: Dictionary, gender: String, rng: RandomNumberGenerator
 	return _syllables(c.get("start", []), [], ends, [1], rng)
 
 
-static func family_name(c: Dictionary, gender: String, rng: RandomNumberGenerator, lang: String = "") -> String:
-	var rules: Array = c.get("surname", [])
-	if rules.is_empty():
-		return ""
+## Family name or byname of a supplied culture ("" = its people have none).
+static func family_name(key: String, gender: String, rng: RandomNumberGenerator, lang: String = "") -> String:
+	var listed := _listed(key, "last", gender, rng, lang)
+	var rules: Array = culture(key).get("surname", [])
+	if not listed.is_empty() or rules.is_empty() or not bool(GenLists.get_list(GenLists.NAMES + key)["learn"]):
+		return listed
 	var rule: Dictionary = GenEngine.pick_weighted(rules, rng)
 	var de := GenEngine.lang_of(lang) == "de"
 	match str(rule.get("type", "none")):
 		"patronym":
-			var father := given_name(c, "m", rng, lang)
-			return father + str(rule.get("f" if gender == "f" else "m", "son"))
+			var father := given_name(key, "m", rng, lang)
+			var end := str(rule.get("f" if gender == "f" else "m", "son"))
+			return (father.trim_suffix("s") if end.begins_with("s") else father) + end         # Magnus: Magnusson, Magnusdottir
 		"prefix":
 			var pre: Array = rule.get("f" if gender == "f" else "m", [""])
-			return str(GenEngine.pick(pre, rng)) + given_name(c, "m", rng, lang)
+			return str(GenEngine.pick(pre, rng)) + given_name(key, "m", rng, lang)
 		"syllable":
 			var ends: Array = rule.get("end_f", rule.get("end", [])) if gender == "f" else rule.get("end", [])
 			for _i in MAX_TRIES:
@@ -203,22 +203,24 @@ static func family_name(c: Dictionary, gender: String, rng: RandomNumberGenerato
 	return ""
 
 
-## Place name (village, town) from the compound tables: "Brackenford" / "Farnfurt".
+## Place name (village, town): one out of an own list of names that has places, a name of its own, or one of two parts
+## ("Brackenford" / "Farnfurt").
 static func place(rng: RandomNumberGenerator, lang: String = "") -> String:
-	if GenLists.stamp() != 0:                    # complete names: of the list, or of the lists of names that have places
-		var both := GenLists.has("names.places_a") and GenLists.has("names.places_b")
-		if GenLists.has("names.places") and (not both or rng.randf() < 0.5):
-			return GenEngine.loc(GenLists.draw("names.places", rng), lang)
-		var towns := GenLists.cultures().filter(func(l: Dictionary) -> bool: return not GenLists.names_of(str(l["id"]), "place").is_empty())
-		if not towns.is_empty() and (not both or rng.randf() < 0.5):
-			var l: Dictionary = GenEngine.pick(towns, rng)
-			return _from_list(GenLists.names_of(str(l["id"]), "place"), bool(l["learn"]), rng)
-		if not both:
-			var p: Dictionary = data().get("places", {})
-			return GenEngine.loc(GenEngine.pick(p.get("a", []), rng), lang) + GenEngine.loc(GenEngine.pick(p.get("b", []), rng), lang)
-	var a := GenEngine.loc(GenLists.draw("names.places_a", rng), lang)
-	var b := GenEngine.loc(GenLists.draw("names.places_b", rng), lang)
-	return a + b
+	var both := GenLists.has("names.places_a") and GenLists.has("names.places_b")
+	var towns := GenLists.cultures().filter(func(l: Dictionary) -> bool: return not GenLists.names_of(str(l["id"]), "place").is_empty())
+	if not towns.is_empty() and ((not both and not GenLists.has("names.places")) or rng.randf() < 0.5):
+		return _from_list(GenEngine.pick(towns, rng), "place", rng)
+	var whole: Variant = GenLists.whole("names.places", rng, {}, not both)
+	if whole != null:
+		return GenEngine.loc(whole, lang)
+	var parts := PackedStringArray()
+	for part: String in ["a", "b"]:
+		for tries in 3:
+			var t := GenEngine.loc(GenLists.draw("names.places_" + part, rng) if both else GenEngine.pick(data()["places"][part], rng), lang)
+			if parts.is_empty() or parts[0].to_lower() != t.to_lower():         # no "Brookbrook"
+				parts.append(t)
+				break
+	return "".join(parts)
 
 
 ## Letter-pattern (order-2 Markov) names learned from example names. Needs ≥ 5 samples.

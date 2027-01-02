@@ -52,7 +52,10 @@ const DEPS := {
 	"hook": {"giver": ["hook"], "place": ["hook"], "reward": ["hook"]},
 }
 
+const MADE := 2                          # goes up when the same seed gives something else although the lists are the same
+
 static var _data: Dictionary = {}
+static var _mark := 0
 
 # ================================================================ data & helpers
 
@@ -446,7 +449,7 @@ static func can_translate(result: Dictionary) -> bool:
 	if not (str(result.get("kind", "")) in ["npc", "tavern", "rumour", "hook", "treasure", "shop"]):
 		return false
 	var fields: Array = result.get("fields", [])
-	if fields.is_empty() or int(result.get("lists", 0)) != GenLists.stamp():      # other lists would give other results
+	if fields.is_empty() or int(result.get("lists", 0)) != lists_mark():      # other lists would give other results
 		return false
 	for f: Dictionary in fields:
 		if not f.has("seed") and not bool(f.get("locked", false)):
@@ -760,10 +763,16 @@ static func _finish(st: Dictionary, order: Array, title: String, attribution: St
 		"kind": st["kind"], "seed": st["seed"], "opts": st["opts"], "lang": st["lang"],
 		"title": title, "attribution": attribution, "fields": fields,
 	}
-	var lists := GenLists.stamp()
-	if lists != 0:
-		out["lists"] = lists
+	out["lists"] = lists_mark()
 	return out
+
+
+## Stands for what the generators draw from: the supplied entries (more of them come with an update), the lists of the GM and the
+## way it is done (MADE). A result with another mark cannot be made again with the same words.
+static func lists_mark() -> int:
+	if _mark == 0:
+		_mark = hash([MADE, ["npc", "names", "tavern", "rumours", "treasure", "shop"].map(func(f: String) -> int: return data(f).hash())])
+	return (hash([_mark, GenLists.stamp()]) & 0x7fffffff) | 1
 
 
 ## A line that is drawn from one list. Without anything to draw there is no line.
@@ -1025,18 +1034,17 @@ static func _tier(key: String) -> Dictionary:
 ## Tavern / inn name: "The Laughing Dragon" / "Zum Lachenden Drachen".
 static func tavern_name(r: RandomNumberGenerator, ctx: Dictionary = {}) -> String:
 	var de := lang_of() == "de"
-	var ways: Array = [5, 3, 2]
-	var from: Array = ["northern", "highland", "southern", "halfling", "dwarvish", "eastern"]
-	if GenLists.stamp() != 0:                    # own lists: complete names, or only some of the parts
-		var nouns := GenLists.has("tavern.nouns", ctx)
-		ways = [5 if nouns and GenLists.has("tavern.adjectives", ctx) else 0, 3 if nouns else 0, 2 if GenLists.has("tavern.places", ctx) else 0]
-		var none: bool = ways.max() == 0
-		if GenLists.has("tavern.names", ctx) and (none or r.randf() < 0.4):
-			return loc(GenLists.draw("tavern.names", r, ctx))
-		if none:
-			ways = [5, 3, 2]
-		var on := GenNames.keys()
-		from = from.filter(func(k: String) -> bool: return on.has(k)) + on.filter(func(k: String) -> bool: return k.begins_with(GenLists.CULTURE))
+	var nouns := GenLists.has("tavern.nouns", ctx)
+	var ways: Array = [5 if nouns and GenLists.has("tavern.adjectives", ctx) else 0, 3 if nouns else 0, 2 if GenLists.has("tavern.places", ctx) else 0]
+	var none: bool = ways.max() == 0
+	var whole: Variant = GenLists.whole("tavern.names", r, ctx, none)
+	if whole != null:
+		return loc(whole)
+	if none:
+		ways = [5, 3, 2]
+	var on := GenNames.keys()
+	var from: Array = ["northern", "highland", "southern", "halfling", "dwarvish", "eastern"].filter(func(k: String) -> bool: return on.has(k)) + \
+		on.filter(func(k: String) -> bool: return k.begins_with(GenLists.CULTURE))
 	match weighted_index(ways, r):
 		0:
 			var a: Array = _must("tavern.adjectives", r, ctx)
@@ -1053,7 +1061,7 @@ static func tavern_name(r: RandomNumberGenerator, ctx: Dictionary = {}) -> Strin
 		_:
 			var key := str(pick(from, r)) if not from.is_empty() else GenNames.any_key(r)
 			var g := "f" if r.randf() < 0.5 else "m"
-			var who := GenNames.given_name(GenNames.culture(key), g, r) if not GenNames.culture(key).is_empty() else GenNames.full(key, g, r, "", false)
+			var who := GenNames.full(key, g, r, "", false)
 			var pl := loc(_must("tavern.places", r, ctx))
 			if de:
 				var gen := who + ("’" if who.right(1) in ["s", "x", "z"] else "s")
@@ -1148,8 +1156,9 @@ static func _has_rumour_parts(ctx: Dictionary) -> bool:
 
 
 static func _rumour_text(r: RandomNumberGenerator, ctx: Dictionary = {}) -> String:
-	if GenLists.has("rumours.whole", ctx) and (not _has_rumour_parts(ctx) or r.randf() < 0.5):
-		return loc(GenLists.draw("rumours.whole", r, ctx))
+	var whole: Variant = GenLists.whole("rumours.whole", r, ctx, not _has_rumour_parts(ctx))
+	if whole != null:
+		return loc(whole)
 	var who := loc(_must("rumours.subjects", r, ctx))
 	var x := "%s %s" % [who, loc(_must("rumours.events", r, ctx))]
 	var opener := loc(_must("rumours.openers", r, ctx))

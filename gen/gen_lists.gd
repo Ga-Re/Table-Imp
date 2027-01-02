@@ -4,7 +4,7 @@ extends RefCounted
 ## what is switched off, added or changed in them, and named selections that say which lists are used.
 ##
 ## `<workspace>/gen/lists.json`: {version, changes: {list: {entry: {off, f, if, text, cp}}}, added: {list: [entry]},
-##   own: [{id, name, mode, target, row, species, learn}], sets: [{id, name}], on: {set: {list: bool}}}
+##   own: [{id, name, mode, target, row, species, learn}], sets: [{id, name}], on: {set: {list: bool}}, learn: {list: bool}}
 ## The supplied lists are never written to: a change is kept beside them, so an update of the app or of a package keeps it.
 ##
 ##   GenLists.draw("npc.traits", rng, ctx)       one entry in the form the generator knows ([English, German, …]), null = none
@@ -14,7 +14,11 @@ extends RefCounted
 ##
 ## ctx says what is known when an entry is drawn: {species, occupation, tavern, place: [EnemyDB.ENVIRONMENTS keys]}. An entry
 ## with a condition ("only by the coast") is left out when that is known and does not fit.
-## As long as nothing was changed, everything is drawn exactly as before (same seed, same result).
+## As long as nothing was changed, everything is drawn as supplied (same seed, same result).
+##
+## Names: every supplied culture has a list of its own ("names.elvish": first names for women and men, family names). Its switch
+## is that of the culture; the list "Name cultures" shows all of them at once. Besides, new names are made up from the syllables
+## of the culture (GenNames) unless that is switched off (set_learn).
 
 const STANDARD := "std"
 const SETTING := "gen_set"                   # {world id: selection that is used instead of the preset one}
@@ -23,13 +27,16 @@ const NORMAL := 2
 const OFTEN := 3
 const FACTOR := {1: 0.25, 2: 1.0, 3: 3.0}
 const CULTURE := "list:"                     # culture key of an own list of names
+const NAMES := "names."                      # + key of a supplied culture: the list with its names
+const CULTURES := "names.cultures"           # the supplied cultures themselves
+const NAME_USERS := ["names", "npc", "tavern", "hook", "shop"]
 const MAX_DEPTH := 6
 
 ## Generators that use lists: key, label, icon.
 const GENS := [["npc", "NPC", "user"], ["tavern", "Tavern", "flame"], ["rumour", "Rumour", "message-square"], ["hook", "Plot hook", "scroll"],
 	["treasure", "Treasure", "crown"], ["shop", "Shop", "store"], ["names", "Names", "tag"]]
 ## id = <file>.<key> in assets/data/generators; shape: pair | mf (one word for women, one for men) | noun | weight | species | item |
-## culture; users: the generators that draw from it; hint: how an entry has to read so that the sentence fits.
+## culture | name (entries of NAME_GROUPS); users: the generators that draw from it; hint: how an entry has to read so that the sentence fits.
 const BASE := [
 	{"id": "npc.occupations", "name": "Occupations##genlist", "shape": "mf", "users": ["npc", "tavern", "hook", "shop"], "groups": "occupation"},
 	{"id": "npc.species", "name": "Species##genlist", "shape": "species", "users": ["npc", "tavern", "hook", "shop"]},
@@ -42,11 +49,11 @@ const BASE := [
 	{"id": "npc.quirks", "name": "Quirks##genlist", "users": ["npc"]},
 	{"id": "npc.motivations", "name": "Motivations##genlist", "users": ["npc"]},
 	{"id": "npc.secrets", "name": "Secrets##genlist", "users": ["npc"]},
-	{"id": "names.cultures", "name": "Name cultures##genlist", "shape": "culture", "users": ["npc", "names", "tavern", "hook", "shop"], "fixed": true},
-	{"id": "names.places", "name": "Whole place names##genlist", "empty": true, "users": ["hook"], "hint": "Complete names, they are drawn as they are."},
+	{"id": "names.cultures", "name": "Name cultures##genlist", "shape": "culture", "users": NAME_USERS, "fixed": true},
+	{"id": "names.places", "name": "Whole place names##genlist", "path": ["places", "whole"], "users": ["hook"], "hint": "Complete names, they are drawn as they are."},
 	{"id": "names.places_a", "name": "Place names, first part##genlist", "path": ["places", "a"], "users": ["hook"], "hint": "The first part of a place name: “Bracken” + “ford”."},
 	{"id": "names.places_b", "name": "Place names, second part##genlist", "path": ["places", "b"], "users": ["hook"], "hint": "The second part of a place name: “Bracken” + “ford”."},
-	{"id": "tavern.names", "name": "Whole tavern names##genlist", "empty": true, "users": ["tavern"], "hint": "Complete names, they are drawn as they are."},
+	{"id": "tavern.names", "name": "Whole tavern names##genlist", "users": ["tavern"], "hint": "Complete names, they are drawn as they are."},
 	{"id": "tavern.adjectives", "name": "Tavern names, first part##genlist", "users": ["tavern"], "hint": "The first part of “The Laughing Dragon”."},
 	{"id": "tavern.nouns", "name": "Tavern names, second part##genlist", "shape": "noun", "users": ["tavern"], "groups": "gender", "hint": "The second part of “The Laughing Dragon”."},
 	{"id": "tavern.places", "name": "Kinds of house##genlist", "users": ["tavern"], "hint": "For names like “Mara's Rest”."},
@@ -58,7 +65,7 @@ const BASE := [
 	{"id": "tavern.dishes", "name": "Dishes##genlist", "users": ["tavern"], "groups": "class"},
 	{"id": "tavern.drinks", "name": "Drinks##genlist", "users": ["tavern"], "groups": "class"},
 	{"id": "tavern.patron_doing", "name": "What patrons do##genlist", "users": ["tavern"], "hint": "Write it with its verb: “sits alone, staring at the door”."},
-	{"id": "rumours.whole", "name": "Whole rumours##genlist", "empty": true, "users": ["rumour", "tavern"], "hint": "Complete sentences, they are drawn as they are."},
+	{"id": "rumours.whole", "name": "Whole rumours##genlist", "users": ["rumour", "tavern"], "hint": "Complete sentences, they are drawn as they are."},
 	{"id": "rumours.subjects", "name": "Rumours: who##genlist", "users": ["rumour", "tavern"], "hint": "The first half of a rumour: “the mayor” + “has not been seen for three days”."},
 	{"id": "rumours.events", "name": "Rumours: what##genlist", "users": ["rumour", "tavern"], "hint": "The second half of a rumour: “the mayor” + “has not been seen for three days”."},
 	{"id": "rumours.openers", "name": "Rumours: beginnings##genlist", "users": ["rumour", "tavern"], "hint": "{x} stands for the rumour: “They say {x}.”"},
@@ -75,7 +82,7 @@ const OCCUPATION_TAGS := [["tavern", "Tavern folk"], ["craft", "Crafts"], ["rura
 	["martial", "Soldiers"], ["entertain", "Entertainers"], ["travel", "Travellers"], ["poor", "Poor folk"]]
 const CLASSES := [["low", "Simple##meal"], ["mid", "Decent##meal"], ["high", "Fine##meal"]]
 const GOODS := [["gear", "Equipment"], ["weapon", "Weapons"], ["ammo", "Ammunition"], ["armor", "Armor"], ["alchemy", "Alchemy##goods"]]
-## Entries of an own name culture: whose name it is.
+## Entries of a list of names: whose name it is (supplied lists have no places).
 const NAME_GROUPS := [["f", "First name, female"], ["m", "First name, male"], ["", "First name"], ["last", "Family name"], ["place", "Place##name of a place"]]
 
 
@@ -93,6 +100,7 @@ static var _stamps: Dictionary = {}
 static var _depth := 0
 static var _ctx: Dictionary = {}
 static var _bare: RegEx
+static var _defs: Dictionary = {}            # id -> definition of a supplied list
 
 
 static func hub() -> Hub:
@@ -116,7 +124,7 @@ static func doc() -> Dictionary:
 		_from = path()
 		var d: Variant = Store.read_json(_from, {})
 		_doc = d if d is Dictionary else {}
-		for k: String in ["changes", "added", "on"]:
+		for k: String in ["changes", "added", "on", "learn"]:
 			if not (_doc.get(k) is Dictionary):
 				_doc[k] = {}
 		for k: String in ["own", "sets"]:
@@ -153,22 +161,37 @@ static func put_back(snap: Dictionary) -> void:
 
 # ================================================================ which lists there are
 
+## Definitions of the supplied lists: BASE, and behind the cultures a list of names for each of them.
+static func supplied() -> Dictionary:
+	if _defs.is_empty():
+		for b: Dictionary in BASE:
+			_defs[b["id"]] = b
+			if b["id"] == CULTURES:
+				for k: String in GenEngine.data("names").get("cultures", {}):
+					_defs[NAMES + k] = {"id": NAMES + k, "culture": k, "shape": "name", "path": ["cultures", k, "names"], "users": NAME_USERS, "groups": "name"}
+	return _defs
+
+
 ## All lists: supplied, from packages, own. {id, name, from ("base" | "pack" | "own"), pack (its name), shape, users, groups, hint,
-## mode ("" | "add" | "replace" | "row" | "culture" | "free"), target, row {gen, label, chance, gm}, species, learn, fixed}
+## mode ("" | "add" | "replace" | "row" | "culture" | "free"), target, row {gen, label, chance, gm}, species, learn, fixed,
+## culture (key of the supplied culture whose names these are)}
 static func all() -> Array:
 	var key := "all|" + I18n.language
 	var got: Variant = _cached(key)
 	if got is Array:
 		return got
 	var out: Array = []
-	for b: Dictionary in BASE:
-		out.append({"id": b["id"], "name": I18n.t(str(b["name"])), "from": "base", "pack": "", "shape": str(b.get("shape", "pair")), "users": b["users"],
-			"groups": str(b.get("groups", "")), "hint": I18n.t(str(b["hint"])) if b.has("hint") else "", "mode": "", "target": "", "row": {},
-			"fixed": bool(b.get("fixed", false))})
+	for b: Dictionary in supplied().values():
+		var culture := str(b.get("culture", ""))
+		out.append({"id": b["id"], "name": I18n.t(str(b["name"])) if culture.is_empty() else I18n.t("Names: %s") % GenEngine.loc(GenNames.culture(culture).get("label", culture)),
+			"from": "base", "pack": "", "shape": str(b.get("shape", "pair")), "users": b["users"], "groups": str(b.get("groups", "")), "hint": I18n.t(str(b["hint"])) if b.has("hint") else "",
+			"mode": "", "target": "", "row": {}, "species": "", "learn": true, "fixed": bool(b.get("fixed", false)), "culture": culture})
 	for l: Dictionary in GenPacks.lists():
 		out.append(_whole(l, "pack"))
 	for l: Dictionary in doc()["own"]:
 		out.append(_whole(l, "own"))
+	for l: Dictionary in out:
+		l["learn"] = bool(_doc["learn"].get(l["id"], l["learn"]))
 	_pools[key] = out
 	return out
 
@@ -183,18 +206,15 @@ static func _whole(l: Dictionary, from: String) -> Dictionary:
 	if mode == "row":
 		users = [str(row.get("gen", "npc"))]
 	elif mode == "culture":
-		users = ["npc", "names", "tavern", "hook", "shop"]
+		users = NAME_USERS
 	return {"id": str(l["id"]), "name": GenEngine.loc(l.get("name", "")), "from": from, "pack": GenEngine.loc(l.get("pack", "")), "mode": mode,
 		"shape": "name" if mode == "culture" else str(target.get("shape", "pair")), "users": users, "groups": "name" if mode == "culture" else str(target.get("groups", "")),
 		"hint": I18n.t(str(target["hint"])) if target.has("hint") else "", "target": str(target.get("id", "")), "row": row,
-		"species": str(l.get("species", "")), "learn": bool(l.get("learn", true)), "fixed": false}
+		"species": str(l.get("species", "")), "learn": bool(l.get("learn", true)), "fixed": false, "culture": ""}
 
 
 static func _base_def(id: String) -> Dictionary:
-	for b: Dictionary in BASE:
-		if b["id"] == id:
-			return b
-	return {}
+	return supplied().get(id, {})
 
 
 ## A list by id or name ({} = unknown).
@@ -256,7 +276,7 @@ static func group_items(l: Dictionary) -> Array:
 		"goods":
 			return GOODS.map(func(t: Array) -> Array: return [t[0], I18n.t(str(t[1]))])
 		"name":
-			return NAME_GROUPS.map(func(t: Array) -> Array: return [t[0], I18n.t(str(t[1]))])
+			return NAME_GROUPS.slice(0, NAME_GROUPS.size() if str(l["culture"]).is_empty() else -1).map(func(t: Array) -> Array: return [t[0], I18n.t(str(t[1]))])
 		"value":
 			var id := str(l["target"]) if not str(l.get("target", "")).is_empty() else str(l["id"])
 			var by: Variant = _raw_data(_base_def(id))
@@ -271,7 +291,7 @@ static func has_groups(l: Dictionary) -> bool:
 # ================================================================ entries
 
 static func _raw_data(b: Dictionary) -> Variant:
-	if b.is_empty() or bool(b.get("empty", false)):
+	if b.is_empty():
 		return []
 	var id := str(b["id"])
 	var d: Variant = GenEngine.data(id.get_slice(".", 0))
@@ -297,7 +317,8 @@ static func _source(l: Dictionary) -> Array:
 			out.append({"key": k, "raw": k, "group": "", "w": 1.0})
 	elif d is Dictionary:
 		for g: String in d:
-			for e: Array in d[g]:
+			for v: Variant in d[g]:
+				var e: Array = v if v is Array else [v, v]         # names are the same in both languages
 				out.append({"key": _free(str(e[0]), used), "raw": e, "group": g, "w": 1.0})
 	else:
 		for e: Variant in d if d is Array else []:
@@ -367,7 +388,7 @@ static func _both(a: String, b: String) -> String:
 
 ## All entries of a list for the editor: [{key, text, group, f, off, if, cp, own (added by the GM), changed, raw, w, fill}].
 static func rows(id: String) -> Array:
-	var key := "rows|%s|%s" % [I18n.language, id]
+	var key := "rows|%s|%s" % [I18n.language, id if id != CULTURES else id + "|" + active()]
 	var got: Variant = _cached(key)
 	if got is Array:
 		return got
@@ -387,6 +408,8 @@ static func rows(id: String) -> Array:
 				row["raw"] = _raw_of(l, {"text": c.get("text", _text_of(l, raw)), "group": s["group"], "cp": row["cp"]})
 			row["fill"] = c.has("text") or row["fill"]
 		row["text"] = _text_of(l, row["raw"])
+		if l["id"] == CULTURES:
+			row["off"] = not is_on(NAMES + str(s["key"]))
 		out.append(row)
 	for a: Dictionary in doc()["added"].get(l["id"], []):
 		var raw: Variant = _raw_of(l, a)
@@ -414,12 +437,20 @@ static func size_of(id: String) -> Dictionary:
 
 
 static func is_changed(id: String) -> bool:
-	return not (doc()["changes"].get(id, {}) as Dictionary).is_empty() or (get_list(id).get("from", "") != "own" and not (doc()["added"].get(id, []) as Array).is_empty())
+	if id == CULTURES and supplied().values().any(func(b: Dictionary) -> bool: return b.has("culture") and not is_on(str(b["id"]))):
+		return true
+	return doc()["learn"].has(id) or not (doc()["changes"].get(id, {}) as Dictionary).is_empty() or (get_list(id).get("from", "") != "own" and not (doc()["added"].get(id, []) as Array).is_empty())
 
 # ================================================================ changing entries
 
 ## patch: {off, f, if, text, cp, group}. A supplied entry keeps what it was; a value that is back at the usual one is forgotten.
 static func set_entry(id: String, key: String, patch: Dictionary) -> void:
+	if id == CULTURES and patch.has("off"):        # a culture is on or off with its names
+		switch(NAMES + key, not bool(patch["off"]))
+		patch = patch.duplicate()
+		patch.erase("off")
+		if patch.is_empty():
+			return
 	var added: Array = doc()["added"].get(id, [])
 	for a: Dictionary in added:
 		if str(a["id"]) == key:
@@ -461,13 +492,13 @@ static func add_entries(id: String, list: Array) -> int:
 		return 0
 	var there := {}
 	for r: Dictionary in rows(id):
-		there["%s|%s" % [str(r["text"]).to_lower(), r["group"] if l["mode"] == "culture" else ""]] = true
+		there["%s|%s" % [str(r["text"]).to_lower(), r["group"] if l["shape"] == "name" else ""]] = true
 	var into: Array = (doc()["added"] as Dictionary).get_or_add(id, [])
 	var n := 0
 	for e: Dictionary in list:
 		var t: Variant = e.get("text", "")
 		var shown := GenEngine.loc(t).strip_edges()
-		var mark := "%s|%s" % [shown.to_lower(), str(e.get("group", "")) if l["mode"] == "culture" else ""]
+		var mark := "%s|%s" % [shown.to_lower(), str(e.get("group", "")) if l["shape"] == "name" else ""]
 		if shown.is_empty() or there.has(mark):
 			continue
 		there[mark] = true
@@ -499,6 +530,23 @@ static func remove_entry(id: String, key: String) -> void:
 static func reset(id: String) -> void:
 	(doc()["changes"] as Dictionary).erase(id)
 	(_doc["added"] as Dictionary).erase(id)
+	(_doc["learn"] as Dictionary).erase(id)
+	if id == CULTURES:                             # all of them on
+		for b: Dictionary in supplied().values():
+			if b.has("culture"):
+				((_doc["on"] as Dictionary).get(active(), {}) as Dictionary).erase(b["id"])
+	_save()
+
+
+## A list of names: shall new ones be made up besides those in the list?
+static func set_learn(id: String, on: bool) -> void:
+	if get_list(id).get("from", "") == "own":
+		update_list(id, {"learn": on})
+		return
+	(doc()["learn"] as Dictionary).erase(id)
+	_rev += 1
+	if bool(get_list(id).get("learn", true)) != on:
+		_doc["learn"][id] = on
 	_save()
 
 # ================================================================ own lists
@@ -620,6 +668,13 @@ static func choose(id: String) -> void:
 
 
 static func is_on(list_id: String, set_id: String = active()) -> bool:
+	var culture := str(_base_def(list_id).get("culture", ""))
+	if not culture.is_empty() and (not _switch_of(CULTURES, set_id) or bool((doc()["changes"].get(CULTURES, {}).get(culture, {}) as Dictionary).get("off", false))):
+		return false
+	return _switch_of(list_id, set_id)
+
+
+static func _switch_of(list_id: String, set_id: String) -> bool:
 	var v: Variant = (doc()["on"].get(set_id, {}) as Dictionary).get(list_id)
 	if v is bool:
 		return v
@@ -633,7 +688,18 @@ static func is_on(list_id: String, set_id: String = active()) -> bool:
 
 
 static func switch(list_id: String, on: bool, set_id: String = active()) -> void:
-	((doc()["on"] as Dictionary).get_or_add(set_id, {}) as Dictionary)[list_id] = on
+	var by: Dictionary = (doc()["on"] as Dictionary).get_or_add(set_id, {})
+	var culture := str(_base_def(list_id).get("culture", ""))
+	if on and not culture.is_empty():
+		var was: Dictionary = _doc["changes"].get(CULTURES, {})       # switched off before the names had lists of their own
+		if was.has(culture) and (was[culture] as Dictionary).erase("off") and (was[culture] as Dictionary).is_empty():
+			was.erase(culture)
+		if not _switch_of(CULTURES, set_id):       # none was on: only this one now
+			for b: Dictionary in supplied().values():
+				if b.has("culture"):
+					by[b["id"]] = false
+			by[CULTURES] = true
+	by[list_id] = on
 	_save()
 
 
@@ -648,7 +714,7 @@ static func create_set(name: String, like: String = active()) -> String:
 	var id := Store.new_id()
 	var on := {}
 	for l: Dictionary in all():
-		on[l["id"]] = is_on(str(l["id"]), like)
+		on[l["id"]] = _switch_of(str(l["id"]), like)
 	(doc()["sets"] as Array).append({"id": id, "name": name})
 	_doc["on"][id] = on
 	_save()
@@ -678,7 +744,7 @@ static func _cached(key: String) -> Variant:
 	return _pools.get(key)
 
 
-## {plain, base (raw entries as supplied; by group for grouped lists), rows [{raw, w, if, group, fill}]}
+## {plain, base (raw entries as supplied; by group for grouped lists), rows [{raw, w, if, group, fill, more (not supplied)}]}
 static func _pool(id: String, set_id: String) -> Dictionary:
 	var key := set_id + "|" + id
 	var got: Variant = _cached(key)
@@ -686,20 +752,20 @@ static func _pool(id: String, set_id: String) -> Dictionary:
 		return got
 	var l := get_list(id)
 	var more: Array = []
-	var base: bool = not l.is_empty() and (l["from"] != "base" or is_on(id, set_id))
+	var base: bool = not l.is_empty() and (l["from"] != "base" or l["shape"] == "name" or is_on(id, set_id))         # names of a culture that is off: only when it is asked for
 	if not l.is_empty() and l["from"] == "base":
 		for o: Dictionary in all():
 			if o["target"] == id and is_on(str(o["id"]), set_id):
 				more.append(o["id"])
 				if o["mode"] == "replace":
 					base = false
-	var plain: bool = base and more.is_empty() and not l.is_empty() and l["from"] == "base" and not is_changed(id)
+	var plain: bool = base and more.is_empty() and not l.is_empty() and l["from"] == "base" and l["shape"] != "name" and not is_changed(id)
 	var out := {"plain": plain, "base": _raw_data(_base_def(id)) if plain else [], "rows": []}
 	if not plain:
 		for part: String in ([id] if base else []) + more:
 			for r: Dictionary in rows(part):
 				if not r["off"]:
-					out["rows"].append({"raw": r["raw"], "w": float(r["w"]) * float(FACTOR[clampi(int(r["f"]), RARE, OFTEN)]), "if": r["if"], "group": r["group"], "fill": r["fill"]})
+					out["rows"].append({"raw": r["raw"], "w": float(r["w"]) * float(FACTOR[clampi(int(r["f"]), RARE, OFTEN)]), "if": r["if"], "group": r["group"], "fill": r["fill"], "more": part != id or r["own"]})
 	_pools[key] = out
 	return out
 
@@ -723,7 +789,7 @@ static func asks_for(what: String) -> bool:
 	var key := "asks|%s|%s" % [what, active()]
 	var got: Variant = _cached(key)
 	if not (got is bool):
-		got = all().any(func(l: Dictionary) -> bool: return is_on(str(l["id"])) and rows(str(l["id"])).any(func(r: Dictionary) -> bool:
+		got = all().any(func(l: Dictionary) -> bool: return is_on(str(l["id"])) and (l["from"] != "base" or is_changed(str(l["id"]))) and rows(str(l["id"])).any(func(r: Dictionary) -> bool:
 			return not bool(r["off"]) and not ((r["if"] as Dictionary).get(what, []) as Array).is_empty()))
 		_pools[key] = got
 	return got
@@ -772,6 +838,18 @@ static func has(id: String, ctx: Dictionary = {}, group: Variant = "") -> bool:
 	return not _base_of(pool, get_list(id), group).is_empty() if pool["plain"] else not _fitting(pool, ctx, group).is_empty()
 
 
+## A name or a rumour that is whole already, out of the list `id`; null = it is to be put together of parts. What the GM or a
+## package has added comes more often than what was supplied. must: there are no parts.
+static func whole(id: String, r: RandomNumberGenerator, ctx: Dictionary = {}, must: bool = false) -> Variant:
+	if not must:
+		var more := (_pool(id, active())["rows"] as Array).filter(func(e: Dictionary) -> bool: return e["more"] and fits(e["if"], ctx))
+		if not more.is_empty() and r.randf() < 0.4:
+			return _filled(more[GenEngine.weighted_index(more.map(func(e: Dictionary) -> float: return e["w"]), r)], r)
+		if r.randf() >= 0.25:
+			return null
+	return draw(id, r, ctx)
+
+
 ## The text of one entry in the current language ("" = nothing fits).
 static func text(id: String, r: RandomNumberGenerator, ctx: Dictionary = {}, group: Variant = "") -> String:
 	var raw: Variant = draw(id, r, ctx, group)
@@ -787,6 +865,8 @@ static func read(id: String, raw: Variant, r: RandomNumberGenerator = null) -> S
 		return GenEngine.loc(GenNames.culture(str(raw)).get("label", raw))
 	if str(l.get("shape", "")) == "mf" and GenEngine.lang_of() == "de":
 		return str(raw[2] if r != null and r.randf() < 0.5 else raw[1])
+	if str(l.get("shape", "")) == "name":
+		return _halves(GenEngine.loc(raw))[1 if r != null and r.randf() < 0.5 else 0]
 	return GenEngine.loc(raw)
 
 
@@ -926,12 +1006,23 @@ static func cultures() -> Array:
 
 
 ## Names of one group of a list of names. "" (first names for everyone) also counts for women and men.
-static func names_of(id: String, group: String) -> PackedStringArray:
+static func names_of(id: String, group: String, gender: String = "") -> PackedStringArray:
 	var out := PackedStringArray()
 	for r: Dictionary in rows(id):
 		if not r["off"] and (r["group"] == group or (r["group"] == "" and group in ["f", "m"])):
-			out.append(str(r["text"]))
+			out.append(form(str(r["text"]), gender))
 	return out
+
+
+## One name of a group out of a list of names, the frequent ones more often ("" = there is none).
+static func name_of(id: String, group: String, r: RandomNumberGenerator, gender: String = "", lang: String = "") -> String:
+	var raw: Variant = draw(id, r, {}, [group, ""] if group in ["f", "m"] else [group])
+	return "" if raw == null else form(GenEngine.loc(raw, lang), gender)
+
+
+## "Sokolov / Sokolova": the first form is that of a man, the second that of a woman.
+static func form(text: String, gender: String) -> String:
+	return _halves(text)[1 if gender == "f" else 0]
 
 # ================================================================ sameness
 
@@ -950,5 +1041,5 @@ static func stamp() -> int:
 			ids.append(l["id"])
 		if on != (l["from"] == "base") or (on and is_changed(str(l["id"]))):
 			plain = false
-	_stamps[set_id] = 0 if plain else (hash(JSON.stringify([ids, _doc["changes"], _doc["added"], _doc["own"]])) & 0x7fffffff) | 1
+	_stamps[set_id] = 0 if plain else (hash(JSON.stringify([ids, _doc["changes"], _doc["added"], _doc["own"], _doc["learn"]])) & 0x7fffffff) | 1
 	return _stamps[set_id]

@@ -37,6 +37,8 @@ static func use_root(dir: String) -> void:
 	MapTextures.forget()
 	GroundKinds.forget()
 	GenEngine._data.clear()
+	GenEngine._mark = 0
+	GenLists._defs.clear()
 
 
 ## The file names of a folder as they are really spelled.

@@ -33,7 +33,7 @@ static func open(owner: Node, list: String, key: String) -> AcceptDialog:
 	var often := UI.option([[I18n.t("Rare##often"), GenLists.RARE], [I18n.t("Normal##often"), GenLists.NORMAL], [I18n.t("Often##often"), GenLists.OFTEN]], int(row["f"]), func(v: Variant) -> void: patch["f"] = int(v))
 	often.name = "EntryOften"
 	box.add_child(UI.form_row(I18n.t("How often"), often, 100))
-	if str(l["shape"]) != "culture" and str(l["mode"]) != "culture":
+	if not str(l["shape"]) in ["culture", "name"]:
 		box.add_child(UI.sep())
 		box.add_child(UI.muted(I18n.t("Only when … Without a mark it can always come up. What is not known never rules an entry out."), true))
 		for w: Array in WHEN:
@@ -57,6 +57,8 @@ static func hint_of(l: Dictionary) -> String:
 		out.append(str(l["hint"]))
 	if GenEngine.lang_of() == "de" and str(l["shape"]) in ["mf", "species"]:
 		out.append(I18n.t("Two forms: “Wirt / Wirtin”. One word stands for both."))
+	elif str(l["shape"]) == "name":
+		out.append(I18n.t("A name can have two forms: “Sokolov / Sokolova”, the first one for men, the second one for women."))
 	elif GenEngine.lang_of() == "de" and str(l["shape"]) == "noun":
 		out.append(I18n.t("Two forms, for “Der …” and “Zum …”: “Lachs / Lachs”, “Rabe / Raben”."))
 	return " ".join(out)
