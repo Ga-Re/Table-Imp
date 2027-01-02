@@ -15,13 +15,13 @@ language packages (Settings → General → More languages). Table Imp is an uno
 |---|---|
 | Worlds & campaigns | A world holds its wiki, world maps, NPCs, calendar, currency and units; several campaigns can play in one world. Campaign → session → scene planning, handouts, encounters, a session log and an end-of-session summary. |
 | Wiki | One place for places, NPCs, player characters, quests, factions, items, notes and your own kinds of pages – with templates, typed connections, folders and smart folders, several list views, filters, pictures, sections only for the GM and a relationship graph. Typing `/` in a text links anything. What the players of each campaign know is kept per campaign. |
-| Play | Runs a scene: GM view plus a player display on the TV (fog of war, vision, lights, initiative, audio mixer, weather and time of day), floating wiki cards, ⌘K search, and questions when the players might have discovered something. |
+| Play | Runs a scene: GM view plus a player display on the TV (fog of war, vision, lights, initiative, audio mixer, weather and time of day), panels you arrange yourself, a status bar, undo, a pause screen with a clock, floating wiki cards, ⌘K search, and questions when the players might have discovered something. |
 | World maps | Travel maps with places, regions and routes, a veil over the unknown, journeys day by day and travel encounters. |
 | Map editor | Battle maps with rooms, walls, doors, terrain, caves, paths, lights and sounds, several levels per map, square / hex / isometric grids; Universal VTT import and export. |
 | Library | Your images, maps, video maps, sounds, tokens and creatures; imports folders, archives, Dungeondraft packs and Universal VTT maps. |
 | Players & characters | Your group with full character sheets, NPCs with portraits, stat blocks and actions. |
 | Compendium | Monsters, spells, items, conditions and rules with pictures, plus your own entries and enemies. |
-| Generators | NPCs, names, taverns, rumours, treasure, shops, your own roll tables and random encounters. |
+| Generators | NPCs, names, taverns, rumours, treasure, shops, your own roll tables and random encounters, with a history. Every list behind them can be seen, changed and extended; build generators of your own or load more lists from the marketplace. |
 | Sync | Wiki pages and notes as Markdown in a cloud folder or Obsidian vault, WebDAV, a GitHub repository, Notion, LegendKeeper or Joplin. |
 | Phones | Player phones and a GM tablet over the local network (QR code, no account): character sheet, handouts, initiative, dice, world maps and "What we know". |
 | Packages | Share monsters, NPCs, characters, tables, worlds, adventures, designs and calendars as `.timp` files – with licences, credits and updates – and publish them in a GitHub repository of your own (Settings → Developer; switch on *Show developer settings* in Settings → About & updates first). |
@@ -37,7 +37,8 @@ language packages (Settings → General → More languages). Table Imp is an uno
 
 ## Getting started
 
-1. Download the latest `Table-Imp.dmg` from [Releases](https://github.com/Ga-Re/Table-Imp/releases) and drag the app into
+1. You need macOS 13 or later on a Mac with an Apple chip, macOS 11 or later on an Intel Mac.
+   Download the latest `Table-Imp.dmg` from [Releases](https://github.com/Ga-Re/Table-Imp/releases) and drag the app into
    *Applications*. Later versions install themselves (Settings → About & updates).
 2. The app is not notarized by Apple. On the first start macOS may refuse to open it: right-click the app → *Open*, or
    allow it in *System Settings → Privacy & Security*.

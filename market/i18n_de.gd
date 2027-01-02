@@ -97,7 +97,7 @@ const DATA := {
 	"Update available (installed: %s)": "Aktualisierung verfügbar (installiert: %s)",
 	"Installed": "Installiert",
 	"Download & import": "Herunterladen & importieren",
-	"Listen": "Anhören",
+	"Listen##sound": "Anhören",
 	"Stop": "Stopp",
 	"Preview: %s": "Vorschau: %s",
 	"Open in browser": "Im Browser öffnen",

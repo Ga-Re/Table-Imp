@@ -287,7 +287,7 @@ const DATA := {
 	"Light animation": "Lichtanimation",
 	"No sound selected": "Kein Sound gewählt",
 	"Choose a sound or drag one from the palette below.": "Wähle einen Sound oder zieh einen aus der Palette unten.",
-	"Listen": "Anhören",
+	"Listen##sound": "Anhören",
 	"Listen to the sound file here": "Sounddatei hier Probe hören",
 	"Choose sound …": "Sound wählen …",
 	"Choose sound": "Sound wählen",

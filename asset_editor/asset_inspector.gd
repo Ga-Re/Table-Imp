@@ -670,7 +670,7 @@ func _build_sound(c: Dictionary) -> void:
 	_refreshers.append(show)
 	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_play_btn = UI.button(tr("Listen"), "play", _toggle_preview, "", tr("Listen to the sound file here"))
+	_play_btn = UI.button(I18n.t("Listen##sound"), "play", _toggle_preview, "", tr("Listen to the sound file here"))
 	var pick := UI.button(tr("Choose sound …"), "music", _pick_asset.bind("sound", "sound.asset_id", tr("Choose sound")))
 	add_child(UI.hbox([UI.panel(UI.min_size(UI.icon_rect("audio-lines", 26, Store.color(AssetDoc.TYPE_COLORS["sound"])), 44, 44), "Inset"), UI.vbox([title, info, UI.hbox([_play_btn, pick], 6)], 4)], 10))
 
@@ -735,7 +735,7 @@ func _on_preview_finished() -> void:
 func _update_play_btn() -> void:
 	if _play_btn != null and is_instance_valid(_play_btn):
 		var on := _player.playing
-		_play_btn.text = tr("Stop") if on else tr("Listen")
+		_play_btn.text = tr("Stop") if on else I18n.t("Listen##sound")
 		_play_btn.icon = UI.icon("circle-stop" if on else "play", 16)
 
 # ---- particles

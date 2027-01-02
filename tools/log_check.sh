@@ -20,7 +20,7 @@ ROOT="${0:A:h:h}"
 LOCK="/tmp/dmc-godot.lock"
 PATTERN="Unicode parsing error|^ERROR|SCRIPT ERROR|^WARNING|Parse Error"
 # leak reports at exit are not startup problems (same filter as tools/godot.sh)
-IGNORE="ObjectDB instances leaked|Leaked instance|resources still in use at exit|RID allocations|Orphan StringName"
+IGNORE="ObjectDB instances? (was |were )?leaked|Leaked instance|resources still in use at exit|RID allocations|Orphan StringName"
 MODE="$1"
 if [[ -n "$MODE" && "$MODE" != "--export" && "$MODE" != "--export-fresh" ]]; then
   echo "usage: tools/log_check.sh [--export | --export-fresh]"; exit 64

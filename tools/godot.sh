@@ -21,5 +21,5 @@ keeper=$!
 trap 'kill $keeper 2>/dev/null; rmdir "$LOCK" 2>/dev/null' EXIT INT TERM
 [[ "$1" == "--import" || "$1" == --export* ]] && "$ROOT/tools/keep_assets.sh"
 if [[ -z "$DMC_WORKSPACE" ]]; then export DMC_WORKSPACE="$(mktemp -d /tmp/dmc-ws.XXXXXX)"; fi
-"${GODOT:-godot}" --headless --path "$ROOT" "$@" 2>&1 | grep -v -E "^(Godot Engine v|$)|ObjectDB instances leaked|Leaked instance|resources still in use at exit|Orphan StringName|at: cleanup \(core/object/object.cpp|at: clear \(core/io/resource.cpp"
+"${GODOT:-godot}" --headless --path "$ROOT" "$@" 2>&1 | grep -v -E "^(Godot Engine v|$)|ObjectDB instances? (was |were )?leaked|Leaked instance|resources still in use at exit|Orphan StringName|at: cleanup \(core/object/object.cpp|at: clear \(core/io/resource.cpp"
 exit ${pipestatus[1]}

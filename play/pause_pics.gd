@@ -19,7 +19,7 @@ const MODES := [["random", "At random"], ["fixed", "Always the same##pause"], ["
 const CLOCKS := [["corner", "Corner"], ["strip", "Strip"], ["centre", "Middle##pause"]]
 ## [key, English label, icon, sound, air] – the last two for pictures that say nothing about it
 const GROUPS := [["rest", "Rest", "tent", "fire", "dust"], ["victory", "After the fight", "swords", "birds", "dust"],
-	["indoors", "Indoors", "house", "fire", "dust"], ["travel", "On the road", "route", "wind", ""]]
+	["indoors", "Indoors##pause", "house", "fire", "dust"], ["travel", "On the road", "route", "wind", ""]]
 const AIRS := [["sparks", "Sparks"], ["snow", "Snow##pause"], ["rain", "Rain##pause"], ["dust", "Dust in the light"], ["", "Nothing##pause"]]
 ## key: [file below assets/sounds, English label]
 const SOUNDS := {"fire": ["breaks/fire", "Fire##sound"], "stream": ["ambience/birds_and_water", "Brook##sound"], "water": ["breaks/water", "Bubbling water"],

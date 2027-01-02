@@ -214,7 +214,7 @@ func _left() -> Control:
 	_air.name = "Air"
 	_sound = UI.option([], null, _choose_sound)
 	_sound.name = "Sound"
-	_hear = UI.icon_button("play", I18n.t("Listen"), func() -> void:
+	_hear = UI.icon_button("play", I18n.t("Listen##sound"), func() -> void:
 		Play.pause.listen("" if not Play.pause.listening().is_empty() else PausePics.sound_of(picked)), 16)
 	_hear.name = "Listen"
 	_sound.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -497,6 +497,6 @@ func _sync() -> void:
 		UI.option_set_items(_sound, sounds, now if now != null else "auto")
 	var hearing := not Play.pause.listening().is_empty()
 	_hear.icon = UI.icon("square" if hearing else "play", 16)
-	_hear.tooltip_text = I18n.t("Stop") if hearing else I18n.t("Listen")
+	_hear.tooltip_text = I18n.t("Stop") if hearing else I18n.t("Listen##sound")
 	_hear.disabled = PausePics.sound_of(picked).is_empty()
 	_stage.refresh(picked if mode != "none" else "")

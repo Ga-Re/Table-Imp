@@ -482,7 +482,7 @@ func _listen(sid: String) -> Array:
 	if sid.is_empty() or mt == null or not mt.has_method("preview"):
 		return []
 	var on := str(mt.get("previewing")) == sid
-	var b := UI.icon_button("square" if on else "play", I18n.t("Stop listening") if on else I18n.t("Listen"), func() -> void: mt.call("preview", sid), 14)
+	var b := UI.icon_button("square" if on else "play", I18n.t("Stop listening") if on else I18n.t("Listen##sound"), func() -> void: mt.call("preview", sid), 14)
 	b.name = "Listen_" + sid
 	return [b]
 

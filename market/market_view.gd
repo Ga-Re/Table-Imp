@@ -1709,7 +1709,7 @@ func _show_detail() -> void:
 		listen.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row2.add_child(listen)
 	elif not audio_url.is_empty():
-		_play_btn = UI.button(tr("Listen"), "play", func() -> void: _listen(audio_url))
+		_play_btn = UI.button(I18n.t("Listen##sound"), "play", func() -> void: _listen(audio_url))
 		_play_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row2.add_child(_play_btn)
 		_update_play_button()
@@ -2257,7 +2257,7 @@ func _update_play_button() -> void:
 		_play_btn.text = tr("Stop")
 		_play_btn.icon = UI.icon("circle-stop", 16)
 	else:
-		_play_btn.text = tr("Listen")
+		_play_btn.text = I18n.t("Listen##sound")
 		_play_btn.icon = UI.icon("play", 16)
 		if _audio.state == "error" and _audio.url == u and not _audio.error.is_empty():
 			App.toast(tr("Preview: %s") % _audio.error, "warning")

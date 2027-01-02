@@ -418,7 +418,7 @@ func _list_form(row: Dictionary, box: VBoxContainer, said: Callable) -> void:
 				_touch()
 				save_now()
 				open_list.emit(str(row["list"]))), 15)
-	box.add_child(UI.form_row(I18n.t("List"), UI.hbox([o, look, fresh], 4), LABEL))
+	box.add_child(UI.form_row(I18n.t("List##gen"), UI.hbox([o, look, fresh], 4), LABEL))
 	var l := GenLists.get_list(str(row["list"]))
 	var groups := GenLists.group_items(l) if not l.is_empty() else []
 	if groups.is_empty() and not l.is_empty():       # free words: what the entries say

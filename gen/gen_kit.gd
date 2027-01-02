@@ -16,7 +16,7 @@ extends RefCounted
 ## The result is an ordinary GenEngine result of the kind "own" (opts.generator): locks, re-rolling one line, saving and
 ## the history work as with the supplied generators.
 
-const KINDS := [["pattern", "Pattern", "type"], ["list", "List", "list"], ["dice", "Dice", "dices"], ["gen", "Generator", "wand-sparkles"], ["text", "Fixed text", "pencil"]]
+const KINDS := [["pattern", "Pattern", "type"], ["list", "List##gen", "list"], ["dice", "Dice", "dices"], ["gen", "Generator", "wand-sparkles"], ["text", "Fixed text", "pencil"]]
 ## Generators a row can take something from: key, label, icon, lines.
 const SOURCES := [
 	["npc", "NPC", "user", [["name", "Name"], ["species", "Species"], ["occupation", "Occupation"], ["appearance", "Appearance##npc"], ["personality", "Personality"],

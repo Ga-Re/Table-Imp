@@ -183,7 +183,7 @@ func on_press(p: Vector2, _m: Dictionary) -> void:
 
 func _play_button(sid: String) -> Button:
 	var on := previewing == sid
-	var b := UI.icon_button("square" if on else "play", I18n.t("Stop listening") if on else I18n.t("Listen"), func() -> void: preview(sid), 14)
+	var b := UI.icon_button("square" if on else "play", I18n.t("Stop listening") if on else I18n.t("Listen##sound"), func() -> void: preview(sid), 14)
 	b.name = "Listen_" + sid
 	return b
 

@@ -1622,7 +1622,7 @@ const DATA := {
 	"Middle##pause": "Mitte",
 	"Rest": "Rast",
 	"After the fight": "Nach dem Kampf",
-	"Indoors": "Drinnen",
+	"Indoors##pause": "Drinnen",
 	"On the road": "Unterwegs",
 	"Sparks": "Funken",
 	"Snow##pause": "Schnee",

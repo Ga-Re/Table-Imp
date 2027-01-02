@@ -368,7 +368,7 @@ const DATA := {
 	"Its rows, their lists and dice, what it is saved as": "Seine Zeilen, ihre Listen und Würfel und als was er speichert",
 	"Keep as a name culture …": "Als Namenskultur behalten …",
 	"Label##gen": "Bezeichnung",
-	"List": "Liste",
+	"List##gen": "Liste",
 	"List is missing": "Liste fehlt",
 	"List “%s” deleted.": "Liste „%s“ gelöscht.",
 	"List, dice, pattern, another generator or fixed text": "Liste, Würfel, Muster, anderer Generator oder fester Text",
