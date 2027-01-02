@@ -1,7 +1,7 @@
 #!/bin/zsh
 # Builds the Mac app: build/Table Imp.app (universal, ad-hoc signed).
-# Needs the Godot 4.7.2 export templates (Editor → Manage Export Templates, or
-# ~/Library/Application Support/Godot/export_templates/4.7.2.stable/macos.zip).
+# Needs the Godot 4.8 export templates (Editor → Manage Export Templates, or
+# ~/Library/Application Support/Godot/export_templates/4.8.stable/macos.zip).
 #   tools/export.sh          → build/Table Imp.app
 #   tools/export.sh dmg      → build/Table Imp.dmg
 # The export runs through tools/godot.sh, i.e. under the same global lock (/tmp/dmc-godot.lock) as every other

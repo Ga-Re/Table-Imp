@@ -30,9 +30,10 @@ static var _simple := PackedByteArray()      # 8 neighbours -> 1 if the texel ma
 
 # ================================================================ painting
 
-## Mask colour of a kind. The half step keeps the value exact whatever way Image rounds.
+## Mask colour of a kind. The quarter step keeps the value exact whether Image cuts off (up to Godot 4.7) or rounds (since 4.8);
+## a half step would become the next kind when rounding.
 static func color_of(kind: int, unsure: bool = false) -> Color:
-	return Color((float(kind) + 0.5) / 255.0, 1.0 if unsure else 0.0, 0.0)
+	return Color((float(kind) + 0.25) / 255.0, 1.0 if unsure else 0.0, 0.0)
 
 
 static func new_mask(size: Vector2i, kind: int = MapPrep.UNSET, unsure: bool = false) -> Image:

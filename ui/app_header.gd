@@ -128,12 +128,10 @@ func _get_minimum_size() -> Vector2:
 	return Vector2(w, h)
 
 
+## A hidden button measures just like a shown one. Never switch it on for this: _get_minimum_size() asks here, and every
+## switch tells the header to measure again (since Godot 4.8 without end, until the app crashes).
 func _w_menu() -> float:
-	var was := overflow_menu.visible
-	overflow_menu.visible = true
-	var w := _w(overflow_menu)
-	overflow_menu.visible = was
-	return w
+	return _w(overflow_menu)
 
 
 func _fit(w: float) -> void:

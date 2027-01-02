@@ -4,7 +4,7 @@ A desktop tool for Game Masters who run **in-person** tabletop games with a TV o
 Prepare worlds, campaigns, sessions and scenes, draw battle maps with walls, doors, lights and sounds, and show them to
 your players on the TV with fog of war – while you keep the full picture on your laptop.
 
-Made with Godot 4.7.2 (GDScript), macOS first. The interface is built in English; German and further languages are
+Made with Godot 4.8 (GDScript), macOS first. The interface is built in English; German and further languages are
 language packages (Settings → General → More languages). Table Imp is an unofficial, 5E-compatible tool and is not affiliated with Wizards of the Coast.
 
 ![A wiki page with its info box and the pages around it](docs/screenshots/wiki-page.png)
@@ -44,7 +44,7 @@ language packages (Settings → General → More languages). Table Imp is an uno
 3. On the first start the app asks for your language, a design and where your **workspace folder** should be (default
    `~/Documents/Table Imp`).
 
-To run it from source instead, install [Godot 4.7.2](https://godotengine.org) and open this folder, or:
+To run it from source instead, install [Godot 4.8](https://godotengine.org) and open this folder, or:
 
 ```sh
 /Applications/Godot.app/Contents/MacOS/Godot --path /path/to/Table-Imp
@@ -72,7 +72,7 @@ without it.
 
 ## Building the Mac app
 
-1. In Godot: *Editor → Manage Export Templates → Download and Install* (templates for 4.7.2).
+1. In Godot: *Editor → Manage Export Templates → Download and Install* (templates for 4.8).
 2. `tools/export.sh` builds `build/Table Imp.app`, `tools/export.sh dmg` a `.dmg` (universal binary, ad-hoc signed).
    Or use *Project → Export… → macOS* in the editor.
 

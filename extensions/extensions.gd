@@ -193,7 +193,7 @@ static func start_all() -> void:
 	if FileAccess.file_exists(_marker()):
 		var d: Variant = JSON.parse_string(FileAccess.get_file_as_string(_marker()))
 		var pid := Store.i((d as Dictionary).get("pid", 0)) if d is Dictionary else 0
-		if pid != OS.get_process_id() and pid > 0 and OS.is_process_running(pid):
+		if pid != OS.get_process_id() and pid > 0 and _app_runs(pid):
 			pass                              # a second Table Imp is open: no crash
 		else:
 			DirAccess.remove_absolute(_marker())
@@ -205,6 +205,17 @@ static func start_all() -> void:
 				return
 	_start_wanted()
 	bus().changed.emit()
+
+
+## Is this process a running Table Imp? OS.is_process_running() only knows processes the app started itself (and writes an
+## error for every other); the name is compared because the system gives the number of a crashed app to other programs.
+static func _app_runs(pid: int) -> bool:
+	if OS.get_name() == "Windows":
+		return false
+	var out: Array = []
+	if OS.execute("/bin/ps", ["-p", str(pid), "-o", "comm="], out) != 0 or out.is_empty():
+		return false
+	return str(out[0]).strip_edges().get_file().to_lower() == OS.get_executable_path().get_file().to_lower()
 
 
 static func _switched_on() -> PackedStringArray:

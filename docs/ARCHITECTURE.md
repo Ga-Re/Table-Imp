@@ -1,6 +1,6 @@
 # Table Imp — Architecture & module contract
 
-Desktop tool for Dungeon Masters running **in-person** games (TV table). Godot **4.7.2**, GDScript only,
+Desktop tool for Dungeon Masters running **in-person** games (TV table). Godot **4.8**, GDScript only,
 macOS first. UI source language: **English**, German is a translation (see §6e i18n). Code, comments, identifiers: English.
 
 Read this file fully before writing code. The foundation (everything listed under "Foundation") is
@@ -203,6 +203,10 @@ tools/export.sh [dmg]                                   # Mac export under the g
 * A `-s` script compiles before autoloads exist → write tests as `extends Node` scripts with
   `func run() -> void` (see tools/test.gd) and print lines starting with `TEST FAIL:` on failure, and
   set `var failures := 0` counter accordingly.
+* Since Godot 4.8: **`_get_minimum_size()` must not change anything** (no `visible = …` to measure a hidden control, it measures
+  the same while hidden): every change asks for a new measurement, without end, until the message queue is full and the app
+  crashes. And **Image rounds** colours to bytes (up to 4.7 it cut off): a number stored in a mask is written as
+  `(n + 0.25) / 255.0` (`ZoneOps.color_of`), which is right in both.
 * GDScript pitfalls (4.7): `:=` cannot infer from Variant-returning calls (`JSON.parse_string`,
   `Dictionary.get`, `Geometry2D.segment_intersects_segment`, `load`) — declare the type or use `=`;
   lambdas capturing locals cannot reassign them (use a Dictionary/Array holder); `Array[Dictionary]`

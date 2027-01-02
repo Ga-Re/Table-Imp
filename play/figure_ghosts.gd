@@ -14,10 +14,13 @@ var hint := ""
 var _faces: Array[FigureFace] = []
 
 
+func _init() -> void:
+	mouse_filter = MOUSE_FILTER_IGNORE      # it lies over the whole map: every click belongs to the map
+
+
 func setup(map: MapView) -> FigureGhosts:
 	view = map
 	name = "FigureGhosts"
-	mouse_filter = MOUSE_FILTER_IGNORE
 	z_index = 15
 	return self
 

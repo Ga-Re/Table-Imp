@@ -260,11 +260,7 @@ func _bar_w() -> float:
 
 
 func _more_w() -> float:
-	var was := more.visible
-	more.visible = true
-	var w := more.get_combined_minimum_size().x
-	more.visible = was
-	return w
+	return more.get_combined_minimum_size().x    # also right while it is hidden
 
 
 ## Pick the level for the width we have (the owner decides the width; we only need the room of the current tab).
