@@ -311,8 +311,7 @@ func has_broken_image_links(body: String, path: String) -> bool:
 			if resolve_target(dir, root, str(ref["target"]), true, _names_for(root, false)).is_empty():
 				return true
 			continue
-		if p.begins_with("file://"):
-			p = p.substr(7)
+		p = Platform.local_path(p)
 		if p.is_absolute_path():
 			continue
 		if not FileAccess.file_exists(dir.path_join(p).simplify_path()):
@@ -402,7 +401,7 @@ func rename_folder(campaign_id: String, folder: String, new_folder: String) -> S
 	if not DirAccess.dir_exists_absolute(a) or DirAccess.dir_exists_absolute(b):
 		return ""
 	Store.ensure_dir(b.get_base_dir())
-	if DirAccess.rename_absolute(a, b) != OK:
+	if Store.move(a, b) != OK:
 		return ""
 	Store.move_pending(a, b)
 	for id in _index:
@@ -456,7 +455,7 @@ func move_note(id: String, folder: String) -> bool:
 	Store.ensure_dir(dir)
 	var old_path := str(e["path"])
 	var target := dir.path_join(old_path.get_file())
-	if FileAccess.file_exists(target) or DirAccess.rename_absolute(old_path, target) != OK:
+	if FileAccess.file_exists(target) or Store.move(old_path, target) != OK:
 		return false
 	Store.move_pending(old_path, target)
 	e["path"] = target
@@ -1055,8 +1054,7 @@ static func resolve_target(dir: String, root: String, target: String, wiki: bool
 	if p.is_empty() or is_remote_target(p):
 		return ""
 	var decoded := p.uri_file_decode()
-	if decoded.begins_with("file://"):
-		decoded = decoded.substr(7)
+	decoded = Platform.local_path(decoded)
 	if decoded.is_absolute_path():
 		return decoded if FileAccess.file_exists(decoded) else ""
 	var cands: Array[String] = []

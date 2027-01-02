@@ -1,0 +1,170 @@
+# Builds the Windows versions and looks at them on real Windows computers, one with an x64 and one with an ARM processor.
+# Runs by hand (Actions → Windows → Run workflow) and for the branch "windows". The pictures and logs are in the artifacts.
+name: Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [windows]
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  GODOT: 4.8-stable
+  TEMPLATES: 4.8.stable
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache Godot
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: ~/godot
+          key: godot-${{ env.GODOT }}-windows-templates
+      - name: Load Godot and the templates for Windows
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/godot/templates && cd ~/godot
+          base=https://github.com/godotengine/godot/releases/download/$GODOT/Godot_v$GODOT
+          curl -fsSLo g.zip "${base}_linux.x86_64.zip" && unzip -q g.zip && mv Godot_v*_linux.x86_64 godot && chmod +x godot && rm g.zip
+          curl -fsSLo t.tpz "${base}_export_templates.tpz"
+          unzip -qj t.tpz 'templates/version.txt' 'templates/windows_release_x86_64.exe' 'templates/windows_release_arm64.exe' -d templates && rm t.tpz
+          ls -la . templates
+      - name: Build
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq nsis
+          mkdir -p ~/.local/share/godot/export_templates
+          ln -s ~/godot/templates ~/.local/share/godot/export_templates/$TEMPLATES
+          export GODOT=~/godot/godot DMC_WORKSPACE=$(mktemp -d)
+          $GODOT --headless --path . --import 2>&1 | grep -E "ERROR" || true
+          DMC_EXPORT_OUT=$RUNNER_TEMP/out tools/export_windows.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-builds
+          path: ${{ runner.temp }}/out/Table-Imp-Windows-*
+          compression-level: 0
+          retention-days: 14
+
+  check:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, arch: x64, godot: win64.exe, lang: de }
+          - { os: windows-11-arm, arch: ARM64, godot: windows_arm64.exe, lang: en }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      NAME: Table-Imp-Windows-${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-builds
+          path: builds
+      - name: Prepare
+        run: |
+          $w = New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\check"
+          "W=$w" >> $env:GITHUB_ENV
+          New-Item -ItemType Directory -Force "$w\pictures" | Out-Null
+          Expand-Archive "builds\$env:NAME.zip" "$w\app"
+          Copy-Item -Recurse "$w\app" "$w\app2"
+          Invoke-WebRequest "https://github.com/godotengine/godot/releases/download/$env:GODOT/Godot_v$($env:GODOT)_${{ matrix.godot }}.zip" -OutFile "$w\g.zip"
+          Expand-Archive "$w\g.zip" "$w\godot"
+          $g = Get-ChildItem "$w\godot" -Filter '*.exe' | Where-Object Name -notlike '*console*' | Select-Object -First 1
+          $c = Get-ChildItem "$w\godot" -Filter '*console*.exe' | Select-Object -First 1
+          "G=$(if ($c) { $c.FullName } else { $g.FullName })" >> $env:GITHUB_ENV
+          if ('${{ matrix.arch }}' -eq 'ARM64') {
+            # no graphics card here, and the software that stands in for one crashes at 3D in this Windows: a newer one of Microsoft beside Godot and the app
+            Invoke-WebRequest "https://www.nuget.org/api/v2/package/Microsoft.Direct3D.WARP/1.0.23" -OutFile "$w\warp.zip"
+            Expand-Archive "$w\warp.zip" "$w\warp"
+            $warp = Get-ChildItem "$w\warp" -Recurse -Filter d3d10warp.dll | Where-Object FullName -like '*arm64*' | Select-Object -First 1
+            Copy-Item $warp "$w\godot"; Copy-Item $warp "$w\app\Table Imp"
+          }
+          Get-ChildItem -Recurse "$w\app" | Select-Object FullName, Length | Format-Table -AutoSize
+          New-Item -ItemType Directory -Force "$w\pack\ä" | Out-Null
+          'eins' > "$w\pack\a b.txt"; 'zwei' > "$w\pack\ä\c.txt"
+          & 7z a "$w\test.7z" "$w\pack\*" | Select-Object -Last 3
+          Get-CimInstance Win32_VideoController | Select-Object Name, DriverVersion, CurrentHorizontalResolution | Format-List
+      - name: First start of the finished app
+        if: always()
+        run: tools\windows\start.ps1 -Exe "$env:W\app\Table Imp\Table Imp.exe" -Picture "$env:W\pictures\app-first.png" -Screen 1366x768
+      - name: System
+        if: always()
+        shell: cmd
+        env:
+          CHECK_PART: system
+          DMC_TEST_KEYCHAIN: 1
+        run: |
+          set DMC_WORKSPACE=%W%\ws1
+          set CHECK_7Z=%W%\test.7z
+          set CHECK_ZIP=%CD%\builds\%NAME%.zip
+          set CHECK_APP=%W%\app2\Table Imp
+          "%G%" --main-pack "%W%\app\Table Imp\Table Imp.pck" -s "%CD%\tools\test.gd" -- "%CD%\tools\windows\check.gd"
+      - name: Pictures of every view
+        if: always()
+        shell: cmd
+        env:
+          CHECK_PART: views
+          CHECK_LANG: ${{ matrix.lang }}
+        run: |
+          set DMC_WORKSPACE=%W%\ws2
+          set CHECK_OUT=%W%\pictures
+          set CHECK_PACK=%CD%\official-packages\language-%CHECK_LANG%.timp
+          "%G%" --main-pack "%W%\app\Table Imp\Table Imp.pck" -s "%CD%\tools\test.gd" -- "%CD%\tools\windows\check.gd"
+      - name: The finished app with this world
+        if: always()
+        run: |
+          $env:DMC_WORKSPACE = "$env:W\ws2"
+          tools\windows\start.ps1 -Exe "$env:W\app\Table Imp\Table Imp.exe" -Picture "$env:W\pictures\app-world.png" -Screen 1920x1080 -Scale 150
+      - name: The app updates itself
+        if: always()
+        run: |
+          Copy-Item -Recurse "$env:W\app" "$env:W\app3"
+          $dir = "$env:W\app3\Table Imp"; $exe = "$dir\Table Imp.exe"; $size = (Get-Item $exe).Length
+          Copy-Item (Get-ChildItem "$env:W\godot" -Filter '*.exe' | Where-Object Name -notlike '*console*').FullName $exe -Force
+          $env:DMC_WORKSPACE = "$env:W\ws2"; $env:CHECK_PART = 'update'; $env:CHECK_ZIP = "$PWD\builds\$env:NAME.zip"
+          $old = Start-Process $exe -ArgumentList '-s', "$PWD\tools\test.gd", '--', "$PWD\tools\windows\check.gd" -PassThru
+          if (-not $old.WaitForExit(90000)) { 'FAIL: the old version does not end'; exit 1 }
+          Start-Sleep 20
+          $new = @(Get-Process 'Table Imp' -ErrorAction SilentlyContinue)
+          "after the update: $($new.Count) running, $($new.Path), $((Get-Item $exe).Length) of $size bytes"
+          $new | Stop-Process
+          Get-ChildItem -Force $dir | Format-Table Name, Length
+          if ($new.Count -ne 1 -or (Get-Item $exe).Length -ne $size -or (Test-Path "$dir\.table-imp-old")) { 'FAIL: the update did not work'; exit 1 }
+      - name: Installer
+        if: always()
+        run: |
+          $setup = Start-Process "builds\$env:NAME-Setup.exe" '/S' -Wait -PassThru
+          "installer: $($setup.ExitCode)"
+          $dir = "$env:LOCALAPPDATA\Programs\Table Imp"
+          Get-ChildItem $dir | Format-Table Name, Length
+          Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Table Imp' | Format-List Display*, Install*, Estimated*, Uninstall*
+          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Table Imp.lnk")) { 'FAIL: no start menu entry'; exit 1 }
+          tools\windows\start.ps1 -Exe "$dir\Table Imp.exe" -Picture "$env:W\pictures\app-installed.png" -Scale 175
+          $first = $LASTEXITCODE
+          # a window of the installer itself, for its look
+          $s = Start-Process "builds\$env:NAME-Setup.exe" -PassThru
+          Start-Sleep 4
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [Windows.Forms.SystemInformation]::VirtualScreen
+          $img = New-Object Drawing.Bitmap $b.Width, $b.Height
+          [Drawing.Graphics]::FromImage($img).CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size)
+          $img.Save("$env:W\pictures\installer.png")
+          Stop-Process -Id $s.Id -Force
+          Start-Process "$dir\Uninstall.exe" '/S' -Wait
+          Start-Sleep 5
+          if (Test-Path "$dir\Table Imp.exe") { 'FAIL: still there after removing it'; exit 1 }
+          if ($first -ne 0) { exit 1 }
+          'installed, started and removed'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures-${{ matrix.arch }}
+          path: ${{ runner.temp }}/check/pictures
+          retention-days: 14

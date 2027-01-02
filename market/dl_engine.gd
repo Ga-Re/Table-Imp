@@ -103,7 +103,7 @@ static func run(job: Dictionary, env: Dictionary) -> Dictionary:
 		return out
 	if FileAccess.file_exists(dest):
 		DirAccess.remove_absolute(dest)
-	var err := DirAccess.rename_absolute(part, dest)
+	var err := Store.move(part, dest)
 	if err != OK:
 		out["error"] = I18n.t("The file could not be saved (%s)") % error_string(err)
 		return out

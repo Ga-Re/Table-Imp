@@ -193,7 +193,7 @@ func _request(url: String, cb: Callable) -> void:
 			_queue.append(url)
 		return
 	_waiting[url] = [cb]
-	var on_disk := url.begins_with("/") or url.begins_with("file://") or FileAccess.file_exists(cache_path(url))
+	var on_disk := Platform.is_local(url) or FileAccess.file_exists(cache_path(url))
 	_hosts[url] = "" if on_disk else MarketDlProto.host_of(url)
 	_queue.append(url)
 	_pump()
@@ -323,8 +323,8 @@ func _load(url: String) -> void:
 	if FileAccess.file_exists(path):
 		_spawn(_decode_file.bind(url, path))
 		return
-	if url.begins_with("/") or url.begins_with("file://"):
-		var local := url.trim_prefix("file://")
+	if Platform.is_local(url):
+		var local := Platform.local_path(url)
 		if FileAccess.file_exists(local):
 			_spawn(_decode_bytes.bind(url, FileAccess.get_file_as_bytes(local), path))
 		else:

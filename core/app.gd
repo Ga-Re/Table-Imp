@@ -12,7 +12,7 @@ signal setting_changed(key: String)
 ## Emitted before the main scene is rebuilt in the new language (close secondary windows here).
 signal language_changed
 
-const VERSION := "0.1.7"
+const VERSION := "0.1.8"
 const SETTINGS_PATH := "user://settings.json"
 
 var settings: Dictionary = {}
@@ -48,7 +48,7 @@ var _unsaved := false                    # the notice about unsaved files was ra
 
 
 func _init() -> void:
-	var ws := OS.get_environment("DMC_WORKSPACE")
+	var ws := str(Platform.paths([OS.get_environment("DMC_WORKSPACE")])[0])
 	# Isolated runs (tests, tools) keep their settings inside the given workspace.
 	if not ws.is_empty():
 		_settings_path = ws.path_join("settings.json")
@@ -79,6 +79,7 @@ func _ready() -> void:
 	on_pending_writes()
 	StartWindow.setup(get_window(), get_tree().get_script() != null)
 	AppLooks.apply(str(settings.get("look", "standard")))      # before the main scene builds its theme
+	SyncSecrets.warm_up()
 
 
 ## Suggested workspace location offered on first start.

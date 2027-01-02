@@ -123,7 +123,7 @@ class KeyRow:
 		cap.text = now if not now.is_empty() else "–"
 		cap.tooltip_text = I18n.t("Click and press another key")
 		_look(changed, now.is_empty())
-		var std := KeyMap.label(KeyMap.standard(id))
+		var std := KeyMap.label(KeyMap.usual(id))
 		_back.tooltip_text = I18n.t("Back to %s") % (std if not std.is_empty() else "–")
 		_back.visible = changed
 

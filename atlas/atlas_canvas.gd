@@ -785,9 +785,12 @@ func clear_route() -> void:
 
 func _button(ev: InputEventMouseButton) -> void:
 	match ev.button_index:
-		MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN:
-			if ev.pressed:
-				zoom_by(1.12 if ev.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 1.12, ev.position)
+		MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_LEFT, MOUSE_BUTTON_WHEEL_RIGHT:
+			var way := UI.wheel_pan(ev)
+			if ev.pressed and way != Vector2.ZERO:
+				_pan(way)
+			elif ev.pressed and ev.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+				zoom_by(pow(1.12 if ev.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 1.12, UI.wheel_factor(ev)), ev.position)
 		MOUSE_BUTTON_MIDDLE:
 			_panning = ev.pressed
 		MOUSE_BUTTON_RIGHT:

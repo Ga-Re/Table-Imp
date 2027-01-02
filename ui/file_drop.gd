@@ -31,7 +31,7 @@ static func _hook(c: Control) -> void:
 		return
 	w.set_meta(HOOK, true)
 	w.files_dropped.connect(func(files: PackedStringArray) -> void:
-		if not take(w, files):
+		if not take(w, Platform.paths(files)):
 			App.toast(I18n.t("These files do not fit here. Drop a picture onto a picture field."), "warning"))
 
 

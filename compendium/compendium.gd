@@ -1283,8 +1283,7 @@ func _drop_old_buckets(id: String, dir: String) -> void:
 
 
 func _is_local(url: String) -> bool:
-	return url.begins_with("file://") or url.begins_with("/") or url.begins_with("user://") or url.begins_with("res://") \
-		or (url.length() > 2 and url[1] == ":")
+	return Platform.is_local(url) or url.begins_with("user://") or url.begins_with("res://")
 
 
 func _in_thread(c: Callable) -> Variant:
@@ -1417,7 +1416,7 @@ func _fetch_collection(src: Dictionary, col: Dictionary, http: Dictionary, raw_p
 		"json_file":
 			var data: Variant = null
 			if _is_local(url):
-				var p := url.trim_prefix("file://")
+				var p := Platform.local_path(url)
 				data = await _in_thread(_read_json_file.bind(p))
 				if data == null:
 					out["error"] = tr("File unreadable or not valid JSON: %s") % p

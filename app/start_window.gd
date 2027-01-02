@@ -78,12 +78,27 @@ static func prepare(win: Window) -> void:
 	_icon.z_index = RenderingServer.CANVAS_ITEM_Z_MAX
 	win.add_child(_icon)
 	_icon.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	var r: Rect2i = _target(win)["rect"]
-	if Rect2i(win.position, win.size) != r:
+	var t := _target(win)
+	var r: Rect2i = t["rect"]
+	if OS.get_name() == "Windows":
+		_place_windows(win, t)
+	elif Rect2i(win.position, win.size) != r:
 		win.position = r.position
 		win.size = r.size
 	await win.get_tree().process_frame
 	await win.get_tree().process_frame
+
+
+## Windows: a maximized window – it starts as one – keeps its place whatever is set, so it becomes a normal one on the way.
+static func _place_windows(win: Window, t: Dictionary) -> void:
+	var r: Rect2i = t["rect"]
+	if str(t["mode"]) != "windowed" and DisplayServer.screen_get_usable_rect(win.current_screen) == r:
+		return
+	win.mode = Window.MODE_WINDOWED
+	win.position = r.position
+	win.size = r.size
+	if str(t["mode"]) != "windowed":
+		win.mode = Window.MODE_MAXIMIZED
 
 
 ## Waits until the first view is complete (views with is_first_picture_ready()), and two pictures more.
@@ -100,7 +115,9 @@ static func ready_to_show(view: Node) -> void:
 static func reveal(win: Window, shell: CanvasItem) -> void:
 	var t := _target(win)
 	win.borderless = false
-	if str(t["mode"]) == "windowed":
+	if OS.get_name() == "Windows" and str(t["mode"]) != "windowed":
+		win.mode = Window.MODE_MAXIMIZED         # with its frame now, full screen follows below
+	elif str(t["mode"]) == "windowed":
 		win.position = (t["frame"] as Rect2i).position
 		win.size = (t["frame"] as Rect2i).size
 	elif str(t["mode"]) == "fullscreen":

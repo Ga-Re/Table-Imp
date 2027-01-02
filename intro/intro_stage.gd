@@ -205,6 +205,12 @@ func _cap(s: String, x: float, y: float, down := false, w := 0.0) -> void:
 	_txt(s, x - w * 0.5, y + 3.5 + dy, 12, AppTheme.ON_ACCENT if down else AppTheme.TEXT, HORIZONTAL_ALIGNMENT_CENTER, w)
 
 
+## A modifier left of another key: its right edge stays where it is, "Ctrl" is wider than "⌘".
+func _cap_mod(s: String, right: float, y: float, down := false) -> void:
+	var word := Platform.fit(s)
+	_cap(word, right - maxf(26.0, 14.0 + 7.5 * word.length()) * 0.5, y, down)
+
+
 func _button(s: String, x: float, y: float, w: float, lit := false, icon := "") -> void:
 	_box(x, y, w, 20, AppTheme.ACCENT if lit else AppTheme.SURFACE3, 5, Color(AppTheme.BORDER, 0.9))
 	var ink := AppTheme.ON_ACCENT if lit else AppTheme.TEXT
@@ -239,7 +245,7 @@ func _search(t: float) -> void:
 	for i in 6:
 		_card(112 + (i % 3) * 120, 24 + (i / 3) * 96, 108, 84, 0.7)
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.45 * _p(t, 0.8, 1.1)))
-	_cap("⌘", 226, 262, _in(t, 0.5, 1.0))
+	_cap_mod("⌘", 239, 262, _in(t, 0.5, 1.0))
 	_cap("K", 258, 262, _in(t, 0.6, 1.0))
 	var open := _p(t, 0.9, 1.2)
 	if open <= 0.0:
@@ -341,7 +347,7 @@ func _slash(t: float) -> void:
 				_txt("Mira Funkenflug", 212, 155, 10)
 			else:
 				_bar(212, 148.5 + i * 22, [0, 88, 104, 76, 96][i], 0.45 * a)
-		_cap("↩", 414, 236, t > 3.0)
+		_cap(Platform.fit("↩"), 414, 236, t > 3.0)
 	for i in 2:
 		_bar(44, 148 + i * 15, [120, 96][i] if not done else [350, 210][i], 0.4)
 	var c := _p(t, 4.3, 4.6)
@@ -405,7 +411,7 @@ func _undo(t: float) -> void:
 	_tok(x, y, 18, HERO)
 	_tok(250, 226, 18, HERO2)
 	_card(150, 238, 180, 40, 0.94)
-	_cap("⌘", 214, 258, _in(t, 2.7, 3.2))
+	_cap_mod("⌘", 227, 258, _in(t, 2.7, 3.2))
 	_cap("Z", 246, 258, _in(t, 2.8, 3.2))
 	_ico("undo-2", 282, 258, 16, AppTheme.ACCENT if _in(t, 2.8, 3.7) else AppTheme.MUTED)
 	_cur(_way(t, [[0.1, 90, 250], [0.7, 150, 190], [0.9, 150, 190], [1.9, 330, 110], [2.4, 400, 160]]), _in(t, 0.7, 2.0))
@@ -1251,7 +1257,7 @@ func _lists(t: float) -> void:
 	_ico("plus", 222, 262, 11, AppTheme.MUTED)
 	if t < 4.6:
 		_bar(236, 259, 130 * _p(t, 3.4, 4.4), 0.8, 6, AppTheme.TEXT)
-	_cap("↵", 444, 262, _in(t, 4.4, 4.7))
+	_cap("↵" if Platform.mac_keys() else Platform.fit("↩"), 444, 262, _in(t, 4.4, 4.7))
 	_cur(_way(t, [[0.1, 160, 270], [0.8, 38, 165], [1.2, 38, 165], [2.3, 440, 107], [2.8, 440, 107], [3.2, 300, 262], [5.6, 300, 262]]), _in(t, 0.9, 1.1) or _in(t, 2.5, 2.7) or _in(t, 3.15, 3.3))
 
 

@@ -1034,7 +1034,7 @@ static func safe_rel(path: String) -> String:
 			continue
 		if part == "..":
 			return ""
-		var p := Store.safe_filename(part).lstrip(".").strip_edges()
+		var p := Platform.tidy_name(Store.safe_filename(part).lstrip("."))
 		if p.is_empty():
 			continue
 		out.append(p.substr(0, 80))

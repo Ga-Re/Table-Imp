@@ -73,7 +73,8 @@ static func is_playable(path: String) -> bool:
 # ================================================================ ffmpeg discovery
 
 ## Absolute path of a usable ffmpeg binary, "" if none was found (UI then explains how to install it).
-## Order: App setting "ffmpeg_path", /opt/homebrew/bin, /usr/local/bin, /opt/local/bin, PATH.
+## Order: App setting "ffmpeg_path", /opt/homebrew/bin, /usr/local/bin, /opt/local/bin, PATH; on Windows PATH, then where winget,
+## Scoop and Chocolatey put it (a running app does not learn of a PATH that has changed).
 static func ffmpeg_path() -> String:
 	if forced_path != null:
 		return str(forced_path)
@@ -94,7 +95,9 @@ static func ffmpeg_path() -> String:
 			cands.append(d.path_join(exe))
 	var sep := ";" if OS.get_name() == "Windows" else ":"
 	for d in OS.get_environment("PATH").split(sep, false):
-		cands.append(d.path_join(exe))
+		cands.append(d.replace("\\", "/").path_join(exe) if OS.get_name() == "Windows" else d.path_join(exe))
+	if OS.get_name() == "Windows":
+		cands.append_array(windows_places(Platform.env_dir("LOCALAPPDATA"), Platform.home(), Platform.env_dir("ProgramData")))
 	var found := ""
 	for c in cands:
 		if FileAccess.file_exists(c) and not DirAccess.dir_exists_absolute(c):
@@ -106,6 +109,18 @@ static func ffmpeg_path() -> String:
 	_found_checked = true
 	_mutex.unlock()
 	return found
+
+
+static func windows_places(local: String, home: String, program_data: String) -> Array[String]:
+	var out: Array[String] = [local.path_join("Microsoft/WinGet/Links/ffmpeg.exe"), home.path_join("scoop/shims/ffmpeg.exe"), program_data.path_join("chocolatey/bin/ffmpeg.exe")]
+	var packages := local.path_join("Microsoft/WinGet/Packages")
+	if DirAccess.dir_exists_absolute(packages):
+		for d in DirAccess.get_directories_at(packages):
+			if d.contains("FFmpeg"):
+				out.append(packages.path_join(d).path_join("bin/ffmpeg.exe"))
+				for sub in DirAccess.get_directories_at(packages.path_join(d)):
+					out.append(packages.path_join(d).path_join(sub).path_join("bin/ffmpeg.exe"))
+	return out
 
 
 static func has_ffmpeg() -> bool:
@@ -129,7 +144,7 @@ static func T(text: String) -> String:
 	_tr_mutex.lock()
 	if _tr_lang != lang:
 		# every translation of the language (language package + source catalogs), read once per language
-		_tr_map = I18n.catalog(lang) if lang != I18n.DEFAULT else {}
+		_tr_map = I18n.catalog(lang) if lang != I18n.DEFAULT or not Platform.mac_keys() else {}
 		_tr_lang = lang
 	var out := str(_tr_map.get(text, text))
 	_tr_mutex.unlock()
@@ -504,7 +519,7 @@ static func convert(src: String, dest_dir: String, opts: Dictionary = {}, progre
 	var audio_file := ""
 	if want_audio and FileAccess.file_exists(audio_tmp) and _file_size(audio_tmp) > 256:
 		audio_file = "%s.%s" % [base, audio_ext]
-		if DirAccess.rename_absolute(audio_tmp, dest_dir.path_join(audio_file)) != OK:
+		if Store.move(audio_tmp, dest_dir.path_join(audio_file)) != OK:
 			audio_file = ""
 	_remove(audio_tmp)
 	var meta := {
@@ -520,7 +535,7 @@ static func convert(src: String, dest_dir: String, opts: Dictionary = {}, progre
 			_remove(dest_dir.path_join(audio_file))
 		return _fail(T("The video file cannot be written."))
 	var file := "%s.%s" % [base, PLAYABLE_EXT]
-	if DirAccess.rename_absolute(tmp, dest_dir.path_join(file)) != OK:
+	if Store.move(tmp, dest_dir.path_join(file)) != OK:
 		_remove(tmp)
 		if not audio_file.is_empty():
 			_remove(dest_dir.path_join(audio_file))

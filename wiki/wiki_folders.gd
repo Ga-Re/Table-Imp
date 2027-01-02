@@ -353,7 +353,7 @@ static func _files_out(camp: String, tmp: String, parent: String, name: String) 
 		while FileAccess.file_exists(to):
 			to = dst_dir.path_join("%s %d.%s" % [fn.get_basename(), k, fn.get_extension()] if not fn.get_extension().is_empty() else "%s %d" % [fn, k])
 			k += 1
-		if DirAccess.rename_absolute(src_dir.path_join(fn), to) == OK:
+		if Store.move(src_dir.path_join(fn), to) == OK:
 			out.append([src_dir.path_join(fn), to])
 	return out
 
@@ -417,7 +417,7 @@ static func clean_name(name: String) -> String:
 		return ""
 	for ch: String in FORBIDDEN:
 		s = s.replace(ch, "")
-	s = s.strip_edges()
+	s = Platform.tidy_name(s)
 	if s.is_empty() or s.begins_with("."):
 		return ""
 	return s

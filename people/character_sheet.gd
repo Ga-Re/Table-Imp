@@ -393,7 +393,7 @@ func _on_setting_changed(key: String) -> void:
 func _unhandled_key_input(event: InputEvent) -> void:
 	if _toolbar == null or not is_visible_in_tree() or not PeopleUtil.has_focus_inside(self):
 		return
-	if UI.is_cmd_key(event, KEY_Z, true, false, false):
+	if UI.is_redo_key(event, false):
 		_toolbar.redo()
 		get_viewport().set_input_as_handled()
 	elif UI.is_cmd_key(event, KEY_Z, false, false, false):

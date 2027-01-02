@@ -372,7 +372,7 @@ static func parse_download_lines(text: String, old: Array = []) -> Array:
 		var rest: Array = []
 		for p in parts:
 			var t := p.strip_edges()
-			if url.is_empty() and (t.find("://") >= 0 or t.begins_with("/")):
+			if url.is_empty() and (t.find("://") >= 0 or Platform.is_local(t)):
 				url = t
 			elif not t.is_empty():
 				rest.append(t)
@@ -436,7 +436,7 @@ static func validate(s: Dictionary) -> String:
 		_:
 			if url.is_empty():
 				return I18n.t("Please enter a URL.")
-			if not (url.begins_with("/") or url.begins_with("file://")) and not MarketDlProto.parse_url(url)["ok"]:
+			if not Platform.is_local(url) and not MarketDlProto.parse_url(url)["ok"]:
 				return I18n.t("The URL must start with http:// or https://.")
 	return ""
 

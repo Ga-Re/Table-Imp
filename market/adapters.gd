@@ -1097,6 +1097,6 @@ static func _abs(base: String, ref: String) -> String:
 		return r
 	if base.begins_with("http://") or base.begins_with("https://"):
 		return MarketDlProto.resolve_redirect(base, r)
-	if r.begins_with("/") or r.begins_with("file://"):
+	if Platform.is_local(r):
 		return r
-	return base.trim_prefix("file://").get_base_dir().path_join(r)
+	return Platform.local_path(base).get_base_dir().path_join(r)

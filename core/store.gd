@@ -69,6 +69,8 @@ static func read_text_checked(path: String) -> Dictionary:
 	if waiting is PackedByteArray:
 		return {"ok": true, "text": (waiting as PackedByteArray).get_string_from_utf8(), "error": OK}
 	if not FileAccess.file_exists(path):
+		_finish_replace(path)
+	if not FileAccess.file_exists(path):
 		return {"ok": false, "text": "", "error": ERR_FILE_NOT_FOUND}
 	var fa := FileAccess.open(path, FileAccess.READ)
 	if fa == null:
@@ -319,7 +321,7 @@ static func _write_file(path: String, bytes: PackedByteArray) -> bool:
 	# the file could not be read and there is no copy of it, or it cannot be read now (texts are read without a record in
 	# _read_errors): it is moved aside, never replaced
 	var failed := read_failed(path)
-	if not _in_cache(path) and FileAccess.file_exists(path) and (failed and corrupt_backup(path).is_empty() or FileAccess.open(path, FileAccess.READ) == null):
+	if not _in_cache(path) and FileAccess.file_exists(path) and (failed and corrupt_backup(path).is_empty() or not can_read(path)):
 		var aside := _corrupt_name(path)
 		if DirAccess.rename_absolute(path, aside) != OK:
 			DirAccess.remove_absolute(tmp)
@@ -335,10 +337,35 @@ static func _write_file(path: String, bytes: PackedByteArray) -> bool:
 	return _replace(tmp, path)
 
 
-## Moves tmp over path. rename() replaces the target atomically on macOS/Linux/Windows; only if that
-## fails the old file is moved aside first and restored on failure.
+## Can the file be opened now? It is closed again at once: Windows renames and replaces no file that is open somewhere.
+static func can_read(path: String) -> bool:
+	var fa := FileAccess.open(path, FileAccess.READ)
+	if fa == null:
+		return false
+	fa.close()
+	return true
+
+
+## Renames or moves a file or folder on the same disk, an existing file at `to` is replaced. Windows refuses it while anybody
+## has the file open – a worker that reads it, a virus scanner, the sync of a cloud folder –, so it is tried again for a moment there.
+static func move(from: String, to: String) -> Error:
+	var err := DirAccess.rename_absolute(from, to)
+	if err == OK or not Platform.windows():
+		return err
+	for wait: int in [1, 4, 15, 40, 90, 150]:
+		if not (FileAccess.file_exists(from) or DirAccess.dir_exists_absolute(from)):
+			break
+		OS.delay_msec(wait)
+		err = DirAccess.rename_absolute(from, to)
+		if err == OK:
+			break
+	return err
+
+
+## Moves tmp over path. rename() replaces the target atomically on macOS/Linux; only if that fails the old file is moved
+## aside first and restored on failure. Windows takes the old file away first: tmp stays when nothing is left in its place.
 static func _replace(tmp: String, path: String) -> bool:
-	var err := DirAccess.rename_absolute(tmp, path)
+	var err := move(tmp, path)
 	if err == OK:
 		return true
 	if FileAccess.file_exists(path):
@@ -350,8 +377,20 @@ static func _replace(tmp: String, path: String) -> bool:
 				return true
 			DirAccess.rename_absolute(aside, path)
 	push_warning("Store: rename %s -> %s failed: %s" % [tmp, path, error_string(err)])
-	DirAccess.remove_absolute(tmp)
+	if FileAccess.file_exists(path) or not Platform.windows():
+		DirAccess.remove_absolute(tmp)
 	return false
+
+
+## Windows: the app or the computer stopped between taking the old file away and putting the new one in its place.
+static func _finish_replace(path: String) -> void:
+	if not Platform.windows() or not FileAccess.file_exists(path + ".tmp"):
+		return
+	_lock.lock()
+	var busy := _writing.has(path)
+	_lock.unlock()
+	if not busy:
+		move(path + ".tmp", path)
 
 # ---------------------------------------------------------------- writes that failed
 
@@ -451,8 +490,7 @@ static func _signature(path: String) -> Array:
 		return []
 	if not FileAccess.file_exists(path):
 		return [false, ""]
-	var fa := FileAccess.open(path, FileAccess.READ)
-	return [true, FileAccess.get_md5(path) if fa != null else ""]
+	return [true, FileAccess.get_md5(path) if can_read(path) else ""]
 
 
 static func _root_of(path: String) -> String:
@@ -711,6 +749,7 @@ static func safe_filename(text: String) -> String:
 	var s := text.strip_edges()
 	for ch in ["\\", "/", ":", "*", "?", "\"", "<", ">", "|", "#", "^", "[", "]"]:
 		s = s.replace(ch, "")
+	s = Platform.tidy_name(s, false)
 	return s if not s.is_empty() else I18n.t("Untitled##file")
 
 

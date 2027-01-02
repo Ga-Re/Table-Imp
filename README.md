@@ -4,7 +4,7 @@ A desktop tool for Game Masters who run **in-person** tabletop games with a TV o
 Prepare worlds, campaigns, sessions and scenes, draw battle maps with walls, doors, lights and sounds, and show them to
 your players on the TV with fog of war – while you keep the full picture on your laptop.
 
-Made with Godot 4.8 (GDScript), macOS first. The interface is built in English; German and further languages are
+Made with Godot 4.8 (GDScript) for macOS and Windows. The interface is built in English; German and further languages are
 language packages (Settings → General → More languages). Table Imp is an unofficial, 5E-compatible tool and is not affiliated with Wizards of the Coast.
 
 ![A wiki page with its info box and the pages around it](docs/screenshots/wiki-page.png)
@@ -37,13 +37,33 @@ language packages (Settings → General → More languages). Table Imp is an uno
 
 ## Getting started
 
-1. You need macOS 13 or later on a Mac with an Apple chip, macOS 11 or later on an Intel Mac.
-   Download the latest `Table-Imp.dmg` from [Releases](https://github.com/Ga-Re/Table-Imp/releases) and drag the app into
-   *Applications*. Later versions install themselves (Settings → About & updates).
+Download the latest version from [Releases](https://github.com/Ga-Re/Table-Imp/releases). Later versions install themselves
+(Settings → About & updates).
+
+### Mac
+
+You need macOS 13 or later on a Mac with an Apple chip, macOS 11 or later on an Intel Mac.
+
+1. Open `Table-Imp.dmg` and drag the app into *Applications*.
 2. The app is not notarized by Apple. On the first start macOS may refuse to open it: right-click the app → *Open*, or
    allow it in *System Settings → Privacy & Security*.
-3. On the first start the app asks for your language, a design and where your **workspace folder** should be (default
-   `~/Documents/Table Imp`).
+
+### Windows
+
+You need Windows 10 or 11 (64 bit) and a graphics card with Direct3D 12 or Vulkan.
+
+| Your computer | Installer | Without installing |
+|---|---|---|
+| Intel or AMD processor | `Table-Imp-Windows-x64-Setup.exe` | `Table-Imp-Windows-x64.zip` |
+| ARM processor (Snapdragon) | `Table-Imp-Windows-ARM64-Setup.exe` | `Table-Imp-Windows-ARM64.zip` |
+
+1. The installer needs no administrator rights and adds the app to the start menu. From the ZIP file first take everything out
+   (right-click → *Extract All*), then start `Table Imp.exe`.
+2. The app is not signed. Windows may say that it protected your PC: choose *More info* → *Run anyway*.
+3. Windows asks once whether the app may use the network. Allow it for private networks if phones or lights are to connect.
+
+On the first start the app asks for your language, a design and where your **workspace folder** should be (default: the folder
+*Table Imp* in your documents).
 
 To run it from source instead, install [Godot 4.8](https://godotengine.org) and open this folder, or:
 
@@ -61,24 +81,27 @@ To run it from source instead, install [Godot 4.8](https://godotengine.org) and 
 * **Language, design and icon packages** you install: next to the app settings (`languages/`, `designs/`, `icons/`), so
   they apply to every workspace.
 * **Passwords and tokens** of sync targets, the GitHub token, keys of marketplace sources and the codes of phones: the macOS keychain (service
-  "Table Imp"), never in the workspace.
+  "Table Imp"), on Windows encrypted for your account in the app settings, never in the workspace.
 * **Backup:** copy the workspace folder or use *Settings → Storage & backup*. Files that cannot be read are never overwritten
   silently; a copy named `<file>.corrupt-<date>` is kept next to them.
 
 ## Video maps and ffmpeg (optional)
 
 Animated battle maps (MP4, WebM, MOV …) are converted once on import with **ffmpeg**, which is not part of Table Imp.
-Install it with Homebrew (`brew install ffmpeg`) or choose the program in *Settings → Storage & backup*. Everything else works
+Install it with Homebrew (`brew install ffmpeg`), on Windows with `winget install Gyan.FFmpeg`, or choose the program in *Settings → Storage & backup*. Everything else works
 without it.
 
-## Building the Mac app
+## Building the app
 
 1. In Godot: *Editor → Manage Export Templates → Download and Install* (templates for 4.8).
 2. `tools/export.sh` builds `build/Table Imp.app`, `tools/export.sh dmg` a `.dmg` (universal binary, ad-hoc signed).
    Or use *Project → Export… → macOS* in the editor.
 
+3. `tools/export_windows.sh` builds the Windows versions on a Mac or Linux computer: ZIP files, and installers when NSIS is
+   there (`brew install makensis`). The workflow *Windows* on GitHub builds them too and checks them on real Windows computers.
+
 The app icon is `assets/app/icon.png`. For a new picture run `tools/godot.sh -s res://tools/make_icon.gd -- <picture>`; it writes
-the window icon, the boot splash and the macOS `icon.icns`.
+the window icon, the boot splash, the macOS `icon.icns` and the Windows `icon.ico`.
 
 ## Own textures, sounds, icons …
 

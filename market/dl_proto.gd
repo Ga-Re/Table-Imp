@@ -299,6 +299,7 @@ static func sanitize_filename(name: String) -> String:
 		s = s.replace(ch, "_")
 	while s.begins_with("."):
 		s = s.substr(1)
+	s = Platform.tidy_name(s)
 	if s.length() > 180:
 		var ext := s.get_extension()
 		s = s.substr(0, 170) + ("." + ext if not ext.is_empty() and ext.length() < 9 else "")

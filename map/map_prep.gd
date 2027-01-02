@@ -553,7 +553,7 @@ static func _has_sure(m: Image) -> bool:
 # a file that could not be read is never replaced or removed: it gets a name of its own, as Store does with JSON
 static func _set_aside(path: String) -> void:
 	if not path.is_empty() and FileAccess.file_exists(path):
-		DirAccess.rename_absolute(path, Store._corrupt_name(path))
+		Store.move(path, Store._corrupt_name(path))
 
 
 static func _drop_files(id: String) -> void:

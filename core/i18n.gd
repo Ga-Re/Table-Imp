@@ -16,7 +16,8 @@ extends RefCounted
 ##   * Stable identifiers stored in files (ids, kinds, categories, preset keys, folder names) stay
 ##     untranslated English keys; only their display label is translated.
 ##   * Same English text with different German meaning: add context with a suffix after "##",
-##     e.g. tr("Open##verb") / tr("Open##state") — I18n strips "##…" when no translation exists.
+##     e.g. tr("Open##verb") / tr("Open##state") — English shows it without the "##…" (core/i18n_keys.json has to know the text:
+##     tools/build_languages.gd).
 ##   * Language changes rebuild the UI (main scene reload), so build-time tr() calls are fine.
 
 ## Module folders with catalogs res://<module>/i18n_<lang>.gd. Nested paths work ("sheets/model"); a module without a catalog
@@ -58,18 +59,27 @@ static func setup(lang: String) -> void:
 	if not available(lang):
 		lang = DEFAULT
 	language = lang
+	# English has a catalog too: texts with a context without it (tr() of a node shows the "##…"), and not on a Mac those with
+	# keys and "Finder" (also for what a language does not translate)
+	if (lang == DEFAULT or not Platform.mac_keys()) and not _loaded.has(DEFAULT):
+		_add(DEFAULT)
 	if lang != DEFAULT and not _loaded.has(lang):
-		var tr_res := Translation.new()
-		tr_res.locale = lang
-		var all := catalog(lang)
-		for k: Variant in all:
-			tr_res.add_message(str(k), str(all[k]))
-		TranslationServer.add_translation(tr_res)
-		_loaded[lang] = tr_res
+		_add(lang)
 	TranslationServer.set_locale(lang)
 
 
-## Every translation of `lang`: the installed language package, then the module catalogs of the source project on top.
+static func _add(lang: String) -> void:
+	var tr_res := Translation.new()
+	tr_res.locale = lang
+	var all := catalog(lang)
+	for k: Variant in all:
+		tr_res.add_message(str(k), str(all[k]))
+	TranslationServer.add_translation(tr_res)
+	_loaded[lang] = tr_res
+
+
+## Every translation of `lang`: the installed language package, then the module catalogs of the source project on top. Off the
+## Mac the names of keys and of the file manager are those of the system (Platform.fit).
 static func catalog(lang: String) -> Dictionary:
 	var out := LanguagePacks.messages(lang)
 	for m: String in MODULES:
@@ -80,6 +90,19 @@ static func catalog(lang: String) -> Dictionary:
 		var data: Variant = (script as GDScript).get_script_constant_map().get("DATA") if script is GDScript else null
 		if data is Dictionary:
 			out.merge(data, true)
+	var fit := not Platform.mac_keys()
+	if lang == DEFAULT:
+		for m: Variant in LanguagePacks.english_keys().values():
+			for k: String in m:
+				var text := k.get_slice("##", 0)
+				if fit and Platform.needs_fit(text):
+					text = Platform.fit(text, {})
+				if text != k:
+					out[k] = text
+	elif fit:
+		for k: Variant in out:
+			if Platform.needs_fit(str(out[k])):
+				out[k] = Platform.fit(str(out[k]), out)
 	return out
 
 

@@ -1579,7 +1579,11 @@ func _input(event: InputEvent) -> void:
 		var mb := event as InputEventMouseButton
 		if not mb.pressed or not mb.shift_pressed or not (mb.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]):
 			return
-		steps = 1.0 if mb.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1.0
+		steps = -float(UI.wheel_steps(mb)) if not Platform.mac_keys() else 1.0 if mb.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1.0
+		if steps == 0.0:
+			if _token_for_rotation(v) != "":
+				get_viewport().set_input_as_handled()
+			return
 	elif event is InputEventPanGesture:
 		var pg := event as InputEventPanGesture
 		if not pg.shift_pressed:
@@ -2245,7 +2249,7 @@ func step_back(back: bool) -> void:
 func _item_shortcut(e: InputEventKey) -> bool:
 	if not Play.has_map():
 		return false
-	if UI.is_cmd_key(e, KEY_Z, true):
+	if UI.is_redo_key(e):
 		step_back(false)
 		return true
 	if UI.is_cmd_key(e, KEY_Z):

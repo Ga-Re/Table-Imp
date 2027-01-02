@@ -71,6 +71,7 @@ timers/tooltip_delay_sec=0.4
 
 [rendering]
 
+rendering_device/driver.windows="d3d12"
 textures/canvas_textures/default_texture_filter=1
 textures/vram_compression/import_etc2_astc=true
 2d/shadow_atlas/size=4096

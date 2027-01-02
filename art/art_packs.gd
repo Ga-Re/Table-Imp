@@ -431,7 +431,7 @@ static func install_file(path: String, origin := "file") -> Dictionary:
 			return bad.call("The file could not be written.")
 	var target := dir().path_join(id)
 	Store.remove_recursive(target)
-	if DirAccess.rename_absolute(tmp, target) != OK:
+	if Store.move(tmp, target) != OK:
 		Store.remove_recursive(tmp)
 		return bad.call("The file could not be written.")
 	refresh()

@@ -65,10 +65,16 @@ func _enter_tree() -> void:
 func _apply_scale() -> void:
 	# A fresh shell bakes the whole scale into the theme, including any previous live adjustment.
 	if not App.is_headless():
-		_display_scale = DisplayServer.screen_get_scale(DisplayServer.window_get_current_screen())
+		var screen := DisplayServer.window_get_current_screen()
+		_display_scale = fitting_scale(DisplayServer.screen_get_scale(screen), DisplayServer.screen_get_usable_rect(screen).size)
 	get_window().content_scale_factor = 1.0
 	UI.scale = _effective_scale(float(App.get_setting("ui_scale", 1.0)))
 	get_tree().root.theme = AppTheme.build()
+
+
+## The scale of the display, smaller when the smallest window would not fit (Windows at 200 % on a Full HD screen).
+static func fitting_scale(scale: float, room: Vector2i) -> float:
+	return minf(scale, maxf(1.0, minf(float(room.x) / MIN_W, float(room.y) / MIN_H)))
 
 
 func _effective_scale(factor: float) -> float:
@@ -923,6 +929,7 @@ func _on_toast(text: String, kind: String, action_text := "", action := Callable
 func _on_files_dropped(files: PackedStringArray) -> void:
 	if not App.configured:
 		return
+	files = Platform.paths(files)
 	# wiki stage 6: a package (.timp) opens its import preview, wherever it is dropped
 	var packs := Array(files).filter(func(f: String) -> bool: return f.get_extension().to_lower() == DmcPack.EXT)
 	if not packs.is_empty():

@@ -121,7 +121,7 @@ func start(address: String = "", port: int = -1) -> bool:
 	_cancel_pending()
 	var addr := address if not address.is_empty() else lan_address()
 	if addr.is_empty():
-		last_error = I18n.t("No local network found. Connect this Mac to the same Wi-Fi as the tablet / phones.")
+		last_error = I18n.t("No local network found. Connect this computer to the same Wi-Fi as the tablet / phones.")
 		status_changed.emit()
 		return false
 	var p := port if port >= 0 else get_port()
@@ -246,12 +246,26 @@ static func lan_address() -> String:
 			if not is_private_ipv4(a):
 				continue
 			var rank := 0 if name == "en0" else (1 if name.begins_with("en") else 2)
+			if OS.get_name() == "Windows":
+				rank = windows_rank(str(iface.get("friendly", "")), a)
 			if a.begins_with("169.254."):
 				rank += 10
 			if rank < best_rank:
 				best_rank = rank
 				best = a
 	return best
+
+
+## Windows: network cards by the name they have in its settings. Virtual ones (other systems in a window, VPN) come last:
+## no phone reaches this computer through them.
+static func windows_rank(friendly: String, a: String) -> int:
+	var n := friendly.to_lower()
+	for v: String in ["vethernet", "virtual", "vmware", "wsl", "hyper-v", "docker", "bluetooth", "loopback", "tap", "vpn", "tailscale", "zerotier", "hamachi", "wireguard", "nord"]:
+		if n.contains(v):
+			return 6
+	if a.begins_with("192.168.56."):              # VirtualBox, its card is called "Ethernet 2"
+		return 6
+	return 0 if n.begins_with("wi-fi") or n.begins_with("wlan") or n.begins_with("wifi") else 1 if n.begins_with("ethernet") else 2
 
 
 static func is_private_ipv4(a: String) -> bool:

@@ -253,7 +253,7 @@ func move_scene(sc: Dictionary, new_session_id: String) -> bool:
 		order = maxi(order, Store.i(other["order"]) + 1)
 	var new_dir := session_dir(sc["campaign_id"], new_session_id).path_join("scenes").path_join(sc["id"])
 	Store.ensure_dir(new_dir.get_base_dir())
-	if DirAccess.rename_absolute(old_dir, new_dir) != OK:
+	if Store.move(old_dir, new_dir) != OK:
 		App.toast(I18n.t("The scene could not be moved."), "error")
 		return false
 	Store.move_pending(old_dir, new_dir)

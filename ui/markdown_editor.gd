@@ -506,7 +506,7 @@ func _on_edit_input(e: InputEvent) -> void:
 	if e is InputEventKey and e.pressed and UI.is_cmd_key(e, KEY_V) and _paste_images():
 		_edit.accept_event()
 		return
-	if e is InputEventKey and e.pressed and (e.meta_pressed or e.ctrl_pressed):
+	if e is InputEventKey and e.pressed and UI.cmd_pressed(e):
 		if e.keycode == KEY_B:
 			_wrap("**", "**")
 			_edit.accept_event()
@@ -830,7 +830,16 @@ func _paste_images() -> bool:
 	if not paths.is_empty():
 		add_images(Array(paths))
 		return true
-	if App.is_headless() or not DisplayServer.clipboard_has_image():
+	if App.is_headless():
+		return false
+	if OS.get_name() == "Windows" and text.is_empty() and not DisplayServer.clipboard_has_image():
+		var me_ref: WeakRef = weakref(self)           # files copied in the Explorer: the clipboard has neither text nor picture
+		NoteImages.clipboard_files(func(found: PackedStringArray) -> void:
+			var pics := Array(found).filter(func(f: String) -> bool: return Notes.IMAGE_EXTS.has(f.get_extension().to_lower()))
+			if me_ref.get_ref() != null and not pics.is_empty():
+				(me_ref.get_ref() as Object).call("add_images", pics))
+		return true
+	if not DisplayServer.clipboard_has_image():
 		return false
 	if NoteImages.looks_like_copied_file_name(text):
 		var wr: WeakRef = weakref(self)

@@ -895,7 +895,7 @@ static func _set_aside(path: String) -> void:
 	while FileAccess.file_exists(to):
 		n += 1
 		to = "%s.corrupt-%s-%d" % [path, stamp, n]
-	DirAccess.rename_absolute(path, to)
+	Store.move(path, to)
 
 
 ## Tokens added to the library map after the scene's first start (not in the saved state and not

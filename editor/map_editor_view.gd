@@ -3346,7 +3346,12 @@ func _input(e: InputEvent) -> void:
 		return
 	if get_viewport().gui_get_hovered_control() != view and not view.is_ancestor_of(get_viewport().gui_get_hovered_control()):
 		return
-	if tool.on_wheel(dir, mods_of(e)):
+	if not Platform.mac_keys():
+		dir = UI.wheel_steps(mb)
+		if dir == 0:
+			get_viewport().set_input_as_handled()
+			return
+	if tool.on_wheel(signi(dir), mods_of(e)):
 		redraw()
 		get_viewport().set_input_as_handled()
 

@@ -1218,7 +1218,7 @@ func _adopt_server_filename(job: Dictionary, suggested: String) -> void:
 		return
 	var dest := str(job["dest"])
 	var target := _unique_dest(dest.get_base_dir(), suggested)
-	if DirAccess.rename_absolute(dest, target) == OK:
+	if Store.move(dest, target) == OK:
 		_set_dest(job, target)
 		job["filename"] = target.get_file()
 

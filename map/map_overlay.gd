@@ -78,7 +78,7 @@ static func unreadable(scene_dir: String) -> bool:
 static func set_aside(scene_dir: String) -> bool:
 	var p := path(scene_dir)
 	var to := p + ".unreadable-" + Time.get_datetime_string_from_system().replace(":", "").replace("-", "")
-	if FileAccess.file_exists(to) or DirAccess.rename_absolute(p, to) != OK:
+	if FileAccess.file_exists(to) or Store.move(p, to) != OK:
 		return false
 	Store.forget_pending(p)
 	load_file(scene_dir)   # no file any more: the read error is forgotten
@@ -189,7 +189,7 @@ static func _move_overlay_files(from: String, to: String) -> void:
 	Store.ensure_dir(to)
 	for f in DirAccess.get_files_at(from):
 		if is_overlay_file(f):
-			if DirAccess.rename_absolute(from.path_join(f), to.path_join(f)) == OK:
+			if Store.move(from.path_join(f), to.path_join(f)) == OK:
 				Store.move_pending(from.path_join(f), to.path_join(f))
 
 

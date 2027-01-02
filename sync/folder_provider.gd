@@ -130,7 +130,7 @@ func delete(remote_id: String) -> Dictionary:
 	if FileAccess.file_exists(dest):
 		dest = dest.get_basename() + " " + str(int(Time.get_unix_time_from_system())) + ".md"
 	Store.ensure_dir(dest.get_base_dir())
-	if DirAccess.rename_absolute(p, dest) != OK:
+	if Store.move(p, dest) != OK:
 		return fail(I18n.t("Could not move to the trash: %s") % remote_id)
 	_prune_empty_dirs(p.get_base_dir())
 	return {"ok": true, "error": ""}
@@ -174,10 +174,10 @@ static func rename_dir_case(base: String, from_rel: String, to_rel: String, alia
 		if not DirAccess.dir_exists_absolute(a):
 			return I18n.t("Folder not reachable: %s") % old
 		var tmp := "%s~dmc-rename-%d" % [a, Time.get_ticks_usec()]
-		if DirAccess.rename_absolute(a, tmp) != OK:
+		if Store.move(a, tmp) != OK:
 			return I18n.t("The folder “%s” could not be renamed.") % old
-		if DirAccess.rename_absolute(tmp, base.path_join(new)) != OK:
-			if DirAccess.rename_absolute(tmp, a) != OK:
+		if Store.move(tmp, base.path_join(new)) != OK:
+			if Store.move(tmp, a) != OK:
 				return I18n.t("The folder “%s” could not be renamed and is now named “%s”.") % [old, tmp.get_file()]
 			return I18n.t("The folder “%s” could not be renamed.") % old
 		alias[old] = new
@@ -206,7 +206,7 @@ func move(remote_id: String, new_path: String) -> Dictionary:
 	if FileAccess.file_exists(to) and remote_id.to_lower() != new_path.to_lower():
 		return fail(I18n.t("Target already exists: %s") % new_path)
 	Store.ensure_dir(to.get_base_dir())
-	if DirAccess.rename_absolute(from, to) != OK:
+	if Store.move(from, to) != OK:
 		return fail(I18n.t("Moving failed: %s") % remote_id)
 	_prune_empty_dirs(from.get_base_dir())
 	return {"ok": true, "error": "", "remote_id": new_path, "path": new_path}
@@ -304,7 +304,7 @@ func move_attachment(ref: String, new_path: String) -> Dictionary:
 	if FileAccess.file_exists(to) and ref.to_lower() != new_path.to_lower():
 		return fail(I18n.t("Target already exists: %s") % new_path)
 	Store.ensure_dir(to.get_base_dir())
-	if DirAccess.rename_absolute(from, to) != OK:
+	if Store.move(from, to) != OK:
 		return fail(I18n.t("Moving failed: %s") % ref)
 	return {"ok": true, "error": "", "ref": new_path, "rev": _rev_of(to)}
 

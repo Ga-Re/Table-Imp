@@ -671,7 +671,7 @@ func opt_actions(box: VBoxContainer, extra: Array = []) -> void:
 	var items: Array = [conv]
 	items.append_array(extra)
 	items.append(UI.button(I18n.t("Duplicate"), "copy", ed.duplicate_selection, "", "⌘D"))
-	items.append(UI.button(I18n.t("Delete"), "trash-2", ed.delete_selection, "", "⌫"))
+	items.append(UI.button(I18n.t("Delete"), "trash-2", ed.delete_selection, "", Platform.delete_key()))
 	_actions = UI.flow(items, 6)
 	_actions_fold = UI.collapsible(_actions, not edit_item().is_empty())
 	box.add_child(_actions_fold)

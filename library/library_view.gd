@@ -264,7 +264,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	elif UI.is_cmd_key(e, KEY_Z):
 		if LibFolderOps.undo(_browser.list):
 			accept_event()
-	elif UI.is_cmd_key(e, KEY_Z, true):
+	elif UI.is_redo_key(e):
 		if LibFolderOps.redo(_browser.list):
 			accept_event()
 

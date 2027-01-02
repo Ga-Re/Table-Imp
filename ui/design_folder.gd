@@ -184,6 +184,6 @@ static func unpack(path: String) -> Dictionary:
 		Store.remove_recursive(tmp)
 		return r
 	var id := _free_folder(str(r["name"]))
-	if DirAccess.rename_absolute(tmp, AppLooks.dir().path_join(id)) != OK:
+	if Store.move(tmp, AppLooks.dir().path_join(id)) != OK:
 		return {"error": I18n.t("The file could not be saved.")}
 	return {"id": "folder:" + id, "name": r["name"]}

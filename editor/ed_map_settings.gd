@@ -31,6 +31,7 @@ func _init() -> void:
 	window_input.connect(_on_window_input)
 	set_meta(FileDrop.HOOK, true)
 	files_dropped.connect(func(files: PackedStringArray) -> void:
+		files = Platform.paths(files)
 		if FileDrop.take(self, files):
 			return
 		if panel != null:

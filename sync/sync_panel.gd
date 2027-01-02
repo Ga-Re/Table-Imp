@@ -312,13 +312,14 @@ static func describe_scope(t: Dictionary) -> String:
 
 
 static func shorten_path(path: String) -> String:
-	var home := OS.get_environment("HOME")
+	var home := Platform.home()
 	var p := path
 	if not home.is_empty() and p.begins_with(home):
 		p = "~" + p.substr(home.length())
 	p = p.replace("~/Library/Mobile Documents/iCloud~md~obsidian/Documents", "Obsidian (iCloud)")
 	p = p.replace("~/Library/Mobile Documents/com~apple~CloudDocs", "iCloud Drive")
 	p = p.replace("~/Library/CloudStorage/", "")
+	p = p.replace("~/iCloudDrive/iCloud~md~obsidian", "Obsidian (iCloud)").replace("~/iCloudDrive", "iCloud Drive")
 	return p if not p.is_empty() else I18n.t("no folder")
 
 

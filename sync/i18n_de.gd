@@ -45,7 +45,7 @@ const DATA := {
 	# providers (NotesSync.PROVIDERS, translated in provider_title() / provider_text())
 	"Apple Notes": "Apple Notizen",
 	"A Notion database through the official API. Two-way; Notion reformats some Markdown.": "Eine Notion-Datenbank über die offizielle API. Zwei-Wege; Notion formatiert Markdown teilweise um.",
-	"A Joplin notebook through the local Web Clipper service. Joplin has to be running on this Mac.": "Ein Joplin-Notizbuch über den lokalen Web-Clipper-Dienst. Joplin muss auf diesem Mac laufen.",
+	"A Joplin notebook through the local Web Clipper service. Joplin has to be running on this computer.": "Ein Joplin-Notizbuch über den lokalen Web-Clipper-Dienst. Joplin muss auf diesem Computer laufen.",
 
 	# sync runs, summary, toasts, log
 	"Unknown provider.": "Unbekannter Anbieter.",
@@ -104,7 +104,7 @@ const DATA := {
 	"Token": "Token",
 	"Web Clipper token": "Web-Clipper-Token",
 	"Notebook": "Notizbuch",
-	"Joplin has to be running on this Mac. In Joplin, enable the service under Settings → Web Clipper and copy the token from the advanced options. The notebook is created if needed; Joplin itself syncs with your devices on the go.": "Joplin muss auf diesem Mac laufen. Aktiviere in Joplin unter Einstellungen → Web Clipper den Dienst und kopiere das Token aus den erweiterten Optionen. Das Notizbuch wird bei Bedarf angelegt; unterwegs synchronisiert Joplin selbst mit deinen Geräten.",
+	"Joplin has to be running on this computer. In Joplin, enable the service under Settings → Web Clipper and copy the token from the advanced options. The notebook is created if needed; Joplin itself syncs with your devices on the go.": "Joplin muss auf diesem Computer laufen. Aktiviere in Joplin unter Einstellungen → Web Clipper den Dienst und kopiere das Token aus den erweiterten Optionen. Das Notizbuch wird bei Bedarf angelegt; unterwegs synchronisiert Joplin selbst mit deinen Geräten.",
 	"Choose a provider.": "Anbieter wählen.",
 	"Please enter a name.": "Bitte einen Namen eingeben.",
 	"Please choose a folder.": "Bitte einen Ordner wählen.",
@@ -277,8 +277,8 @@ const DATA := {
 	"no server": "kein Server",
 	"The token or password is stored in the macOS keychain of this Mac, not in the workspace. On another computer, enter it again.": "Token bzw. Passwort liegen im macOS-Schlüsselbund dieses Macs, nicht im Arbeitsordner. Auf einem anderen Computer gibst du sie erneut ein.",
 	"The token or password is stored in the app settings of this computer (not encrypted), not in the workspace. On another computer, enter it again.": "Token bzw. Passwort liegen in den App-Einstellungen dieses Computers (unverschlüsselt), nicht im Arbeitsordner. Auf einem anderen Computer gibst du sie erneut ein.",
-	"No cloud folder found on this Mac (iCloud Drive, Dropbox, Google Drive, OneDrive, Box, Syncthing, Nextcloud). Choose any folder that is synced to your phone.": "Auf diesem Mac wurde kein Cloud-Ordner gefunden (iCloud Drive, Dropbox, Google Drive, OneDrive, Box, Syncthing, Nextcloud). Wähle einen beliebigen Ordner, der mit deinem Handy synchronisiert wird.",
-	"Found on this Mac": "Auf diesem Mac gefunden",
+	"No cloud folder found on this computer (iCloud Drive, Dropbox, Google Drive, OneDrive, Box, Syncthing, Nextcloud). Choose any folder that is synced to your phone.": "Auf diesem Computer wurde kein Cloud-Ordner gefunden (iCloud Drive, Dropbox, Google Drive, OneDrive, Box, Syncthing, Nextcloud). Wähle einen beliebigen Ordner, der mit deinem Handy synchronisiert wird.",
+	"Found on this computer": "Auf diesem Computer gefunden",
 	"Server address": "Serveradresse",
 	"User name": "Benutzername",
 	"Login name": "Anmeldename",
@@ -497,7 +497,7 @@ const DATA := {
 	"Shown on the page and changeable there: another portrait, another monster as stat block (by name), the list of actions. A copied NPC page becomes a new NPC.": "Auf der Seite zu sehen und dort änderbar: ein anderes Porträt, ein anderes Monster als Statblock (per Name), die Liste der Aktionen. Eine kopierte NSC-Seite wird ein neuer NSC.",
 	"3 · What is set up": "3 · Was eingerichtet wird",
 	"4 · This changes in the vault": "4 · Das ändert sich im Vault",
-	"No vault found on this Mac. Choose the folder of your vault, or let Table Imp create a new one.": "Auf diesem Mac wurde kein Vault gefunden. Wähle den Ordner deines Vaults oder lass Table Imp einen neuen anlegen.",
+	"No vault found on this computer. Choose the folder of your vault, or let Table Imp create a new one.": "Auf diesem Computer wurde kein Vault gefunden. Wähle den Ordner deines Vaults oder lass Table Imp einen neuen anlegen.",
 	"new vault": "neuer Vault",
 	"Choose another vault …": "Anderen Vault wählen …",
 	"Choose the vault folder": "Vault-Ordner wählen",
@@ -580,7 +580,7 @@ const DATA := {
 	"A last look. Nothing has been changed yet.": "Ein letzter Blick. Bisher wurde nichts geändert.",
 	"Obsidian is set up": "Obsidian ist eingerichtet",
 	"The first sync sends your notes and pages into the vault.": "Der erste Abgleich sendet deine Notizen und Seiten in den Vault.",
-	"A vault somewhere else on this Mac, or a folder inside one.": "Ein Vault an anderer Stelle auf diesem Mac oder ein Ordner in einem Vault.",
+	"A vault somewhere else on this computer, or a folder inside one.": "Ein Vault an anderer Stelle auf diesem Computer oder ein Ordner in einem Vault.",
 	"A vault only for your campaigns, set up ready to use.": "Ein Vault nur für deine Kampagnen, fertig eingerichtet.",
 	"All notes and the wiki of every world.": "Alle Notizen und das Wiki jeder Welt.",
 	"The notes of this campaign and the wiki of its world “%s”.": "Die Notizen dieser Kampagne und das Wiki ihrer Welt „%s“.",
@@ -624,4 +624,5 @@ const DATA := {
 	# wiki merge E7–E10 (December 2026)
 	"First sync after the wiki merge: every entry was sent once more – with its template and fields, links as [[Title]]. That is expected; afterwards only changes travel.": "Erster Sync nach der Wiki-Zusammenführung: Jeder Eintrag wurde noch einmal gesendet – mit Vorlage und Feldern, Links als [[Titel]]. Das ist so gewollt; danach wandern nur Änderungen.",
 	"+ %d entries got their own NPC or character sheet": "+ %d Einträge haben einen eigenen NSC oder Charakterbogen bekommen",
+	"The token or password is stored encrypted for your Windows account on this computer, not in the workspace. On another computer, enter it again.": "Token bzw. Passwort liegen verschlüsselt für dein Windows-Konto auf diesem Computer, nicht im Arbeitsordner. Auf einem anderen Computer gibst du sie erneut ein.",
 }

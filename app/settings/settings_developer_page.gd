@@ -40,7 +40,7 @@ func _github_card(box: VBoxContainer) -> void:
 			UI.button(tr("My packages …"), "package", func() -> void: App.navigate("market", {"tab": "packages"})),
 			UI.button(tr("Open GitHub"), "external-link", func() -> void: OS.shell_open("https://github.com/" + GitHubAccount.login())),
 			UI.button(tr("Disconnect"), "x", func() -> void:
-				UI.confirm(self, tr("Disconnect GitHub"), tr("Remove the token from this Mac? Published packages stay on GitHub. You can delete the token on GitHub too."), func() -> void:
+				UI.confirm(self, tr("Disconnect GitHub"), tr("Remove the token from this computer? Published packages stay on GitHub. You can delete the token on GitHub too."), func() -> void:
 					GitHubAccount.disconnect_account()
 					_github_card(box), tr("Disconnect"))),
 		], 8))

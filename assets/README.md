@@ -27,7 +27,7 @@ Danach Table Imp neu starten. Fertige Karten, Einstellungen und Pakete bleiben g
 | `icons` | Symbole der Oberfläche | SVG | 24 × 24, weiß oder `currentColor` |
 | `icons/richtext` | Symbole im Schreibfeld der Notizen | SVG | 24 × 24 |
 | `designs/<Name>` | Aussehen der App: `design.json`, ein Bild je Teil, Schrift | JSON, SVG, PNG, TTF, OTF | siehe [designs/README.md](designs/README.md) |
-| `app` | `icon.png` (App-Bild), `splash.png` (Startbild), `icon.icns` (Mac) | PNG | 1024 × 1024 / 640 × 640, Ecken durchsichtig |
+| `app` | `icon.png` (App-Bild), `splash.png` (Startbild), `icon.icns` (Mac), `icon.ico` (Windows) | PNG | 1024 × 1024 / 640 × 640, Ecken durchsichtig |
 | `data/generators` | Tabellen der Generatoren (Namen, Tavernen, Schätze …) | JSON | Texte als `["Englisch", "Deutsch"]` |
 | `data/compendium` | angebotene Kompendium-Quellen, eine je Datei | JSON | |
 | `data/sheets` | die drei mitgelieferten Charakterbogen-Vorlagen | JSON | |
@@ -38,7 +38,7 @@ Danach Table Imp neu starten. Fertige Karten, Einstellungen und Pakete bleiben g
 * Name gleich lassen, z. B. `textures/terrain/grass.webp`. Bei Texturen darf die Endung eine andere sein, dann aber die alte Datei
   löschen: Liegen zwei nebeneinander, gewinnt PNG, dann WebP, dann JPG. Texturen über 2048 px werden verkleinert.
 * **Designs:** Ein `card.png` neben `card.svg` gewinnt. Oder die SVG-Datei selbst ändern.
-* **App-Bild:** eigenes `icon.png` hineinlegen, dann `tools/godot.sh -s res://tools/make_icon.gd`. Das macht Startbild und Mac-Symbol neu.
+* **App-Bild:** eigenes `icon.png` hineinlegen, dann `tools/godot.sh -s res://tools/make_icon.gd`. Das macht Startbild, Mac- und Windows-Symbol neu.
 
 ### Erweitern
 
@@ -97,7 +97,7 @@ Then restart Table Imp. Existing maps, settings and packages stay valid.
 | `icons` | icons of the interface | SVG | 24 × 24, white or `currentColor` |
 | `icons/richtext` | icons in the text field of the notes | SVG | 24 × 24 |
 | `designs/<name>` | the look of the app: `design.json`, one picture per part, font | JSON, SVG, PNG, TTF, OTF | see [designs/README.md](designs/README.md) (German) |
-| `app` | `icon.png` (app picture), `splash.png` (start picture), `icon.icns` (Mac) | PNG | 1024 × 1024 / 640 × 640, corners see-through |
+| `app` | `icon.png` (app picture), `splash.png` (start picture), `icon.icns` (Mac), `icon.ico` (Windows) | PNG | 1024 × 1024 / 640 × 640, corners see-through |
 | `data/generators` | tables of the generators (names, taverns, treasure …) | JSON | texts as `["English", "German"]` |
 | `data/compendium` | compendium sources on offer, one per file | JSON | |
 | `data/sheets` | the three character sheet templates that come with the app | JSON | |
@@ -109,7 +109,7 @@ Then restart Table Imp. Existing maps, settings and packages stay valid.
   are there, PNG wins, then WebP, then JPG. Textures above 2048 px are made smaller.
 * **Designs:** a `card.png` beside `card.svg` wins. Or change the SVG file itself.
 * **App picture:** put in your own `icon.png`, then run `tools/godot.sh -s res://tools/make_icon.gd`. It makes the start picture and the
-  Mac icon again.
+  icons for Mac and Windows again.
 
 ### Extend
 

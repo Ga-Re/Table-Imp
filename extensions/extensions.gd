@@ -211,7 +211,7 @@ static func start_all() -> void:
 ## error for every other); the name is compared because the system gives the number of a crashed app to other programs.
 static func _app_runs(pid: int) -> bool:
 	if OS.get_name() == "Windows":
-		return false
+		return Platform.task_runs(pid)
 	var out: Array = []
 	if OS.execute("/bin/ps", ["-p", str(pid), "-o", "comm="], out) != 0 or out.is_empty():
 		return false
@@ -372,9 +372,9 @@ static func install(path: String) -> Dictionary:
 			return {"ok": false, "error": "The file could not be written.", "id": id, "restart": false}
 	var old := dir().path_join(".old-" + id)      # the installed one is let go of only when the new one is in its place
 	Store.remove_recursive(old)
-	if DirAccess.dir_exists_absolute(target) and DirAccess.rename_absolute(target, old) != OK or DirAccess.rename_absolute(tmp, target) != OK:
+	if DirAccess.dir_exists_absolute(target) and Store.move(target, old) != OK or Store.move(tmp, target) != OK:
 		if not DirAccess.dir_exists_absolute(target) and DirAccess.dir_exists_absolute(old):
-			DirAccess.rename_absolute(old, target)
+			Store.move(old, target)
 		Store.remove_recursive(tmp)
 		return {"ok": false, "error": "The file could not be written.", "id": id, "restart": false}
 	Store.remove_recursive(old)

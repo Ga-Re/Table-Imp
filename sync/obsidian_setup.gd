@@ -298,7 +298,7 @@ func _page_vault() -> void:
 	if not _vault.is_empty() and not listed:
 		_body.add_child(_card(ObsidianLogo.rect(22), _vault.get_file() + ("  ·  " + tr("new vault") if _new_vault else ""),
 			SyncPanel.shorten_path(_vault), true, func() -> void: pass))
-	_body.add_child(_card(UI.icon_rect("folder-open", 20, AppTheme.MUTED), tr("Choose another vault …"), tr("A vault somewhere else on this Mac, or a folder inside one."), false, func() -> void:
+	_body.add_child(_card(UI.icon_rect("folder-open", 20, AppTheme.MUTED), tr("Choose another vault …"), tr("A vault somewhere else on this computer, or a folder inside one."), false, func() -> void:
 		UI.pick_file(self, func(dir: String) -> void: _choose(dir), "dir", [], tr("Choose the vault folder")),
 		UI.icon_rect("chevron-right", 16, AppTheme.FAINT)))
 	_body.add_child(_card(UI.icon_rect("folder-plus", 20, AppTheme.MUTED), tr("Create a new vault …"), tr("A vault only for your campaigns, set up ready to use."), false, func() -> void:

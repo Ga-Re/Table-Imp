@@ -3,7 +3,7 @@ extends RefCounted
 
 const DATA := {
 	# ---- Remote autoload
-	"No local network found. Connect this Mac to the same Wi-Fi as the tablet / phones.": "Kein lokales Netzwerk gefunden. Verbinde diesen Mac mit demselben WLAN wie Tablet / Handys.",
+	"No local network found. Connect this computer to the same Wi-Fi as the tablet / phones.": "Kein lokales Netzwerk gefunden. Verbinde diesen Computer mit demselben WLAN wie Tablet / Handys.",
 	"Port %d is not available (in use by another program?). Choose another port.": "Port %d ist nicht verfügbar (von einem anderen Programm belegt?). Wähle einen anderen Port.",
 	# ---- RemotePanel (Play → TV tab)
 	"REMOTE & PLAYER DEVICES": "FERNBEDIENUNG & SPIELERGERÄTE",
@@ -216,4 +216,5 @@ const DATA := {
 	"%s rolls %d: a successful death save.": "%s würfelt %d: ein Erfolg gegen den Tod.",
 	"%s rolls a 1: two failed death saves.": "%s würfelt eine 1: zwei Fehlschläge gegen den Tod.",
 	"%s rolls %d: a failed death save.": "%s würfelt %d: ein Fehlschlag gegen den Tod.",
+	"Windows asks once whether “Table Imp” may use the network – allow it for private networks. If devices cannot connect: set your Wi-Fi to “Private network” in the Windows settings, or allow the app in Windows Security → Firewall & network protection. Only devices in the same network can connect, and only with a code.": "Windows fragt einmal, ob „Table Imp“ das Netzwerk nutzen darf – erlaube es für private Netzwerke. Wenn sich Geräte nicht verbinden können: Stelle dein WLAN in den Windows-Einstellungen auf „Privates Netzwerk“ oder erlaube die App in Windows-Sicherheit → Firewall- & Netzwerkschutz. Verbinden können sich nur Geräte im selben Netzwerk und nur mit einem Code.",
 }

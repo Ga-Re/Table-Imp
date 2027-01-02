@@ -43,7 +43,7 @@ static func _keep(id: String, parts: Dictionary) -> bool:
 			return false
 		z.close_file()
 	z.close()
-	return DirAccess.rename_absolute(tmp, path(id)) == OK
+	return Store.move(tmp, path(id)) == OK
 
 
 static func _entry(id: String) -> Dictionary:

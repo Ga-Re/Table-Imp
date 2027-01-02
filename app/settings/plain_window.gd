@@ -57,7 +57,7 @@ func _ready() -> void:
 		if key == "ui_scale":
 			_follow_scale.call_deferred())      # after the app window took it over
 	files_dropped.connect(func(files: PackedStringArray) -> void:
-		if not FileDrop.take(self, files):
+		if not FileDrop.take(self, Platform.paths(files)):
 			App.toast(I18n.t("These files do not fit here. Drop a picture onto a picture field."), "warning"))
 	set_meta(FileDrop.HOOK, true)                # the drop is handled here, not once more by a picture field
 

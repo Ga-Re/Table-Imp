@@ -393,7 +393,7 @@ static func api_key(source_id: String) -> String:
 		if not _keys.has(source_id):
 			_keys[source_id] = SyncSecrets.fetch("market:" + source_id, "key")
 		return str(_keys[source_id])
-	if not v.is_empty() and SyncSecrets.backend() == "keychain":
+	if not v.is_empty() and SyncSecrets.is_safe():
 		set_api_key(source_id, v)              # from an older version of the app: moves there once
 	return v
 
@@ -409,7 +409,7 @@ static func set_api_key(source_id: String, key: String) -> void:
 		if str(d.get(source_id, "")) == IN_KEYCHAIN:
 			SyncSecrets.remove("market:" + source_id, "key")
 		d.erase(source_id)
-	elif SyncSecrets.backend() == "keychain" and not SyncSecrets.put("market:" + source_id, "key", key).is_empty():
+	elif SyncSecrets.is_safe() and not SyncSecrets.put("market:" + source_id, "key", key).is_empty():
 		d[source_id] = IN_KEYCHAIN
 	else:
 		d[source_id] = key

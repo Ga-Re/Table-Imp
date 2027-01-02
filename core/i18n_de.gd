@@ -69,4 +69,12 @@ const DATA := {
 	"Continue without it": "Ohne Sicherung weiter",
 	"The damaged file is kept as “%s”. “Continue without it” saves the player list again from now on.": "Die beschädigte Datei bleibt als „%s“ erhalten. „Ohne Sicherung weiter“ speichert die Spielerliste ab jetzt wieder.",
 	"The player list is read-only until you decide – see the notice at the top.": "Die Spielerliste ist schreibgeschützt, bis du entscheidest – siehe Hinweis oben.",
+	# keys as Windows and Linux write them (Platform)
+	"Ctrl##key": "Strg",
+	"Alt##key": "Alt",
+	"Shift##key": "Umschalt",
+	"Backspace##key": "Rücktaste",
+	"Del##key": "Entf",
+	"Enter##key": "Eingabe",
+	"Tab##key": "Tabulator",
 }

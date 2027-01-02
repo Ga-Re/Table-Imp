@@ -1088,7 +1088,7 @@ func _move_local(loc: Dictionary, folder: String) -> bool:
 		_res["warnings"].append(I18n.t("%s: cannot move into folder “%s” — a file with that name already exists there.") % [loc["title"], folder])
 		return false
 	Store.ensure_dir(dir)
-	if DirAccess.rename_absolute(str(loc["path"]), target) != OK:
+	if Store.move(str(loc["path"]), target) != OK:
 		_res["warnings"].append(I18n.t("%s: could not be moved into folder “%s”.") % [loc["title"], folder])
 		return false
 	# syncimg: relative picture links start from the note's folder — keep them pointing at the same files
@@ -1535,7 +1535,7 @@ func _log(line: String) -> void:
 func _trash_local(path: String) -> void:
 	var dest := workspace.path_join("notes").path_join(LOCAL_TRASH).path_join("%d-%s" % [_now, path.get_file()])
 	Store.ensure_dir(dest.get_base_dir())
-	if DirAccess.rename_absolute(path, dest) != OK:
+	if Store.move(path, dest) != OK:
 		DirAccess.remove_absolute(path)
 
 

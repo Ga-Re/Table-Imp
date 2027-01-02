@@ -269,9 +269,9 @@ func _stage_input(e: InputEvent) -> void:
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			_dragging = mb.pressed
 		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
-			zoom_by(1.1)
+			zoom_by(pow(1.1, UI.wheel_factor(mb)))
 		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			zoom_by(1.0 / 1.1)
+			zoom_by(pow(1.1, -UI.wheel_factor(mb)))
 		_stage.accept_event()
 		return
 	var mm := e as InputEventMouseMotion

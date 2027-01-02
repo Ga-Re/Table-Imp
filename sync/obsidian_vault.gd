@@ -15,22 +15,30 @@ const CORE_DEFAULT := ["file-explorer", "global-search", "switcher", "graph", "b
 
 # ================================================================ finding vaults
 
-## Vaults on this Mac: [{name, path}] – those Obsidian knows (its own list) and those in its iCloud folder.
+## Vaults on this computer: [{name, path}] – those Obsidian knows (its own list) and those in its iCloud folder.
 static func vaults(home: String = "") -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	if home.is_empty():
-		home = OS.get_environment("HOME")
+		home = Platform.home()
 	if home.is_empty():
 		return out
 	var seen := {}
-	var list: Variant = Store.read_json(home.path_join("Library/Application Support/obsidian/obsidian.json"), {})
+	var known := home.path_join("Library/Application Support/obsidian/obsidian.json")
+	for other: String in ["AppData/Roaming/obsidian/obsidian.json", ".config/obsidian/obsidian.json"]:      # Windows, Linux
+		if not FileAccess.file_exists(known) and FileAccess.file_exists(home.path_join(other)):
+			known = home.path_join(other)
+	var list: Variant = Store.read_json(known, {})
 	if list is Dictionary and (list as Dictionary).get("vaults") is Dictionary:
 		for v: Variant in ((list as Dictionary)["vaults"] as Dictionary).values():
 			var p := str((v as Dictionary).get("path", "")).trim_suffix("/") if v is Dictionary else ""
+			if Platform.is_drive(p):
+				p = p.replace("\\", "/").trim_suffix("/")
 			if not p.is_empty() and DirAccess.dir_exists_absolute(p) and not seen.has(p):
 				seen[p] = true
 				out.append({"name": p.get_file(), "path": p})
 	var icloud := home.path_join("Library/Mobile Documents/iCloud~md~obsidian/Documents")
+	if not DirAccess.dir_exists_absolute(icloud):
+		icloud = home.path_join("iCloudDrive/iCloud~md~obsidian")         # Windows
 	if DirAccess.dir_exists_absolute(icloud):
 		for d in DirAccess.get_directories_at(icloud):
 			var p := icloud.path_join(d)
@@ -53,6 +61,8 @@ static func vault_of(path: String) -> String:
 
 
 static func is_running() -> bool:
+	if OS.get_name() == "Windows":
+		return Platform.task_runs("Obsidian.exe")
 	if OS.get_name() != "macOS":
 		return false
 	var out: Array = []
@@ -249,7 +259,7 @@ static func migrate(setup: Dictionary) -> Dictionary:
 	var a := root.path_join(old_name)
 	var b := root.path_join(ObsidianProvider.SYS_DIR)
 	if DirAccess.dir_exists_absolute(a) and not DirAccess.dir_exists_absolute(b):
-		if DirAccess.rename_absolute(a, b) != OK:
+		if Store.move(a, b) != OK:
 			return {}
 	var out := setup.duplicate(true)
 	if stale_dir:
@@ -259,7 +269,7 @@ static func migrate(setup: Dictionary) -> Dictionary:
 			var from := vault.path_join(new_dir)
 			var to := from.get_base_dir().path_join(TEMPLATES)
 			if DirAccess.dir_exists_absolute(from) and not DirAccess.dir_exists_absolute(to):
-				DirAccess.rename_absolute(from, to)
+				Store.move(from, to)
 			new_dir = new_dir.get_base_dir().path_join(TEMPLATES)
 		out["templates_dir"] = new_dir
 		if not vault.is_empty():

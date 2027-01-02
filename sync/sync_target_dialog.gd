@@ -235,10 +235,10 @@ func _build_folder(cfg: Dictionary) -> void:
 	if _target.is_empty():
 		_presets = UI.vbox([], 4)
 		if found.is_empty():
-			_presets.add_child(UI.muted(tr("No cloud folder found on this Mac (iCloud Drive, Dropbox, Google Drive, OneDrive, Box, Syncthing, Nextcloud). Choose any folder that is synced to your phone."), true))
+			_presets.add_child(UI.muted(tr("No cloud folder found on this computer (iCloud Drive, Dropbox, Google Drive, OneDrive, Box, Syncthing, Nextcloud). Choose any folder that is synced to your phone."), true))
 		for s in found:
 			_presets.add_child(_preset_row(s))
-		_form.add_child(UI.form_row(tr("Found on this Mac"), _presets, 130))
+		_form.add_child(UI.form_row(tr("Found on this computer"), _presets, 130))
 	_hint = UI.vbox([], 6)
 	_form.add_child(_hint)
 	_form.add_child(UI.muted(tr("Folder layout: <Campaign>/Sessions/S03 - Title/Scenes/…, <Campaign>/Notes/…, <Campaign>/Inbox/ and a general Inbox folder. New Markdown files you drop there on the go land in the inbox."), true))
@@ -331,7 +331,7 @@ func _build_notion(cfg: Dictionary) -> void:
 func _build_joplin(cfg: Dictionary) -> void:
 	_form.add_child(UI.form_row(tr("Token"), _secret("token", str(cfg.get("token", "")), tr("Web Clipper token")), 130))
 	_form.add_child(UI.form_row(tr("Notebook"), _text("notebook", str(cfg.get("notebook", JoplinProvider.DEFAULT_NOTEBOOK)), JoplinProvider.DEFAULT_NOTEBOOK), 130))
-	_form.add_child(UI.muted(tr("Joplin has to be running on this Mac. In Joplin, enable the service under Settings → Web Clipper and copy the token from the advanced options. The notebook is created if needed; Joplin itself syncs with your devices on the go."), true))
+	_form.add_child(UI.muted(tr("Joplin has to be running on this computer. In Joplin, enable the service under Settings → Web Clipper and copy the token from the advanced options. The notebook is created if needed; Joplin itself syncs with your devices on the go."), true))
 
 
 func _build_legendkeeper(cfg: Dictionary) -> void:

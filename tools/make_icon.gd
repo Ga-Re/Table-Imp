@@ -8,9 +8,11 @@ extends SceneTree
 ##   splash.png   640 px: the boot splash (boot_splash/image, drawn unscaled and centred)
 ##   icon.icns    the Mac icon (Finder, Dock): the picture on Apple's icon grid (824 of 1024 px, transparent margin), so the
 ##                Dock shows it as large as other apps. Made with macOS' iconutil; elsewhere it stays as it is.
+##   icon.ico     the Windows icon (program, installer): the whole picture in the sizes of ICO_SIZES
 ## DMC_ICON_OUT=<folder> writes there instead of assets/app.
 
 const SIZES := [16, 32, 64, 128, 256, 512, 1024]
+const ICO_SIZES := [16, 20, 24, 32, 40, 48, 64, 128, 256]
 const GRID := 824.0 / 1024.0             # Apple's macOS icon grid: body size within the canvas
 const SPLASH := 640
 
@@ -41,6 +43,11 @@ func _init() -> void:
 	if made.may_write("splash.png"):
 		_clean(_sized(src, SPLASH)).save_png(made.path("splash.png"))
 		made.wrote("splash.png")
+	if made.may_write("icon.ico"):
+		var f := FileAccess.open(made.path("icon.ico"), FileAccess.WRITE)
+		f.store_buffer(_ico(src))
+		f.close()
+		made.wrote("icon.ico")
 	if OS.get_name() == "macOS" and made.may_write("icon.icns"):
 		var set_dir := OS.get_temp_dir().path_join("tableimp_%d.iconset" % OS.get_process_id())
 		DirAccess.make_dir_recursive_absolute(set_dir)
@@ -62,6 +69,52 @@ func _init() -> void:
 	made.save()
 	print("ICON OK: ", out_dir)
 	quit(0)
+
+
+## An .ico file: small sizes as plain pixels (every program reads those), from 128 px on as PNG.
+static func _ico(src: Image) -> PackedByteArray:
+	var head := StreamPeerBuffer.new()
+	var body := PackedByteArray()
+	head.put_u16(0)
+	head.put_u16(1)
+	head.put_u16(ICO_SIZES.size())
+	for px: int in ICO_SIZES:
+		var img := _sized(src, px)
+		var data := img.save_png_to_buffer() if px >= 128 else _dib(img)
+		head.put_u8(px & 255)
+		head.put_u8(px & 255)
+		head.put_u16(0)
+		head.put_u16(1)
+		head.put_u16(32)
+		head.put_u32(data.size())
+		head.put_u32(6 + 16 * ICO_SIZES.size() + body.size())
+		body.append_array(data)
+	var out := head.data_array
+	out.append_array(body)
+	return out
+
+
+# a 32 bit bitmap as it stands in an icon: bottom row first, BGRA, then an empty mask
+static func _dib(img: Image) -> PackedByteArray:
+	var n := img.get_width()
+	var b := StreamPeerBuffer.new()
+	b.put_u32(40)
+	b.put_u32(n)
+	b.put_u32(n * 2)
+	b.put_u16(1)
+	b.put_u16(32)
+	for i in 6:
+		b.put_u32(0)
+	var px := img.get_data()
+	for y in range(n - 1, -1, -1):
+		for x in n:
+			var o := (y * n + x) * 4
+			for c: int in [2, 1, 0, 3]:
+				b.put_u8(px[o + c])
+	var mask := PackedByteArray()
+	mask.resize((n + 31) / 32 * 4 * n)
+	b.put_data(mask)
+	return b.data_array
 
 
 static func _sized(src: Image, px: int) -> Image:

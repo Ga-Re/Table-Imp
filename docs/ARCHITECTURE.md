@@ -1,7 +1,7 @@
 # Table Imp — Architecture & module contract
 
 Desktop tool for Dungeon Masters running **in-person** games (TV table). Godot **4.8**, GDScript only,
-macOS first. UI source language: **English**, German is a translation (see §6e i18n). Code, comments, identifiers: English.
+For macOS and Windows; everything that differs is in `core/platform.gd` (see "Systems"). UI source language: **English**, German is a translation (see §6e i18n). Code, comments, identifiers: English.
 
 Read this file fully before writing code. The foundation (everything listed under "Foundation") is
 finished and tested; build on it, do not re-invent it.
@@ -194,6 +194,8 @@ tools/godot.sh -s res://tools/test.gd -- res://tests/<module>_test.gd   # your l
 tools/log_check.sh [--export | --export-fresh]          # startup log free of warnings / errors (exit 1 otherwise)
 tools/build_check.sh [<app>]                            # 0 fresh / 1 missing / 2 stale build (lists changed files)
 tools/export.sh [dmg]                                   # Mac export under the global lock (DMC_EXPORT_OUT=<path>)
+tools/export_windows.sh [x64|arm64]                     # Windows ZIP files and (with NSIS) installers
+DMC_OS=Windows godot --path .                           # keys and words of Windows on a Mac (pictures, tests)
 ```
 
 * `tools/godot.sh` serialises Godot runs between parallel agents and uses an isolated temp workspace.
@@ -1490,3 +1492,22 @@ gave. Results made elsewhere (loot, encounters, tables) go through `GenHistory.a
 field; whatever leaves for the players (copy, page) has to leave them out. Details: gen/README.
 
 **Long lists** are drawn, not built: `DrawnList` (ui/) takes rows with their height and four functions (paint, part, tip, drag).
+
+## 6v. Systems: macOS and Windows (January 2027)
+
+* **One place:** `core/platform.gd`. Ask `Platform.windows()` / `mac_keys()` for what the interface says (`DMC_OS=Windows` shows it on a
+  Mac) and `OS.get_name()` before anything that runs a program of the system.
+* **Texts** are written for the Mac: `⌘ ⌥ ⇧ ⌫` and "Finder". `I18n.catalog` turns them into "Ctrl+Z", "Strg+Z", "Explorer" for every
+  text that goes through `tr()`; tooltips, menus and messages put together in the code are fitted by `KeyMap`. A text that names a Mac
+  program needs a second one for Windows (`Platform.windows()`). Say "this computer", never "this Mac".
+* **Keys:** `KeyMap.HABITS` = other standard keys off the Mac (Ctrl+Y). What AltGr types arrives as Ctrl+Alt and is never a shortcut
+  (`UI.altgr`, `KeyMap.typed`); test redo with `UI.is_redo_key`. In texts Ctrl + arrow, Backspace, Del go by words (`RichEditor._key`).
+* **Wheel:** a touchpad sends small parts of a click. Zoom with `UI.wheel_factor`, turn in steps with `UI.wheel_steps`, and ask
+  `UI.wheel_pan` first (setting "Wheel and swiping move the map").
+* **Paths** always have "/". Everything the system hands over goes through `Platform.home()`, `env_dir()`, `paths()`, `local_path()`;
+  "is this a file here?" = `Platform.is_local()`. Names of new folders: `Platform.tidy_name()` (Windows keeps CON, NUL, COM1 …).
+* **PowerShell** (`Platform.powershell`) for what Windows offers to scripts only: encrypting secrets (`SyncSecrets`, backend "login"),
+  pictures and files on the clipboard (`NoteImages`). Blocking, half a second: never on the main thread. No double quotes in a script.
+* **Updates** (`AppUpdate`): on Windows the app renames its own running files as its last step and starts again.
+* **Checks:** the workflow `.github/workflows/windows.yml` builds both versions and runs `tools/windows/check.gd` on computers with x64 and
+  ARM processors: system functions, a picture of every view, first start, installer. Start it by hand or push the branch `windows`.

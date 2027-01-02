@@ -5,7 +5,7 @@ extends RefCounted
 ##
 ##   NoteImages.show_on_tv(owner, abs_path, caption, note)   # Play handout (TV + player phones)
 ##   NoteImages.copy_image(abs_path, markdown)                # picture + its Markdown on the clipboard
-##   NoteImages.clipboard_files(cb)                           # paths of files copied in Finder (macOS)
+##   NoteImages.clipboard_files(cb)                           # paths of files copied in Finder / Explorer
 
 ## Library tag of pictures that were shown from a note (English source; created in the active language).
 const TV_TAG := "Note picture"
@@ -108,10 +108,14 @@ static func _import_handout(src: String) -> Dictionary:
 	return Library.import_file(src, {"kind": "handout", "silent": true, "tags": [I18n.t(TV_TAG)]})
 
 
-## Puts the picture on the system clipboard (macOS: as PNG / JPEG data plus its Markdown text, so pasting into
-## this app keeps the same file and other apps get the picture). Elsewhere / on failure: the Markdown text.
+## Puts the picture on the system clipboard (as picture data plus its Markdown text, so pasting into this app keeps the same
+## file and other apps get the picture). On Linux / on failure: the Markdown text.
 static func copy_image(abs_path: String, markdown: String) -> void:
 	DisplayServer.clipboard_set(markdown)
+	if OS.get_name() == "Windows" and not App.is_headless() and FileAccess.file_exists(abs_path):
+		var tmp := App.cache_dir("note_images").path_join("clipboard.png")
+		Store.spawn(func() -> void: copy_windows(abs_path, markdown, tmp), "copy note picture")
+		return
 	if OS.get_name() != "macOS" or App.is_headless() or not FileAccess.file_exists(abs_path):
 		return
 	var ext := abs_path.get_extension().to_lower()
@@ -128,10 +132,51 @@ static func copy_image(abs_path: String, markdown: String) -> void:
 		OS.execute("osascript", PackedStringArray(["-e", script]), out, true), "copy note picture")
 
 
-## Paths of the files copied in Finder (macOS) -> cb.call(PackedStringArray) on the main thread (empty when the
+## THREAD-SAFE, BLOCKING. Picture, its PNG data (keeps what is transparent) and the text on the clipboard of Windows. tmp: a PNG
+## for the formats Windows does not read itself. -> did it work
+static func copy_windows(abs_path: String, markdown: String, tmp: String) -> bool:
+	var png := abs_path
+	if abs_path.get_extension().to_lower() != "png":
+		var img := RichImage.decode(abs_path)
+		if img == null or img.is_empty() or not Store.write_bytes(tmp, img.save_png_to_buffer()):
+			return false
+		png = tmp
+	var r := Platform.powershell("""
+Load-Part 'System.Windows.Forms'
+Load-Part 'System.Drawing'
+$path = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String((Next)))
+$text = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String((Next)))
+$bytes = [IO.File]::ReadAllBytes($path)
+$all = [Windows.Forms.DataObject]::new()
+$all.SetImage([Drawing.Image]::FromStream([IO.MemoryStream]::new($bytes)))
+$all.SetData('PNG', $false, [IO.MemoryStream]::new($bytes))
+if ($text) { $all.SetText($text, [Windows.Forms.TextDataFormat]::UnicodeText) }
+[Windows.Forms.Clipboard]::SetDataObject($all, $true, 20, 50)
+""", [Marshalls.utf8_to_base64(png), Marshalls.utf8_to_base64(markdown)])
+	return bool(r["ok"])
+
+
+## THREAD-SAFE, BLOCKING. The files copied in the Explorer.
+static func files_windows() -> PackedStringArray:
+	var r := Platform.powershell("""
+Load-Part 'System.Windows.Forms'
+foreach ($f in [Windows.Forms.Clipboard]::GetFileDropList()) { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($f)) }
+""")
+	var out := PackedStringArray()
+	for l: String in r["lines"]:
+		var p := Marshalls.base64_to_utf8(l).replace("\\", "/")
+		if p.is_absolute_path() and FileAccess.file_exists(p):
+			out.append(p)
+	return out
+
+
+## Paths of the files copied in Finder (macOS) or the Explorer (Windows) -> cb.call(PackedStringArray) on the main thread (empty when the
 ## clipboard holds no file). Finder puts only the file NAME on the text clipboard and the file's ICON as picture
 ## data, so this asks the system for the copied file URL (osascript, worker thread).
 static func clipboard_files(cb: Callable) -> void:
+	if OS.get_name() == "Windows" and not App.is_headless():
+		Store.spawn(func() -> void: cb.call_deferred(files_windows()), "clipboard files")
+		return
 	if OS.get_name() != "macOS" or App.is_headless():
 		cb.call(PackedStringArray())
 		return
@@ -162,9 +207,9 @@ static func looks_like_copied_file_name(text: String) -> bool:
 static func image_paths_in_text(text: String) -> PackedStringArray:
 	var out := PackedStringArray()
 	for line in text.strip_edges().split("\n", false):
-		var p := line.strip_edges()
+		var p := line.strip_edges().trim_prefix("\"").trim_suffix("\"").replace("\\", "/") if OS.get_name() == "Windows" else line.strip_edges()      # "Copy as path"
 		if p.begins_with("file://"):
-			p = p.substr(7).uri_file_decode()
+			p = Platform.local_path(p.uri_file_decode())
 		if not p.is_absolute_path() or not FileAccess.file_exists(p) or not Notes.IMAGE_EXTS.has(p.get_extension().to_lower()):
 			return PackedStringArray()
 		out.append(p)

@@ -90,7 +90,7 @@ static func _load(id: String, file: String) -> Texture2D:
 static func _save(img: Image, file: String) -> void:
 	var tmp := "%s.%d.tmp" % [file, OS.get_thread_caller_id()]
 	if img.save_webp(tmp, true, 0.9) == OK:
-		DirAccess.rename_absolute(tmp, file)
+		Store.move(tmp, file)
 	else:
 		DirAccess.remove_absolute(tmp)
 

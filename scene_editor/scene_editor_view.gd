@@ -1178,7 +1178,7 @@ func context_entries(p: Vector2) -> Array[Dictionary]:
 		out.append({"text": tr("Bring to front") + "  ⇧]", "icon": "arrow-up", "call": func() -> void: reorder_selection(true, true)})
 		out.append({"text": tr("Send to back") + "  ⇧[", "icon": "arrow-down", "call": func() -> void: reorder_selection(false, true)})
 	out.append({"sep": true})
-	out.append({"text": tr("Remove from the scene") + "  ⌫", "icon": "trash-2", "call": delete_selection})
+	out.append({"text": tr("Remove from the scene") + "  " + Platform.delete_key(), "icon": "trash-2", "call": delete_selection})
 	return out
 
 # ================================================================ the right panel

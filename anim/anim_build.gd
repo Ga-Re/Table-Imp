@@ -83,11 +83,11 @@ static func write_atomic(dest: String, data: PackedByteArray) -> bool:
 		return false
 	f.store_buffer(data)
 	f.close()
-	if DirAccess.rename_absolute(tmp, dest) == OK:          # replaces an older file in one step where the OS can
+	if Store.move(tmp, dest) == OK:          # replaces an older file in one step where the OS can
 		return true
 	if FileAccess.file_exists(dest):
 		DirAccess.remove_absolute(dest)
-	if DirAccess.rename_absolute(tmp, dest) != OK:
+	if Store.move(tmp, dest) != OK:
 		DirAccess.remove_absolute(tmp)
 		return false
 	return true

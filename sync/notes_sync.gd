@@ -48,7 +48,7 @@ const PROVIDERS: Array[Dictionary] = [
 	{"id": "notion", "title": "Notion", "icon": "database", "limited": false,
 		"text": "A Notion database through the official API. Two-way; Notion reformats some Markdown."},
 	{"id": "joplin", "title": "Joplin", "icon": "notebook-pen", "limited": false,
-		"text": "A Joplin notebook through the local Web Clipper service. Joplin has to be running on this Mac."},
+		"text": "A Joplin notebook through the local Web Clipper service. Joplin has to be running on this computer."},
 	{"id": "legendkeeper", "title": "LegendKeeper", "icon": "map", "limited": false,
 		"text": "A LegendKeeper project through its official API (needs a paid plan). Two-way: notes become pages, wiki fields become page fields, GM boxes become secrets, world maps become maps with pins."},
 ]

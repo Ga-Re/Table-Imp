@@ -9,7 +9,9 @@ extends RefCounted
 ##
 ## An action has the id "<scope>/<name>". A scope is a group of the settings page; VIEWS says which scopes count in a view –
 ## two actions may share a key as long as no view has both. A key is an int: keycode | KEY_MASK_CMD_OR_CTRL / SHIFT / ALT.
-## App setting "keys": {action id: key}, 0 = without a key. Only what differs from the standard is kept.
+## App setting "keys": {action id: key}, 0 = without a key. Only what differs from the usual key is kept.
+## The usual key is the standard one, except where the system has a habit of its own (HABITS: Ctrl+Y on Windows). On Windows and
+## Linux the keys are written "Ctrl+Shift+D" (Platform), and what is typed with AltGr counts as the character, not as Ctrl+Alt.
 
 const SETTING := "keys"
 const CMD := KEY_MASK_CMD_OR_CTRL
@@ -91,6 +93,8 @@ const TOOL_TABLES := {
 const FIXED: Array[int] = [KEY_ESCAPE, KEY_ENTER, KEY_KP_ENTER, KEY_TAB, KEY_BACKSPACE, KEY_DELETE, KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN,
 	KEY_HOME, KEY_END, KEY_PAGEUP, KEY_PAGEDOWN, KEY_SPACE, KEY_PLUS, KEY_EQUAL, KEY_MINUS, KEY_BRACKETLEFT, KEY_BRACKETRIGHT, KEY_QUESTION, KEY_CAPSLOCK]
 const MODIFIERS: Array[int] = [KEY_NONE, KEY_SHIFT, KEY_CTRL, KEY_ALT, KEY_META]
+## Off the Mac: action id -> the key people know there. The standard key works as well.
+const HABITS := {"edit/redo": CMD | KEY_Y}
 
 static var _actions: Dictionary = {}       # scope -> Array of {id, title, icon, key}
 static var _own: Dictionary = {}           # action id -> key (only what differs)
@@ -104,15 +108,16 @@ static var _texts: Dictionary = {}         # view -> [[standard text, action id]
 ## The event as the standard key of the action it is assigned to. A standard key whose action has another key now, and that
 ## nobody else took, comes back as KEY_NONE. Without own keys the event itself comes back.
 static func read(view: String, event: InputEvent) -> InputEventKey:
-	var e := event as InputEventKey
-	if e == null or own().is_empty():
+	var e := typed(event as InputEventKey)
+	if e == null or as_delivered():
 		return e
 	view = _known(view)
 	_prepare(view)
 	var pressed := key_of(e)
 	var id := str((_pressed[view] as Dictionary).get(pressed, ""))
 	if id.is_empty():
-		return _as(e, KEY_NONE) if (_standard[view] as Dictionary).has(pressed) else e
+		var was := str((_standard[view] as Dictionary).get(pressed, ""))
+		return e if was.is_empty() or not own().has(was) else _as(e, KEY_NONE)
 	var key := standard(id)
 	if key == pressed:
 		return e
@@ -133,6 +138,26 @@ static func _as(e: InputEventKey, key: int) -> InputEventKey:
 	if cmd != had:
 		out.meta_pressed = cmd and OS.get_name() == "macOS"
 		out.ctrl_pressed = cmd and OS.get_name() != "macOS"
+	return out
+
+
+## Brackets and braces need AltGr (or ⌥) on many keyboards: the event then says what was typed. AltGr comes as Ctrl+Alt on
+## Windows: whatever it types is no shortcut.
+static func typed(e: InputEventKey) -> InputEventKey:
+	if e == null or not e.alt_pressed or e.unicode < 32:
+		return e
+	var code := KEY_NONE
+	match String.chr(e.unicode):
+		"[", "{": code = KEY_BRACKETLEFT
+		"]", "}": code = KEY_BRACKETRIGHT
+		_:
+			if not UI.altgr(e):
+				return e
+	var out := e.duplicate() as InputEventKey
+	out.keycode = code
+	out.physical_keycode = KEY_NONE
+	out.alt_pressed = false
+	out.ctrl_pressed = false
 	return out
 
 
@@ -198,9 +223,19 @@ static func standard(id: String) -> int:
 	return int(action(id).get("key", 0))
 
 
+## The key an action has when the user has changed nothing.
+static func usual(id: String) -> int:
+	return standard(id) if Platform.mac_keys() else int(HABITS.get(id, standard(id)))
+
+
+## Every action has the key that stands in the code.
+static func as_delivered() -> bool:
+	return own().is_empty() and Platform.mac_keys()
+
+
 ## The key an action has now (0 = none).
 static func assigned(id: String) -> int:
-	return int(own().get(id, standard(id)))
+	return int(own().get(id, usual(id)))
 
 
 ## The text of that key ("⇧G", "" = none).
@@ -230,7 +265,7 @@ static func own() -> Dictionary:
 
 static func assign(id: String, key: int) -> void:
 	var now := own().duplicate()
-	if key == standard(id):
+	if key == usual(id):
 		now.erase(id)
 	else:
 		now[id] = key
@@ -242,7 +277,7 @@ static func take(id: String, key: int) -> void:
 	var now := own().duplicate()
 	for other in clashes(id, key):
 		now[other] = 0
-	if key == standard(id):
+	if key == usual(id):
 		now.erase(id)
 	else:
 		now[id] = key
@@ -250,7 +285,7 @@ static func take(id: String, key: int) -> void:
 
 
 static func reset(id: String) -> void:
-	take(id, standard(id))
+	take(id, usual(id))
 
 
 static func reset_all() -> void:
@@ -289,7 +324,7 @@ static func clashes(id: String, key: int) -> Array[String]:
 
 ## Why this key cannot be used for the action ("" = it can).
 static func refused(id: String, key: int) -> String:
-	if key == standard(id):
+	if key == usual(id) or key == standard(id):
 		return ""
 	var scope := id.get_slice("/", 0)
 	var code := key & KEY_CODE_MASK
@@ -297,6 +332,8 @@ static func refused(id: String, key: int) -> String:
 	if scope == "app" and key & CMD == 0 and not (code >= KEY_F1 and code <= KEY_F24):
 		return I18n.t("Keys for the whole app need ⌘, or use one of the F keys.")
 	if key & CMD != 0 and key & ALT == 0 and OS.get_name() == "macOS" and code in [KEY_Q, KEY_W, KEY_H, KEY_M, KEY_TAB]:
+		return I18n.t("%s belongs to the system.") % label(key)
+	if OS.get_name() == "Windows" and key & ALT != 0 and code in [KEY_F4, KEY_SPACE, KEY_TAB]:
 		return I18n.t("%s belongs to the system.") % label(key)
 	if code in FIXED and (plain or code in [KEY_ESCAPE, KEY_ENTER, KEY_KP_ENTER, KEY_TAB, KEY_BACKSPACE, KEY_DELETE]):
 		return I18n.t("%s has a fixed meaning.") % label(key)
@@ -306,10 +343,13 @@ static func refused(id: String, key: int) -> String:
 
 # ---------------------------------------------------------------- texts
 
-## A key as text: "⇧⌘D", "Space", "" for none.
+## A key as text: "⇧⌘D", "Space", "" for none. Off the Mac "Ctrl+Shift+D".
 static func label(key: int) -> String:
 	if key & KEY_CODE_MASK == 0:
 		return ""
+	if not Platform.mac_keys():
+		return (Platform.key_name("Ctrl##key") + "+" if key & CMD else "") + (Platform.key_name("Alt##key") + "+" if key & ALT else "") \
+			+ (Platform.key_name("Shift##key") + "+" if key & SHIFT else "") + _name(key & KEY_CODE_MASK)
 	return ("⌥" if key & ALT else "") + ("⇧" if key & SHIFT else "") + ("⌘" if key & CMD else "") + _name(key & KEY_CODE_MASK)
 
 
@@ -322,10 +362,10 @@ static func _name(code: int) -> String:
 		KEY_RIGHT: return "→"
 		KEY_UP: return "↑"
 		KEY_DOWN: return "↓"
-		KEY_ENTER, KEY_KP_ENTER: return "↩"
-		KEY_BACKSPACE: return "⌫"
-		KEY_DELETE: return "⌦"
-		KEY_TAB: return "⇥"
+		KEY_ENTER, KEY_KP_ENTER: return Platform.fit("↩")
+		KEY_BACKSPACE: return Platform.fit("⌫")
+		KEY_DELETE: return Platform.fit("⌦")
+		KEY_TAB: return Platform.fit("⇥")
 		KEY_ESCAPE: return "Esc"
 	return OS.get_keycode_string(code) if code & KEY_SPECIAL else String.chr(code).to_upper()
 
@@ -333,7 +373,8 @@ static func _name(code: int) -> String:
 ## A text written with the standard keys, with the keys of the user in this view: "Black (B)" → "Black (X)". A key counts in
 ## brackets, or anywhere when it has a modifier ("⌘Z undoes"). An action without a key loses its bracket.
 static func fit(view: String, s: String) -> String:
-	if s.is_empty() or own().is_empty():
+	s = Platform.fit(s)
+	if s.is_empty() or as_delivered():
 		return s
 	view = _known(view)
 	_prepare(view)
@@ -346,7 +387,9 @@ static func fit(view: String, s: String) -> String:
 			continue
 		var mark := "\u0001%d\u0002" % new_texts.size()
 		var before := s
-		if bool(t[2]):
+		if bool(t[2]) and not Platform.mac_keys():
+			s = _replace_key(s, old, mark)
+		elif bool(t[2]):
 			s = s.replace(old, mark)
 		else:
 			s = s.replace("(%s)" % old, "(%s)" % mark)
@@ -360,6 +403,19 @@ static func fit(view: String, s: String) -> String:
 	return s
 
 
+## "Shift+G" is no part of "Ctrl+Shift+G", "Ctrl+D" none of "Ctrl+Del".
+static func _replace_key(s: String, old: String, mark: String) -> String:
+	var at := s.find(old)
+	while at >= 0:
+		var end := at + old.length()
+		var apart := at == 0 or s[at - 1] != "+" and s[at - 1].to_lower() == s[at - 1].to_upper()
+		if apart and (end >= s.length() or s[end].to_lower() == s[end].to_upper() and not s[end].is_valid_int()):
+			s = s.left(at) + mark + s.substr(end)
+			end = at + mark.length()
+		at = s.find(old, end)
+	return s
+
+
 ## [standard text, action id, counts without brackets too], the longest first. ⇧⌘D and ⌘⇧D are the same key.
 static func _texts_of(view: String) -> Array:
 	var out: Array = []
@@ -368,7 +424,7 @@ static func _texts_of(view: String) -> Array:
 			var key := int(a["key"])
 			var with := key & (CMD | SHIFT | ALT) != 0
 			out.append([label(key), a["id"], with])
-			if key & CMD and key & SHIFT:
+			if key & CMD and key & SHIFT and Platform.mac_keys():
 				out.append(["⌘⇧" + _name(key & KEY_CODE_MASK), a["id"], true])
 	out.sort_custom(func(a: Array, b: Array) -> bool: return str(a[0]).length() > str(b[0]).length())
 	return out
@@ -403,11 +459,11 @@ static func view_of(n: Node) -> String:
 
 ## fit() for a text of this control.
 static func fit_for(n: Node, s: String) -> String:
-	return s if own().is_empty() else fit(view_of(n), s)
+	return s if as_delivered() else fit(view_of(n), s)
 
 ## fit() for a menu with its submenus.
 static func fit_menu(host: Node, m: PopupMenu) -> void:
-	if own().is_empty():
+	if as_delivered():
 		return
 	var view := view_of(host)
 	for i in m.item_count:
@@ -429,11 +485,11 @@ static func watch(tree: SceneTree) -> void:
 
 
 static func _on_node_added(n: Node) -> void:
-	if not n is PopupPanel or _own.is_empty() or (n as PopupPanel).theme_type_variation != &"TooltipPanel":
+	if not n is PopupPanel or as_delivered() or (n as PopupPanel).theme_type_variation != &"TooltipPanel":
 		return
 	var host := n.get_parent()
-	if host == null or host.has_meta("own_keys"):      # its text names a key of its own ("Rotate the stamp (R)")
+	if host == null:
 		return
 	for l: Node in n.get_children():
-		if l is Label:
-			(l as Label).text = fit_for(host, (l as Label).text)
+		if l is Label:                                  # own_keys: its text names a key of its own ("Rotate the stamp (R)")
+			(l as Label).text = Platform.fit((l as Label).text) if host.has_meta("own_keys") else fit_for(host, (l as Label).text)

@@ -2,7 +2,7 @@ class_name RemotePanel
 extends VBoxContainer
 ## "Remote & player devices" section (Play view → panel “Display”): switch the LAN remote on / off, status + address,
 ## QR codes (RemoteQrView in a dialog), connected devices, player permissions, port, lock-out buttons and
-## the macOS firewall note. Everything below the switch folds in / out (animated) with the running state.
+## the firewall note. Everything below the switch folds in / out (animated) with the running state.
 
 var _switch: CheckButton
 var _status: Label
@@ -59,7 +59,7 @@ func _ready() -> void:
 		UI.button(tr("Lock out player devices"), "users", func() -> void:
 			UI.confirm(self, tr("Lock out player devices"), tr("Every player phone loses access; the party and character codes change."), func() -> void: Remote.revoke_players()), "", tr("New party and character codes")),
 	], 6))
-	var fw := UI.muted(tr("macOS may ask whether “Table Imp” may accept incoming network connections – choose “Allow”. If devices cannot connect: System Settings → Network → Firewall → Options. Only devices in the same network can connect, and only with a code."), true)
+	var fw := UI.muted(tr("Windows asks once whether “Table Imp” may use the network – allow it for private networks. If devices cannot connect: set your Wi-Fi to “Private network” in the Windows settings, or allow the app in Windows Security → Firewall & network protection. Only devices in the same network can connect, and only with a code.") if Platform.windows() else tr("macOS may ask whether “Table Imp” may accept incoming network connections – choose “Allow”. If devices cannot connect: System Settings → Network → Firewall → Options. Only devices in the same network can connect, and only with a code."), true)
 	inner.add_child(fw)
 	# remotegap-fix: honest note on encryption (see docs/reports/wave8-remotegap-fix.md "HTTP only")
 	var enc := UI.muted(tr("Not encrypted: browsers trust no certificate for an address in your home network, so the remote uses plain HTTP. The codes themselves never travel over the network – devices prove them with a one-time challenge. Use it only in a network you trust."), true)

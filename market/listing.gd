@@ -200,7 +200,7 @@ static func fa_groups(source: Dictionary, force: bool = false) -> Dictionary:
 		return {}
 	if not force and _fa_groups_cache.has(gurl) and Time.get_unix_time_from_system() - float(_fa_groups_cache[gurl]["at"]) < float(MarketAdapters.ttl(source)):
 		return _fa_groups_cache[gurl]["groups"]
-	if not gurl.begins_with("/") and not gurl.begins_with("file://") and not await robots_allowed(gurl):
+	if not Platform.is_local(gurl) and not await robots_allowed(gurl):
 		return {}
 	var gr := await fetch_text(gurl, [], MarketAdapters.ttl(source), force)
 	var groups := MarketFaShop.parse_download_groups(str(gr["text"])) if bool(gr["ok"]) else {}
@@ -371,8 +371,8 @@ static func robots_allowed(url: String) -> bool:
 ## Local files ("file://…" or absolute paths) are read directly — handy for testing an index.
 static func fetch_text(url: String, headers: Array = [], ttl: int = 3600, force: bool = false, interval_ms: int = MIN_INTERVAL_MS) -> Dictionary:
 	var out := {"ok": false, "text": "", "error": "", "code": 0, "from_cache": false, "stale": false, "fetched": 0.0}
-	if url.begins_with("file://") or url.begins_with("/"):
-		var p := url.trim_prefix("file://")
+	if Platform.is_local(url):
+		var p := Platform.local_path(url)
 		if not FileAccess.file_exists(p):
 			out["error"] = I18n.t("File not found: %s") % p
 			return out

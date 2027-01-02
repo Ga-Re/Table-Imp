@@ -3896,7 +3896,13 @@ func _gui_input(e: InputEvent) -> void:
 		_mouse = mb.position
 		if mb.pressed:
 			grab_focus()
-		var f := clampf(mb.factor if mb.factor > 0.0 else 1.0, 0.25, 3.0)
+		var f := clampf(mb.factor if mb.factor > 0.0 else 1.0, 0.25, 3.0) if Platform.mac_keys() else UI.wheel_factor(mb)
+		var way := UI.wheel_pan(mb)
+		if way != Vector2.ZERO:
+			if mb.pressed:
+				pan_by(way)
+			accept_event()
+			return
 		match mb.button_index:
 			MOUSE_BUTTON_WHEEL_UP:
 				if mb.pressed:

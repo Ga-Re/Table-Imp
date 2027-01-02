@@ -29,6 +29,7 @@ func build() -> void:
 		UI.button(tr("Check again"), "refresh-cw", func() -> void:
 			VideoTools.refresh()
 			_update_ffmpeg())], 8),
+		tr("Animated maps (MP4, WebM, MOV …) are converted once with ffmpeg when they are imported. ffmpeg is optional and not part of Table Imp; install it with a command in the Terminal (“winget install Gyan.FFmpeg”) or choose an existing ffmpeg program here.") if Platform.windows() else
 		tr("Animated maps (MP4, WebM, MOV …) are converted once with ffmpeg when they are imported. ffmpeg is optional and not part of Table Imp; on a Mac install it with Homebrew (Terminal: “brew install ffmpeg”) or choose an existing ffmpeg program here."))
 	add_child(SettingsKit.section(tr("Video maps"), [_ff_row]))
 	_update_ffmpeg()

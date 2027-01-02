@@ -3272,7 +3272,7 @@ func _map_thumb_done(id: String, rev: int, tmp: String, out: String, exact: bool
 	if gen != _gen or rev != int(_map_thumb_rev.get(id, 0)) or not _items.has(id):
 		DirAccess.remove_absolute(tmp)
 		return
-	if DirAccess.rename_absolute(tmp, out) != OK:
+	if Store.move(tmp, out) != OK:
 		DirAccess.remove_absolute(tmp)
 		return
 	var it: Dictionary = _items[id]
@@ -3753,7 +3753,7 @@ static func _save_thumb(img: Image, path: String) -> void:
 	# unique temp name: two workers may write sibling buckets of the same image at the same time
 	var tmp := "%s.%d.tmp" % [path, OS.get_thread_caller_id()]
 	if img.save_webp(tmp, true, 0.9) == OK:
-		DirAccess.rename_absolute(tmp, path)
+		Store.move(tmp, path)
 	else:
 		DirAccess.remove_absolute(tmp)
 

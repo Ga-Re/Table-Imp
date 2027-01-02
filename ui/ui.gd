@@ -506,7 +506,54 @@ static func color_button(value: String = "#ffffff", on_change: Callable = Callab
 
 ## The platform command modifier is held: Cmd on macOS, Ctrl elsewhere (either is accepted everywhere).
 static func cmd_pressed(e: InputEventWithModifiers) -> bool:
-	return e != null and (e.meta_pressed or e.ctrl_pressed)
+	return e != null and (e.meta_pressed or e.ctrl_pressed) and not altgr(e as InputEventKey)
+
+
+## Off the Mac two fingers on a touchpad arrive as the wheel, and spreading them as Ctrl + wheel. With this setting the wheel
+## moves a map like they do on a Mac, and zooms only with Ctrl.
+const WHEEL_PANS := "wheel_pans"
+
+
+## The way a turn of the wheel moves a map, in pixels. ZERO = it zooms.
+static func wheel_pan(mb: InputEventMouseButton) -> Vector2:
+	if Platform.mac_keys() or mb.ctrl_pressed or not bool(App.get_setting(WHEEL_PANS, false)):
+		return Vector2.ZERO
+	var way := s(56) * wheel_factor(mb)
+	match mb.button_index:
+		MOUSE_BUTTON_WHEEL_UP: return Vector2(0, way)
+		MOUSE_BUTTON_WHEEL_DOWN: return Vector2(0, -way)
+		MOUSE_BUTTON_WHEEL_LEFT: return Vector2(way, 0)
+		MOUSE_BUTTON_WHEEL_RIGHT: return Vector2(-way, 0)
+	return Vector2.ZERO
+
+
+## How much of a click of the wheel this is: 1 with a mouse, a small part of it with a touchpad on Windows.
+static func wheel_factor(mb: InputEventMouseButton) -> float:
+	return 1.0 if mb.factor <= 0.0 or Platform.mac_keys() else clampf(mb.factor, 0.02, 3.0)
+
+
+static var _wheel_sum := 0.0
+
+## Whole clicks of the wheel, up = 1, down = -1, for what goes in steps (turning a figure). The parts a touchpad sends are
+## added up; 0 = no whole one yet.
+static func wheel_steps(mb: InputEventMouseButton) -> int:
+	var way := 1.0 if mb.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_LEFT] else -1.0
+	if _wheel_sum * way < 0.0:
+		_wheel_sum = 0.0
+	_wheel_sum += way * wheel_factor(mb)
+	var whole := int(_wheel_sum + 0.001 * way)
+	_wheel_sum -= whole
+	return whole
+
+
+## A character typed with AltGr ("@", "[", "€"). Windows reports AltGr as Ctrl+Alt.
+static func altgr(e: InputEventKey) -> bool:
+	return e != null and e.ctrl_pressed and e.alt_pressed and not e.meta_pressed and e.unicode >= 32 and not Platform.mac_keys()
+
+
+## Redo: ⇧⌘Z, off the Mac also Ctrl+Y.
+static func is_redo_key(event: InputEvent, allow_echo: bool = true) -> bool:
+	return is_cmd_key(event, KEY_Z, true, false, allow_echo) or not Platform.mac_keys() and is_cmd_key(event, KEY_Y, false, false, allow_echo)
 
 
 ## True for a key press of Cmd+<keycode> with EXACTLY the given extra modifiers, so shortcuts that only

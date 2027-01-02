@@ -228,7 +228,7 @@ func _list_keys() -> void:
 				return [a["title"], KeyMap.text(a["id"]), KeyMap.is_changed(a["id"])]))
 	var fixed: Array = [[I18n.t("Introduction"), "?", false], [I18n.t("Cancel, deselect"), "Esc", false]]
 	if view in ["play", "map_editor", "scene_editor", "asset_editor"]:
-		fixed.append_array([[I18n.t("Remove the selection"), "⌫", false], [I18n.t("Move the selection"), "← → ↑ ↓", false]])
+		fixed.append_array([[I18n.t("Remove the selection"), Platform.delete_key(), false], [I18n.t("Move the selection"), "← → ↑ ↓", false]])
 	if view in ["play", "map_editor", "scene_editor"]:
 		fixed.append([I18n.t("Hold to move the map"), I18n.t("Space"), false])
 	_key_group(box, I18n.t("Fixed keys"), fixed)

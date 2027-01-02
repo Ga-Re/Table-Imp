@@ -351,8 +351,12 @@ func _gui_input(e: InputEvent) -> void:
 	var mb := e as InputEventMouseButton
 	if mb != null:
 		if mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			if mb.pressed:
-				_zoom_at(mb.position, 1.12 if mb.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 1.12)
+			var way := UI.wheel_pan(mb)
+			if mb.pressed and way != Vector2.ZERO:
+				_off += way
+				queue_redraw()
+			elif mb.pressed:
+				_zoom_at(mb.position, pow(1.12 if mb.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 1.12, UI.wheel_factor(mb)))
 			accept_event()
 			return
 		if mb.button_index == MOUSE_BUTTON_LEFT:

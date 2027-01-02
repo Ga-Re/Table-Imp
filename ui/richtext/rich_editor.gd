@@ -1598,8 +1598,7 @@ func _resolve_path(b: RichBlock) -> String:
 		p = p.uri_file_decode()
 	if p.is_empty() or Notes.is_remote_target(p):
 		return ""
-	if p.begins_with("file://"):
-		p = p.trim_prefix("file://")
+	p = Platform.local_path(p)
 	if p.is_absolute_path():
 		return p if FileAccess.file_exists(p) else ""
 	if base_dir.is_empty():
@@ -2064,9 +2063,13 @@ func _key(e: InputEventKey) -> void:
 	if key_filter.is_valid() and bool(key_filter.call(e)):
 		accept_event()
 		return
-	var cmd := e.meta_pressed or e.ctrl_pressed
+	var cmd := UI.cmd_pressed(e)
 	var alt := e.alt_pressed
 	var shift := e.shift_pressed
+	# off the Mac Ctrl does by words what ⌥ does there (← → ⌫ ⌦); the ends of a line are Home and End
+	if cmd and not alt and not Platform.mac_keys() and e.keycode in [KEY_LEFT, KEY_RIGHT, KEY_BACKSPACE, KEY_DELETE]:
+		cmd = false
+		alt = true
 	var doc := document
 	var handled := true
 	var was_typed := false
@@ -2175,7 +2178,7 @@ func _key(e: InputEventKey) -> void:
 			elif cmd and alt and e.keycode >= KEY_0 and e.keycode <= KEY_3:
 				handled = true
 				apply(["paragraph", "h1", "h2", "h3"][e.keycode - KEY_0])
-			if not handled and e.unicode >= 32 and e.unicode != 127 and (not cmd or (e.ctrl_pressed and alt and not e.meta_pressed)):
+			if not handled and e.unicode >= 32 and e.unicode != 127 and (not cmd or (e.ctrl_pressed and e.alt_pressed and not e.meta_pressed)):
 				handled = true
 				if editable:
 					var ch := String.chr(e.unicode)
